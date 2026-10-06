@@ -76,6 +76,9 @@ jobs:
       # 认证与会话集成测试复验实际 Redis 运行镜像，构建失败直接阻断。
       - name: Build the hardened Redis test image
         run: docker build --tag runshang/redis:8.10.2-hardened-20261003 ../deploy/redis
+      # Docker CLI 先拉取与生产一致的固定摘要，避免 Testcontainers 的注册表认证差异阻断扫描测试。
+      - name: Pull the production ClamAV test image
+        run: docker pull dhi.io/clamav:1.5-debian13@sha256:1855c439eaf718147e0f464189156254c83e8768f294a8ef32e6099efbdb992c
       - name: Verify backend and Testcontainers integration tests
         run: mvn --batch-mode --no-transfer-progress verify
       # Docker不可用导致跳过真实安全测试时，不能把仅单元测试成功视为完整后端验收。
@@ -92,4 +95,3 @@ jobs:
           assert totals['tests'] > 0 and all(totals[k] == 0 for k in ('failures', 'errors', 'skipped')), totals
           print('PASS: nonempty backend tests without failures or skips')
           PY
-

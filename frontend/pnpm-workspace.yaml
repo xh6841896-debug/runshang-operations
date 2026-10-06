@@ -2,7 +2,10 @@
 allowBuilds:
   esbuild: true
 
-# Vitest 的修复版本在 package.json 声明；这里仅替换已命中的 brace-expansion 5.x，保持其他主版本契约。
+# Vitest 的修复版本在 package.json 声明；这里只对已命中的漏洞依赖应用兼容补丁。
 # pnpm 11 从工作区配置读取 overrides，锁文件和冻结安装共同验证实际生效。
 overrides:
   'brace-expansion@5.0.9': '5.0.12'
+
+  # GHSA-68fv-2mgg-jv7q：只替换受影响的 source-map-js，保留其他依赖版本。
+  'source-map-js@<1.2.2': '1.2.2'
