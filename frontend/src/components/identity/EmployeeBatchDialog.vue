@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { identityApi, type IdentityOverview } from "../../api/identity";
+import { ApiError } from "../../api/http";
+
+/** 批量创建只接受当前表单内的内部员工数据，全部成功或全部回滚，不在浏览器持久化密码。 */
+defineProps<{ data: IdentityOverview }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
+const rows = ref(""), departmentId = ref(""), roleId = ref(""), reason = ref(""), error = ref("");
+const busy = ref(false), confirmed = ref(false);
+// 只忽略空行，不裁剪密码列两端的空格，避免导入时无声改变员工凭据。
+const parsed = computed(() => rows.value.split(/\r?\n/).filter(line => line.trim().length > 0).map(line => line.split("\t")));
+async function submit() {
+  error.value = "";
+  if (!parsed.value.length || parsed.value.length > 100 || parsed.value.some(row => row.length !== 3)) { error.value = "每行需包含账号、姓名、临时密码三列，以制表符分隔；每批 1–100 人。"; return; }
+  busy.value = true;
+  try {
+    await identityApi.batch(parsed.value.map(([username, displayName, initialPassword]) => ({ username: username?.trim(), displayName: displayName?.trim(), initialPassword,
+      departmentId: departmentId.value, roleIds: [roleId.value], status: "ACTIVE", revision: 0, reason: reason.value })));
+    rows.value = ""; emit("saved");
+  } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "创建未完成，请检查连接后重试。"; }
+  finally { busy.value = false; }
+}
+</script>
+
+<template>
+  <el-dialog :model-value="true" title="批量创建内部员工" width="min(640px, calc(100vw - 32px))" :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy" @close="emit('close')">
+    <form class="identity-form" :aria-busy="busy" @submit.prevent="submit">
+      <p>从表格粘贴三列：内部账号、姓名、临时密码。不含表头，每批最多 100 人；每人使用不同的临时密码，首次登录须修改。</p>
+      <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
+      <div class="identity-fields"><label>统一所属部门<select v-model="departmentId" required><option value="" disabled>请选择部门</option><option v-for="department in data.departments.filter(row => row.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label><label>初始角色<select v-model="roleId" required><option value="" disabled>请选择角色</option><option v-for="role in data.roles.filter(row => row.status === 'ACTIVE')" :key="role.id" :value="role.id">{{ role.name }}</option></select></label></div>
+      <label>员工数据<textarea v-model="rows" required rows="6" autocomplete="off" spellcheck="false" aria-describedby="batchPrivacy"></textarea></label>
+      <small id="batchPrivacy">此处临时密码明文可见，请在可信环境操作；关闭弹窗后清除。当前 {{ parsed.length }} 行。</small>
+      <label>操作原因<textarea v-model="reason" required rows="2" maxlength="1024"></textarea></label>
+      <label class="identity-inline"><input v-model="confirmed" type="checkbox" required />已核对名单均为内部员工、部门及初始角色正确</label>
+      <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '创建中…' : '确认批量创建' }}</button></div>
+    </form>
+  </el-dialog>
+</template>

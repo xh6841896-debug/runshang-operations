@@ -1,0 +1,30 @@
+/* 执行页沿用系统颜色和表单控件，小屏转单列；风险同时用文字标识，不仅依赖颜色。 */
+.execution-section + .execution-section { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--rs-border); }
+.execution-lifecycle { margin-bottom: 1rem; }
+.execution-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.execution-form-grid > label { min-width: 0; }
+.identity-form .execution-collaborators { border: 1px solid var(--rs-border); padding: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; min-width: 0; }
+.execution-collaborators legend { font-weight: 600; padding: 0 .25rem; }
+.execution-text, .execution-logs p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.execution-logs { padding-left: 1.25rem; }
+.execution-logs li { margin: 1rem 0; }
+.execution-log-form, .execution-pagination { margin-top: 1rem; }
+.execution-risk, .identity-table td small.execution-risk { color: var(--rs-danger); font-weight: 600; }
+.execution-state { font-weight: 600; }
+.execution-metrics { display: flex; gap: 1rem 2rem; flex-wrap: wrap; margin: 1.25rem 0; }
+.execution-metrics dt { color: var(--rs-text-secondary); font-size: .875rem; }
+.execution-metrics dd { margin: .5rem 0 0; font-weight: 600; font-size: 1.25rem; }
+.execution-metrics small { font-weight: 400; font-size: .75rem; }
+.execution-risk-list { padding: 0; margin: 0; list-style: none; }
+.execution-risk-list li { display: flex; gap: 1rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--rs-border); }
+.execution-risk-list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.execution-risk-list small { display: block; margin-top: .25rem; color: var(--rs-text-secondary); }
+.execution-filters { display: flex; gap: 1rem; flex-wrap: wrap; align-items: end; margin: 1rem 0; }
+.execution-filters > label { flex: 1 1 9rem; min-width: 0; }
+.execution-filters select, .execution-filters input { width: 100%; }
+@media (max-width: 600px) {
+  .execution-form-grid { grid-template-columns: 1fr; }
+  .execution-risk-list li { flex-wrap: wrap; }
+  .execution-risk-list li > div { flex-basis: 100%; }
+  .execution-pagination { flex-wrap: wrap; }
+}

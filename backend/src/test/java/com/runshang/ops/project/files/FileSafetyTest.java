@@ -1,0 +1,75 @@
+package com.runshang.ops.project.files;
+
+import static org.assertj.core.api.Assertions.*;
+import com.runshang.ops.common.exception.ApiException;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.concurrent.*;
+import java.util.zip.*;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
+
+/** 本机协议替身只验证客户端拒绝策略及图像清理，不把它当作真实病毒库或存储验收。 */
+class FileSafetyTest {
+    private static final byte[] PDF="%PDF-1.4\nsynthetic".getBytes(StandardCharsets.US_ASCII);
+    FileProperties config(int port) { return new FileProperties(true,true,1024*1024,Set.of("pdf","jpg","xlsx"),"https://storage.example.com","test","test","synthetic-key","synthetic-secret",false,"127.0.0.1",port,1000,60); }
+    MockMultipartFile file(String name,String type,byte[] bytes) { return new MockMultipartFile("file",name,type,bytes); }
+    void rejected(Runnable run,String code) { assertThatThrownBy(run::run).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo(code)); }
+    @Test void incompleteConfigurationCannotBypassUploadGate() {
+        var disabled=new FileProperties(false,false,0,Set.of(),"","","","","",false,"",3310,1000,60);
+        rejected(()->new FileSafety(disabled).prepare(file("sample.pdf","application/pdf",PDF)),"FILES_UNAVAILABLE");
+        var c=config(3310);
+        var http=new FileProperties(true,true,c.maxBytes(),c.allowedExtensions(),"http://storage.example.com",c.region(),c.bucket(),c.accessKey(),c.secretKey(),false,c.scanHost(),c.scanPort(),c.scanTimeoutMillis(),c.downloadSeconds());
+        assertThat(new FileSafety(http).available()).isFalse();
+    }
+    @Test void unsafeNamesTypesHeadersAndSizesFailBeforeScanning() {
+        var safety=new FileSafety(config(3310));
+        for(String name:new String[]{"../file.pdf","bad\\file.pdf",".hidden.pdf"," space.pdf","control\u0001.pdf"}) rejected(()->safety.prepare(file(name,"application/pdf",PDF)),"FILE_REJECTED");
+        rejected(()->safety.prepare(file("sample.pdf","image/png",PDF)),"FILE_REJECTED");
+        rejected(()->safety.prepare(file("sample.pdf","application/pdf",new byte[]{1,2,3})),"FILE_REJECTED");
+        rejected(()->safety.prepare(file("sample.pdf","application/pdf",new byte[0])),"FILE_REJECTED");
+        rejected(()->safety.prepare(file("sample.pdf","application/pdf",new byte[1024*1024+1])),"FILE_REJECTED");
+    }
+    @Test void unchangedPdfIsScannedOnce() throws Exception {
+        try(var scanner=new Scanner("stream: OK\0",1)) { var clean=new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF));assertThat(clean.bytes()).isEqualTo(PDF);assertThat(scanner.completed()).isEqualTo(1); }
+    }
+    @Test void malwareResponseIsRejectedWithoutSecondScan() throws Exception {
+        try(var scanner=new Scanner("stream: synthetic-malware FOUND\0",1)) { rejected(()->new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF)),"FILE_REJECTED");assertThat(scanner.completed()).isEqualTo(1); }
+    }
+    @Test void truncatedScanResponseCannotCountAsClean() throws Exception {
+        try(var scanner=new Scanner("stream: OK",1)) { rejected(()->new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF)),"FILE_REJECTED"); }
+    }
+    @Test void unavailableScannerFailsClosed() throws Exception {
+        int port;try(var socket=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){port=socket.getLocalPort();}
+        rejected(()->new FileSafety(config(port)).prepare(file("sample.pdf","application/pdf",PDF)),"SCAN_UNAVAILABLE");
+    }
+    @Test void jpegMetadataIsRemovedByReencoding() throws Exception {
+        var encoded=new ByteArrayOutputStream();ImageIO.write(new BufferedImage(8,8,BufferedImage.TYPE_INT_RGB),"jpeg",encoded);
+        byte[] original=encoded.toByteArray(),metadata="Exif\0\0SYNTHETIC-GPS".getBytes(StandardCharsets.ISO_8859_1);
+        var marked=new ByteArrayOutputStream();marked.write(original,0,2);marked.write(new byte[]{(byte)255,(byte)225,0,(byte)(metadata.length+2)});marked.write(metadata);marked.write(original,2,original.length-2);
+        try(var scanner=new Scanner("stream: OK\0",2)) { var clean=new FileSafety(config(scanner.port())).prepare(file("photo.jpg","image/jpeg",marked.toByteArray()));assertThat(new String(clean.bytes(),StandardCharsets.ISO_8859_1)).doesNotContain("Exif","SYNTHETIC-GPS");assertThat(ImageIO.read(new ByteArrayInputStream(clean.bytes())).getWidth()).isEqualTo(8); }
+    }
+    @Test void embeddedMacroAndTraversalInOfficeContainerAreRejected() throws Exception {
+        for(String unsafe:new String[]{"../escape.xml","xl/vbaProject.bin","xl/embeddings/payload.bin"})try(var scanner=new Scanner("stream: OK\0",1)) {
+            byte[] bytes=office(unsafe);rejected(()->new FileSafety(config(scanner.port())).prepare(file("book.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",bytes)),"FILE_REJECTED");
+        }
+    }
+    byte[] office(String extra) throws IOException {
+        var out=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(out)){for(String name:new String[]{"[Content_Types].xml","xl/workbook.xml",extra}){zip.putNextEntry(new ZipEntry(name));zip.write("synthetic".getBytes(StandardCharsets.US_ASCII));zip.closeEntry();}}return out.toByteArray();
+    }
+    /** 替身完整读取 INSTREAM 分块，只监听回环地址，测试结束必定关闭 Socket 和线程。 */
+    static final class Scanner implements AutoCloseable {
+        private final ServerSocket server;private final ExecutorService executor=Executors.newSingleThreadExecutor();private final Future<Integer> done;
+        Scanner(String response,int calls) throws IOException {
+            server=new ServerSocket(0,5,InetAddress.getLoopbackAddress());server.setSoTimeout(3000);
+            done=executor.submit(()->{for(int i=0;i<calls;i++)try(var socket=server.accept()){socket.setSoTimeout(2000);var in=new DataInputStream(socket.getInputStream());assertThat(new String(in.readNBytes(10),StandardCharsets.US_ASCII)).isEqualTo("zINSTREAM\0");for(int size=in.readInt();size!=0;size=in.readInt()){assertThat(size).isBetween(1,8192);assertThat(in.readNBytes(size)).hasSize(size);}socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));}return calls;});
+        }
+        int port(){return server.getLocalPort();}
+        int completed() throws Exception{return done.get(5,TimeUnit.SECONDS);}
+        public void close() throws IOException {server.close();executor.shutdownNow();}
+    }
+}

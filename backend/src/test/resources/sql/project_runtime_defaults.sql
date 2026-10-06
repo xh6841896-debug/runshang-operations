@@ -1,0 +1,4 @@
+-- 模拟部署初始化角色与默认表权限，验证迁移确实收回不需要的删除授权。
+CREATE ROLE runshang_runtime NOLOGIN;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO runshang_runtime;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO runshang_runtime;

@@ -1,0 +1,59 @@
+{
+    # 生产自动申请和续期公信证书；仅独立本机验收配置会替换 TLS 模式。
+    email {$ACME_EMAIL}
+    admin off
+}
+{$APP_DOMAIN} {
+    tls {$ACME_EMAIL}
+    encode zstd gzip
+    # 网关统一设置 HTTPS 防护头；不记录含短时签名的 URL 或请求正文。
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    request_body {
+        max_size 51MB
+    }
+    # route保留显式顺序，让拒绝规则先于API和SPA，避免Caddy默认排序绕过拒绝响应。
+    route {
+    # 运维详情只在内部提供；未知 API 不得落回 SPA 并伪装为成功。
+    @operations path /actuator /actuator/* /api/v1/system/health
+    respond @operations 404
+    @private path /.git* /.env* /*.map
+    respond @private 404
+    @api path /api /api/*
+    handle @api {
+        reverse_proxy {$APP_BACKEND_IP}:8080 {
+            # 网关直接面向客户端，覆盖所有安全相关转发头，禁止继承用户伪造的代理链。
+            header_up -Forwarded
+            header_up X-Forwarded-For {http.request.remote.host}
+            header_up X-Real-IP {http.request.remote.host}
+            header_up X-Forwarded-Proto https
+            header_up X-Forwarded-Host {$APP_DOMAIN}
+            header_up Host {$APP_DOMAIN}
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 60s
+            }
+        }
+    }
+    handle {
+        root * /srv
+        # 隐藏配置、源映射和缺失静态资源，不让前端路由回退掩盖文件不存在。
+        @assets path /assets/*
+        handle @assets {
+            header Cache-Control "public, max-age=31536000, immutable"
+            file_server
+        }
+        handle {
+            header Cache-Control no-cache
+            try_files {path} /index.html
+            file_server
+        }
+    }
+    }
+}

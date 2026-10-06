@@ -1,0 +1,80 @@
+# 本地基础设施只映射到 127.0.0.1，不直接暴露到局域网或公网。
+name: runshang-project-ops
+
+services:
+  # PostgreSQL 持久化身份、业务和审计数据；初始化脚本创建最小权限运行账号。
+  postgres:
+    # 加固底座及兼容初始化入口在 Dockerfile 固定摘要，不从远程拉取同名业务镜像。
+    image: runshang/postgres:17.11-hardened-20261002
+    build: ./postgres
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  # Redis 开启 AOF 并要求密码，用于服务端会话和短期登录限流。
+  redis:
+    # 保留 Redis 版本并移除受影响的底座；已有卷迁移前需核对非 root 用户的读写权限。
+    image: runshang/redis:8.10.2-hardened-20261003
+    build: ./redis
+    pull_policy: build
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  # MinIO 尚未进入当前业务闭环，只有显式启用 profile 时才启动。
+  minio:
+    profiles: [local-object-storage]
+    # 该版本只允许本地开发；生产使用前必须重新评估并批准受维护的发行版。
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+    expose:
+      - "9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+# 允许容器访问宿主机映射端口以便本地工具联调；端口本身仍只绑定回环地址。
+networks:
+  backend:
+    internal: false
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

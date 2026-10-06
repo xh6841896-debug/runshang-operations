@@ -1,0 +1,229 @@
+package com.runshang.ops.project;
+
+import static com.runshang.ops.project.ProjectRequests.*;
+import static com.runshang.ops.project.TemplateCatalogService.*;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 项目资料和成员应用服务；列表、直达、日志及每次修改都使用同一实时范围规则。 */
+@Service
+@Transactional
+@PreAuthorize("hasAuthority('project:read')")
+public class ProjectService {
+    private final JdbcTemplate jdbc;
+    private final ProjectDirectory directory;
+    private final ProjectAudit audit;
+    private final ObjectMapper mapper;
+    private static final String VIEW = """
+            SELECT p.id,p.code,p.name,p.type_id AS "typeId",p.department_id AS "departmentId",d.name AS "departmentName",
+                p.manager_id AS "managerId",e.display_name AS "managerName",p.service_unit AS "serviceUnit",p.region,
+                p.target_audience AS "targetAudience",p.objective,p.start_date::text AS "startDate",p.end_date::text AS "endDate",
+                p.status,p.revision,p.confirmer_id AS "confirmerId",c.display_name AS "confirmerName",p.confirmed_by AS "confirmedBy",p.confirmed_at AS "confirmedAt",
+                p.execution_initialized AS "executionInitialized",p.template_snapshot::text AS snapshot,p.created_at AS "createdAt",p.updated_at AS "updatedAt",
+                coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules')::text AS "enabledModules"
+            FROM project_record p JOIN iam_department d ON d.id=p.department_id JOIN iam_employee e ON e.id=p.manager_id
+                LEFT JOIN iam_employee c ON c.id=p.confirmer_id
+            """;
+    static final String SCOPE = """
+            (? OR p.manager_id=? OR (? AND p.department_id=?) OR EXISTS
+              (SELECT 1 FROM project_membership m WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL))
+            """;
+    public ProjectService(JdbcTemplate jdbc, ProjectDirectory directory, ProjectAudit audit, ObjectMapper mapper) {
+        this.jdbc=jdbc; this.directory=directory; this.audit=audit; this.mapper=mapper;
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(String search, UUID typeId, int page) {
+        if (page<0 || page>100000 || search.length()>160) fail("INVALID_PAGE","查询条件或页码超出范围");
+        List<Object> args=scopeArgs();
+        String where=" WHERE "+SCOPE;
+        if (!search.isBlank()) {
+            // 搜索按普通文本处理，百分号和下划线不能扩大为通配查询。
+            where+=" AND (p.name ILIKE ? ESCAPE '!' OR p.code ILIKE ? ESCAPE '!')";
+            String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+            args.add(pattern); args.add(pattern);
+        }
+        if (typeId!=null) { where+=" AND p.type_id=?"; args.add(typeId); }
+        Long total=jdbc.queryForObject("SELECT count(*) FROM project_record p"+where,Long.class,args.toArray());
+        args.add(25); args.add(page*25);
+        var rows=jdbc.queryForList(VIEW+where+" ORDER BY p.created_at DESC,p.id LIMIT ? OFFSET ?",args.toArray());
+        rows.forEach(this::decode);
+        return Map.of("items",rows,"total",total==null?0:total,"page",page,"pageSize",25);
+    }
+
+    /** 非管理员只得到启用类型和最新发布版，未发布草稿和停用模板不进入新建选择。 */
+    @Transactional(readOnly=true)
+    public Map<String,Object> catalog() {
+        var types=jdbc.queryForList("SELECT id,code,name,description FROM project_type WHERE status='ACTIVE' ORDER BY sort_order,code");
+        var versions=jdbc.queryForList("""
+                SELECT v.id,t.type_id AS "typeId",v.version,v.snapshot::text AS snapshot
+                FROM project_template_version v JOIN project_template t ON t.id=v.template_id AND v.version=t.published_version
+                JOIN project_type ty ON ty.id=t.type_id WHERE t.status='ACTIVE' AND ty.status='ACTIVE' ORDER BY t.code
+                """);
+        versions.forEach(this::decode);
+        return Map.of("types",types,"versions",versions);
+    }
+
+    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @Transactional(readOnly=true)
+    public Map<String,Object> options(UUID project) {
+        if (project!=null) requireManage(require(project));
+        return directory.options();
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> detail(UUID id) {
+        var project=require(id);
+        project.put("members",members(id));
+        project.put("canManage",canManage(project));
+        return project;
+    }
+
+    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    public UUID create(CreateInput input) {
+        directory.lockForProjectWrite();
+        validateDetails(input.details());
+        if (!directory.admin() && (!directory.actor().employeeId().equals(input.details().managerId()) || !directory.actor().departmentId().equals(input.details().departmentId())))
+            throw new ApiException("PROJECT_CREATE_SCOPE","项目经理只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
+        var versions=jdbc.queryForList("""
+                SELECT v.snapshot::text FROM project_template_version v JOIN project_template t ON t.id=v.template_id
+                JOIN project_type ty ON ty.id=t.type_id WHERE v.id=? AND t.type_id=? AND v.version=t.published_version
+                    AND t.status='ACTIVE' AND ty.status='ACTIVE'
+                """,input.templateVersionId(),input.typeId());
+        if (versions.isEmpty()) throw new ApiException("TEMPLATE_UNAVAILABLE","所选模板已更新、停用或与类型不匹配，请重新选择",HttpStatus.CONFLICT);
+        UUID id=UUID.randomUUID(); var d=input.details();
+        jdbc.update("""
+                INSERT INTO project_record(id,type_id,template_version_id,template_snapshot,name,department_id,manager_id,
+                    service_unit,region,target_audience,objective,start_date,end_date,created_by)
+                VALUES (?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?)
+                """,id,input.typeId(),input.templateVersionId(),versions.getFirst().get("snapshot"),d.name().trim(),d.departmentId(),d.managerId(),
+                d.serviceUnit().trim(),d.region().trim(),d.targetAudience().trim(),d.objective().trim(),d.startDate(),d.endDate(),directory.actor().employeeId());
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,'MANAGER','项目负责人')",id,d.managerId());
+        // 创建即生成独立清单，旧快照未配置分类时保留待分类，不猜测正式材料规则。
+        jdbc.update("""
+                INSERT INTO project_material(project_id,name,description,required,template_index,category_id,directory_name)
+                SELECT p.id,item->>'name',coalesce(item->>'description',''),coalesce((item->>'required')::boolean,false),ordinality::integer,
+                    (item->>'categoryId')::uuid,coalesce(item->>'directoryName','项目材料')
+                FROM project_record p CROSS JOIN LATERAL jsonb_array_elements(p.template_snapshot->'definition'->'materials')
+                    WITH ORDINALITY AS preset(item,ordinality) WHERE p.id=?
+                """,id);
+        audit.record("PROJECT_CREATE","project",id,id,input.reason(),null,require(id));
+        return id;
+    }
+
+    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    public void update(UUID id, UpdateInput input) {
+        var before=lockProject(id,input.revision());
+        if (!"DRAFT".equals(before.get("status"))) fail("PROJECT_NOT_DRAFT","基本资料仅在草稿状态维护，避免改变已确认的立项依据");
+        validateDetails(input.details()); var d=input.details();
+        if (!directory.admin() && !before.get("departmentId").equals(d.departmentId()))
+            throw new ApiException("PROJECT_DEPARTMENT_SCOPE","只有系统管理员可调整项目所属部门",HttpStatus.FORBIDDEN);
+        if (!before.get("managerId").equals(d.managerId())) {
+            // 转交负责人后，原负责人保留普通成员关系，不隐式保留管理权限。
+            replaceMembership(id,(UUID)before.get("managerId"),"MEMBER","原项目负责人");
+            replaceMembership(id,d.managerId(),"MANAGER","项目负责人");
+        }
+        jdbc.update("""
+                UPDATE project_record SET name=?,department_id=?,manager_id=?,service_unit=?,region=?,target_audience=?,
+                    objective=?,start_date=?,end_date=?,revision=revision+1,updated_at=now() WHERE id=?
+                """,d.name().trim(),d.departmentId(),d.managerId(),d.serviceUnit().trim(),d.region().trim(),d.targetAudience().trim(),d.objective().trim(),d.startDate(),d.endDate(),id);
+        audit.record("PROJECT_UPDATE","project",id,id,input.reason(),before,require(id));
+    }
+
+    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    public void saveMember(UUID id, MemberInput input) {
+        var project=lockProject(id,input.revision());
+        directory.requireEmployee(input.employeeId(),"MANAGER".equals(input.responsibility()));
+        if (project.get("managerId").equals(input.employeeId()) && !"MANAGER".equals(input.responsibility())) fail("PROJECT_OWNER_REQUIRED","请先转交项目负责人，再调整其成员职责");
+        var before=members(id);
+        long active=before.stream().filter(m -> m.get("leftAt")==null).count();
+        boolean existing=before.stream().anyMatch(m -> m.get("leftAt")==null && input.employeeId().equals(m.get("employeeId")));
+        if (!existing && active>=200) fail("PROJECT_TEAM_LIMIT","一个项目最多配置 200 名有效成员");
+        replaceMembership(id,input.employeeId(),input.responsibility(),input.duties().trim());
+        touch(id);
+        audit.record("PROJECT_MEMBER_SAVE","project",id,id,input.reason(),before,members(id));
+    }
+
+    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    public void removeMember(UUID id, UUID employeeId, RevisionInput input) {
+        var project=lockProject(id,input.revision());
+        if (project.get("managerId").equals(employeeId)) fail("PROJECT_OWNER_REQUIRED","请先转交项目负责人，再移出该员工");
+        var before=members(id);
+        if (jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",id,employeeId)!=1)
+            fail("PROJECT_MEMBER_NOT_FOUND","该员工已不在当前项目成员中，请刷新列表");
+        touch(id);
+        audit.record("PROJECT_MEMBER_REMOVE","project",id,id,input.reason(),before,members(id));
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> logs(UUID id,int page) {
+        require(id);
+        if (page<0 || page>100000) fail("INVALID_PAGE","页码超出范围");
+        // 匿名报名来自外部企业，不虚构员工操作者；其余历史记录沿用原有员工名称。
+        var rows=jdbc.queryForList("""
+                SELECT a.id,a.action,a.reason,a.occurred_at AS "occurredAt",CASE WHEN a.action='PUBLIC_REGISTRATION' THEN '企业报名' WHEN a.action IN ('WECHAT_BIND','WECHAT_CHECKIN') THEN '参会人微信' ELSE e.display_name END AS "actorName",
+                    a.before_data::text AS "beforeData",a.after_data::text AS "afterData",a.request_id AS "requestId"
+                FROM business_audit_log a LEFT JOIN iam_employee e ON e.id=a.actor_employee_id
+                WHERE a.project_id=? ORDER BY a.occurred_at DESC,a.id LIMIT 25 OFFSET ?
+                """,id,page*25);
+        rows.forEach(row -> { row.put("beforeData",read((String)row.get("beforeData"))); row.put("afterData",read((String)row.get("afterData"))); });
+        return Map.of("items",rows,"page",page,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=?",Long.class,id)));
+    }
+
+    List<Object> scopeArgs() {
+        var actor=directory.actor();
+        return new ArrayList<>(List.of(directory.admin(),actor.employeeId(),actor.roles().contains("DEPARTMENT_MANAGER"),actor.departmentId(),actor.employeeId()));
+    }
+    Map<String,Object> require(UUID id) {
+        var args=scopeArgs(); args.add(id);
+        var rows=jdbc.queryForList(VIEW+" WHERE "+SCOPE+" AND p.id=?",args.toArray());
+        if (rows.isEmpty()) throw new ApiException("PROJECT_NOT_FOUND","项目不存在或无权访问",HttpStatus.NOT_FOUND);
+        var row=rows.getFirst(); decode(row); return row;
+    }
+    boolean canManage(Map<String,Object> project) {
+        if (!directory.canManage()) return false;
+        if (directory.admin() || project.get("managerId").equals(directory.actor().employeeId())) return true;
+        return Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND responsibility='MANAGER' AND left_at IS NULL",Long.class,project.get("id"),directory.actor().employeeId()))>0;
+    }
+    void requireManage(Map<String,Object> project) {
+        if (!canManage(project)) throw new ApiException("PROJECT_READ_ONLY","当前账号只有项目查看权限",HttpStatus.FORBIDDEN);
+    }
+    private Map<String,Object> lockProject(UUID id, Long revision) {
+        directory.lockForProjectWrite();
+        // 写锁取得后再查成员和角色，避免等待中的请求沿用已撤销的项目管理授权。
+        jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",id);
+        var project=require(id); requireManage(project); revision(project,revision);
+        // 执行中仍可维护成员；终态及待确认状态保持冻结，撤回后可更换失效确认人。
+        if (!Set.of("DRAFT","ACTIVE").contains(project.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前状态不允许维护项目资料或成员");
+        return project;
+    }
+    private void validateDetails(Details d) {
+        directory.requireEmployee(d.managerId(),true);
+        if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM iam_department WHERE id=? AND status='ACTIVE'",Long.class,d.departmentId()))!=1)
+            fail("PROJECT_DEPARTMENT_DISABLED","请选择启用的项目所属部门");
+        if (d.startDate()!=null && d.endDate()!=null && d.endDate().isBefore(d.startDate())) fail("PROJECT_DATE_RANGE","结束日期不能早于开始日期");
+    }
+    private List<Map<String,Object>> members(UUID id) {
+        return jdbc.queryForList("""
+                SELECT m.id,m.employee_id AS "employeeId",e.display_name AS "displayName",d.name AS "departmentName",
+                    e.status AS "employeeStatus",m.responsibility,m.duties,m.joined_at AS "joinedAt",m.left_at AS "leftAt"
+                FROM project_membership m JOIN iam_employee e ON e.id=m.employee_id JOIN iam_department d ON d.id=e.department_id
+                WHERE m.project_id=? ORDER BY (m.left_at IS NULL) DESC,m.joined_at,m.id
+                """,id);
+    }
+    private void replaceMembership(UUID id,UUID employee,String role,String duties) {
+        jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",id,employee);
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,?,?)",id,employee,role,duties);
+    }
+    private void touch(UUID id) { jdbc.update("UPDATE project_record SET revision=revision+1,updated_at=now() WHERE id=?",id); }
+    private void decode(Map<String,Object> row) { row.put("snapshot",read((String)row.get("snapshot"))); if (row.containsKey("enabledModules")) row.put("enabledModules",read((String)row.get("enabledModules"))); }
+    private Object read(String json) { try { return json==null?null:mapper.readTree(json); } catch(JsonProcessingException e) { throw new IllegalStateException("项目快照格式异常",e); } }
+}

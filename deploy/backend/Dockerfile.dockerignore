@@ -1,0 +1,7 @@
+# 镜像只接收已经验收的发布 JAR，排除源代码、试用数据和所有秘密文件。
+**
+!.tools/
+!.tools/release/
+!.tools/release/backend/
+!.tools/release/backend/target/
+!.tools/release/backend/target/project-operations-0.1.0-SNAPSHOT.jar

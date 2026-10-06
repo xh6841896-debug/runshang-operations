@@ -1,0 +1,737 @@
+/* 登录页使用独立满屏布局，不继承登录后的工作区外壳。 */
+.login-page {
+  position: relative;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 48px 64px 42px;
+  background:
+    radial-gradient(circle at 77% 36%, rgba(46, 103, 220, 0.15), transparent 29%),
+    radial-gradient(circle at 19% 76%, rgba(49, 169, 142, 0.11), transparent 26%),
+    linear-gradient(135deg, #f8fafd, #f1f4f9);
+}
+
+.login-header {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-brand > span:nth-child(2) {
+  display: grid;
+  gap: 1px;
+}
+
+.login-brand strong {
+  font-size: 16px;
+}
+
+.login-brand small {
+  color: var(--rs-text-secondary);
+  font-size: 11px;
+}
+
+.internal-system-chip {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 8px;
+  margin-left: 36px;
+  padding: 0 12px;
+  border: 1px solid #dce3ec;
+  border-radius: 999px;
+  color: #526176;
+  background: white;
+  font-size: 11px;
+}
+
+.internal-system-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #20a284;
+}
+
+.login-help {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 4px;
+  border: 0;
+  color: #526176;
+  background: transparent;
+  font-size: 12px;
+}
+
+.login-help > span {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid #b8c3d2;
+  border-radius: 50%;
+  background: white;
+  font-family: Inter, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 主舞台：左侧产品状态说明，右侧身份验证卡片。 */
+.login-stage {
+  position: relative;
+  width: min(1088px, calc(100vw - 128px));
+  min-height: 624px;
+  margin: 76px auto 0;
+}
+
+.workspace-visual {
+  position: relative;
+  width: 812px;
+  min-height: 536px;
+  overflow: hidden;
+  margin-top: 44px;
+  padding: 42px 56px;
+  border-radius: 28px;
+  color: white;
+  background:
+    linear-gradient(rgba(255,255,255,0.042) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.042) 1px, transparent 1px),
+    radial-gradient(ellipse at 28% 8%, rgba(126,167,255,0.30), transparent 48%),
+    radial-gradient(circle at 95% 88%, rgba(73,182,157,0.14), transparent 38%),
+    linear-gradient(135deg, #102e58, #174a91 58%, #176b68);
+  background-size: 28px 28px, 28px 28px, auto, auto, auto;
+  box-shadow: 0 22px 68px rgba(23, 52, 95, 0.12);
+}
+
+.visual-copy {
+  position: relative;
+  z-index: 1;
+}
+
+.visual-copy > span {
+  color: #bfd4ff;
+  font-family: Inter, "Segoe UI", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2.1px;
+}
+
+.visual-copy h1 {
+  margin: 17px 0 10px;
+  font-size: 32px;
+  line-height: 1.38;
+}
+
+.visual-copy p {
+  margin: 0;
+  color: #d8e5f8;
+  font-size: 13px;
+}
+
+/* 只展示当前真实建设进度，不承担业务交互。 */
+.project-pulse {
+  position: relative;
+  z-index: 1;
+  width: 468px;
+  margin-top: 38px;
+  padding: 20px 24px 22px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 18px;
+  background: rgba(7, 30, 58, 0.58);
+  box-shadow: 0 8px 22px rgba(7, 29, 56, 0.18);
+}
+
+.pulse-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pulse-heading strong {
+  font-size: 12px;
+}
+
+.pulse-heading span {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: #dffaf2;
+  background: rgba(255,255,255,0.10);
+  font-size: 10px;
+}
+
+.pulse-heading i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6ee7c1;
+}
+
+.pulse-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 42px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pulse-track::before {
+  position: absolute;
+  top: 0;
+  left: 11%;
+  width: 75%;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #75a7ff 0 66%, rgba(255,255,255,0.16) 66%);
+  content: "";
+}
+
+.pulse-track li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: #afc1d9;
+  font-size: 10px;
+}
+
+.pulse-track li > i {
+  position: relative;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 2px solid #7f95af;
+  border-radius: 50%;
+  background: #19395c;
+}
+
+.pulse-track .done > i {
+  border: 5px solid #78a5ff;
+  background: white;
+}
+
+.pulse-track .active > i {
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border-color: #6ee7c1;
+  box-shadow: inset 0 0 0 5px #0d3158;
+  background: #6ee7c1;
+}
+
+.pulse-track .active {
+  color: white;
+  font-weight: 600;
+}
+
+.pulse-track .active b {
+  position: absolute;
+  top: -45px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: var(--rs-success);
+  background: var(--rs-success-soft);
+  font-size: 9px;
+}
+
+.pulse-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 17px;
+}
+
+.pulse-metrics > span {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 16px;
+  border-right: 1px solid rgba(255,255,255,0.14);
+}
+
+.pulse-metrics > span:first-child {
+  padding-left: 3px;
+}
+
+.pulse-metrics > span:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+.pulse-metrics strong {
+  font-family: Inter, "Segoe UI", sans-serif;
+  font-size: 18px;
+}
+
+.pulse-metrics small {
+  color: #afc1d9;
+  font-size: 9px;
+}
+
+.next-milestone {
+  position: absolute;
+  right: 274px;
+  bottom: 30px;
+  display: flex;
+  width: 210px;
+  min-height: 58px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 15px;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 14px;
+  color: #ffdd92;
+  background: rgba(255,255,255,0.10);
+}
+
+.next-milestone > span {
+  display: grid;
+  gap: 1px;
+}
+
+.next-milestone strong {
+  color: white;
+  font-size: 11px;
+}
+
+.next-milestone small {
+  color: #bdd0e7;
+  font-size: 10px;
+}
+
+/* 表单卡片及顶部品牌强调线。 */
+.login-card {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 472px;
+  min-height: 624px;
+  padding: 46px 48px 34px;
+  border: 1px solid #dde4ee;
+  border-radius: 22px;
+  background: white;
+  box-shadow: 0 28px 84px rgba(21, 50, 90, 0.16);
+}
+
+.login-accent {
+  position: absolute;
+  top: -1px;
+  left: 48px;
+  width: 52px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rs-primary);
+}
+
+.login-card-heading h2 {
+  margin: 0;
+  font-size: 27px;
+  line-height: 1.45;
+}
+
+.login-card-heading p {
+  margin: 4px 0 27px;
+  color: #65748a;
+  font-size: 13px;
+}
+
+/* 会话过期为普通提示，登录失败使用警告语义。 */
+.session-notice,
+.login-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 15px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.session-notice {
+  color: var(--rs-warning);
+  border: 1px solid #f0d9b8;
+  background: var(--rs-warning-soft);
+}
+
+.session-notice > span {
+  display: grid;
+  gap: 1px;
+}
+
+.session-notice small {
+  color: #73502b;
+  font-size: 9px;
+}
+
+.login-error {
+  color: var(--rs-danger);
+  border: 1px solid #efcece;
+  background: var(--rs-danger-soft);
+}
+
+/* 字段、密码可见性开关与登录选项。 */
+.auth-field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 17px;
+  color: #35445b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.auth-control {
+  display: grid;
+  min-height: 50px;
+  align-items: center;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  padding: 0 12px;
+  border: 1px solid var(--rs-border-strong);
+  border-radius: 8px;
+  color: #718197;
+  background: #fbfcfe;
+}
+
+.auth-control:focus-within {
+  border-color: var(--rs-primary);
+  box-shadow: 0 0 0 3px rgba(33,87,213,0.12);
+}
+
+.auth-control.invalid {
+  border-color: var(--rs-danger);
+  background: #fffafa;
+}
+
+.auth-control input {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 6px;
+  border: 0;
+  outline: 0;
+  color: var(--rs-text);
+  background: transparent;
+  font-size: 13px;
+}
+
+.auth-control input::placeholder {
+  color: #7d8a9d;
+}
+
+.password-toggle {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #718197;
+  background: transparent;
+}
+
+.password-toggle:hover {
+  color: var(--rs-primary);
+  background: var(--rs-primary-soft);
+}
+
+.login-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 22px;
+}
+
+.login-options label {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 9px;
+  color: #526176;
+  font-size: 12px;
+}
+
+.login-options input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--rs-primary);
+}
+
+.login-options button {
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  color: var(--rs-primary);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 主提交按钮与提交中的旋转反馈。 */
+.login-submit {
+  display: flex;
+  width: 100%;
+  min-height: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: var(--rs-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.login-submit:hover {
+  background: var(--rs-primary-hover);
+}
+
+.login-submit:active {
+  background: var(--rs-primary-pressed);
+}
+
+.login-submit:disabled {
+  color: #f7f9fc;
+  background: #9eb2dd;
+}
+
+.submit-spinner {
+  width: 17px;
+  height: 17px;
+  border: 2px solid rgba(255,255,255,0.45);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: login-spin 800ms linear infinite;
+}
+
+/* 强调重要角色的 MFA 要求和生产环境安全拒绝策略。 */
+.mfa-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 23px;
+  padding: 11px 14px;
+  border: 1px solid #d9ece6;
+  border-radius: 10px;
+  color: var(--rs-secondary);
+  background: #f1f7f5;
+}
+
+.mfa-notice > span {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #ddf1eb;
+}
+
+.mfa-notice p {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+}
+
+.mfa-notice strong {
+  color: #275d54;
+  font-size: 10px;
+}
+
+.mfa-notice small {
+  color: #526b66;
+  font-size: 9px;
+}
+
+.login-policy {
+  margin: 25px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid #e6ebf2;
+  color: var(--rs-text-secondary);
+  font-size: 9px;
+}
+
+/* 页面底部集中陈述内部系统安全边界。 */
+.login-security-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 17px;
+  margin-top: auto;
+  padding-top: 28px;
+  color: var(--rs-text-secondary);
+  font-size: 11px;
+}
+
+.login-security-footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.login-security-footer span:first-child .app-icon {
+  color: var(--rs-secondary);
+}
+
+.login-security-footer > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #b9c4d1;
+}
+
+.help-copy {
+  color: var(--rs-text-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.help-copy p {
+  margin: 0 0 10px;
+}
+
+@keyframes login-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* 中等桌面压缩左右区域宽度。 */
+@media (max-width: 1180px) {
+  .login-page {
+    padding-inline: 36px;
+  }
+
+  .login-stage {
+    width: min(980px, calc(100vw - 72px));
+  }
+
+  .workspace-visual {
+    width: calc(100% - 250px);
+  }
+}
+
+/* 平板及以下移除装饰性左栏，保留完整登录能力。 */
+@media (max-width: 960px) {
+  .login-page {
+    overflow: auto;
+    padding: 28px;
+  }
+
+  .login-stage {
+    display: grid;
+    width: min(720px, 100%);
+    min-height: 0;
+    gap: 0;
+    margin-top: 42px;
+  }
+
+  .workspace-visual {
+    width: 100%;
+    min-height: 300px;
+    margin: 0;
+    padding: 38px;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .visual-copy h1 {
+    font-size: 28px;
+  }
+
+  .project-pulse,
+  .next-milestone {
+    display: none;
+  }
+
+  .login-card {
+    position: relative;
+    width: 100%;
+    min-height: 0;
+    padding: 40px 56px 34px;
+    border-radius: 0 0 20px 20px;
+    box-shadow: 0 24px 60px rgba(21,50,90,0.14);
+  }
+}
+
+/* 手机端让表单卡片贴合窄屏并精简非必要信息。 */
+@media (max-width: 600px) {
+  .login-page {
+    display: block;
+    padding: 20px 16px 24px;
+  }
+
+  .login-brand .logo-mark {
+    width: 40px;
+    height: 40px;
+    font-size: 21px;
+  }
+
+  .internal-system-chip,
+  .login-help {
+    display: none;
+  }
+
+  .login-stage {
+    margin-top: 24px;
+  }
+
+  .workspace-visual {
+    min-height: 180px;
+    padding: 28px 24px;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .visual-copy > span {
+    font-size: 9px;
+  }
+
+  .visual-copy h1 {
+    margin-top: 13px;
+    font-size: 23px;
+  }
+
+  .visual-copy p {
+    display: none;
+  }
+
+  .login-card {
+    padding: 34px 24px 26px;
+    border-radius: 0 0 14px 14px;
+  }
+
+  .login-card-heading h2 {
+    font-size: 24px;
+  }
+
+  .auth-control input {
+    font-size: 16px;
+  }
+
+  .login-security-footer {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 24px 16px 0;
+    font-size: 9px;
+  }
+
+  .login-security-footer span:nth-of-type(2),
+  .login-security-footer i:nth-of-type(2),
+  .login-security-footer span:nth-of-type(3),
+  .login-security-footer i:nth-of-type(3) {
+    display: none;
+  }
+}

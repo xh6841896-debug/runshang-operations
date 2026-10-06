@@ -1,0 +1,57 @@
+import { apiRequest } from "./http";
+
+/** 项目模板与基本资料接口契约；发布版和来源快照只读，执行操作使用独立接口契约。 */
+export type Status = "ACTIVE" | "DISABLED";
+export type ProjectModule = "activities" | "lecturers" | "roster" | "attendance" | "evaluation" | "enterpriseService";
+export const moduleLabels: Record<ProjectModule, string> = { activities: "活动", lecturers: "讲师", roster: "名单", attendance: "签到", evaluation: "评价", enterpriseService: "企业服务" };
+export const confirmationLabels = { SYSTEM_ADMIN: "系统管理员", COMPANY_LEADER: "公司领导", DEPARTMENT_MANAGER: "部门负责人" };
+export interface StagePreset { code: string; name: string; description: string }
+export interface PlanPreset { name: string; stageCode: string; description: string }
+export interface IndicatorPreset { name: string; unit: string; target: number; calculation: string }
+export interface MaterialPreset { name: string; required: boolean; description: string; categoryId?: string | null; directoryName?: string }
+export interface ExecutionPreset { name: string; description: string; fields: Array<"location" | "result" | "participants">; materials?: MaterialPreset[] }
+/** 问卷题目随发布快照保存，项目场次复制后独立调整；评分统一为 1 至 5 分。 */
+export interface EvaluationQuestion { code: string; title: string; type: "SCORE" | "SINGLE" | "MULTI" | "TEXT"; required: boolean; options: string[] }
+export interface TemplateDefinition {
+  modules: ProjectModule[]; stages: StagePreset[]; milestones: PlanPreset[]; tasks: PlanPreset[];
+  indicators: IndicatorPreset[]; materials: MaterialPreset[]; executionTypes: ExecutionPreset[];
+  confirmationRole: keyof typeof confirmationLabels;
+  evaluationQuestions?: EvaluationQuestion[];
+}
+export const emptyDefinition = (): TemplateDefinition => ({ modules: [], stages: [], milestones: [], tasks: [], indicators: [], materials: [], executionTypes: [], confirmationRole: "DEPARTMENT_MANAGER" });
+export interface ProjectType { id: string; code: string; name: string; description: string; status: Status; sortOrder: number; revision: number }
+export interface ProjectTemplate { id: string; typeId: string; code: string; name: string; description: string; status: Status; definition: TemplateDefinition; publishedVersion: number; revision: number }
+export interface TemplateSnapshot { typeId: string; typeCode: string; typeName: string; templateId: string; templateCode: string; templateName: string; description: string; version: number; definition: TemplateDefinition }
+export interface TemplateVersion { id: string; typeId?: string; version: number; snapshot: TemplateSnapshot; publishedAt?: string }
+export interface TemplateOverview { types: ProjectType[]; templates: ProjectTemplate[] }
+export interface ProjectCatalog { types: Pick<ProjectType,"id"|"code"|"name"|"description">[]; versions: TemplateVersion[] }
+export interface ProjectOptions {
+  employees: { id: string; displayName: string; departmentId: string; canManage: boolean }[];
+  departments: { id: string; name: string }[]; administrator: boolean; employeeId: string; departmentId: string;
+}
+export interface ProjectDetails { name: string; departmentId: string; managerId: string; serviceUnit: string; region: string; targetAudience: string; objective: string; startDate: string | null; endDate: string | null }
+export interface Project extends ProjectDetails { id: string; code: string; typeId: string; departmentName: string; managerName: string; status: string; revision: number; snapshot: TemplateSnapshot; createdAt: string; updatedAt: string }
+export interface ProjectMember { id: string; employeeId: string; displayName: string; departmentName: string; employeeStatus: Status; responsibility: "MANAGER"|"MEMBER"; duties: string; joinedAt: string; leftAt: string | null }
+export interface ProjectDetail extends Project { enabledModules: ProjectModule[]; canManage: boolean; members: ProjectMember[]; executionInitialized: boolean; confirmerId: string | null; confirmerName: string | null; confirmedBy: string | null; confirmedAt: string | null }
+export interface ProjectLog { id: string; action: string; reason: string; occurredAt: string; actorName: string; beforeData: unknown; afterData: unknown; requestId: string }
+export interface PageResult<T> { items: T[]; page: number; total: number }
+const body = (value: unknown): RequestInit => ({ body: JSON.stringify(value) });
+export const templateApi = {
+  overview: () => apiRequest<TemplateOverview>("/admin/project-templates"),
+  saveType: (id: string | undefined, value: Omit<ProjectType,"id"|"revision"> & { revision?: number; reason: string }) => apiRequest<string>(`/admin/project-templates/types${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", ...body(value) }),
+  save: (id: string | undefined, value: Omit<ProjectTemplate,"id"|"publishedVersion"|"revision"> & { revision?: number; reason: string }) => apiRequest<string>(`/admin/project-templates/templates${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", ...body(value) }),
+  publish: (id: string, revision: number, reason: string) => apiRequest<string>(`/admin/project-templates/templates/${id}/publish`, { method: "POST", ...body({ revision, reason }) }),
+  versions: (id: string) => apiRequest<TemplateVersion[]>(`/admin/project-templates/templates/${id}/versions`),
+};
+export const projectApi = {
+  list: (search: string, typeId: string, page: number) => apiRequest<PageResult<Project>>(`/projects?${new URLSearchParams({ search, ...(typeId ? { typeId } : {}), page: String(page) })}`),
+  catalog: () => apiRequest<ProjectCatalog>("/projects/catalog"),
+  options: (projectId?: string) => apiRequest<ProjectOptions>(`/projects/options${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
+  detail: (id: string) => apiRequest<ProjectDetail>(`/projects/${id}`),
+  create: (value: { typeId: string; templateVersionId: string; details: ProjectDetails; reason: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
+  update: (id: string, details: ProjectDetails, revision: number, reason: string) => apiRequest<void>(`/projects/${id}`, { method: "PUT", ...body({ details, revision, reason }) }),
+  member: (id: string, value: { employeeId: string; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members`, { method: "POST", ...body(value) }),
+  remove: (id: string, employeeId: string, revision: number, reason: string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason }) }),
+  logs: (id: string, page: number) => apiRequest<PageResult<ProjectLog>>(`/projects/${id}/audit?page=${page}`),
+};
+

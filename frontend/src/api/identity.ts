@@ -1,0 +1,33 @@
+import { apiRequest } from "./http";
+
+/** 身份管理接口视图只包含管理必需数据，密码、TOTP 密钥和恢复码不会出现在列表中。 */
+export type IdentityStatus = "ACTIVE" | "DISABLED";
+export interface Department {
+  id: string; code: string; name: string; parentId: string | null; managerEmployeeId: string | null;
+  status: IdentityStatus; sortOrder: number; revision: number;
+}
+export interface Employee {
+  id: string; username: string; displayName: string; departmentId: string; roleIds: string[];
+  status: IdentityStatus; revision: number; passwordChangeRequired: boolean; mfaEnrolled: boolean;
+}
+export interface IdentityRole {
+  id: string; code: string; name: string; description: string | null; systemRole: boolean;
+  importantRole: boolean; status: IdentityStatus; revision: number; permissionIds: string[];
+}
+export interface Permission { id: string; code: string; description: string }
+export interface IdentityOverview { departments: Department[]; employees: Employee[]; roles: IdentityRole[]; permissions: Permission[] }
+export interface IdentityLog {
+  id: string; action: string; resourceType: string; resourceId: string; actorName: string | null;
+  reason: string; requestId: string; beforeData: string; afterData: string; occurredAt: string;
+}
+export type EditorKind = "departments" | "employees" | "roles";
+export type IdentityRecord = Department | Employee | IdentityRole;
+export const identityApi = {
+  overview: () => apiRequest<IdentityOverview>("/admin/identity"),
+  save: (kind: EditorKind, id: string | undefined, body: unknown) => apiRequest<string>(`/admin/identity/${kind}${id ? `/${id}` : ""}`, {
+    method: id ? "PUT" : "POST", body: JSON.stringify(body),
+  }),
+  batch: (employees: unknown[]) => apiRequest<string[]>("/admin/identity/employees/batch", { method: "POST", body: JSON.stringify({ employees }) }),
+  action: (id: string, action: string, body: unknown) => apiRequest<void>(`/admin/identity/employees/${id}/${action}`, { method: "POST", body: JSON.stringify(body) }),
+  logs: (page: number) => apiRequest<IdentityLog[]>(`/admin/identity/audit?page=${page}`),
+};

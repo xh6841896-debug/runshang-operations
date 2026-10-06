@@ -1,0 +1,113 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
+import { pinia } from "../stores";
+import { useAuthStore } from "../stores/auth";
+
+// 扩展路由元数据：页面标题用于浏览器标题，permission 用于前端导航体验。
+declare module "vue-router" {
+  interface RouteMeta {
+    public?: boolean;
+    title?: string;
+    permission?: string;
+    description?: string;
+  }
+}
+
+// 业务模块按需加载；当前尚未闭环的模块统一进入 FoundationView 说明页。
+const routes: RouteRecordRaw[] = [
+  { path: "/participant/:token", name: "public-binding", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "确认报名身份" } },
+  { path: "/check-in/:token", name: "public-checkin", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "活动签到" } },
+  { path: "/wechat-error", name: "public-wechat-error", component: () => import("../views/PublicWechatErrorView.vue"), meta: { public: true, title: "微信识别" } },
+  {
+    path: "/registration/:token",
+    name: "public-registration",
+    component: () => import("../views/PublicRegistrationView.vue"),
+    meta: { public: true, title: "企业报名" },
+  },
+  {
+    path: "/login",
+    name: "login",
+    component: () => import("../views/LoginView.vue"),
+    meta: { public: true, title: "内部员工登录" },
+  },
+  {
+    path: "/",
+    component: () => import("../layout/AppShell.vue"),
+    children: [
+      { path: "", name: "dashboard", component: () => import("../views/DashboardView.vue"), meta: { title: "工作台" } },
+      {
+        path: "projects",
+        name: "projects",
+        component: () => import("../views/ProjectsView.vue"),
+        meta: { title: "项目管理", permission: "project:read" },
+      },
+      { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
+      { path: "resources", name: "resources", component: () => import("../views/ResourcesView.vue"), meta: { title: "共享资源", permission: "project:manage" } },
+      {
+        path: "templates",
+        name: "templates",
+        component: () => import("../views/TemplatesView.vue"),
+        meta: { title: "项目模板", permission: "template:manage" },
+      },
+      {
+        path: "admin/identity",
+        name: "identity",
+        component: () => import("../views/IdentityView.vue"),
+        meta: { title: "组织与权限", permission: "identity:manage" },
+      },
+      { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "安全设置" } },
+      {
+        path: "audit",
+        name: "audit",
+        component: () => import("../views/FoundationView.vue"),
+        meta: { title: "审计记录", permission: "audit:read", description: "认证日志已写入数据库，业务审计表采用只追加保护。查询页面将在后续闭环。" },
+      },
+      {
+        path: "states",
+        name: "states",
+        component: () => import("../views/StateLibraryView.vue"),
+        meta: { title: "页面状态" },
+      },
+      { path: "forbidden", name: "forbidden", component: () => import("../views/ForbiddenView.vue"), meta: { title: "无访问权限" } },
+    ],
+  },
+  { path: "/:pathMatch(.*)*", redirect: "/" },
+];
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  // 同一项目切换业务页签保留位置，浏览器返回恢复历史位置。
+  scrollBehavior: (to, from, saved) => saved || (to.path === from.path ? false : { top: 0 }),
+});
+
+/**
+ * 全局导航守卫先恢复会话，再处理登录跳转和菜单级权限提示。
+ * 这里的权限判断只减少无效导航，真正的数据访问仍由后端授权。
+ */
+router.beforeEach(async (to) => {
+  // 外部参会流程只使用自己的活动凭证及微信身份，不恢复员工账号或进入后台导航。
+  if (["public-registration", "public-binding", "public-checkin", "public-wechat-error"].includes(String(to.name))) return true;
+  const auth = useAuthStore(pinia);
+  await auth.bootstrap();
+  if (to.meta.public) {
+    if (to.name === "login" && auth.authenticated) return { name: "dashboard" };
+    return true;
+  }
+  if (!auth.authenticated) {
+    return { name: "login", query: { redirect: to.fullPath } };
+  }
+  // 临时密码账号只能进入本人改密页，后端对全部 API 独立实施相同限制。
+  if (auth.user?.passwordChangeRequired && to.name !== "personal-security") return { name: "personal-security" };
+  if (to.name === "identity" && !auth.user?.roles.includes("SYSTEM_ADMIN")) return { name: "forbidden" };
+  if (to.meta.permission && !auth.can(to.meta.permission)) {
+    return { name: "forbidden" };
+  }
+  return true;
+});
+
+// 每次导航后同步浏览器标题，便于标签页辨识和无障碍工具朗读。
+router.afterEach((to) => {
+  document.title = `${to.meta.title || "工作空间"} · 润商网络项目运营管理系统`;
+});
+
+export default router;

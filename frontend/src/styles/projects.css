@@ -1,0 +1,84 @@
+/* 项目页面复用内部系统色彩与表单尺度；仅表格和页签局部滚动，正文在手机端自然换行。 */
+.project-page { display: grid; gap: 20px; min-width: 0; }
+/* 五个业务分组自然换行，取消项目导航的横向滚动；短动效尊重系统减少动画设置。 */
+.project-groups { display:flex; flex-wrap:wrap; gap:8px; padding:16px 24px; border-bottom:1px solid var(--rs-border); }
+.project-groups a { padding:12px 20px; border-radius:8px; text-decoration:none; color:var(--rs-text-secondary); transition:background .18s,color .18s; }
+.project-groups a.selected { color:var(--rs-primary); background:var(--rs-primary-soft); font-weight:600; }
+.project-page .project-subnav { flex-wrap:wrap; overflow:visible; gap:20px; }
+.project-page .project-subnav a { min-height:44px; }
+.report-hero { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px; padding:8px 0 28px; }
+.report-hero strong { display:block; font-size:34px; margin-top:10px; font-weight:650; }
+.report-charts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; border-top:1px solid var(--rs-border); padding-top:24px; }
+.report-chart { display:flex; gap:20px; align-items:center; }
+.report-ring { width:88px; height:88px; flex-shrink:0; border-radius:50%; background:conic-gradient(var(--rs-primary) var(--progress),var(--rs-primary-soft) 0); display:grid; place-items:center; }
+.report-ring span { width:68px; height:68px; background:white; border-radius:50%; display:grid; place-items:center; font-weight:600; }
+.report-chart small { display:block; margin-top:8px; color:var(--rs-text-secondary); }
+@media(prefers-reduced-motion:no-preference) { .report-charts,.report-hero { animation:report-enter .35s ease-out; } @keyframes report-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } } }
+@media(max-width:767px) { .report-hero {grid-template-columns:repeat(2,minmax(0,1fr));} .report-charts {grid-template-columns:1fr;} .project-groups {padding:12px;gap:4px;} .project-groups a {padding:10px 12px;} }
+.project-page .page-heading { margin-bottom: 0; }
+.project-page .page-heading > button { flex-shrink: 0; }
+.project-page h1, .project-page h2, .project-page h3 { overflow-wrap: anywhere; }
+.project-page h2 { font-size: 18px; margin: 0 0 16px; }
+.project-page h3, .project-preset-summary h3, .project-preset-editor h3 { font-size: 15px; margin: 8px 0 12px; }
+.project-page .identity-tabs a { display: flex; align-items: center; min-height: 56px; padding: 0 4px; color: var(--rs-text-secondary); border-bottom: 3px solid transparent; text-decoration: none; white-space: nowrap; }
+.project-page .identity-tabs a.selected { color: var(--rs-primary); border-bottom-color: var(--rs-primary); font-weight: 600; }
+.project-back { color: var(--rs-primary); font-size: 13px; text-decoration: none; width: fit-content; }
+.project-check { display: flex !important; align-items: flex-start; gap: 8px !important; font-size: 13px; line-height: 1.6; }
+.project-check input { flex-shrink: 0; margin-top: 4px; accent-color: var(--rs-primary); }
+.project-inline-checks { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.project-inline-checks legend { margin-bottom: 12px; font-weight: 600; }
+.project-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.project-section-heading h2, .project-section-heading h3 { margin: 0; }
+/* 多个操作紧靠右侧成组，标题占据剩余宽度，避免工具栏把按钮分散到整行。 */
+.project-section-heading > h2,.project-section-heading > h3 { flex:1; min-width:0; }
+.identity-form .project-preset-row { display: grid; gap: 12px; padding: 16px; margin: 12px 0; border: 1px solid var(--rs-border); border-radius: var(--rs-radius-sm); background: var(--rs-surface-subtle); }
+.project-preset-row legend { font-weight: 600; padding: 0 4px; }
+.project-preset-row .identity-fields { margin-bottom: 0; }
+.project-preset-row > .identity-link { justify-self: start; }
+.project-preset-summary { display: grid; gap: 16px; }
+.project-preset-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--rs-border); }
+.project-preset-list li { padding: 16px 0; border-bottom: 1px solid var(--rs-border); overflow-wrap: anywhere; }
+.project-preset-list strong { font-size: 14px; font-weight: 600; }
+.project-preset-list p { font-size: 13px; color: var(--rs-text-secondary); margin: 6px 0 0; white-space: pre-wrap; }
+.project-empty-inline { margin: 12px 0; padding: 20px; border: 1px dashed var(--rs-border-strong); color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 13px; line-height: 1.7; }
+.project-module-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-module-strip > span { padding: 4px 8px; background: var(--rs-primary-soft); color: var(--rs-primary); border-radius: 4px; font-size: 12px; }
+.project-draft-badge { display: inline-flex; padding: 4px 12px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); border: 1px solid var(--rs-border); border-radius: 4px; font-size: 12px; white-space: nowrap; }
+.project-wizard-steps { display: flex; list-style: none; padding: 0 0 20px; margin: 0 0 20px; border-bottom: 1px solid var(--rs-border); gap: 16px; }
+.project-wizard-steps li { display: flex; align-items: center; gap: 8px; color: var(--rs-text-secondary); font-size: 13px; flex: 1; }
+.project-wizard-steps li > span { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--rs-border-strong); border-radius: 50%; flex-shrink: 0; }
+.project-wizard-steps .active { color: var(--rs-primary); font-weight: 600; }
+.project-wizard-steps .active > span { background: var(--rs-primary); border-color: var(--rs-primary); color: white; }
+.project-wizard-steps .done > span { background: var(--rs-primary-soft); border-color: var(--rs-primary); color: var(--rs-primary); }
+.project-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.project-choice { display: grid; gap: 12px; text-align: left; padding: 20px; background: white; color: var(--rs-text); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); overflow-wrap: anywhere; }
+.project-choice > strong { font-size: 15px; }
+.project-choice > span { font-size: 13px; color: var(--rs-text-secondary); line-height: 1.6; }
+.project-choice:hover { border-color: var(--rs-primary); }
+.project-choice.selected { border-color: var(--rs-primary); box-shadow: inset 0 0 0 1px var(--rs-primary); background: var(--rs-primary-soft); }
+.project-wizard-actions { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--rs-border); padding-top: 20px; margin-top: 8px; }
+.project-summary-fields { display: grid; gap: 20px; margin: 0; }
+.project-summary-fields dt { font-size: 12px; color: var(--rs-text-secondary); margin-bottom: 6px; }
+.project-summary-fields dd { margin: 0; font-size: 14px; color: var(--rs-text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.project-overview-fields, .project-change-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin: 20px 0 24px; }
+.project-history-toggle { margin-bottom: 16px; }
+.project-table .identity-link { white-space: normal; }
+/* 项目列表整行可打开详情，悬停与名称链接获得键盘焦点时都突出当前行，不改变表格语义。 */
+.project-table .project-open-row { cursor: pointer; }
+.project-table .project-open-row:hover, .project-table .project-open-row:focus-within { background: var(--rs-primary-soft); }
+/* 专用模块的行内筛选也采用可触控控件，手机端标签与输入分行，避免保留浏览器默认小控件。 */
+.project-page .identity-actions > label, .project-page section > label { display: grid; gap: 6px; min-width: 0; font-size: 13px; margin: 0; }
+.project-page .identity-actions:has(> label) { align-items:flex-end; }
+.project-page .identity-actions > label > input:not([type='checkbox']), .project-page .identity-actions > label > select,
+.project-page section > label > select { min-width: 0; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--rs-border-strong); border-radius: 8px; color: var(--rs-text); background: white; }
+/* 键盘焦点由全局 focus-visible 样式统一绘制；步骤标题只用于程序化焦点定位。 */
+@media (max-width: 767px) {
+  .project-page .identity-actions > label { width: 100%; }
+  .project-choices, .project-overview-fields, .project-change-grid { grid-template-columns: 1fr; }
+  .project-wizard-steps { gap: 8px; }
+  .project-wizard-steps li { flex-direction: column; gap: 4px; text-align: center; font-size: 12px; }
+  .project-choice, .identity-form .project-preset-row { padding: 16px; }
+  .project-page .page-heading { flex-wrap: wrap; }
+  .project-page .page-heading .identity-actions { width: 100%; }
+  .project-page .identity-tabs { gap: 20px; padding: 0 16px; }
+}

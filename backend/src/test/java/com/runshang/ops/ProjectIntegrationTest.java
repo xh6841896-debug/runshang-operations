@@ -1,0 +1,324 @@
+package com.runshang.ops;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runshang.ops.identity.mfa.MfaSecretCipher;
+import com.runshang.ops.identity.mfa.Totp;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+/** 真实 PostgreSQL、Redis 和完整认证链验证模板版本、项目范围及授权撤销，不依赖模拟权限。 */
+@SpringBootTest(properties={"app.security.mfa.enforcement-enabled=true","app.bootstrap-admin.enabled=false"})
+@AutoConfigureMockMvc
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
+@Testcontainers(disabledWithoutDocker=true)
+class ProjectIntegrationTest {
+    // 项目数据范围验证使用同一加固镜像，并保留既有最小权限测试初始化。
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"))
+            .withInitScript("sql/project_runtime_defaults.sql");
+    // 项目接口在实际 Redis 加固镜像上验证会话与权限，不使用另一套底座。
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    static final String PASSWORD="Project-test-password-2026";
+    static final String ROOT="/api/v1/projects", TEMPLATES="/api/v1/admin/project-templates";
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url",POSTGRES::getJdbcUrl); r.add("spring.datasource.username",POSTGRES::getUsername); r.add("spring.datasource.password",POSTGRES::getPassword);
+        r.add("spring.flyway.user",POSTGRES::getUsername); r.add("spring.flyway.password",POSTGRES::getPassword);
+        r.add("spring.data.redis.host",REDIS::getHost); r.add("spring.data.redis.port",()->REDIS.getMappedPort(6379)); r.add("spring.data.redis.password",()->"");
+        r.add("app.security.mfa.encryption-key",()->Base64.getEncoder().encodeToString(new byte[32]));
+    }
+    @Autowired org.springframework.data.redis.core.StringRedisTemplate redis;
+    @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired ObjectMapper mapper;
+    @Autowired PasswordEncoder passwords; @Autowired MfaSecretCipher cipher;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.runshang.ops.project.files.PrivateObjectStore objectStore;
+    UUID department; User admin,manager; UUID type,template,version;
+    @BeforeEach void setup() throws Exception {
+        department=department(null); admin=user("SYSTEM_ADMIN",department); manager=user("PROJECT_MANAGER",department);
+        type=created(write(post(TEMPLATES+"/types"),typeBody("ACTIVE"),admin));
+        template=created(write(post(TEMPLATES+"/templates"),templateBody("ACTIVE"),admin));
+        version=created(write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(0),admin));
+    }
+
+    /** 真实授权链覆盖图片预览、项目快照截止时间及默认禁止上传；仅模拟外部对象存储签名。 */
+    @Test void resourceImagesRespectProjectSnapshotAndUploadGate() throws Exception {
+        UUID resource=UUID.randomUUID(), oldFile=UUID.randomUUID(), newFile=UUID.randomUUID(), usage=UUID.randomUUID();
+        jdbc.update("INSERT INTO business_resource(id,kind,name,profile,status) VALUES (?,'LECTURER','测试讲师','{}','ACTIVE')",resource);
+        for(UUID file:List.of(oldFile,newFile)) jdbc.update("INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by,uploaded_at) VALUES (?,?,'讲师照片','讲师照片',?,'photo.png','image/png',100,?,'测试图片',?,?)",file,resource,file.toString(),"0".repeat(64),admin.id(),java.time.OffsetDateTime.now().minusMinutes(file.equals(oldFile)?2:0));
+        org.mockito.Mockito.when(objectStore.preview(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.eq("image/png"))).thenReturn("https://private.example.test/image?short-lived-test-signature");
+        String preview="/api/v1/resources/"+resource+"/files/"+oldFile+"/preview";
+        write(post(preview),Map.of(),manager).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"));
+        UUID project=create(); User member=user("PROJECT_MEMBER",department);
+        write(post(ROOT+"/"+project+"/members"),memberBody(member,"MEMBER",0),manager).andExpect(status().isOk());
+        jdbc.update("INSERT INTO project_resource_usage(id,project_id,resource_id,source_resource_id,subject_kind,subject_id,snapshot,created_at) VALUES (?,?,?,?,'RESOURCE',?,'{}',now()-interval '1 minute')",usage,project,resource,resource,resource);
+        write(post(preview),Map.of(),member).andExpect(status().isForbidden());
+        String snapshot=ROOT+"/"+project+"/resource-usages/"+usage+"/files/";
+        write(post(snapshot+oldFile+"/preview"),Map.of(),member).andExpect(status().isOk());
+        write(post(snapshot+newFile+"/preview"),Map.of(),member).andExpect(status().isNotFound());
+        User outsider=user("PROJECT_MEMBER",department(null));
+        write(post(snapshot+oldFile+"/preview"),Map.of(),outsider).andExpect(status().isNotFound());
+        getAs("/api/v1/resources?kind=LECTURER&search=测试讲师",manager).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].coverId").value(newFile.toString()));
+        getAs("/api/v1/resource-files/policy",admin).andExpect(jsonPath("$.data.available").value(false)).andExpect(jsonPath("$.data.secretKey").doesNotExist());
+        mvc.perform(multipart("/api/v1/resources/"+resource+"/files").file(new org.springframework.mock.web.MockMultipartFile("file","photo.png","image/png",new byte[]{1}))
+            .param("name","照片").param("category","讲师照片").param("reason","测试默认关闭").cookie(admin.session(),admin.csrf()).header("X-XSRF-TOKEN",admin.token()))
+            .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("FILES_UNAVAILABLE"));
+        org.mockito.Mockito.verify(objectStore,org.mockito.Mockito.never()).put(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test void adminOnlyTemplatesCsrfAndAtomicPermissionBoundary() throws Exception {
+        mvc.perform(get(TEMPLATES)).andExpect(status().isUnauthorized());
+        getAs(TEMPLATES,manager).andExpect(status().isForbidden());
+        write(post(TEMPLATES+"/types"),typeBody("ACTIVE"),manager).andExpect(status().isForbidden());
+        mvc.perform(post(ROOT).cookie(manager.session()).contentType("application/json").content(mapper.writeValueAsString(createBody())))
+                .andExpect(status().isForbidden());
+        User member=user("PROJECT_MEMBER",department);
+        write(post(ROOT),createBody(),member).andExpect(status().isForbidden());
+        getAs(ROOT+"/options",member).andExpect(status().isForbidden());
+    }
+
+    @Test void creationCapturesCompletePublishedDefinitionAndInitialManager() throws Exception {
+        UUID project=create(); JsonNode detail=data(getAs(ROOT+"/"+project,manager));
+        assertThat(detail.path("status").asText()).isEqualTo("DRAFT");
+        assertThat(detail.path("code").asText()).startsWith("PRJ-");
+        assertThat(detail.path("snapshot").path("definition").path("materials").get(0).path("required").asBoolean()).isTrue();
+        assertThat(detail.path("snapshot").path("definition").path("indicators").get(0).path("calculation").asText()).isEqualTo("按已确认服务记录去重");
+        assertThat(detail.path("members").get(0).path("employeeId").asText()).isEqualTo(manager.id().toString());
+        assertThat(detail.path("canManage").asBoolean()).isTrue();
+        JsonNode log=data(getAs(ROOT+"/"+project+"/audit",manager));
+        assertThat(log.path("items").get(0).path("action").asText()).isEqualTo("PROJECT_CREATE");
+        assertThat(log.toString()).doesNotContain("password_hash","encrypted_secret",PASSWORD);
+    }
+
+    @Test void draftEditsAndPublicationNeverMutateExistingProjectSnapshot() throws Exception {
+        UUID project=create(); String original=data(getAs(ROOT+"/"+project,manager)).path("snapshot").toString();
+        var updated=templateBody("ACTIVE"); updated.put("name","新版模板"); updated.put("revision",1);
+        write(put(TEMPLATES+"/templates/"+template),updated,admin).andExpect(status().isOk());
+        // 未发布草稿仍使用原发布版；发布后旧选择票据必须失败，避免浏览器悄悄换版。
+        UUID duringDraft=create(); assertThat(data(getAs(ROOT+"/"+duringDraft,manager)).path("snapshot").toString()).isEqualTo(original);
+        UUID second=created(write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(2),admin));
+        write(post(ROOT),createBody(),manager).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TEMPLATE_UNAVAILABLE"));
+        version=second; UUID next=create();
+        assertThat(data(getAs(ROOT+"/"+next,manager)).path("snapshot").path("version").asInt()).isEqualTo(2);
+        assertThat(data(getAs(ROOT+"/"+project,manager)).path("snapshot").toString()).isEqualTo(original);
+        assertThat(data(getAs(TEMPLATES+"/templates/"+template+"/versions",admin))).hasSize(2);
+    }
+
+    @Test void disabledTypesAndTemplatesRejectNewProjectsButKeepHistoryReadable() throws Exception {
+        UUID project=create(); var body=templateBody("DISABLED"); body.put("revision",1);
+        write(put(TEMPLATES+"/templates/"+template),body,admin).andExpect(status().isOk());
+        write(post(ROOT),createBody(),manager).andExpect(status().isConflict());
+        getAs(ROOT+"/"+project,manager).andExpect(status().isOk());
+        write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(2),admin).andExpect(status().isBadRequest());
+        var typeUpdate=typeBody("DISABLED"); typeUpdate.put("revision",0);
+        write(put(TEMPLATES+"/types/"+type),typeUpdate,admin).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/catalog",manager)).path("versions").toString()).doesNotContain(version.toString());
+        getAs(ROOT+"/"+project,manager).andExpect(status().isOk());
+    }
+
+    @Test void templateValidationRejectsModuleDependenciesUnknownStagesAndDuplicateNames() throws Exception {
+        var definition=definition(); definition.put("modules",List.of("attendance"));
+        var body=templateBody("ACTIVE"); body.put("definition",definition);
+        write(post(TEMPLATES+"/templates"),body,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MODULE_DEPENDENCY"));
+        definition=definition(); definition.put("tasks",List.of(Map.of("name","任务","stageCode","MISSING","description",""))); body.put("definition",definition);
+        write(post(TEMPLATES+"/templates"),body,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("UNKNOWN_STAGE"));
+        definition=definition(); definition.put("materials",List.of(Map.of("name","材料","required",true,"description",""),Map.of("name"," 材料 ","required",false,"description",""))); body.put("definition",definition);
+        write(post(TEMPLATES+"/templates"),body,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("DUPLICATE_PRESET"));
+        definition.put("materials",Arrays.asList((Object)null));
+        write(post(TEMPLATES+"/templates"),body,admin).andExpect(status().isBadRequest());
+    }
+
+    @Test void sameDepartmentOrdinaryUsersAndUnassignedLeadersCannotDiscoverProjects() throws Exception {
+        UUID project=create(); String name=data(getAs(ROOT+"/"+project,manager)).path("name").asText();
+        for (String role:List.of("PROJECT_MEMBER","COMPANY_LEADER","PROJECT_MANAGER")) {
+            User other=user(role,department);
+            getAs(ROOT+"/"+project,other).andExpect(status().isNotFound());
+            getAs(ROOT+"/"+project+"/audit",other).andExpect(status().isNotFound());
+            assertThat(data(getAs(ROOT+"?search="+name,other)).path("total").asLong()).isZero();
+        }
+        getAs(ROOT+"/"+project,admin).andExpect(status().isOk());
+    }
+
+    @Test void departmentScopeIsExactAndReadOnlyWithoutImplicitChildDepartments() throws Exception {
+        UUID project=create(); User deptManager=user("DEPARTMENT_MANAGER",department);
+        getAs(ROOT+"/"+project,deptManager).andExpect(status().isOk()).andExpect(jsonPath("$.data.canManage").value(false));
+        write(put(ROOT+"/"+project),Map.of("details",details(),"revision",0,"reason","越权测试"),deptManager).andExpect(status().isForbidden());
+        UUID parent=department(null); jdbc.update("UPDATE iam_department SET parent_id=? WHERE id=?",parent,department);
+        User parentManager=user("DEPARTMENT_MANAGER",parent);
+        getAs(ROOT+"/"+project,parentManager).andExpect(status().isNotFound());
+    }
+
+    @Test void crossDepartmentMembershipGrantsOnlyReadAndRevocationAppliesImmediately() throws Exception {
+        UUID project=create(); User colleague=user("PROJECT_MEMBER",department(null));
+        write(post(ROOT+"/"+project+"/members"),memberBody(colleague,"MEMBER",0),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+project,colleague).andExpect(status().isOk()).andExpect(jsonPath("$.data.canManage").value(false));
+        write(put(ROOT+"/"+project),Map.of("details",details(),"revision",1,"reason","越权写入"),colleague).andExpect(status().isForbidden());
+        write(post(ROOT+"/"+project+"/members/"+colleague.id()+"/remove"),revisionBody(1),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+project,colleague).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NOT NULL",Long.class,project,colleague.id())).isEqualTo(1);
+    }
+
+    @Test void delegatedManagerRequiresGlobalPermissionAndLosesWriteAccessOnDemotion() throws Exception {
+        UUID project=create(); User member=user("PROJECT_MEMBER",department(null));
+        write(post(ROOT+"/"+project+"/members"),memberBody(member,"MANAGER",0),manager).andExpect(status().isBadRequest());
+        User delegate=user("PROJECT_MANAGER",department(null));
+        write(post(ROOT+"/"+project+"/members"),memberBody(delegate,"MANAGER",0),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+project,delegate).andExpect(jsonPath("$.data.canManage").value(true));
+        write(put(ROOT+"/"+project),Map.of("details",details(),"revision",1,"reason","授权管理者修改"),delegate).andExpect(status().isOk());
+        write(post(ROOT+"/"+project+"/members"),memberBody(delegate,"MEMBER",2),manager).andExpect(status().isOk());
+        write(put(ROOT+"/"+project),Map.of("details",details(),"revision",3,"reason","已撤销管理职责"),delegate).andExpect(status().isForbidden());
+        getAs(ROOT+"/"+project,delegate).andExpect(status().isOk()).andExpect(jsonPath("$.data.canManage").value(false));
+    }
+
+    @Test void staleWritesAndInvalidDatesLeaveProjectAndAuditUnchanged() throws Exception {
+        UUID project=create(); var d=details(); d.put("name","已修改");
+        write(put(ROOT+"/"+project),Map.of("details",d,"revision",0,"reason","正常修改"),manager).andExpect(status().isOk());
+        write(put(ROOT+"/"+project),Map.of("details",details(),"revision",0,"reason","过期表单"),manager).andExpect(status().isConflict());
+        d.put("startDate","2026-10-02"); d.put("endDate","2026-10-01");
+        write(put(ROOT+"/"+project),Map.of("details",d,"revision",1,"reason","日期错误"),manager).andExpect(status().isBadRequest());
+        assertThat(data(getAs(ROOT+"/"+project,manager)).path("revision").asInt()).isEqualTo(1);
+        assertThat(data(getAs(ROOT+"/"+project+"/audit",manager)).path("total").asInt()).isEqualTo(2);
+    }
+
+    @Test void ownerTransferDemotesPreviousOwnerAndPreventsRemovingCurrentOwner() throws Exception {
+        UUID project=create(); User next=user("PROJECT_MANAGER",department(null));
+        write(post(ROOT+"/"+project+"/members/"+manager.id()+"/remove"),revisionBody(0),manager).andExpect(status().isBadRequest());
+        var d=details(); d.put("managerId",next.id());
+        write(put(ROOT+"/"+project),Map.of("details",d,"revision",0,"reason","正式交接"),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+project,next).andExpect(jsonPath("$.data.canManage").value(true));
+        getAs(ROOT+"/"+project,manager).andExpect(jsonPath("$.data.canManage").value(false));
+        write(put(ROOT+"/"+project),Map.of("details",details(),"revision",1,"reason","原负责人越权"),manager).andExpect(status().isForbidden());
+    }
+
+    @Test void creatorCannotForgeDepartmentOwnerOrMismatchedTemplate() throws Exception {
+        var body=createBody(); var d=details(); d.put("departmentId",department(null)); body.put("details",d);
+        write(post(ROOT),body,manager).andExpect(status().isForbidden());
+        d=details(); d.put("managerId",admin.id()); body.put("details",d);
+        write(post(ROOT),body,manager).andExpect(status().isForbidden());
+        body=createBody(); body.put("typeId",UUID.randomUUID());
+        write(post(ROOT),body,manager).andExpect(status().isConflict());
+        body=createBody(); body.put("templateVersionId",null);
+        write(post(ROOT),body,manager).andExpect(status().isBadRequest());
+    }
+
+    @Test void databaseProtectsReleasedVersionsAndProjectTemplateOrigin() throws Exception {
+        UUID project=create();
+        assertThatThrownBy(()->jdbc.update("UPDATE project_template_version SET snapshot='{}'::jsonb WHERE id=?",version)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThatThrownBy(()->jdbc.update("DELETE FROM project_template_version WHERE id=?",version)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThatThrownBy(()->jdbc.update("UPDATE project_record SET template_snapshot='{}'::jsonb WHERE id=?",project)).isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
+    @Test void runtimeRoleCannotPhysicallyDeleteProjectDataDespiteDeploymentDefaults() {
+        for (String table:List.of("project_type","project_template","project_record","project_membership")) {
+            assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,'SELECT,INSERT,UPDATE')",Boolean.class,table)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,'DELETE,TRUNCATE')",Boolean.class,table)).isFalse();
+        }
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','project_template_version','UPDATE,DELETE,TRUNCATE')",Boolean.class)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT has_sequence_privilege('runshang_runtime','project_number','USAGE')",Boolean.class)).isTrue();
+    }
+
+    @Test void projectAssociationBlocksDepartmentDisableEvenWithoutActiveEmployees() throws Exception {
+        UUID project=create(), emptyDepartment=department(null);
+        var details=details(); details.put("departmentId",emptyDepartment);
+        write(put(ROOT+"/"+project),Map.of("details",details,"revision",0,"reason","调整至独立项目部门"),admin).andExpect(status().isOk());
+        // 组织页面必须提示项目关联，不能只检查员工和子部门。
+        var response=write(put("/api/v1/admin/identity/departments/"+emptyDepartment),Map.of("code","KEEP-"+emptyDepartment,"name","项目部门","status","DISABLED","sortOrder",0,"revision",jdbc.queryForObject("SELECT revision FROM iam_department WHERE id=?",Long.class,emptyDepartment),"reason","停用校验"),admin);
+        response.andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("1 个未结束项目")));
+    }
+
+    @Test void concurrentPublicationProducesOneNewVersionAndOneConflict() throws Exception {
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var start=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Integer> publish=()->{ start.await(); return write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(1),admin).andReturn().getResponse().getStatus(); };
+            var first=pool.submit(publish); var second=pool.submit(publish); start.countDown();
+            assertThat(List.of(first.get(30,java.util.concurrent.TimeUnit.SECONDS),second.get(30,java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_template_version WHERE template_id=?",Long.class,template)).isEqualTo(2);
+    }
+
+    /** 请求在写锁前通过认证也不够，取得锁后必须重新检查最新项目成员关系。 */
+    @Test void queuedProjectWriteCannotOutliveMembershipRevocation() throws Exception {
+        UUID project=create(); User delegate=user("PROJECT_MANAGER",department(null));
+        write(post(ROOT+"/"+project+"/members"),memberBody(delegate,"MANAGER",0),manager).andExpect(status().isOk());
+        try (var connection=Objects.requireNonNull(jdbc.getDataSource()).getConnection(); var pool=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            connection.setAutoCommit(false);
+            try (var lock=connection.createStatement()) { lock.execute("SELECT pg_advisory_xact_lock(712091008)"); }
+            var attempt=pool.submit(()->write(put(ROOT+"/"+project),Map.of("details",details(),"revision",1,"reason","等待中的修改"),delegate).andReturn().getResponse().getStatus());
+            boolean waiting=false;
+            try {
+                long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+                while (System.nanoTime()<deadline) {
+                    if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event='advisory'",Long.class))>0) { waiting=true; break; }
+                    Thread.sleep(25);
+                }
+                try (var revoke=connection.prepareStatement("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL")) {
+                    revoke.setObject(1,project); revoke.setObject(2,delegate.id()); revoke.executeUpdate();
+                }
+                connection.commit();
+            } finally { connection.rollback(); }
+            assertThat(waiting).as("请求实际等待项目写锁").isTrue();
+            assertThat(attempt.get(30,java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(404);
+        }
+        assertThat(data(getAs(ROOT+"/"+project,manager)).path("revision").asInt()).isEqualTo(1);
+    }
+
+    @Test void paginationAndLiteralSearchRemainInsideAuthorizedScope() throws Exception {
+        for (int index=0;index<27;index++) create();
+        var first=data(getAs(ROOT,manager)); var next=data(getAs(ROOT+"?page=1",manager));
+        assertThat(first.path("total").asInt()).isEqualTo(27); assertThat(first.path("items")).hasSize(25); assertThat(next.path("items")).hasSize(2);
+        Set<String> ids=new HashSet<>(); first.path("items").forEach(item->ids.add(item.path("id").asText()));
+        next.path("items").forEach(item->assertThat(ids).doesNotContain(item.path("id").asText()));
+        assertThat(data(mvc.perform(get(ROOT).param("search","%").cookie(manager.session()))).path("total").asLong()).isZero();
+        getAs(ROOT+"?page=-1",manager).andExpect(status().isBadRequest());
+    }
+
+    /** 夹具通过正式登录取得会话和 CSRF；所有角色均先完成短时滑动校验。 */
+    UUID department(UUID parent) { UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO iam_department(id,code,name,parent_id) VALUES (?,?,?,?)",id,"D-"+id,"测试部门",parent); return id; }
+    User user(String role,UUID dept) throws Exception {
+        UUID id=UUID.randomUUID(); String username="project-"+id;
+        jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,?,?)",id,dept,username,"测试"+role,passwords.encode(PASSWORD));
+        jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code=?",id,role);
+        var body=new HashMap<String,Object>(); body.put("username",username); body.put("password",PASSWORD);
+        var login=mvc.perform(SlideFixture.login(mvc,body,redis)).andExpect(status().isOk()).andReturn();
+        Cookie session=login.getResponse().getCookie("RUNSHANG_SESSION");
+        var csrf=mvc.perform(get("/api/v1/auth/csrf").cookie(session)).andExpect(status().isOk()).andReturn();
+        return new User(id,session,csrf.getResponse().getCookie("XSRF-TOKEN"),mapper.readTree(csrf.getResponse().getContentAsString()).path("data").path("token").asText());
+    }
+    ResultActions getAs(String url,User user) throws Exception { return mvc.perform(get(url).cookie(user.session())); }
+    ResultActions write(MockHttpServletRequestBuilder request,Object body,User user) throws Exception { return mvc.perform(request.cookie(user.session(),user.csrf()).header("X-XSRF-TOKEN",user.token()).contentType("application/json").content(mapper.writeValueAsString(body))); }
+    JsonNode data(ResultActions result) throws Exception { return mapper.readTree(result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data"); }
+    UUID created(ResultActions result) throws Exception { return UUID.fromString(data(result).asText()); }
+    UUID create() throws Exception { return created(write(post(ROOT),createBody(),manager)); }
+    Map<String,Object> revisionBody(long revision) { return Map.of("revision",revision,"reason","测试确认操作"); }
+    Map<String,Object> typeBody(String status) { return new HashMap<>(Map.of("code","TYPE_"+UUID.randomUUID().toString().replace("-","").toUpperCase(Locale.ROOT),"name","测试项目类型","description","临时配置","status",status,"sortOrder",0,"reason","测试创建类型")); }
+    Map<String,Object> templateBody(String status) { return new HashMap<>(Map.of("typeId",type,"code","TPL_"+UUID.randomUUID().toString().replace("-","").toUpperCase(Locale.ROOT),"name","测试模板","description","模板快照测试","status",status,"definition",definition(),"reason","测试模板配置")); }
+    Map<String,Object> definition() {
+        return new HashMap<>(Map.of("modules",List.of(),"stages",List.of(Map.of("code","PREP","name","准备阶段","description","核对项目依据")),
+                "milestones",List.of(Map.of("name","计划确认","stageCode","PREP","description","")),"tasks",List.of(Map.of("name","整理需求","stageCode","PREP","description","")),
+                "indicators",List.of(Map.of("name","服务企业数","unit","家","target",10,"calculation","按已确认服务记录去重")),
+                "materials",List.of(Map.of("name","项目方案","required",true,"description","核对最终版本")),
+                "executionTypes",List.of(Map.of("name","走访","description","记录走访结果","fields",List.of("location","result"))),"confirmationRole","DEPARTMENT_MANAGER"));
+    }
+    Map<String,Object> details() { return new HashMap<>(Map.of("name","project"+department.toString().replace("-",""),"departmentId",department,"managerId",manager.id(),"serviceUnit","委托单位","region","测试地区","targetAudience","企业","objective","验证创建闭环")); }
+    Map<String,Object> createBody() { return new HashMap<>(Map.of("typeId",type,"templateVersionId",version,"details",details(),"reason","测试新建项目")); }
+    Map<String,Object> memberBody(User employee,String role,long revision) { return Map.of("employeeId",employee.id(),"responsibility",role,"duties","项目协作","revision",revision,"reason","测试项目授权"); }
+    record User(UUID id,Cookie session,Cookie csrf,String token) {}
+}

@@ -1,0 +1,6 @@
+# 统一文本换行；容器脚本必须使用 LF，图片保持二进制。
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.png binary

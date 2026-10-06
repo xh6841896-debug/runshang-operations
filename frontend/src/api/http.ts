@@ -1,0 +1,119 @@
+/** 后端统一响应外壳；业务数据位于 data，requestId 用于关联服务端日志。 */
+export interface ApiEnvelope<T> {
+  code: string;
+  message: string;
+  data: T;
+  timestamp: string;
+  requestId: string;
+}
+
+/** 服务端签发的 CSRF 令牌及其提交方式。令牌只保存在内存中，不写入本地存储。 */
+interface CsrfView {
+  headerName: string;
+  parameterName: string;
+  token: string;
+}
+
+/**
+ * 可被页面统一识别的接口异常。
+ * 除 HTTP 状态外保留业务错误码和请求编号，便于展示友好提示及排查问题。
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId?: string;
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, requestId?: string, details?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.details = details;
+  }
+}
+
+// 当前会话的 CSRF 上下文；登出或会话失效时必须清空。
+let csrf: CsrfView | null = null;
+
+/** 只对已失效的会话广播退出事件；密码输入错误与 MFA 挑战仍留在当前表单。 */
+export const SESSION_EXPIRED_EVENT = "runshang:session-expired";
+
+/** 把所有 HTTP 响应还原成统一格式，并将非成功响应转换为 ApiError。 */
+async function parseEnvelope<T>(response: Response): Promise<ApiEnvelope<T>> {
+  let envelope: ApiEnvelope<T> | undefined;
+  try {
+    envelope = (await response.json()) as ApiEnvelope<T>;
+  } catch {
+    throw new ApiError(response.status, "INVALID_RESPONSE", "服务响应格式不正确");
+  }
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      envelope.code || "REQUEST_FAILED",
+      envelope.message || "请求失败",
+      envelope.requestId,
+      envelope.data,
+    );
+  }
+  return envelope;
+}
+
+/** 从服务端刷新当前登录会话的 CSRF 令牌。 */
+export async function refreshCsrf(): Promise<void> {
+  const response = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+  const envelope = await parseEnvelope<CsrfView>(response);
+  csrf = envelope.data;
+}
+
+/**
+ * 前端唯一的业务请求入口：自动携带会话 Cookie，并为会改变数据的请求附加 CSRF 令牌。
+ * 登录接口用于建立会话，因此它是唯一不要求已有 CSRF 令牌的写请求。
+ */
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  // 多部分文件上传由浏览器生成 boundary，仍使用同一 CSRF 和会话处理入口。
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && path !== "/auth/login") {
+    if (!csrf) await refreshCsrf();
+    if (csrf) headers.set(csrf.headerName, csrf.token);
+  }
+
+  const response = await fetch(`/api/v1${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+  try {
+    const envelope = await parseEnvelope<T>(response);
+    return envelope.data;
+  } catch (error) {
+    if (path !== "/auth/login" && error instanceof ApiError && error.status === 401
+      && ["AUTHENTICATION_REQUIRED", "SESSION_REVOKED"].includes(error.code)) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
+    throw error;
+  }
+}
+
+/** 清除与旧会话绑定的安全信息，避免登出后误用旧令牌。 */
+export function clearSecurityContext(): void {
+  csrf = null;
+}
+
+/** 二进制导出沿用会话和 CSRF，失败仍解析统一错误，不把错误 JSON 保存成压缩包。 */
+export async function downloadArchive(path: string, filename: string): Promise<void> {
+  if (!csrf) await refreshCsrf();
+  const headers = new Headers();
+  if (csrf) headers.set(csrf.headerName, csrf.token);
+  const response = await fetch(`/api/v1${path}`, { method: "POST", credentials: "include", headers });
+  if (!response.ok) { await parseEnvelope(response); return; }
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

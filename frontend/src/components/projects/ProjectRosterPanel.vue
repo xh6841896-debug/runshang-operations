@@ -1,0 +1,85 @@
+<script setup lang="ts">
+import { computed, onMounted, onBeforeUnmount, ref } from "vue";
+import { apiRequest, ApiError, downloadArchive } from "../../api/http";
+import { activityApi, rosterStates, attendanceStates, type Activity } from "../../api/activities";
+import type { ProjectDetail, PageResult } from "../../api/projects";
+import ResourcePicker from "./ResourcePicker.vue";
+import ExcelImportDialog from "./ExcelImportDialog.vue";
+import OnlineParticipationPanel from "./OnlineParticipationPanel.vue";
+import AttendanceCheckInDialog from "./AttendanceCheckInDialog.vue";
+import WechatBindingDialog from "./WechatBindingDialog.vue";
+/** 当前活动名单单独分页；批量签到只使用用户勾选的标识，换页或切换活动清空选择。 */
+const props = defineProps<{ project: ProjectDetail; attendanceMode?: boolean }>();
+interface Person { id: string; name: string; phone: string; enterprise_id: string | null; enterprise_name: string; position: string; source: string; status: string; revision: number }
+interface Node { id: string; name: string; occurs_at: string }
+const importing = ref(false), checkinOpen = ref(false), bindingPerson = ref<Person>();
+// 节点记录和名单使用相同筛选及分页，切换节点后重新读取，防止误把上一节点状态当作当前状态。
+const attendanceRecords = ref<Record<string, { status: string; reason: string; updated_at: string }>>({});
+const activities = ref<Activity[]>([]), activity = ref(""), rows = ref<Person[]>([]), page = ref(0), total = ref(0), search = ref(""), filter = ref(""), busy = ref(false), error = ref("");
+const nodes = ref<Node[]>([]), counts = ref<{ node_id: string; status: string; total: number }[]>([]), node = ref(""), checked = ref<string[]>([]), markStatus = ref("PRESENT"), markReason = ref(""), confirmed = ref(false), marking = ref(false);
+const editing = ref(false), target = ref<string>(), form = ref(empty()), changing = ref<Person>(), nextState = ref("FORMAL"), reason = ref(""), nodeOpen = ref(false), nodeName = ref(""), nodeTime = ref("");
+const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE" && activities.value.find(a => a.id === activity.value)?.status === "PLANNED");
+const root = computed(() => `/projects/${props.project.id}/activities/${activity.value}`);
+function empty() { return { name: "", phone: "", enterpriseId: null as string | null, enterpriseName: "", position: "", source: "", revision: 0, duplicateAcknowledged: false, reason: "" }; }
+// 每次查询先撤下旧范围的数据，只有最新请求可以发布完整的名单与签到结果。
+let loadSequence = 0;
+async function load() {
+  const sequence = ++loadSequence, requestRoot = root.value;
+  rows.value = []; total.value = 0; checked.value = []; attendanceRecords.value = {}; counts.value = [];
+  if (!activity.value) return;
+  busy.value = true; error.value = "";
+  const query = new URLSearchParams({ search: search.value, status: filter.value, page: String(page.value) });
+  try {
+    const data = await apiRequest<PageResult<Person>>(`${requestRoot}/roster?${query}`);
+    if (disposed || sequence !== loadSequence) return;
+    if (props.attendanceMode) {
+      const attendance = await apiRequest<{ nodes: Node[]; counts: typeof counts.value }>(`${requestRoot}/attendance`);
+      if (disposed || sequence !== loadSequence) return;
+      const selectedNode = attendance.nodes.some(item => item.id === node.value) ? node.value : attendance.nodes[0]?.id || "";
+      const records = selectedNode ? await apiRequest<{ roster_id: string; status: string; reason: string; updated_at: string }[]>(`${requestRoot}/attendance/${selectedNode}/records?${query}`) : [];
+      if (disposed || sequence !== loadSequence) return;
+      nodes.value = attendance.nodes; counts.value = attendance.counts; node.value = selectedNode;
+      attendanceRecords.value = Object.fromEntries(records.map(record => [record.roster_id, record]));
+    }
+    rows.value = data.items; total.value = data.total;
+  } catch (cause) {
+    if (!disposed && sequence === loadSequence) error.value = cause instanceof ApiError ? cause.message : "名单读取失败。";
+  } finally { if (!disposed && sequence === loadSequence) busy.value = false; }
+}
+async function initialize() { busy.value = true; try { activities.value = await activityApi.list(props.project.id); activity.value = activities.value[0]?.id || ""; await load(); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "活动读取失败。"; } finally { busy.value = false; } }
+function edit(item?: Person) { target.value = item?.id; form.value = item ? { name: item.name, phone: item.phone, enterpriseId: item.enterprise_id, enterpriseName: item.enterprise_name, position: item.position, source: item.source, revision: item.revision, duplicateAcknowledged: false, reason: "" } : empty(); editing.value = true; }
+async function send(path: string, value: unknown, method = "POST") { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(root.value + path, { method, body: JSON.stringify(value) }); editing.value = false; changing.value = undefined; nodeOpen.value = false; marking.value = false; await load(); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "保存失败，请核对后重试。"; } finally { busy.value = false; } }
+async function exportRows() { busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/export?${new URLSearchParams({ kind: props.attendanceMode ? "ATTENDANCE" : "ROSTER", activityId: activity.value, search: search.value, status: filter.value, ...(node.value ? { subjectId: node.value } : {}) })}`, props.attendanceMode ? "签到表.xlsx" : "活动名单.xlsx"); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "导出失败。"; } finally { busy.value = false; } }
+function changedActivity() { editing.value = false; changing.value = undefined; bindingPerson.value = undefined; importing.value = false; checkinOpen.value = false; marking.value = false; nodeOpen.value = false; page.value = 0; node.value = ""; nodes.value = []; counts.value = []; void load(); }
+// 后台签到仅在页面可见、无编辑弹窗且筛选不变时每五秒刷新；不会清空勾选或覆盖输入。
+let refreshing = false, disposed = false;
+function refreshScope() { return JSON.stringify([activity.value, node.value, page.value, search.value, filter.value]); }
+async function refreshAttendance() {
+  if (!props.attendanceMode || !activity.value || !node.value || document.visibilityState !== "visible" || busy.value || refreshing || editing.value || changing.value || marking.value || nodeOpen.value || importing.value || checkinOpen.value || bindingPerson.value) return;
+  const scope = refreshScope(), requestRoot = root.value, requestNode = node.value;
+  refreshing = true;
+  try {
+    const [summary, records] = await Promise.all([
+      apiRequest<{ nodes: Node[]; counts: typeof counts.value }>(`${requestRoot}/attendance`),
+      apiRequest<{ roster_id: string; status: string; reason: string; updated_at: string }[]>(`${requestRoot}/attendance/${requestNode}/records?${new URLSearchParams({ search: search.value, status: filter.value, page: String(page.value) })}`),
+    ]);
+    if (disposed || scope !== refreshScope() || busy.value) return;
+    counts.value = summary.counts; attendanceRecords.value = Object.fromEntries(records.map(record => [record.roster_id, record]));
+  } catch (cause) { if (!disposed && scope === refreshScope() && !busy.value) error.value = cause instanceof ApiError ? cause.message : "签到刷新失败"; }
+  finally { refreshing = false; }
+}
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => { void initialize(); if (props.attendanceMode) refreshTimer = setInterval(() => { void refreshAttendance(); }, 5000); });
+onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refreshTimer); });
+</script>
+<template><section><h2>{{ attendanceMode ? '线下签到' : '活动名单' }}</h2><form class="identity-actions" @submit.prevent="page = 0; load()"><label>活动<select v-model="activity" :disabled="busy" @change="changedActivity"><option value="" disabled>请选择活动</option><option v-for="item in activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label>姓名 / 手机号<input v-model="search" maxlength="100" /></label><label>名单状态<select v-model="filter"><option value="">全部</option><option v-for="(label, key) in rosterStates" :key="key" :value="key">{{ label }}</option></select></label><button class="secondary-action" :disabled="busy || !activity">查询</button><button v-if="canEdit && !attendanceMode" type="button" class="primary-action" @click="edit()">录入人员</button><button v-if="canEdit && attendanceMode" type="button" class="secondary-action" @click="nodeOpen = true; nodeName = ''; nodeTime = ''; reason = ''">添加签到节点</button></form><div class="identity-actions"><button v-if="canEdit" class="secondary-action" :disabled="busy || (attendanceMode && !node)" @click="importing = true">Excel 导入</button><button class="secondary-action" :disabled="busy || !activity || (attendanceMode && !node)" @click="exportRows">导出当前筛选</button></div><p v-if="error" role="alert" class="identity-error">{{ error }}</p><p v-if="busy" role="status">正在处理名单…</p><p v-if="!activity && !busy">请先在活动模块创建场次。</p><template v-if="attendanceMode"><label>签到节点<select v-model="node" :disabled="busy" @change="load"><option value="" disabled>请选择节点</option><option v-for="item in nodes" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><button v-if="node" class="secondary-action" :disabled="busy" @click="checkinOpen = true">签到码</button><p>正式名单：<span v-for="entry in counts.filter(c => c.node_id === node)" :key="entry.status">{{ attendanceStates[entry.status] }} {{ entry.total }} 人；</span></p><button v-if="canEdit" class="primary-action" :disabled="busy || !node || !checked.length" @click="marking = true; markReason = ''; confirmed = false">登记选中 {{ checked.length }} 人</button></template><p v-if="activity && !busy && !rows.length">当前筛选下暂无人员。</p><div v-if="rows.length" class="identity-table-scroll"><table class="identity-table"><thead><tr><th v-if="attendanceMode">选择</th><th>姓名 / 联系方式</th><th>企业 / 职务</th><th>来源 / 状态</th><th v-if="attendanceMode">当前节点记录</th><th v-if="!attendanceMode">操作</th></tr></thead><tbody><tr v-for="person in rows" :key="person.id"><td v-if="attendanceMode"><input v-model="checked" type="checkbox" :value="person.id" :aria-label="`选择${person.name}`" :disabled="!canEdit || person.status !== 'FORMAL'" /></td><td>{{ person.name }}<p>{{ person.phone }}</p></td><td>{{ person.enterprise_name }}<p>{{ person.position }}</p></td><td>{{ person.source }}<p>{{ rosterStates[person.status] }}</p></td><td v-if="attendanceMode">{{ attendanceRecords[person.id] ? attendanceStates[attendanceRecords[person.id]!.status] : '未登记' }}<template v-if="attendanceRecords[person.id]"><p>{{ attendanceRecords[person.id]!.reason }}</p><small>{{ new Date(attendanceRecords[person.id]!.updated_at).toLocaleString('zh-CN') }}</small></template></td><td v-if="!attendanceMode"><div v-if="canEdit" class="identity-actions"><button v-if="person.status === 'PENDING'" class="identity-link" @click="edit(person)">编辑</button><button v-if="['PENDING', 'FORMAL'].includes(person.status)" class="identity-link" @click="bindingPerson = person">微信绑定</button><button class="identity-link" @click="changing = person; nextState = person.status === 'FORMAL' ? 'CANCELLED' : 'FORMAL'; reason = ''">核验 / 变更</button></div></td></tr></tbody></table></div><div class="identity-pagination"><button class="secondary-action" :disabled="busy || page === 0" @click="page--; load()">上一页</button><span>共 {{ total }} 人 · 第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="busy || (page + 1) * 25 >= total" @click="page++; load()">下一页</button></div>
+<AttendanceCheckInDialog v-if="checkinOpen && nodes.find(item => item.id === node)" :project-id="project.id" :activity-id="activity" :node="nodes.find(item => item.id === node)!" :can-manage="canEdit" @close="checkinOpen = false" />
+<WechatBindingDialog v-if="bindingPerson" :project-id="project.id" :activity-id="activity" :person="bindingPerson" @close="bindingPerson = undefined" />
+<ExcelImportDialog v-if="importing" :project-id="project.id" :activity-id="activity" :kind="attendanceMode ? 'ATTENDANCE' : 'ROSTER'" :subject-id="attendanceMode ? node : undefined" @close="importing = false" @saved="load" />
+<OnlineParticipationPanel v-if="attendanceMode && activity && ['ONLINE','HYBRID'].includes(activities.find(a => a.id === activity)?.kind || '')" :key="activity" :project-id="project.id" :activity-id="activity" :can-edit="canEdit" />
+<el-dialog v-if="editing" :model-value="true" title="维护活动名单" width="min(650px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form class="identity-form" @submit.prevent="send(`/roster${target ? `/${target}` : ''}`, form, target ? 'PUT' : 'POST')"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><label>姓名<input v-model="form.name" required maxlength="100" /></label><label>手机号<input v-model="form.phone" maxlength="40" /></label><ResourcePicker v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业库" /><label>企业名称（未关联时填写）<input v-model="form.enterpriseName" maxlength="160" /></label><label>职务<input v-model="form.position" maxlength="100" /></label><label>来源<input v-model="form.source" maxlength="100" placeholder="商务局、商会、企业推荐、内部邀请等" /></label><label class="project-check"><input v-model="form.duplicateAcknowledged" type="checkbox" />已核对当前活动重复手机号并确认保留</label><label>操作原因<textarea v-model="form.reason" required maxlength="1000" /></label><button class="primary-action" :disabled="busy">保存为待核验名单</button></form></el-dialog>
+<el-dialog v-if="changing" :model-value="true" title="核验或变更名单" width="min(500px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="changing = undefined"><form class="identity-form" @submit.prevent="send(`/roster/${changing.id}/state`, { status: nextState, revision: changing.revision, result: '', reason })"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><p>{{ changing.name }} · 当前{{ rosterStates[changing.status] }}</p><label>目标状态<select v-model="nextState"><option v-for="(label, key) in rosterStates" :key="key" :value="key">{{ label }}</option></select></label><label>核验 / 变更原因<textarea v-model="reason" required maxlength="1000" /></label><button class="primary-action" :disabled="busy">确认变更</button></form></el-dialog>
+<el-dialog v-if="nodeOpen" :model-value="true" title="添加签到节点" width="min(500px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="nodeOpen = false"><form class="identity-form" @submit.prevent="send('/attendance', { name: nodeName, occursAt: new Date(nodeTime).toISOString(), reason })"><p v-if="error" role="alert">{{ error }}</p><label>节点名称<input v-model="nodeName" required maxlength="100" placeholder="入场、下午签到或签退" /></label><label>节点时间<input v-model="nodeTime" type="datetime-local" required /></label><label>原因<textarea v-model="reason" required maxlength="1000" /></label><button class="primary-action" :disabled="busy">保存节点</button></form></el-dialog>
+<el-dialog v-if="marking" :model-value="true" title="确认人工签到范围" width="min(550px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="marking = false"><form class="identity-form" @submit.prevent="send(`/attendance/${node}`, { rosterIds: checked, status: markStatus, reason: markReason, confirmed })"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><p>{{ nodes.find(item => item.id === node)?.name }} · {{ checked.length }} 人：{{ rows.filter(person => checked.includes(person.id)).map(person => person.name).join('、') }}</p><label>签到状态<select v-model="markStatus"><option v-for="(label, key) in attendanceStates" :key="key" :value="key">{{ label }}</option></select></label><label>登记 / 修正原因<textarea v-model="markReason" required maxlength="1000" /></label><label class="project-check"><input v-model="confirmed" required type="checkbox" />已核实人员及节点范围，确认人工登记</label><button class="primary-action" :disabled="busy || !confirmed">确认登记</button></form></el-dialog></section></template>
+
+

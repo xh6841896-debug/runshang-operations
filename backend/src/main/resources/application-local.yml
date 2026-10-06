@@ -1,0 +1,14 @@
+# 仅供本机开发：允许回环 HTTP Cookie；MFA 已接入，默认与正式环境一样启用。
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false
+
+# 本地首次启动可通过环境变量创建管理员；生产配置不会加载该组件。
+app:
+  security:
+    mfa:
+      enforcement-enabled: ${APP_MFA_ENFORCEMENT_ENABLED:true}
+  bootstrap-admin:
+    enabled: true

@@ -1,0 +1,95 @@
+# 主分支提交和合并请求必须同时通过前端、后端及依赖安全检查。
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 工作流默认只读仓库内容，构建任务不取得写权限。
+permissions:
+  contents: read
+
+# 同一分支的新提交会取消旧构建，避免浪费执行资源。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 前端门禁：锁定依赖、类型、单元测试、生产构建、漏洞审计和浏览器测试。
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Enable the pinned package manager
+        run: corepack enable && corepack install --global pnpm@11.19.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Type-check
+        run: pnpm typecheck
+      - name: Run unit tests
+        run: pnpm test -- --run
+      - name: Build production assets
+        run: pnpm build
+      - name: Audit frontend dependencies
+        run: pnpm audit --audit-level high
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run browser tests
+        # CI验收已构建的正式静态资源，独立端口且不代理到开发后端。
+        env:
+          RELEASE_DIST: dist
+        run: pnpm exec playwright test --config playwright.release.config.ts
+
+  # 后端 verify 会通过 Testcontainers 启动真实 PostgreSQL、Redis与ClamAV，覆盖检测和故障拒绝。
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: microsoft
+          java-version: "21"
+          cache: maven
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      # 全新 runner 必须先从仓库 Dockerfile 构建镜像，不能拉取同名远程业务标签。
+      - name: Build the hardened PostgreSQL test image
+        run: docker build --tag runshang/postgres:17.11-hardened-20261002 ../deploy/postgres
+      # 认证与会话集成测试复验实际 Redis 运行镜像，构建失败直接阻断。
+      - name: Build the hardened Redis test image
+        run: docker build --tag runshang/redis:8.10.2-hardened-20261003 ../deploy/redis
+      - name: Verify backend and Testcontainers integration tests
+        run: mvn --batch-mode --no-transfer-progress verify
+      # Docker不可用导致跳过真实安全测试时，不能把仅单元测试成功视为完整后端验收。
+      - name: Require nonempty tests without skips
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          for report in Path('target/surefire-reports').glob('TEST-*.xml'):
+              suite = ET.parse(report).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, '0'))
+          assert totals['tests'] > 0 and all(totals[k] == 0 for k in ('failures', 'errors', 'skipped')), totals
+          print('PASS: nonempty backend tests without failures or skips')
+          PY
+

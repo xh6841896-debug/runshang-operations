@@ -1,0 +1,116 @@
+/* 身份管理沿用全局色彩、圆角和按钮；表格在容器内滚动，手机端不撑宽整个页面。 */
+.primary-action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--rs-primary); border-radius: var(--rs-radius-sm); background: var(--rs-primary); color: white; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.primary-action:hover:not(:disabled) { background: var(--rs-primary-hover); border-color: var(--rs-primary-hover); }
+.primary-action:disabled { opacity: .55; }
+.identity-page .page-heading > button { flex-shrink: 0; white-space: nowrap; }
+.identity-panel { background: white; border: 1px solid var(--rs-border); border-radius: 14px; overflow: hidden; }
+.identity-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--rs-border); padding: 0 20px; gap: 24px; }
+.identity-tabs button { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 4px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--rs-text-secondary); white-space: nowrap; }
+.identity-tabs button.selected { border-bottom-color: var(--rs-primary); color: var(--rs-primary); font-weight: 600; }
+.identity-tabs button span { background: var(--rs-surface-subtle); border-radius: 4px; padding: 0 6px; font-size: 12px; }
+.identity-panel-body { padding: 24px; }
+.identity-toolbar, .identity-actions, .identity-filters, .identity-pagination { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* 带标签的筛选按控件底边对齐，纯标题工具栏按中线对齐，避免标题被按钮高度挤偏。 */
+.identity-filters,.identity-toolbar:has(.identity-filters) { align-items:flex-end; }
+.identity-toolbar { justify-content: space-between; margin-bottom: 24px; }
+.identity-toolbar > div:first-child:has(> h2),.identity-toolbar > h2 { flex:1; min-width:0; }
+.identity-toolbar > div > h2,.identity-toolbar > h2 { margin:0; }
+.identity-filters label { display: grid; gap: 4px; font-size: 13px; }
+.identity-pagination { justify-content: flex-end; margin-top: 20px; font-size: 13px; }
+.identity-pagination .secondary-action { min-height: 44px; }
+.identity-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--rs-border); border-radius: var(--rs-radius-sm); }
+.identity-table { width: 100%; border-collapse: collapse; min-width: 700px; font-size: 14px; text-align: left; }
+.identity-table th { background: var(--rs-surface-subtle); color: var(--rs-text-secondary); font-weight: 600; white-space: nowrap; }
+.identity-table th, .identity-table td { padding: 16px; border-bottom: 1px solid var(--rs-border); vertical-align: middle; }
+.identity-table tr:last-child td { border-bottom: 0; }
+.identity-table td small { display: block; margin-top: 4px; color: var(--rs-text-secondary); overflow-wrap: anywhere; max-width: 360px; }
+.identity-table td strong { font-weight: 600; }
+.identity-table tbody tr:hover { background: var(--rs-surface-subtle); }
+.identity-row-actions { display: flex; align-items:center; flex-wrap: wrap; gap: 8px 12px; min-width: 160px; }
+.identity-link { display: inline-flex; align-items: center; padding: 4px 8px; border: 0; border-radius: 8px; color: var(--rs-primary); background: transparent; white-space: nowrap; min-height: 44px; text-decoration: none; }
+.identity-status { display: inline-flex; border-radius: 4px; padding: 2px 8px; background: var(--rs-success-soft); color: var(--rs-success); }
+.identity-status.disabled { color: var(--rs-text-secondary); background: var(--rs-surface-subtle); }
+.identity-tree-prefix { color: var(--rs-text-secondary); }
+.identity-muted { color: var(--rs-text-secondary); font-size: 13px; }
+.identity-notice { padding: 12px 16px; border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); background: var(--rs-primary-soft); color: var(--rs-text); overflow-wrap: anywhere; }
+.identity-notice p { margin: 4px 0 0; }
+.identity-error { padding: 12px 16px; background: var(--rs-danger-soft); color: var(--rs-danger); border-radius: var(--rs-radius-sm); }
+
+/* 原生控件提供可靠键盘行为；标签包裹控件，弹窗由 Element Plus 管理焦点与 Escape。 */
+.identity-form { display: grid; gap: 16px; color: var(--rs-text); }
+.identity-form > p { margin: 0; }
+.identity-form fieldset { border: 0; min-width: 0; padding: 0; margin: 0; }
+.identity-form label { display: grid; align-content: start; min-width: 0; gap: 6px; font-size: 13px; }
+.identity-form input:not([type='checkbox']):not([type='radio']), .identity-form select, .identity-form textarea, .identity-filters input, .identity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; color: var(--rs-text); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); background: white; }
+/* 单行控件固定相同高度；提示文字只增加所属字段高度，不拉伸相邻输入框或下拉框。 */
+.identity-form input:not([type='checkbox']):not([type='radio']), .identity-form select:not([multiple]), .identity-filters input, .identity-filters select:not([multiple]) { height: 44px; }
+.identity-form textarea { resize: vertical; }
+.identity-form input:disabled, .identity-form select:disabled, .identity-form textarea:disabled { background: var(--rs-surface-subtle); opacity: 1; color: var(--rs-text-secondary); }
+.identity-form small { color: var(--rs-text-secondary); font-size: 12px; }
+/* 顶端对齐覆盖 fieldset 内的所有表单行，避免只匹配 form 直接子元素而遗漏员工等弹窗。 */
+.identity-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; margin-bottom: 16px; }
+.identity-fields:last-child { margin-bottom: 0; }
+.identity-form > .identity-fields { margin-bottom:0; }
+.identity-fields .full-width { grid-column: 1 / -1; }
+/* 角色与权限选项按两列紧凑排列，长名称仍可换行；手机端回到单列并保留完整点击区域。 */
+.identity-form .identity-checks { padding: 12px; border: 1px solid var(--rs-border); border-radius: var(--rs-radius-sm); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+.identity-checks legend { font-size: 13px; padding: 0 4px; }
+.identity-form .identity-inline, .identity-checks label { display: flex; align-items: flex-start; gap: 8px; }
+.identity-form input[type='checkbox'] { width: 16px; height: 16px; margin: 3px 0; flex-shrink: 0; accent-color: var(--rs-primary); }
+/* 讲师类型和文件分类的单选按钮保持原生尺寸，点击区域由外层标签提供。 */
+.identity-form input[type='radio'] { width: 16px; min-height: 16px; height: 16px; padding: 0; margin: 0; flex-shrink: 0; accent-color: var(--rs-primary); }
+.identity-checks input[type='checkbox'] { margin: 0; }
+.identity-form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding-top: 16px; }
+.identity-audit-snapshots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.identity-audit-snapshots section { background: var(--rs-surface-subtle); padding: 16px; border-radius: var(--rs-radius-sm); }
+.identity-audit-snapshots h3 { margin-top: 0; }
+.identity-audit-snapshots dt { font-weight: 600; margin-top: 12px; }
+.identity-audit-snapshots dd { margin-left: 0; overflow-wrap: anywhere; }
+.identity-recovery-codes { margin: 0; padding: 16px 16px 16px 32px; background: var(--rs-surface-subtle); border: 1px solid var(--rs-border); }
+.identity-recovery-codes li { padding: 4px 0; overflow-wrap: anywhere; font-family: Consolas, monospace; font-size: 13px; }
+.identity-secret { font-family: Consolas, monospace; letter-spacing: 1px; overflow-wrap: anywhere; user-select: all; }
+.personal-security-form { margin-top: 24px; }
+.personal-enrollment { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rs-border); }
+.personal-enrollment h2 { font-size: 16px; }
+.mfa-fields { margin: 16px 0; }
+.mfa-fields h3 { margin: 0; font-size: 16px; }
+.login-enroll { display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; color: var(--rs-text-secondary); font-size: 12px; }
+
+/* 320 像素设备保持表单完整，数据表的横向滚动限定在有名称的可聚焦区域内。 */
+@media (max-width: 720px) {
+  .identity-panel-body { padding: 16px; }
+  .identity-tabs { padding: 0 12px; gap: 16px; }
+  .identity-tabs button { min-height: 48px; }
+  .identity-fields, .identity-audit-snapshots { grid-template-columns: 1fr; }
+  .identity-form .identity-checks { grid-template-columns: 1fr; }
+  .identity-toolbar, .identity-filters { align-items: stretch; }
+  .identity-filters, .identity-filters label, .identity-actions { width: 100%; }
+  .identity-filters label { flex: 1 1 140px; }
+  .identity-actions > button { flex: 1; }
+  .identity-pagination { gap: 8px; }
+  .identity-pagination .secondary-action { padding: 6px 10px; }
+}
+
+/* 所有管理表单与行内操作共用焦点、悬停和禁用反馈，弹窗中的控件也保持相同尺度。 */
+.identity-link:hover:not(:disabled) { background:var(--rs-primary-soft); color:var(--rs-primary-hover); }
+.identity-link:disabled { color:var(--rs-text-secondary); opacity:.55; }
+.identity-tabs button:hover:not(.selected) { color:var(--rs-primary); background:var(--rs-surface-subtle); }
+.identity-tabs button.selected span { background:var(--rs-primary-soft); color:var(--rs-primary); }
+.identity-toolbar-end { justify-content:flex-end; }
+.identity-table th { padding-block:14px; font-size:13px; }
+.identity-form :is(input,select,textarea):hover:not(:disabled),.identity-filters :is(input,select):hover:not(:disabled) { border-color:#99b2de; }
+.identity-form :is(input:not([type='checkbox']):not([type='radio']),select,textarea):focus-visible,.identity-filters :is(input,select):focus-visible { outline:none; border-color:var(--rs-primary); box-shadow:0 0 0 3px var(--rs-primary-soft); }
+.identity-form label:has(input[type='checkbox']),.identity-form label:has(input[type='radio']),.identity-checks label { min-height:44px; align-items:center; }
+.primary-action,.secondary-action { min-height:44px; border-radius:10px; font-size:14px; }
+.identity-form input:not([type='checkbox']):not([type='radio']),.identity-form select,.identity-form textarea,.identity-filters input,.identity-filters select { border-radius:8px; }
+.workspace-content summary,.el-dialog summary { cursor:pointer; padding:12px 8px; border-radius:8px; min-height:44px; }
+.workspace-content summary:hover,.el-dialog summary:hover { color:var(--rs-primary); background:var(--rs-primary-soft); }
+.el-dialog { border-radius:16px; padding:24px; max-height:calc(100dvh - 48px); overflow:auto; }
+.el-dialog__header { padding-bottom:20px; margin-right:36px; }
+.el-dialog__title { font-size:20px; font-weight:600; color:var(--rs-text); }
+.el-dialog__headerbtn { width:44px; height:44px; top:12px; right:12px; }
+.el-dialog__body { color:var(--rs-text); }
+.el-popover.el-popper { border-radius:14px; border-color:var(--rs-border); }
+/* 浮层由组件库管理焦点和关闭，统一开启动画也覆盖传送后的浮层，不参与业务流程。 */
+body:has(.workspace-shell[data-motion='on']) :is(.account-popover a,.account-popover button,.el-dialog .primary-action,.el-dialog .secondary-action,.el-dialog .identity-link,.el-dialog input,.el-dialog select,.el-dialog textarea) { transition:background-color .18s,border-color .18s,box-shadow .18s,transform .18s !important; }
+@media (max-width:720px) { .el-dialog { padding:20px; } .identity-form-actions > button { flex:1; } }

@@ -1,0 +1,124 @@
+package com.runshang.ops.project;
+
+import static com.runshang.ops.project.TemplateCatalogService.*;
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 材料清单沿用实时项目范围；分类管理仅管理员可写，普通成员不因材料负责人字段取得编辑权。 */
+@Service
+@Transactional
+@PreAuthorize("hasAuthority('project:read')")
+public class ProjectMaterialService {
+    private final JdbcTemplate jdbc;
+    private final ProjectDirectory directory;
+    private final ProjectService projects;
+    private final ProjectAudit audit;
+    private static final String VIEW="""
+        SELECT m.id,m.name,m.description,m.required,m.status,m.revision,m.category_id AS "categoryId",
+            c.name AS "categoryName",m.work_id AS "workId",w.name AS "workName",m.owner_id AS "ownerId",
+            e.display_name AS "ownerName",m.due_date::text AS "dueDate",m.directory_name AS "directoryName",
+            m.exemption_reason AS "exemptionReason",m.exempted_at AS "exemptedAt",a.display_name AS "exemptedByName",
+            m.activity_id AS "activityId",m.service_id AS "serviceId",m.supplementary
+        FROM project_material m LEFT JOIN material_category c ON c.id=m.category_id
+            LEFT JOIN project_work w ON w.id=m.work_id AND w.project_id=m.project_id
+            LEFT JOIN iam_employee e ON e.id=m.owner_id LEFT JOIN iam_employee a ON a.id=m.exempted_by
+        """;
+    public ProjectMaterialService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit) {
+        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit;
+    }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> categories() {
+        return jdbc.queryForList("SELECT id,name,description,status,revision FROM material_category ORDER BY name,id");
+    }
+    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    public UUID category(UUID id,MaterialRequests.Category input) {
+        directory.lockForWrite();
+        Map<String,Object> before=null;
+        if (id!=null) {
+            var rows=jdbc.queryForList("SELECT * FROM material_category WHERE id=?",id);
+            if (rows.isEmpty()) missing(); before=rows.getFirst(); revision(before,input.revision());
+        }
+        if (id==null) {
+            id=UUID.randomUUID();
+            jdbc.update("INSERT INTO material_category(id,name,description,status) VALUES (?,?,?,?)",id,input.name().trim(),input.description().trim(),input.status());
+        } else jdbc.update("UPDATE material_category SET name=?,description=?,status=?,revision=revision+1 WHERE id=?",input.name().trim(),input.description().trim(),input.status(),id);
+        audit.record("MATERIAL_CATEGORY_SAVE","material_category",id,null,input.reason(),before,jdbc.queryForMap("SELECT * FROM material_category WHERE id=?",id));
+        return id;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(UUID project,int page) {
+        projects.require(project);
+        if (page<0 || page>100000) fail("INVALID_PAGE","页码超出范围");
+        return Map.of("items",jdbc.queryForList(VIEW+" WHERE m.project_id=? ORDER BY m.created_at,m.id LIMIT 25 OFFSET ?",project,page*25),
+                "total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project)),"page",page);
+    }
+    public UUID save(UUID project,UUID id,MaterialRequests.Item input) {
+        lock(project);
+        Map<String,Object> before=id==null?null:require(project,id);
+        if (before!=null) {
+            revision(before,input.revision());
+            if (Set.of("EXEMPT","COMPLETED").contains(before.get("status"))) fail("MATERIAL_EXEMPT","请先撤销豁免或取消定稿再修改清单");
+            if (count("SELECT count(*) FROM project_material WHERE id=? AND supplementary=true",id)>0) fail("SUPPLEMENT_IMMUTABLE","补充归档只允许追加，不得修改原材料");
+        }
+        String folder=input.directoryName().trim();
+        if (Set.of(".","..").contains(folder) || folder.endsWith(".")) fail("INVALID_MATERIAL_DIRECTORY","材料目录不能使用相对路径或以点结尾");
+        if (input.categoryId()!=null) {
+            boolean same=before!=null && input.categoryId().equals(before.get("categoryId"));
+            if (!same && count("SELECT count(*) FROM material_category WHERE id=? AND status='ACTIVE'",input.categoryId())!=1)
+                fail("MATERIAL_CATEGORY_DISABLED","新关联须选择启用的材料类别");
+        }
+        if (input.workId()!=null && count("SELECT count(*) FROM project_work WHERE project_id=? AND id=?",project,input.workId())!=1)
+            fail("MATERIAL_WORK_SCOPE","关联记录必须属于当前项目");
+        if ((input.workId()==null?0:1)+(input.activityId()==null?0:1)+(input.serviceId()==null?0:1)>1) fail("MATERIAL_SCOPE","材料只能选择一个主要归属");
+        if (input.activityId()!=null && count("SELECT count(*) FROM project_activity a JOIN project_record p ON p.id=a.project_id WHERE a.id=? AND a.project_id=? AND jsonb_exists(coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules'),'activities')",input.activityId(),project)!=1) fail("MATERIAL_ACTIVITY_SCOPE","活动须属于当前项目且模块已启用");
+        if (input.serviceId()!=null && count("SELECT count(*) FROM enterprise_service s JOIN project_record p ON p.id=s.project_id WHERE s.id=? AND s.project_id=? AND jsonb_exists(coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules'),'enterpriseService')",input.serviceId(),project)!=1) fail("MATERIAL_SERVICE_SCOPE","服务记录须属于当前项目且模块已启用");
+        if (before!=null && count("SELECT count(*) FROM project_material WHERE id=? AND agenda_id IS NOT NULL",id)>0 && !Objects.equals(before.get("activityId"),input.activityId())) fail("LECTURER_EVIDENCE_SCOPE","授课聘请依据不能移到其他活动");
+        if (input.ownerId()!=null) {
+            directory.requireEmployee(input.ownerId(),false);
+            if (count("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",project,input.ownerId())!=1)
+                fail("MATERIAL_OWNER_SCOPE","材料负责人必须是当前项目在职成员");
+        }
+        if (id==null) {
+            if (count("SELECT count(*) FROM project_material WHERE project_id=?",project)>=2000) fail("MATERIAL_LIMIT","单项目最多维护 2000 条材料清单");
+            id=UUID.randomUUID();
+            jdbc.update("""
+                INSERT INTO project_material(id,project_id,name,description,required,category_id,work_id,owner_id,due_date,directory_name,activity_id,service_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                """,id,project,input.name().trim(),input.description().trim(),input.required(),input.categoryId(),input.workId(),input.ownerId(),input.dueDate(),folder,input.activityId(),input.serviceId());
+        } else jdbc.update("""
+            UPDATE project_material SET name=?,description=?,required=?,category_id=?,work_id=?,owner_id=?,due_date=?,directory_name=?,
+                activity_id=?,service_id=?,revision=revision+1,updated_at=now() WHERE project_id=? AND id=?
+            """,input.name().trim(),input.description().trim(),input.required(),input.categoryId(),input.workId(),input.ownerId(),input.dueDate(),folder,input.activityId(),input.serviceId(),project,id);
+        audit.record("MATERIAL_SAVE","project_material",id,project,input.reason(),before,require(project,id));
+        return id;
+    }
+    /** 豁免与撤销均保留审批人及审计；恢复时只回到缺失，不能凭手工操作伪造文件收集完成。 */
+    public void exemption(UUID project,UUID id,boolean exempt,ProjectRequests.RevisionInput input) {
+        lock(project); var before=require(project,id); revision(before,input.revision());
+        String expected=exempt?"MISSING":"EXEMPT";
+        if (!expected.equals(before.get("status"))) fail("MATERIAL_STATE_CHANGED","仅未收集材料可豁免，仅已豁免材料可恢复");
+        jdbc.update("""
+            UPDATE project_material SET status=?,exemption_reason=?,exempted_by=?,exempted_at=CASE WHEN ? THEN now() ELSE NULL END,
+                revision=revision+1,updated_at=now() WHERE project_id=? AND id=?
+            """,exempt?"EXEMPT":"MISSING",exempt?input.reason().trim():"",exempt?directory.actor().employeeId():null,exempt,project,id);
+        audit.record(exempt?"MATERIAL_EXEMPT":"MATERIAL_RESTORE","project_material",id,project,input.reason(),before,require(project,id));
+    }
+    private void lock(UUID project) {
+        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
+        var p=projects.require(project); projects.requireManage(p);
+        if (!Set.of("DRAFT","ACTIVE").contains(p.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前项目状态不允许修改材料清单");
+    }
+    private Map<String,Object> require(UUID project,UUID id) {
+        var rows=jdbc.queryForList(VIEW+" WHERE m.project_id=? AND m.id=?",project,id);
+        if (rows.isEmpty()) missing(); return rows.getFirst();
+    }
+    private long count(String sql,Object... args) { return Objects.requireNonNull(jdbc.queryForObject(sql,Long.class,args)); }
+    private static void missing() { throw new ApiException("MATERIAL_NOT_FOUND","材料记录不存在或无权访问",HttpStatus.NOT_FOUND); }
+}
+

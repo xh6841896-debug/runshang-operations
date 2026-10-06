@@ -1,0 +1,138 @@
+package com.runshang.ops.project;
+
+import static com.runshang.ops.project.TemplateCatalogService.*;
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 活动安排先取全局排他锁再取项目锁，保证跨项目讲师冲突检查；普通项目写入可并行。 */
+@Service
+@Transactional
+@PreAuthorize("hasAuthority('project:read')")
+public class ActivityService {
+    private final JdbcTemplate jdbc; private final ModuleAccess access; private final ResourceService resources;
+    private final ProjectAudit audit; private final ProjectDirectory directory;
+    public ActivityService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit,ProjectDirectory directory) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; this.directory=directory; }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> list(UUID project) { access.read(project,"activities"); return jdbc.queryForList("SELECT * FROM project_activity WHERE project_id=? ORDER BY starts_at,id LIMIT 1000",project); }
+    @Transactional(readOnly=true)
+    public Map<String,Object> detail(UUID project,UUID activity) {
+        access.read(project,"activities"); var row=access.activity(project,activity);
+        row.put("agenda",jdbc.queryForList("SELECT * FROM activity_agenda WHERE project_id=? AND activity_id=? ORDER BY sort_order,starts_at,id",project,activity));
+        row.put("materials",jdbc.queryForList("SELECT id,agenda_id,name,status,revision,agenda_material_kind FROM project_material WHERE project_id=? AND activity_id=? AND agenda_id IS NOT NULL ORDER BY name,id",project,activity));
+        row.put("resources",jdbc.queryForList("SELECT subject_kind,subject_id,snapshot::text AS snapshot,internal_review FROM project_resource_usage WHERE project_id=? AND (subject_id=? OR subject_id IN (SELECT id FROM activity_agenda WHERE project_id=? AND activity_id=?))",project,activity,project,activity)); return row;
+    }
+    public UUID save(UUID project,UUID id,ActivityRequests.Activity input) {
+        directory.lockForWrite(); access.write(project,"activities"); Map<String,Object> before=id==null?null:access.activity(project,id);
+        if (before!=null) { revision(before,input.revision()); access.activeActivity(project,id); }
+        if (!input.endsAt().isAfter(input.startsAt()) || (input.rosterDeadline()!=null && input.rosterDeadline().isAfter(input.startsAt()))) fail("ACTIVITY_DATES","活动结束须晚于开始，名单截止不能晚于活动开始");
+        if (!input.meetingUrl().isBlank()) {
+            try { var uri=java.net.URI.create(input.meetingUrl()); if (!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) fail("MEETING_URL","会议链接须为不含账号密码的 HTTPS 地址"); }
+            catch (IllegalArgumentException e) { fail("MEETING_URL","会议链接无效"); }
+        }
+        if (before!=null && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,id)>input.capacity()) fail("CAPACITY_TOO_SMALL","容量不能小于现有正式名单人数");
+        if (before!=null && count("SELECT count(*) FROM activity_agenda WHERE project_id=? AND activity_id=? AND NOT cancelled AND (starts_at<? OR ends_at>?)",project,id,input.startsAt(),input.endsAt())>0) fail("AGENDA_OUTSIDE_ACTIVITY","活动新时间必须覆盖已有议程");
+        if (id==null) {
+            if (count("SELECT count(*) FROM project_activity WHERE project_id=?",project)>=1000) fail("ACTIVITY_LIMIT","单项目最多 1000 个活动");
+            id=UUID.randomUUID(); jdbc.update("""
+                INSERT INTO project_activity(id,project_id,name,kind,starts_at,ends_at,region,capacity,roster_deadline,venue_id,venue_details,logistics,meeting_url)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,id,project,input.name().trim(),input.kind(),input.startsAt(),input.endsAt(),input.region().trim(),input.capacity(),input.rosterDeadline(),input.venueId(),input.venueDetails().trim(),input.logistics().trim(),input.meetingUrl().trim());
+        } else jdbc.update("""
+            UPDATE project_activity SET name=?,kind=?,starts_at=?,ends_at=?,region=?,capacity=?,roster_deadline=?,venue_id=?,venue_details=?,logistics=?,meeting_url=?,revision=revision+1 WHERE project_id=? AND id=?
+            """,input.name().trim(),input.kind(),input.startsAt(),input.endsAt(),input.region().trim(),input.capacity(),input.rosterDeadline(),input.venueId(),input.venueDetails().trim(),input.logistics().trim(),input.meetingUrl().trim(),project,id);
+        resources.use(project,input.venueId(),ResourceService.Kind.VENUE,"ACTIVITY_VENUE",id);
+        audit.record("ACTIVITY_SAVE","project_activity",id,project,input.reason(),before,access.activity(project,id)); return id;
+    }
+    public void state(UUID project,UUID id,ActivityRequests.State input) {
+        directory.lockForWrite(); access.write(project,"activities"); var before=access.activity(project,id); revision(before,input.revision());
+        if (!Set.of("PLANNED","COMPLETED","CANCELLED").contains(input.status()) || input.status().equals(before.get("status"))) fail("ACTIVITY_STATE","活动状态无效或未变化");
+        if (!"PLANNED".equals(before.get("status")) && !"PLANNED".equals(input.status())) fail("ACTIVITY_STATE","终态活动须先重新开启");
+        if ("COMPLETED".equals(input.status()) && input.result().isBlank()) fail("ACTIVITY_RESULT","完成活动须填写执行结果");
+        jdbc.update("UPDATE project_activity SET status=?,result=?,revision=revision+1 WHERE project_id=? AND id=?",input.status(),input.result().trim(),project,id);
+        audit.record("ACTIVITY_STATE","project_activity",id,project,input.reason(),before,access.activity(project,id));
+    }
+    /** 复制计划、议程及组织单位，重新生成聘请依据要求，不复制名单、执行结果、签到或文件。 */
+    public UUID copy(UUID project,UUID source,ActivityRequests.Activity input) {
+        directory.lockForWrite(); access.write(project,"activities"); var original=access.activity(project,source);
+        UUID target=save(project,null,input);
+        java.time.Instant originalStart=((java.sql.Timestamp)original.get("starts_at")).toInstant();
+        var shift=java.time.Duration.between(originalStart,input.startsAt().toInstant());
+        for (var row:jdbc.queryForList("SELECT * FROM activity_agenda WHERE project_id=? AND activity_id=? AND NOT cancelled ORDER BY sort_order,id",project,source)) {
+            var start=((java.sql.Timestamp)row.get("starts_at")).toInstant().plus(shift).atOffset(java.time.ZoneOffset.UTC);
+            var end=((java.sql.Timestamp)row.get("ends_at")).toInstant().plus(shift).atOffset(java.time.ZoneOffset.UTC);
+            agenda(project,target,null,new ActivityRequests.Agenda((String)row.get("name"),(String)row.get("kind"),((Number)row.get("sort_order")).intValue(),start,end,(UUID)row.get("lecturer_id"),(String)row.get("description"),0L,false,input.reason()));
+        }
+        for (var row:jdbc.queryForList("SELECT * FROM activity_partner WHERE project_id=? AND activity_id=?",project,source)) {
+            UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_partner(id,project_id,activity_id,resource_id,role,duties,source) VALUES (?,?,?,?,?,?,?)",id,project,target,row.get("resource_id"),row.get("role"),row.get("duties"),row.get("source"));
+            resources.use(project,(UUID)row.get("resource_id"),ResourceService.Kind.PARTNER,"ACTIVITY_PARTNER",id);
+        }
+        audit.record("ACTIVITY_COPY","project_activity",target,project,input.reason(),Map.of("sourceId",source),Map.of("activityId",target)); return target;
+    }
+    public UUID agenda(UUID project,UUID activity,UUID id,ActivityRequests.Agenda input) {
+        directory.lockForWrite(); access.write(project,"activities"); access.activeActivity(project,activity);
+        if (input.lecturerId()!=null) access.read(project,"lecturers");
+        if (!input.endsAt().isAfter(input.startsAt()) || count("SELECT count(*) FROM project_activity WHERE project_id=? AND id=? AND starts_at<=? AND ends_at>=?",project,activity,input.startsAt(),input.endsAt())!=1) fail("AGENDA_TIME","议程时间必须位于活动时间内");
+        Map<String,Object> before=null;
+        if (id!=null) {
+            before=agendaRow(project,activity,id); revision(before,input.revision());
+            if (Boolean.TRUE.equals(before.get("cancelled"))) fail("AGENDA_CANCELLED","已取消议程保留历史，请新建安排");
+            // 无确认、答卷或文件的计划允许纠错；已有业务证据时必须取消旧安排后另建，避免历史改指。
+            if (!Objects.equals(before.get("lecturer_id"),input.lecturerId()) && before.get("lecturer_id")!=null) {
+                if (before.get("confirmed_at")!=null || count("SELECT count(*) FROM business_audit_log WHERE project_id=? AND resource_id=? AND action='LECTURER_CONFIRM'",project,id.toString())>0 || count("SELECT count(*) FROM material_file_version f JOIN project_material m ON m.id=f.material_id WHERE m.agenda_id=?",id)>0
+                    || count("SELECT count(*) FROM evaluation_response r JOIN activity_survey s ON s.id=r.survey_id WHERE s.agenda_id=?",id)>0)
+                    fail("LECTURER_HISTORY","安排已有确认、答卷或文件，请取消旧议程并新建安排，保留历史证据");
+                if (input.lecturerId()==null) jdbc.update("UPDATE project_material SET status='EXEMPT',exemption_reason=?,exempted_by=?,exempted_at=now(),revision=revision+1 WHERE agenda_id=? AND status='MISSING'",input.reason().trim(),directory.actor().employeeId(),id);
+            }
+        }
+        if (input.lecturerId()!=null && !input.conflictAcknowledged() && count("""
+            SELECT count(*) FROM activity_agenda g JOIN project_activity a ON a.id=g.activity_id JOIN project_record p ON p.id=g.project_id
+            WHERE NOT g.cancelled AND g.lecturer_id=? AND a.status='PLANNED' AND p.status='ACTIVE' AND g.starts_at<? AND g.ends_at>?
+                AND (?::uuid IS NULL OR g.id<>?)
+            """,input.lecturerId(),input.endsAt(),input.startsAt(),id,id)>0) fail("LECTURER_CONFLICT","该讲师在此时段已有安排，请线下核对冲突并明确确认；无权项目详情不会展示");
+        if (id==null) { id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_agenda(id,project_id,activity_id,name,kind,sort_order,starts_at,ends_at,lecturer_id,description) VALUES (?,?,?,?,?,?,?,?,?,?)",id,project,activity,input.name().trim(),input.kind(),input.sortOrder(),input.startsAt(),input.endsAt(),input.lecturerId(),input.description().trim()); }
+        else jdbc.update("UPDATE activity_agenda SET name=?,kind=?,sort_order=?,starts_at=?,ends_at=?,lecturer_id=?,description=?,revision=revision+1,confirmed_at=NULL,confirmed_by=NULL WHERE project_id=? AND activity_id=? AND id=?",input.name().trim(),input.kind(),input.sortOrder(),input.startsAt(),input.endsAt(),input.lecturerId(),input.description().trim(),project,activity,id);
+        resources.use(project,input.lecturerId(),ResourceService.Kind.LECTURER,"AGENDA_LECTURER",id);
+        if (input.lecturerId()!=null) {
+            // 每个授课安排独立生成聘请依据，固定类别被停用也不丢失已确认的业务要求。
+            jdbc.update("""
+                INSERT INTO project_material(project_id,activity_id,agenda_id,agenda_material_kind,name,required,directory_name,category_id)
+                VALUES (?,?,?,'EVIDENCE',?,true,'讲师聘请依据',(SELECT id FROM material_category WHERE name='讲师聘请依据'))
+                ON CONFLICT(agenda_id,agenda_material_kind) WHERE agenda_id IS NOT NULL DO NOTHING
+                """,project,activity,id,"聘请依据："+input.name().trim().substring(0,Math.min(150,input.name().trim().length())));
+            // 课件是独立选交项，项目管理者可按实际要求设为必交并指定负责人及期限。
+            jdbc.update("""
+                INSERT INTO project_material(project_id,activity_id,agenda_id,agenda_material_kind,name,required,directory_name,category_id)
+                VALUES (?,?,?,'COURSEWARE',?,false,'讲师课件',(SELECT id FROM material_category WHERE name='过程记录'))
+                ON CONFLICT(agenda_id,agenda_material_kind) WHERE agenda_id IS NOT NULL DO NOTHING
+                """,project,activity,id,"课件："+input.name().trim().substring(0,Math.min(150,input.name().trim().length())));
+        }
+        if (input.lecturerId()!=null && before!=null && before.get("lecturer_id")==null)
+            jdbc.update("UPDATE project_material SET required=true,status='MISSING',exemption_reason='',exempted_by=NULL,exempted_at=NULL,revision=revision+1 WHERE agenda_id=? AND agenda_material_kind='EVIDENCE' AND NOT EXISTS (SELECT 1 FROM material_file_version f WHERE f.material_id=project_material.id)",id);
+        audit.record("AGENDA_SAVE","activity_agenda",id,project,input.reason(),before,agendaRow(project,activity,id)); return id;
+    }
+    public void confirmLecturer(UUID project,UUID activity,UUID id,ProjectRequests.RevisionInput input) {
+        access.write(project,"lecturers"); access.activeActivity(project,activity); var before=agendaRow(project,activity,id); revision(before,input.revision());
+        if (Boolean.TRUE.equals(before.get("cancelled"))) fail("AGENDA_CANCELLED","已取消议程不能确认授课");
+        if (before.get("lecturer_id")==null) fail("LECTURER_REQUIRED","本议程没有讲师安排");
+        jdbc.update("UPDATE activity_agenda SET confirmed_by=?,confirmed_at=now(),revision=revision+1 WHERE id=?",directory.actor().employeeId(),id);
+        audit.record("LECTURER_CONFIRM","activity_agenda",id,project,input.reason(),before,agendaRow(project,activity,id));
+    }
+    /** 取消释放排期，未产生文件的待交材料豁免；文件、问卷和资源快照保持可追溯。 */
+    public void cancelAgenda(UUID project,UUID activity,UUID id,ProjectRequests.RevisionInput input) {
+        directory.lockForWrite(); access.write(project,"activities"); access.activeActivity(project,activity);
+        var before=agendaRow(project,activity,id); revision(before,input.revision());
+        if (Boolean.TRUE.equals(before.get("cancelled"))) fail("AGENDA_CANCELLED","议程已经取消");
+        jdbc.update("UPDATE activity_agenda SET cancelled=true,cancellation_reason=?,revision=revision+1 WHERE id=?",input.reason().trim(),id);
+        jdbc.update("UPDATE project_material SET status='EXEMPT',exemption_reason=?,exempted_by=?,exempted_at=now(),revision=revision+1 WHERE agenda_id=? AND status='MISSING' AND NOT EXISTS (SELECT 1 FROM material_file_version f WHERE f.material_id=project_material.id)",input.reason().trim(),directory.actor().employeeId(),id);
+        jdbc.update("UPDATE activity_survey SET enabled=false,revision=revision+1 WHERE agenda_id=? AND enabled=true",id);
+        audit.record("AGENDA_CANCEL","activity_agenda",id,project,input.reason(),before,agendaRow(project,activity,id));
+    }
+    private Map<String,Object> agendaRow(UUID project,UUID activity,UUID id) { var rows=jdbc.queryForList("SELECT * FROM activity_agenda WHERE project_id=? AND activity_id=? AND id=?",project,activity,id); if (rows.isEmpty()) throw new ApiException("AGENDA_NOT_FOUND","议程不存在或无权访问",HttpStatus.NOT_FOUND); return rows.getFirst(); }
+    private long count(String sql,Object... args) { return Objects.requireNonNull(jdbc.queryForObject(sql,Long.class,args)); }
+}

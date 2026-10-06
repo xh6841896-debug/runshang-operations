@@ -1,0 +1,77 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { ApiError, downloadArchive, apiRequest } from "../../api/http";
+import { materialApi, materialStates, type MaterialItem, type MaterialInput, type MaterialCategory } from "../../api/materials";
+import type { ProjectDetail } from "../../api/projects";
+import { executionApi } from "../../api/execution";
+import PageState from "../PageState.vue";
+import MaterialCategoriesDialog from "./MaterialCategoriesDialog.vue";
+import MaterialFilesDialog from "./MaterialFilesDialog.vue";
+import SupplementMaterialDialog from "./SupplementMaterialDialog.vue";
+import { useAuthStore } from "../../stores/auth";
+
+/** 清单独立于模板；普通成员只读，冻结项目不展示写入口，修订冲突交由服务端拒绝。 */
+const props = defineProps<{ project: ProjectDetail }>();
+const auth = useAuthStore();
+const rows = ref<MaterialItem[]>([]), categories = ref<MaterialCategory[]>([]), works = ref<{ id: string; name: string }[]>([]);
+const page = ref(0), total = ref(0), busy = ref(false), error = ref(""), notice = ref("");
+const editing = ref(false), target = ref<string>(), exempting = ref<MaterialItem>(), reason = ref(""), categoryOpen = ref(false);
+const activities = ref<{ id: string; name: string }[]>([]), services = ref<{ id: string; name: string }[]>([]);
+const files = ref<MaterialItem>(), supplementOpen = ref(false);
+const form = ref<MaterialInput>(empty());
+const canEdit = computed(() => props.project.canManage && ["DRAFT", "ACTIVE"].includes(props.project.status));
+function empty(): MaterialInput { return { name: "", description: "", required: false, categoryId: null, workId: null, activityId: null, serviceId: null, ownerId: null, dueDate: null, directoryName: "项目材料", revision: 0, reason: "" }; }
+async function load() {
+  busy.value = true; error.value = "";
+  try {
+    const [list, cats, options] = await Promise.all([materialApi.list(props.project.id, page.value), materialApi.categories(), executionApi.options(props.project.id)]);
+    rows.value = list.items; total.value = list.total; categories.value = cats; works.value = [...options.stages, ...options.executions];
+    if (props.project.enabledModules.includes("activities")) activities.value = await apiRequest(`/projects/${props.project.id}/activities`);
+    if (props.project.enabledModules.includes("enterpriseService")) services.value = await apiRequest(`/projects/${props.project.id}/enterprise-services`);
+  } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "材料清单读取失败，请重试。"; }
+  finally { busy.value = false; }
+}
+function edit(item?: MaterialItem) {
+  target.value = item?.id; form.value = item ? { name: item.name, description: item.description, required: item.required, categoryId: item.categoryId, workId: item.workId, activityId: item.activityId, serviceId: item.serviceId, ownerId: item.ownerId, dueDate: item.dueDate, directoryName: item.directoryName, revision: item.revision, reason: "" } : empty();
+  editing.value = true; error.value = "";
+}
+async function save() {
+  if (busy.value) return; busy.value = true; error.value = "";
+  try { await materialApi.save(props.project.id, target.value, { ...form.value, dueDate: form.value.dueDate || null }); editing.value = false; notice.value = "材料清单已保存。"; await load(); }
+  catch (cause) { error.value = cause instanceof ApiError ? cause.message : "材料保存失败。"; }
+  finally { busy.value = false; }
+}
+async function exemption() {
+  if (!exempting.value || busy.value) return; busy.value = true; error.value = "";
+  try { await materialApi.exemption(props.project.id, exempting.value, exempting.value.status !== "EXEMPT", reason.value); exempting.value = undefined; notice.value = "豁免状态及操作原因已保存。"; await load(); }
+  catch (cause) { error.value = cause instanceof ApiError ? cause.message : "豁免操作失败。"; }
+  finally { busy.value = false; }
+}
+async function archive() { if (busy.value) return; busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/material-archive`, `材料包-${props.project.code}.zip`); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "材料包导出失败。"; } finally { busy.value = false; } }
+function changePage(value: number) { page.value = value; void load(); }
+onMounted(load);
+</script>
+
+<template>
+  <section :aria-busy="busy">
+    <div class="project-section-heading"><h2>材料清单</h2><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="archive">导出材料包</button><button v-if="project.canManage && project.status === 'CLOSED'" class="primary-action" @click="supplementOpen = true">补充归档</button><button v-if="canEdit" class="primary-action" @click="edit()">新增材料项</button><button v-if="auth.user?.roles.includes('SYSTEM_ADMIN')" class="secondary-action" @click="categoryOpen = true">管理类别</button><button :disabled="busy" class="secondary-action" @click="load">刷新</button></div></div>
+    <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
+    <p v-if="error" role="alert" class="identity-error">{{ error }}</p>
+    <PageState v-if="busy" kind="loading" title="正在读取材料清单" />
+    <PageState v-else-if="!rows.length && !error" kind="empty" title="暂无材料项" />
+    <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>材料 / 归属</th><th>类别</th><th>负责人 / 期限</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="item in rows" :key="item.id"><td><strong>{{ item.name }}</strong><p>{{ item.workName || activities.find(a => a.id === item.activityId)?.name || services.find(s => s.id === item.serviceId)?.name || '项目级' }} · {{ item.required ? '必交' : '选交' }}</p><p>{{ item.description }}</p></td><td>{{ item.categoryName || '待分类' }}<p>{{ item.directoryName }}</p></td><td>{{ item.ownerName || '待分配' }}<p>{{ item.dueDate || '未设期限' }}</p></td><td>{{ materialStates[item.status] || item.status }}<p v-if="item.status === 'EXEMPT'">{{ item.exemptionReason }} · {{ item.exemptedByName }}</p></td><td><button class="identity-link" @click="files = item">文件与版本</button><div v-if="canEdit" class="identity-actions"><button v-if="!item.supplementary && !['EXEMPT','COMPLETED'].includes(item.status)" class="identity-link" @click="edit(item)">编辑</button><button v-if="['MISSING','EXEMPT'].includes(item.status)" class="identity-link" @click="exempting = item; reason = ''; error = ''">{{ item.status === 'EXEMPT' ? '撤销豁免' : '豁免' }}</button></div><span v-else>只读</span></td></tr></tbody></table></div>
+    <div class="identity-actions"><button :disabled="busy || page === 0" class="secondary-action" @click="changePage(page - 1)">上一页</button><span>第 {{ page + 1 }} 页 · 共 {{ total }} 项</span><button :disabled="busy || (page + 1) * 25 >= total" class="secondary-action" @click="changePage(page + 1)">下一页</button></div>
+    <el-dialog v-if="editing" :model-value="true" title="维护材料清单" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false">
+      <form class="identity-form" @submit.prevent="save"><p v-if="error" class="identity-error" role="alert">{{ error }}</p><label>材料名称<input v-model="form.name" required maxlength="160" /></label><label>材料要求<textarea v-model="form.description" maxlength="1000" /></label><div class="identity-fields"><label>类别<select v-model="form.categoryId"><option :value="null">待分类</option><option v-for="cat in categories.filter(c => c.status === 'ACTIVE' || c.id === form.categoryId)" :key="cat.id" :value="cat.id">{{ cat.name }}{{ cat.status === 'DISABLED' ? '（已停用）' : '' }}</option></select></label><label>关联阶段 / 执行事项<select v-model="form.workId" @change="form.activityId = null; form.serviceId = null"><option :value="null">项目级材料</option><option v-for="work in works" :key="work.id" :value="work.id">{{ work.name }}</option></select></label><label v-if="activities.length">关联活动<select v-model="form.activityId" @change="form.workId = null; form.serviceId = null"><option :value="null">不关联活动</option><option v-for="activity in activities" :key="activity.id" :value="activity.id">{{ activity.name }}</option></select></label><label v-if="services.length">关联企业服务<select v-model="form.serviceId" @change="form.workId = null; form.activityId = null"><option :value="null">不关联服务</option><option v-for="service in services" :key="service.id" :value="service.id">{{ service.name }}</option></select></label><label>负责人<select v-model="form.ownerId"><option :value="null">待分配</option><option v-for="person in project.members.filter(m => !m.leftAt && m.employeeStatus === 'ACTIVE')" :key="person.id" :value="person.employeeId">{{ person.displayName }}</option></select></label><label>截止日期<input v-model="form.dueDate" type="date" /></label></div><label>归档目录<input v-model="form.directoryName" required maxlength="100" /></label><label class="project-check"><input v-model="form.required" type="checkbox" />关闭前必交</label><label>变更原因<textarea v-model="form.reason" required maxlength="1000" /></label><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存清单' }}</button></form>
+    </el-dialog>
+    <el-dialog v-if="exempting" :model-value="true" :title="exempting.status === 'EXEMPT' ? '撤销材料豁免' : '确认材料豁免'" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="exempting = undefined"><form class="identity-form" @submit.prevent="exemption"><p>{{ exempting.name }}：豁免将从必交缺失风险中移除此项，操作会记录批准人和时间。</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><label>原因<textarea v-model="reason" required maxlength="1000" /></label><button class="primary-action" :disabled="busy">确认操作</button></form></el-dialog>
+    <MaterialFilesDialog v-if="files" :project-id="project.id" :item="files" :can-edit="canEdit" @close="files = undefined; load()" />
+    <SupplementMaterialDialog v-if="supplementOpen" :project-id="project.id" :categories="categories" @close="supplementOpen = false" @saved="supplementOpen = false; load()" />
+    <MaterialCategoriesDialog v-if="categoryOpen" @close="categoryOpen = false; load()" />
+  </section>
+</template>
+
+
+
+
+

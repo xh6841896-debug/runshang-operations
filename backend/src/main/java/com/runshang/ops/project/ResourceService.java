@@ -1,0 +1,113 @@
+package com.runshang.ops.project;
+
+import static com.runshang.ops.project.TemplateCatalogService.*;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 管理员维护共享主档，管理者只搜索启用资源；使用历史始终叠加实时项目范围。 */
+@Service
+@Transactional
+@PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+public class ResourceService {
+    public enum Kind { ENTERPRISE, LECTURER, PARTNER, VENUE }
+    public record Profile(@NotNull @Size(max=100) String contact,@NotNull @Size(max=40) String phone,
+            @NotNull @Size(max=500) String address,@NotNull @Size(max=100) String industry,
+            @NotNull @Size(max=1000) String businessStatus,@NotNull @Size(max=1000) String expertise,
+            @NotNull @Size(max=160) String organization,@NotNull @Size(max=30) String resourceType,
+            @Min(0) @Max(100000) int capacity,@NotNull @Size(max=1000) String facilities,
+            @NotNull @Size(max=1000) String logistics,@NotNull @Size(max=2000) String notes) {}
+    public record Input(@NotNull Kind kind,@NotBlank @Size(max=160) String name,@NotNull @Size(max=100) String region,
+            @NotNull @Pattern(regexp="|[0-9A-Z]{18}") String creditCode,@NotNull @Valid Profile profile,
+            @NotNull @Pattern(regexp="ACTIVE|DISABLED") String status,@NotNull @PositiveOrZero Long revision,
+            boolean duplicateReviewed,@NotBlank @Size(max=1000) String reason) {}
+    public record Merge(@NotNull UUID targetId,@NotNull @PositiveOrZero Long sourceRevision,@NotNull @PositiveOrZero Long targetRevision,
+            @Min(0) long expectedUsageCount,@NotBlank @Size(max=1000) String reason,boolean confirmed) {}
+    private final JdbcTemplate jdbc;
+    private final ProjectDirectory directory;
+    private final ProjectService projects;
+    private final ProjectAudit audit;
+    private final ObjectMapper mapper;
+    public ResourceService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit,ObjectMapper mapper) {
+        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit; this.mapper=mapper;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(Kind kind,String search,int page) {
+        if (page<0 || page>100000 || search.length()>160) fail("INVALID_FILTER","查询条件超出范围");
+        String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        String where=" WHERE kind=? AND (? OR status='ACTIVE') AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
+        var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),directory.admin(),pattern,pattern,page*25);
+        rows.forEach(this::decode);
+        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),directory.admin(),pattern,pattern)),"page",page);
+    }
+    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    public UUID save(UUID id,Input input) {
+        directory.lockForWrite(); Map<String,Object> before=id==null?null:require(id);
+        if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind")) || "MERGED".equals(before.get("status"))) fail("RESOURCE_IMMUTABLE","不能更改资源类型或编辑已合并来源"); }
+        if (input.kind()!=Kind.ENTERPRISE && !input.creditCode().isBlank()) fail("RESOURCE_CREDIT_KIND","只有企业资源使用统一社会信用代码");
+        if (input.kind()==Kind.LECTURER && !Set.of("个人","机构").contains(input.profile().resourceType())) fail("LECTURER_TYPE","讲师类型须为个人或机构");
+        if (input.kind()==Kind.VENUE && (input.profile().address().isBlank() || input.profile().resourceType().isBlank())) fail("VENUE_REQUIRED","场地必须填写类型和地址");
+        String state=input.status();
+        // 无信用代码的相似企业进入人工复核队列，不能被新项目选用；明确复核后才启用。
+        if (input.kind()==Kind.ENTERPRISE && input.creditCode().isBlank() && !input.duplicateReviewed()) {
+            long similar=Objects.requireNonNull(jdbc.queryForObject("""
+                SELECT count(*) FROM business_resource WHERE kind='ENTERPRISE' AND status<>'MERGED' AND (?::uuid IS NULL OR id<>?)
+                    AND region=? AND (position(lower(trim(?)) in lower(name))>0 OR position(lower(name) in lower(trim(?)))>0)
+                """,Long.class,id,id,input.region().trim(),input.name(),input.name()));
+            if (similar>0) state="REVIEW";
+        }
+        if (id==null) { id=UUID.randomUUID(); jdbc.update("INSERT INTO business_resource(id,kind,name,region,credit_code,profile,status) VALUES (?,?,?,?,?,?::jsonb,?)",id,input.kind().name(),input.name().trim(),input.region().trim(),input.creditCode().isBlank()?null:input.creditCode(),json(input.profile()),state); }
+        else jdbc.update("UPDATE business_resource SET name=?,region=?,credit_code=?,profile=?::jsonb,status=?,revision=revision+1,updated_at=now() WHERE id=?",input.name().trim(),input.region().trim(),input.creditCode().isBlank()?null:input.creditCode(),json(input.profile()),state,id);
+        // 共享资源审计不挂项目，避免把全库联系人通过项目审计泄露给只读成员。
+        audit.record("RESOURCE_SAVE","business_resource",id,null,input.reason(),before,require(id)); return id;
+    }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> history(UUID resource) {
+        require(resource); var args=projects.scopeArgs(); args.add(resource);
+        var rows=jdbc.queryForList("""
+            SELECT u.id,u.project_id AS "projectId",p.name AS "projectName",u.subject_kind AS "subjectKind",u.subject_id AS "subjectId",
+                u.snapshot::text AS profile,u.internal_review AS "internalReview",u.created_at AS "createdAt"
+            FROM project_resource_usage u JOIN project_record p ON p.id=u.project_id WHERE
+            """+ProjectService.SCOPE+" AND (u.resource_id=?) ORDER BY u.created_at DESC,u.id LIMIT 500",args.toArray());
+        rows.forEach(this::decode); return rows;
+    }
+    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    @Transactional(readOnly=true)
+    public Map<String,Object> mergePreview(UUID source,UUID target) {
+        return Map.of("source",require(source),"target",require(target),"usageCount",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_resource_usage WHERE resource_id=?",Long.class,source)),
+                "projects",jdbc.queryForList("SELECT p.id,p.name,count(*) AS usages FROM project_resource_usage u JOIN project_record p ON p.id=u.project_id WHERE u.resource_id=? GROUP BY p.id,p.name ORDER BY p.name,p.id",source));
+    }
+    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    public void merge(UUID source,Merge input) {
+        directory.lockForWrite(); var from=require(source); var to=require(input.targetId());
+        revision(from,input.sourceRevision()); revision(to,input.targetRevision());
+        if (!input.confirmed() || source.equals(input.targetId()) || !"ENTERPRISE".equals(from.get("kind")) || !"ENTERPRISE".equals(to.get("kind")) || "MERGED".equals(from.get("status")) || !"ACTIVE".equals(to.get("status"))) fail("INVALID_ENTERPRISE_MERGE","合并须确认不同企业来源及启用的目标企业");
+        if (!Objects.equals(jdbc.queryForObject("SELECT count(*) FROM project_resource_usage WHERE resource_id=?",Long.class,source),input.expectedUsageCount())) fail("MERGE_SCOPE_CHANGED","关联范围已变化，请重新预览合并影响");
+        int migrated=jdbc.update("UPDATE project_resource_usage SET resource_id=? WHERE resource_id=?",input.targetId(),source);
+        // 统一资源使用索引迁移，业务记录保留历史来源 ID；不改写关闭项目名单或辅导内容。
+        jdbc.update("UPDATE business_resource SET status='MERGED',merged_into=?,revision=revision+1,updated_at=now() WHERE id=?",input.targetId(),source);
+        jdbc.update("UPDATE business_resource SET revision=revision+1,updated_at=now() WHERE id=?",input.targetId());
+        audit.record("ENTERPRISE_MERGE","business_resource",source,null,input.reason(),from,Map.of("targetId",input.targetId(),"migratedUsages",migrated,"sourceRetained",true));
+    }
+    /** 此内部方法由已授权的项目写服务调用；快照只在第一次使用时复制，资源更新不反写历史。 */
+    void use(UUID project,UUID resource,Kind expected,String subjectKind,UUID subject) {
+        if (resource==null) return;
+        var existing=jdbc.queryForList("SELECT id FROM project_resource_usage WHERE project_id=? AND source_resource_id=? AND subject_kind=? AND subject_id=?",project,resource,subjectKind,subject);
+        if (!existing.isEmpty()) return;
+        var row=require(resource);
+        if (!expected.name().equals(row.get("kind")) || !"ACTIVE".equals(row.get("status"))) fail("RESOURCE_UNAVAILABLE","所选资源类型不符或已停用，请重新选择");
+        jdbc.update("INSERT INTO project_resource_usage(project_id,resource_id,source_resource_id,subject_kind,subject_id,snapshot) VALUES (?,?,?,?,?,?::jsonb)",project,resource,resource,subjectKind,subject,json(row));
+    }
+    Map<String,Object> require(UUID id) { var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource WHERE id=?",id); if (rows.isEmpty()) throw new ApiException("RESOURCE_NOT_FOUND","资源不存在",HttpStatus.NOT_FOUND); var row=rows.getFirst(); decode(row); return row; }
+    private void decode(Map<String,Object> row) { try { row.put("profile",mapper.readTree((String)row.get("profile"))); } catch (JsonProcessingException e) { throw new IllegalStateException("资源快照格式异常",e); } }
+    private String json(Object value) { try { return mapper.writeValueAsString(value); } catch (JsonProcessingException e) { throw new IllegalStateException("资源序列化失败",e); } }
+}

@@ -1,0 +1,12 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { apiRequest, ApiError } from "../../api/http";
+import type { MaterialCategory } from "../../api/materials";
+/** 补充归档必填材料日期和原因，每次提交创建独立材料，不接受替换对象。 */
+const props = defineProps<{ projectId: string; categories: MaterialCategory[] }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
+const name = ref(""), category = ref(""), date = ref(""), reason = ref(""), file = ref<File>(), busy = ref(false), error = ref("");
+function select(event: Event) { file.value = (event.target as HTMLInputElement).files?.[0]; }
+async function save() { if (!file.value || busy.value) return; busy.value = true; error.value = ""; const body = new FormData(); body.append("file", file.value); body.append("name", name.value); body.append("categoryId", category.value); body.append("materialDate", date.value); body.append("reason", reason.value); try { await apiRequest(`/projects/${props.projectId}/supplementary-materials`, { method: "POST", body }); emit("saved"); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "补充归档失败。"; } finally { busy.value = false; } }
+</script>
+<template><el-dialog :model-value="true" title="关闭后补充归档" width="min(600px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')"><form class="identity-form" @submit.prevent="save"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><label>材料名称<input v-model="name" required maxlength="160" /></label><label>类别<select v-model="category" required><option value="" disabled>请选择类别</option><option v-for="item in categories.filter(c => c.status === 'ACTIVE')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label>材料日期<input v-model="date" type="date" required /></label><label>补充原因<textarea v-model="reason" required maxlength="1000" /></label><label>文件<input type="file" required @change="select" /></label><button class="primary-action" :disabled="busy">{{ busy ? '归档中…' : '扫描并追加归档' }}</button></form></el-dialog></template>

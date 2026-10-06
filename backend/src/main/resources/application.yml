@@ -1,0 +1,118 @@
+# 默认配置按生产安全基线设计，本地开发例外集中在 application-local.yml。
+server:
+  address: ${APP_BIND_ADDRESS:127.0.0.1}
+  port: ${APP_PORT:8080}
+  # 禁止框架无条件信任转发头；只有 ClientAddress 确认直连代理可信后才解析。
+  forward-headers-strategy: none
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: RUNSHANG_SESSION
+        http-only: true
+        secure: ${APP_SESSION_COOKIE_SECURE:true}
+        same-site: lax
+
+# PostgreSQL 保存业务数据，Redis 保存服务端会话和登录限流状态。
+spring:
+  # 容器先限制请求大小，文件服务再按已批准的更小上限校验；不允许无限制上传占用磁盘。
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 51MB
+  application:
+    name: runshang-project-operations
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/runshang_ops}
+    username: ${DB_USERNAME:runshang_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+  # 关闭 Open Session in View，迫使数据访问边界保持在事务层内。
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  # Flyway 负责唯一的数据库结构演进；Hibernate 只校验，不自动改表。
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    user: ${DB_MIGRATION_USERNAME:${DB_USERNAME:runshang_app}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD:}}
+  # 浏览器仅持有不透明 Cookie，完整会话状态存放在 Redis。
+  session:
+    store-type: redis
+    redis:
+      namespace: runshang:session
+      repository-type: indexed
+
+# 运维端点默认不暴露健康详情，敏感端点另由安全配置限制为系统管理员。
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+
+# 应用级安全参数均可由部署环境变量覆盖，敏感值不写入仓库。
+app:
+  # 仅使用部署者指定的报名网址生成二维码，不信任请求 Host 或转发头；留空时禁止发布报名码。
+  registration:
+    public-base-url: ${APP_REGISTRATION_PUBLIC_BASE_URL:}
+    # 公众号准备好后显式启用；仅后端读取 AppSecret，默认关闭不伪造微信身份或创建外部员工账号。
+    wechat:
+      enabled: ${APP_WECHAT_ENABLED:false}
+      app-id: ${APP_WECHAT_APP_ID:}
+      app-secret: ${APP_WECHAT_APP_SECRET:}
+  # 必须完成文件策略、私有桶、受维护发行版及扫描引擎审批后显式开启；禁止使用本地开发 MinIO 作生产替代。
+  files:
+    enabled: ${APP_FILES_ENABLED:false}
+    storage-approved: ${APP_FILES_STORAGE_APPROVED:false}
+    max-bytes: ${APP_FILES_MAX_BYTES:0}
+    allowed-extensions: ${APP_FILES_ALLOWED_EXTENSIONS:}
+    endpoint: ${APP_FILES_ENDPOINT:}
+    region: ${APP_FILES_REGION:}
+    bucket: ${APP_FILES_BUCKET:}
+    access-key: ${APP_FILES_ACCESS_KEY:}
+    secret-key: ${APP_FILES_SECRET_KEY:}
+    # 托管桶使用虚拟主机地址；本机兼容存储仅在显式配置后使用路径式地址。
+    path-style-access: ${APP_FILES_PATH_STYLE_ACCESS:false}
+    scan-host: ${APP_FILES_SCAN_HOST:}
+    scan-port: ${APP_FILES_SCAN_PORT:3310}
+    scan-timeout-millis: ${APP_FILES_SCAN_TIMEOUT_MILLIS:15000}
+    download-seconds: ${APP_FILES_DOWNLOAD_SECONDS:60}
+  security:
+    allowed-origins: ${APP_ALLOWED_ORIGINS:http://127.0.0.1:5173}
+    trusted-proxies: ${APP_TRUSTED_PROXIES:}
+    login:
+      max-attempts: ${APP_LOGIN_MAX_ATTEMPTS:5}
+      account-max-attempts: ${APP_LOGIN_ACCOUNT_MAX_ATTEMPTS:20}
+      block-duration: ${APP_LOGIN_BLOCK_DURATION:15m}
+    mfa:
+      # 历史配置仅为兼容保留；2026-09-30 起登录链已移除 MFA，统一使用一次性滑动校验。
+      enforcement-enabled: false
+      # 32 字节随机 AES 密钥的 Base64；必须通过秘密管理注入并独立加密备份，禁止提交真实值。
+      encryption-key: ${APP_MFA_ENCRYPTION_KEY:}
+  # 引导管理员默认关闭，且组件本身只在 local 配置中加载。
+  bootstrap-admin:
+    enabled: ${APP_BOOTSTRAP_ADMIN_ENABLED:false}
+    username: ${APP_BOOTSTRAP_ADMIN_USERNAME:}
+    password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+
+# 每条日志带请求编号，方便从用户报错关联到后端调用链。
+logging:
+  pattern:
+    level: "%5p [requestId:%X{requestId:-}]"

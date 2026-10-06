@@ -1,0 +1,249 @@
+package com.runshang.ops.identity.management;
+
+import static com.runshang.ops.identity.management.IdentityRequests.*;
+
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.security.UserPrincipal;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 内部组织管理应用服务：仅系统管理员操作，SQL 参数化，所有返回值显式排除认证秘密。 */
+@Service
+@Transactional
+@PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('identity:manage')")
+public class IdentityManagementService {
+    private final JdbcTemplate jdbc;
+    private final PasswordEncoder passwords;
+    private final IdentityAudit audit;
+    private final SessionRevocation sessions;
+    private final com.runshang.ops.project.ProjectReferences projects;
+    private static final String EMPLOYEE_VIEW = """
+            SELECT e.id, e.username, e.display_name AS "displayName", e.department_id AS "departmentId",
+                e.status, e.revision, e.password_change_required AS "passwordChangeRequired",
+                EXISTS (SELECT 1 FROM iam_mfa m WHERE m.employee_id=e.id) AS "mfaEnrolled"
+            FROM iam_employee e
+            """;
+
+    public IdentityManagementService(JdbcTemplate jdbc, PasswordEncoder passwords, IdentityAudit audit, SessionRevocation sessions, com.runshang.ops.project.ProjectReferences projects) {
+        this.jdbc = jdbc; this.passwords = passwords; this.audit = audit; this.sessions = sessions; this.projects = projects;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> overview() {
+        return Map.of("departments", departments(), "employees", employees(), "roles", roles(),
+                "permissions", jdbc.queryForList("SELECT id, code, description FROM iam_permission ORDER BY code"));
+    }
+
+    private List<Map<String, Object>> departments() {
+        return jdbc.queryForList("""
+                SELECT id, code, name, parent_id AS "parentId", manager_employee_id AS "managerEmployeeId",
+                    status, sort_order AS "sortOrder", revision FROM iam_department ORDER BY sort_order, code
+                """);
+    }
+
+    private List<Map<String, Object>> employees() {
+        var rows = jdbc.queryForList(EMPLOYEE_VIEW + " ORDER BY e.username");
+        rows.forEach(row -> row.put("roleIds", ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", row.get("id"))));
+        return rows;
+    }
+
+    private List<Map<String, Object>> roles() {
+        var rows = jdbc.queryForList("""
+                SELECT id, code, name, description, system_role AS "systemRole", important_role AS "importantRole",
+                    status, revision FROM iam_role ORDER BY system_role DESC, code
+                """);
+        rows.forEach(row -> row.put("permissionIds", ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", row.get("id"))));
+        return rows;
+    }
+
+    /** 串行化身份写事务，防止并发移除最后一位管理员或同时创建部门环。 */
+    private void lock() {
+        jdbc.execute("SELECT pg_advisory_xact_lock(712091008)");
+        // 等待写锁期间管理员可能已被撤权，不能继续使用进入请求时的旧权限快照。
+        var principal = (UserPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (count("SELECT count(*) FROM iam_employee WHERE id=? AND status='ACTIVE' AND security_version=?",
+                principal.employeeId(), principal.securityVersion()) != 1)
+            throw new ApiException("SESSION_REVOKED", "账号安全状态已变化，请重新登录", HttpStatus.UNAUTHORIZED);
+    }
+
+    public UUID saveDepartment(UUID id, DepartmentInput input) {
+        lock();
+        var before = id == null ? null : department(id);
+        if (id != null) checkRevision(before, input.revision());
+        UUID target = id == null ? UUID.randomUUID() : id;
+        if (input.parentId() != null) {
+            activeDepartment(input.parentId());
+            UUID ancestor = input.parentId();
+            Set<UUID> visited = new HashSet<>();
+            while (ancestor != null) {
+                if (ancestor.equals(target) || !visited.add(ancestor)) fail("DEPARTMENT_CYCLE", "上级部门不能是自身或下级部门");
+                ancestor = (UUID) department(ancestor).get("parentId");
+            }
+        }
+        if (input.managerEmployeeId() != null) {
+            var manager = employee(input.managerEmployeeId());
+            if (!target.equals(manager.get("departmentId")) || !"ACTIVE".equals(manager.get("status")))
+                fail("INVALID_MANAGER", "负责人必须是本部门的在职员工；请先建立部门和员工");
+        }
+        if ("DISABLED".equals(input.status()) && id != null) {
+            long employees = count("SELECT count(*) FROM iam_employee WHERE department_id=? AND status='ACTIVE'", id);
+            long children = count("SELECT count(*) FROM iam_department WHERE parent_id=? AND status='ACTIVE'", id);
+            // 项目写入共用组织事务锁，检查与停用之间不会并发加入新项目。
+            long activeProjects = projects.activeInDepartment(id);
+            if (employees + children + activeProjects > 0) fail("DEPARTMENT_IN_USE", "部门仍关联 " + employees + " 名启用员工、" + children + " 个启用子部门和 " + activeProjects + " 个未结束项目，请先完成转移或停用");
+        }
+        if (id == null) jdbc.update("""
+                INSERT INTO iam_department(id, code, name, parent_id, manager_employee_id, status, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, target, input.code(), input.name().trim(), input.parentId(), input.managerEmployeeId(), input.status(), input.sortOrder());
+        else jdbc.update("""
+                UPDATE iam_department SET code=?, name=?, parent_id=?, manager_employee_id=?, status=?, sort_order=? WHERE id=?
+                """, input.code(), input.name().trim(), input.parentId(), input.managerEmployeeId(), input.status(), input.sortOrder(), id);
+        audit.record(id == null ? "DEPARTMENT_CREATE" : "DEPARTMENT_UPDATE", "department", target, input.reason(), before, department(target));
+        return target;
+    }
+
+    public UUID saveEmployee(UUID id, EmployeeInput input) {
+        lock();
+        var before = id == null ? null : employee(id);
+        if (before != null) checkRevision(before, input.revision());
+        activeDepartment(input.departmentId());
+        for (UUID roleId : input.roleIds()) if (!"ACTIVE".equals(role(roleId).get("status"))) fail("ROLE_DISABLED", "不能分配已停用角色");
+        UUID target = id == null ? UUID.randomUUID() : id;
+        if (id != null && (!"ACTIVE".equals(input.status()) || !input.departmentId().equals(before.get("departmentId")))) {
+            if (count("SELECT count(*) FROM iam_department WHERE manager_employee_id=?", id) > 0)
+                fail("EMPLOYEE_IS_MANAGER", "请先更换关联部门的负责人，再调动或停用该员工");
+        }
+        if (target.equals(actor()) && (!"ACTIVE".equals(input.status()) || !input.roleIds().equals(new HashSet<>((List<?>) before.get("roleIds")))))
+            fail("SELF_ACCESS_CHANGE", "不能停用自己或修改自己的角色，请由另一位管理员操作");
+        if (id == null) {
+            validatePassword(input.initialPassword());
+            jdbc.update("""
+                    INSERT INTO iam_employee(id, department_id, username, display_name, password_hash, status, password_change_required)
+                    VALUES (?, ?, ?, ?, ?, ?, TRUE)
+                    """, target, input.departmentId(), input.username(), input.displayName().trim(), passwords.encode(input.initialPassword()), input.status());
+        } else {
+            if (input.initialPassword() != null && !input.initialPassword().isEmpty()) fail("USE_PASSWORD_ACTION", "修改密码请使用重置密码操作");
+            jdbc.update("UPDATE iam_employee SET department_id=?, username=?, display_name=?, status=? WHERE id=?",
+                    input.departmentId(), input.username(), input.displayName().trim(), input.status(), target);
+        }
+        var oldRoles = ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", target);
+        for (UUID old : oldRoles) if (!input.roleIds().contains(old)) jdbc.update("DELETE FROM iam_employee_role WHERE employee_id=? AND role_id=?", target, old);
+        for (UUID added : input.roleIds()) if (!oldRoles.contains(added)) jdbc.update(
+                "INSERT INTO iam_employee_role(employee_id,role_id,assigned_by) VALUES (?,?,?)", target, added, actor());
+        ensureAdministrator();
+        if (before != null) sessions.afterCommit(List.of((String) before.get("username"), input.username()));
+        audit.record(id == null ? "EMPLOYEE_CREATE" : "EMPLOYEE_UPDATE", "employee", target, input.reason(), before, employee(target));
+        return target;
+    }
+
+    /** 批量创建采用单事务；任何一行无效都不产生部分账号。 */
+    public List<UUID> createBatch(BatchInput input) {
+        lock();
+        return input.employees().stream().map(row -> saveEmployee(null, row)).toList();
+    }
+
+    public UUID saveRole(UUID id, RoleInput input) {
+        lock();
+        var before = id == null ? null : role(id);
+        if (before != null) {
+            checkRevision(before, input.revision());
+            if (Boolean.TRUE.equals(before.get("systemRole"))) fail("SYSTEM_ROLE_PROTECTED", "预设角色保持稳定，请新建自定义角色配置权限");
+        }
+        var permissions = jdbc.queryForList("SELECT id, code FROM iam_permission");
+        for (UUID permission : input.permissionIds()) {
+            var match = permissions.stream().filter(p -> permission.equals(p.get("id"))).findFirst()
+                    .orElseThrow(() -> new ApiException("PERMISSION_NOT_FOUND", "权限不存在", HttpStatus.BAD_REQUEST));
+            if (Set.of("identity:manage", "template:manage").contains(match.get("code"))) fail("ADMIN_PERMISSION_RESERVED", "身份与模板管理权限仅属于系统管理员");
+        }
+        UUID target = id == null ? UUID.randomUUID() : id;
+        var affected = jdbc.queryForList("SELECT e.username FROM iam_employee e JOIN iam_employee_role er ON er.employee_id=e.id WHERE er.role_id=?", String.class, target);
+        if (id == null) jdbc.update("""
+                INSERT INTO iam_role(id,code,name,description,important_role,status) VALUES (?,?,?,?,?,?)
+                """, target, input.code(), input.name().trim(), input.description(), input.importantRole(), input.status());
+        else jdbc.update("UPDATE iam_role SET code=?,name=?,description=?,important_role=?,status=? WHERE id=?",
+                input.code(), input.name().trim(), input.description(), input.importantRole(), input.status(), target);
+        var old = ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", target);
+        for (UUID permission : old) if (!input.permissionIds().contains(permission)) jdbc.update("DELETE FROM iam_role_permission WHERE role_id=? AND permission_id=?", target, permission);
+        for (UUID permission : input.permissionIds()) if (!old.contains(permission)) jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) VALUES (?,?)", target, permission);
+        // 显示名等资料也属于会话快照，统一使所有受影响会话失效。
+        jdbc.update("UPDATE iam_employee SET security_version=security_version+1 WHERE id IN (SELECT employee_id FROM iam_employee_role WHERE role_id=?)", target);
+        sessions.afterCommit(affected);
+        audit.record(id == null ? "ROLE_CREATE" : "ROLE_UPDATE", "role", target, input.reason(), before, role(target));
+        return target;
+    }
+
+    public void resetPassword(UUID id, PasswordInput input) {
+        lock(); var before = employee(id); checkRevision(before, input.revision()); validatePassword(input.password());
+        if (id.equals(actor())) fail("USE_SELF_PASSWORD", "请使用个人安全设置修改自己的密码");
+        jdbc.update("UPDATE iam_employee SET password_hash=?, password_changed_at=now(), password_change_required=TRUE, locked_until=NULL WHERE id=?", passwords.encode(input.password()), id);
+        sessions.afterCommit(List.of((String) before.get("username")));
+        audit.record("PASSWORD_RESET", "employee", id, input.reason(), before, employee(id));
+    }
+
+    public void revokeSessions(UUID id, ActionInput input) {
+        lock(); var before = employee(id); checkRevision(before, input.revision());
+        jdbc.update("UPDATE iam_employee SET security_version=security_version+1 WHERE id=?", id);
+        sessions.afterCommit(List.of((String) before.get("username")));
+        audit.record("SESSIONS_REVOKE", "employee", id, input.reason(), before, employee(id));
+    }
+
+    public void resetMfa(UUID id, ActionInput input) {
+        lock(); var before = employee(id); checkRevision(before, input.revision());
+        if (id.equals(actor())) fail("SELF_MFA_RESET", "请由另一位管理员核验身份后重置验证器");
+        jdbc.queryForList("SELECT id FROM iam_employee WHERE id=? FOR UPDATE", id);
+        jdbc.update("DELETE FROM iam_mfa WHERE employee_id=?", id);
+        jdbc.update("UPDATE iam_employee SET security_version=security_version+1, mfa_required=TRUE WHERE id=?", id);
+        sessions.afterCommit(List.of((String) before.get("username")));
+        audit.record("MFA_RESET", "employee", id, input.reason(), before, employee(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> logs(int page) {
+        if (page < 0 || page > 100000) fail("INVALID_PAGE", "页码不合法");
+        return jdbc.queryForList("""
+                SELECT a.id, a.action, a.resource_type AS "resourceType", a.resource_id AS "resourceId",
+                    e.display_name AS "actorName", a.reason, a.request_id AS "requestId",
+                    a.before_data::text AS "beforeData", a.after_data::text AS "afterData", a.occurred_at AS "occurredAt"
+                FROM business_audit_log a LEFT JOIN iam_employee e ON e.id=a.actor_employee_id
+                WHERE a.resource_type IN ('employee','department','role','mfa')
+                ORDER BY a.occurred_at DESC, a.id LIMIT 50 OFFSET ?
+                """, page * 50);
+    }
+
+    private Map<String, Object> department(UUID id) { return departments().stream().filter(r -> id.equals(r.get("id"))).findFirst().orElseThrow(() -> missing("部门")); }
+    private Map<String, Object> employee(UUID id) {
+        var rows = jdbc.queryForList(EMPLOYEE_VIEW + " WHERE e.id=?", id);
+        if (rows.isEmpty()) throw missing("员工");
+        var row = rows.getFirst(); row.put("roleIds", ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", id)); return row;
+    }
+    private Map<String, Object> role(UUID id) { return roles().stream().filter(r -> id.equals(r.get("id"))).findFirst().orElseThrow(() -> missing("角色")); }
+    private void activeDepartment(UUID id) { if (!"ACTIVE".equals(department(id).get("status"))) fail("DEPARTMENT_DISABLED", "请选择启用部门"); }
+    private List<UUID> ids(String sql, Object id) { return jdbc.queryForList(sql, UUID.class, id); }
+    private long count(String sql, Object... args) { return Objects.requireNonNull(jdbc.queryForObject(sql, Long.class, args)); }
+    private UUID actor() { return ((UserPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).employeeId(); }
+    private void ensureAdministrator() {
+        if (count("""
+                SELECT count(*) FROM iam_employee e JOIN iam_employee_role er ON er.employee_id=e.id
+                JOIN iam_role r ON r.id=er.role_id JOIN iam_department d ON d.id=e.department_id
+                WHERE e.status='ACTIVE' AND d.status='ACTIVE' AND r.code='SYSTEM_ADMIN' AND r.status='ACTIVE'
+                """) == 0) fail("LAST_ADMINISTRATOR", "至少保留一名启用的系统管理员");
+    }
+    private void checkRevision(Map<String,Object> row, long expected) {
+        if (((Number) row.get("revision")).longValue() != expected) throw new ApiException("STALE_REVISION", "记录已被更新，请刷新后重新编辑", HttpStatus.CONFLICT);
+    }
+    /** BCrypt 以字节为边界，禁止长密码被静默截断；支持密码管理器生成的长口令。 */
+    public static void validatePassword(String password) {
+        if (password == null || password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72 || password.isBlank())
+            fail("PASSWORD_POLICY", "密码至少 12 个字符且 UTF-8 编码不超过 72 字节");
+    }
+    private static ApiException missing(String name) { return new ApiException("IDENTITY_NOT_FOUND", name + "不存在", HttpStatus.NOT_FOUND); }
+    private static void fail(String code, String message) { throw new ApiException(code, message, HttpStatus.BAD_REQUEST); }
+}

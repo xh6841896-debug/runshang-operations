@@ -1,0 +1,50 @@
+import { apiRequest } from "./http";
+import type { PageResult } from "./projects";
+
+/** 通用执行契约与中文状态集中维护；前端权限仅决定入口，后端仍复核实时授权。 */
+export const projectStates: Record<string, string> = { DRAFT: "草稿", PENDING_CONFIRMATION: "待立项确认", ACTIVE: "执行中", PENDING_CLOSE: "待关闭确认", CLOSED: "已关闭", CANCELLED: "已取消" };
+export const kindLabels = { STAGE: "阶段", MILESTONE: "里程碑", TASK: "任务", EXECUTION: "执行事项", ISSUE: "问题" };
+export type WorkKind = keyof typeof kindLabels;
+export const stateLabels = { NOT_STARTED: "未开始", IN_PROGRESS: "进行中", COMPLETED: "已完成", BLOCKED: "已阻塞", CANCELLED: "已取消" };
+export type WorkState = keyof typeof stateLabels;
+export const priorityLabels = { LOW: "低", NORMAL: "普通", HIGH: "高" };
+export const riskLabels: Record<string, string> = { BLOCKED: "已阻塞", OVERDUE: "已逾期", OPEN_ISSUE: "待处理问题", DUE_SOON: "3天内到期", INDICATOR_GAP: "指标未达标", CONFIRMATION: "待立项确认", TODO: "待执行", MATERIAL_MISSING: "材料待收集", ACTIVITY_SOON: "活动临近或逾期", SERVICE_OPEN: "辅导未闭环", CLOSURE: "待关闭确认" };
+export type TransitionAction = "SUBMIT" | "CONFIRM" | "RETURN" | "WITHDRAW" | "CANCEL" | "REOPEN";
+export const actionLabels: Record<TransitionAction, string> = { SUBMIT: "提交立项", CONFIRM: "确认立项", RETURN: "退回草稿", WITHDRAW: "撤回提交", CANCEL: "取消项目", REOPEN: "重新开启" };
+export interface WorkInput {
+  revision: number; kind: WorkKind; name: string; description: string; stageId: string | null; executionId: string | null;
+  executionType: string; ownerId: string | null; collaborators: string[]; startDate: string | null; dueDate: string | null;
+  priority: keyof typeof priorityLabels; location: string; participants: string; reason: string;
+  activityId: string | null; enterpriseId: string | null; materialId: string | null;
+}
+export interface WorkRecord extends Omit<WorkInput, "reason"> {
+  serviceId?: string | null;
+  activityName: string | null; enterpriseName: string | null; materialName: string | null;
+  id: string; projectId: string; ownerName: string | null; stageName: string | null; executionName: string | null; status: WorkState; progress: number; result: string;
+  updatedAt: string; overdue: boolean; dueSoon: boolean; canExecute: boolean; collaboratorNames: string | null;
+}
+export interface IndicatorInput { revision: number; name: string; unit: string; target: number; actual: number; calculation: string; explanation: string; reason: string }
+export interface IndicatorRecord extends Omit<IndicatorInput, "reason"> { id: string }
+export interface WorkLog { id: string; content: string; occurredAt: string; actorName: string }
+export interface Risk { id: string; projectId: string; name: string; kind: WorkKind | "INDICATOR" | "CONFIRMATION" | "MATERIAL" | "ACTIVITY" | "ENTERPRISE_SERVICE" | "CLOSURE"; dueDate: string | null; risk: string }
+export interface Todo extends Risk { projectName: string; status: WorkState; priority: keyof typeof priorityLabels; read: boolean }
+export interface ExecutionOverview { counts: { kind: WorkKind; total: number; completed: number }[]; risks: PageResult<Risk> }
+export interface Workspace { counts: { status: string; total: number }[]; todos: PageResult<Todo> }
+const payload = (value: unknown): RequestInit => ({ body: JSON.stringify(value) });
+const root = (id: string) => `/projects/${id}`;
+export const executionApi = {
+  confirmation: (id: string) => apiRequest<{ confirmers: { id: string; displayName: string }[]; canConfirm: boolean }>(`${root(id)}/confirmation`),
+  transition: (id: string, value: { revision: number; action: TransitionAction; confirmerId?: string; reason: string }) => apiRequest<void>(`${root(id)}/transition`, { method: "POST", ...payload(value) }),
+  work: (id: string, kind: WorkKind, page: number) => apiRequest<PageResult<WorkRecord>>(`${root(id)}/work?kind=${kind}&page=${page}`),
+  options: (id: string) => apiRequest<{ stages: { id: string; name: string }[]; executions: { id: string; name: string }[]; activities: { id: string; name: string }[]; materials: { id: string; name: string }[] }>(`${root(id)}/work-options`),
+  saveWork: (id: string, workId: string | undefined, value: WorkInput) => apiRequest<string>(`${root(id)}/work${workId ? `/${workId}` : ""}`, { method: workId ? "PUT" : "POST", ...payload(value) }),
+  progress: (id: string, workId: string, value: { revision: number; status: WorkState; progress: number; result: string; reason: string }) => apiRequest<void>(`${root(id)}/work/${workId}/progress`, { method: "POST", ...payload(value) }),
+  logs: (id: string, workId: string, page: number) => apiRequest<PageResult<WorkLog>>(`${root(id)}/work/${workId}/logs?page=${page}`),
+  log: (id: string, workId: string, content: string) => apiRequest<void>(`${root(id)}/work/${workId}/logs`, { method: "POST", ...payload({ content }) }),
+  indicators: (id: string, page: number) => apiRequest<PageResult<IndicatorRecord>>(`${root(id)}/indicators?page=${page}`),
+  indicator: (id: string, indicatorId: string | undefined, value: IndicatorInput) => apiRequest<string>(`${root(id)}/indicators${indicatorId ? `/${indicatorId}` : ""}`, { method: indicatorId ? "PUT" : "POST", ...payload(value) }),
+  overview: (id: string, page: number) => apiRequest<ExecutionOverview>(`${root(id)}/execution-overview?page=${page}`),
+  workspace: (filters: { status: string; priority: string; deadline: string; projectId: string; page: number }) => apiRequest<Workspace>(`/projects/notices?${new URLSearchParams({ status: filters.status, priority: filters.priority, deadline: filters.deadline, ...(filters.projectId ? { projectId: filters.projectId } : {}), page: String(filters.page) })}`),
+};
+export const workTab = (kind: Risk["kind"]) => ({ STAGE: "stages", MILESTONE: "stages", TASK: "tasks", EXECUTION: "executions", ISSUE: "issues", INDICATOR: "indicators", CONFIRMATION: "overview", MATERIAL: "materials", ACTIVITY: "activities", ENTERPRISE_SERVICE: "enterpriseService", CLOSURE: "overview" })[kind];
+

@@ -1,0 +1,10 @@
+# 只传输前端生产静态文件与网关配置，不包含依赖缓存和环境密钥。
+**
+!.tools/
+!.tools/release/
+!.tools/release/frontend/
+!.tools/release/frontend/dist/
+!.tools/release/frontend/dist/**
+!deploy/
+!deploy/web/
+!deploy/web/Caddyfile

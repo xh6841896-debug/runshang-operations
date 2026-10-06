@@ -1,0 +1,7 @@
+# 正式结构迁移由一次性任务执行；持久业务进程只持有运行角色凭据，Hibernate继续验证结构。
+spring:
+  flyway:
+    enabled: false
+app:
+  bootstrap-admin:
+    enabled: false

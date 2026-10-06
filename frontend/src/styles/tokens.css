@@ -1,0 +1,50 @@
+/*
+ * 全局设计令牌：颜色、圆角、间距和字体只能在此定义语义基线。
+ * --el-* 将相同品牌值同步给 Element Plus，避免组件库与自有界面风格分裂。
+ */
+:root {
+  /* 公司 Logo 的蓝橙品牌色；登录页局部映射使用，深蓝操作色保证白色按钮文字清晰。 */
+  --rs-brand-blue: #0088c8;
+  --rs-brand-orange: #f89808;
+  --rs-brand-action: #00749f;
+  --rs-brand-action-hover: #006186;
+  --rs-brand-action-pressed: #005572;
+  --rs-brand-blue-soft: #e5f4fa;
+  --rs-brand-orange-soft: #fff1d7;
+  --rs-primary: #2157d5;
+  --rs-primary-hover: #184bbd;
+  --rs-primary-pressed: #123f9f;
+  --rs-primary-soft: #edf3ff;
+  --rs-secondary: #157565;
+  --rs-secondary-soft: #eaf6f3;
+  --rs-canvas: #f4f6fa;
+  --rs-surface: #ffffff;
+  --rs-surface-subtle: #f8fafc;
+  --rs-text: #1f2b3d;
+  --rs-text-secondary: #5b6980;
+  --rs-text-faint: #6b7890;
+  --rs-border: #e2e7ef;
+  --rs-border-strong: #c9d3e0;
+  --rs-warning: #a65a12;
+  --rs-warning-soft: #fff6e8;
+  --rs-danger: #b64545;
+  --rs-danger-soft: #fff0f0;
+  --rs-success: #126453;
+  --rs-success-soft: #eaf6f3;
+  --rs-radius-sm: 6px;
+  --rs-radius-md: 10px;
+  --rs-radius-lg: 14px;
+  --rs-space-1: 4px;
+  --rs-space-2: 8px;
+  --rs-space-3: 12px;
+  --rs-space-4: 16px;
+  --rs-space-6: 24px;
+  --rs-space-8: 32px;
+  --rs-font: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --el-color-primary: var(--rs-primary);
+  --el-border-radius-base: var(--rs-radius-sm);
+  color: var(--rs-text);
+  font-family: var(--rs-font);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
