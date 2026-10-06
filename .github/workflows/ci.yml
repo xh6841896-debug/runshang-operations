@@ -70,13 +70,22 @@ jobs:
           java-version: "21"
           cache: maven
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      # DHI 需要 Docker 账号认证；CI 只使用公开镜像读取令牌，凭据由仓库 Secrets 注入。
+      - name: Sign in to the hardened image registry
+        env:
+          DHI_USERNAME: ${{ secrets.DHI_USERNAME }}
+          DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
+        run: |
+          : "${DHI_USERNAME:?请配置仓库 Secret DHI_USERNAME}"
+          : "${DHI_TOKEN:?请配置仓库 Secret DHI_TOKEN，使用公开镜像只读令牌}"
+          printf '%s' "$DHI_TOKEN" | docker login dhi.io --username "$DHI_USERNAME" --password-stdin
       # 全新 runner 必须先从仓库 Dockerfile 构建镜像，不能拉取同名远程业务标签。
       - name: Build the hardened PostgreSQL test image
         run: docker build --tag runshang/postgres:17.11-hardened-20261002 ../deploy/postgres
       # 认证与会话集成测试复验实际 Redis 运行镜像，构建失败直接阻断。
       - name: Build the hardened Redis test image
         run: docker build --tag runshang/redis:8.10.2-hardened-20261003 ../deploy/redis
-      # Docker CLI 先拉取与生产一致的固定摘要，避免 Testcontainers 的注册表认证差异阻断扫描测试。
+      # 先拉取与生产一致的固定摘要；镜像访问失败立即报错，不在集成测试中反复重试。
       - name: Pull the production ClamAV test image
         run: docker pull dhi.io/clamav:1.5-debian13@sha256:1855c439eaf718147e0f464189156254c83e8768f294a8ef32e6099efbdb992c
       - name: Verify backend and Testcontainers integration tests

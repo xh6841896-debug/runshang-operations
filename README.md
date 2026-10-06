@@ -59,6 +59,8 @@ flowchart LR
 
 ```powershell
 Copy-Item deploy/.env.example deploy/.env
+# DHI 底座需要 Docker 账号认证，使用公开镜像只读令牌登录。
+docker login dhi.io
 # 修改 .env 中的开发占位密码后启动；不要提交真实配置。
 docker compose --env-file deploy/.env -f deploy/compose.yml up -d postgres redis
 ```
@@ -107,6 +109,8 @@ pnpm exec playwright test
 ```
 
 后端集成测试使用 Testcontainers 启动 PostgreSQL、Redis 和 ClamAV；镜像下载需要网络访问。前端采用 Vitest 与 Playwright。CI 检查依赖锁定、类型、单元测试、生产构建、浏览器回归及前端依赖审计，并拒绝空测试或跳过的后端集成测试。
+
+CI 镜像认证在仓库 **Settings → Secrets and variables → Actions** 配置 `DHI_USERNAME`（Docker ID）和 `DHI_TOKEN`（仅公开镜像读取权限的 Docker PAT）。凭据不写入源码；令牌更换后更新同名 Secret。DHI 登录要求见 [Docker 官方说明](https://docs.docker.com/dhi/how-to/use/)。
 
 2026-10-06 源码基线本地验证：后端累计 127 项、前端单元 11 项、浏览器回归 98 项通过。该结果不代替目标生产环境验收；本仓库 CI 状态以上方实时徽章为准。
 
