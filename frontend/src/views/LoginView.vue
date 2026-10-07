@@ -19,7 +19,7 @@ const loginSurface = ref<HTMLElement>();
 const { motionEnabled } = useInterfaceMotion();
 let backdropFrame = 0;
 
-// 指针每帧只更新一次：聚光跟随鼠标，地图只做有限视差，表单与地图形状始终稳定。
+// 指针每帧只更新一次：聚光跟随鼠标，地图与节点保持稳定，避免悬停目标跟着指针移动。
 function moveBackdrop(event: PointerEvent) {
   if (!motionEnabled.value || event.pointerType !== "mouse" || backdropFrame) return;
   const { clientX, clientY } = event;
@@ -28,8 +28,6 @@ function moveBackdrop(event: PointerEvent) {
     const surface = loginSurface.value;
     if (!surface) return;
     const bounds = surface.getBoundingClientRect(), x = clientX - bounds.left, y = clientY - bounds.top;
-    surface.style.setProperty("--pointer-x", `${(x / bounds.width - .5) * 36}px`);
-    surface.style.setProperty("--pointer-y", `${(y / bounds.height - .5) * 24}px`);
     // 保存鼠标中心坐标，聚光由 CSS 按自身尺寸居中；缩小光斑不会产生跟随位置偏移。
     surface.style.setProperty("--glow-x", `${x}px`);
     surface.style.setProperty("--glow-y", `${y}px`);
@@ -39,7 +37,7 @@ function moveBackdrop(event: PointerEvent) {
 function resetBackdrop() {
   cancelAnimationFrame(backdropFrame); backdropFrame = 0;
   // 聚光停在最后的鼠标位置淡出，避免重置坐标时飞回左上角；组件卸载后局部样式自然释放。
-  ["--pointer-x", "--pointer-y", "--glow-visible"].forEach(name => loginSurface.value?.style.removeProperty(name));
+  loginSurface.value?.style.removeProperty("--glow-visible");
 }
 
 // 刷新挑战时清空旧票据，沿用 320×140 的服务端逻辑画布，不在浏览器保存认证数据。
@@ -133,7 +131,6 @@ onUnmounted(resetBackdrop);
     </header>
 
     <main class="business-stage">
-      <div class="business-world-map" aria-hidden="true"><WorldExperienceMap /></div>
       <section class="business-portal" aria-labelledby="login-title" :aria-busy="signingIn">
         <div class="business-form-panel">
           <div class="business-form-heading">
@@ -181,6 +178,8 @@ onUnmounted(resetBackdrop);
           </form>
         </div>
       </section>
+      <!-- DOM 中表单先于地图节点，键盘用户可直接输入账号；视觉布局仍保持左图右表单。 -->
+      <div class="business-world-map"><WorldExperienceMap /></div>
     </main>
 
     <!-- 原生弹窗保留真实挑战图片、键盘滑块和重试入口；演示原型的固定校验位置不进入正式源码。 -->
@@ -259,8 +258,8 @@ onUnmounted(resetBackdrop);
 
 /* 右侧适度留白让登录框向左收，地图继续占满剩余空间；不恢复整页居中宽度限制。 */
 .business-stage { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, clamp(384px, 25vw, 520px)); grid-template-rows: minmax(0, 1fr); column-gap: clamp(24px, 2.2vw, 48px); align-items: center; justify-items: end; width: 100%; padding: 88px clamp(32px, 5vw, 144px) 24px 0; }
-.business-world-map { width: 100%; min-width: 0; min-height: 0; pointer-events: none; }
-.business-portal { position: relative; width: min(clamp(384px, 25vw, 520px), 100%); max-height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid #fff; border-radius: 24px; background: #ffffffed; box-shadow: 0 24px 80px color-mix(in srgb, var(--rs-primary) 8%, transparent), 0 2px 8px color-mix(in srgb, var(--rs-primary) 3%, transparent), inset 0 0 0 1px #fff; animation: business-portal-in 420ms 60ms var(--login-ease) backwards !important; }
+.business-world-map { position: relative; z-index: 0; grid-column: 1; grid-row: 1; width: 100%; min-width: 0; min-height: 0; pointer-events: none; }
+.business-portal { grid-column: 2; grid-row: 1; position: relative; z-index: 1; width: min(clamp(384px, 25vw, 520px), 100%); max-height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid #fff; border-radius: 24px; background: #ffffffed; box-shadow: 0 24px 80px color-mix(in srgb, var(--rs-primary) 8%, transparent), 0 2px 8px color-mix(in srgb, var(--rs-primary) 3%, transparent), inset 0 0 0 1px #fff; animation: business-portal-in 420ms 60ms var(--login-ease) backwards !important; }
 @keyframes business-portal-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 
 /* 输入焦点使用边框与柔和光圈反馈；禁用主操作仍由服务端票据决定，不依赖动画状态。 */
@@ -359,7 +358,7 @@ onUnmounted(resetBackdrop);
 @media (max-width: 1024px) {
   .business-stage { grid-template-columns: minmax(0, 1fr); justify-items: center; padding-right: 0; }
   .business-world-map { position: absolute; top: 52%; left: 50%; width: min(1100px, 120vw); opacity: .22; transform: translate(-50%, -50%); }
-  .business-portal { width: min(440px, 100%); }
+  .business-portal { grid-column: 1; width: min(440px, 100%); }
   .business-form-panel { padding: 40px; }
 }
 @media (max-width: 760px) {
