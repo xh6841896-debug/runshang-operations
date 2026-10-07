@@ -15,7 +15,7 @@ import worldMap from "../../assets/world-map-pixels.svg";
 <style scoped>
 .world-canvas { position: relative; width: 100%; max-height: calc(100dvh - 112px); aspect-ratio: 16/7; margin: 0; pointer-events: none; }
 .world-pixels { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; opacity: .46; }
-/* 光带缓慢穿过并在两端留白，避免连续闪烁；底图保持静止，图像形状不会被移动或拉伸。 */
+/* 登录地图默认持续扫光，仅此装饰覆盖系统动效缩减；不更改全局交互或电脑设置。底图保持静止。 */
 .world-sweep-light {
   opacity: .8;
   filter: saturate(1.15) contrast(1.12);
@@ -27,10 +27,8 @@ import worldMap from "../../assets/world-map-pixels.svg";
   animation-delay: -5s !important;
 }
 @keyframes world-map-sweep { from { mask-position: 100% 0; } to { mask-position: 0% 0; } }
-/* 手机只保留淡静态底图；减少动态模式同样完整停用扫光，不以其他动画替代。 */
+/* 窄窗口只降低底图对比，提亮层仍默认扫光，内置浏览器和手机不会因为布局宽度被关闭。 */
 @media (max-width: 1024px) {
-  .world-pixels { opacity: .38; }
-  .world-sweep-light { display: none; animation: none !important; }
+  .world-pixels:not(.world-sweep-light) { opacity: .38; }
 }
-@media (prefers-reduced-motion: reduce) { .world-sweep-light { display: none; animation: none !important; } }
 </style>

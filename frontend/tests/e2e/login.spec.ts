@@ -48,17 +48,19 @@ test("map stays text-free and decorative without pointer glow",async({page})=>{
  await page.mouse.click(map!.x+map!.width*.2,map!.y+map!.height*.5);await page.mouse.move(20,20);
  expect(loginRequests).toBe(0);await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
  await expect(page.locator("#username")).toHaveValue("map-test-user");await expect(page.locator("#password")).toHaveValue("Map-test-password");
- // 桌面扫光确实移动，触屏布局则关闭循环动画，保留清晰静态表单。
+ // 桌面与触屏布局都默认扫光，检查实际遮罩移动，避免仅样式名存在却看不到动态。
  const light=page.locator(".world-sweep-light");
- if(page.viewportSize()!.width<=1024){await expect(light).toBeHidden();await expect(light).toHaveCSS("animation-name","none");return;}
  await expect(light).toBeVisible();
  const initial=await light.evaluate(el=>getComputedStyle(el).maskPosition);
  await expect.poll(()=>light.evaluate(el=>getComputedStyle(el).maskPosition)).not.toBe(initial);
 });
-// 系统减少动态偏好必须关闭扫光，静态地图与安全验证入口仍然可见。
-test("map sweep respects reduced motion",async({page})=>{
- await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/login");
+// 复现内置浏览器的窄侧栏与减少动态偏好，地图仍按用户要求默认循环，不影响安全验证。
+test("map sweep defaults on in narrow windows with reduced motion",async({page})=>{
+ await page.setViewportSize({width:545,height:790});await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/login");
  await expect(page.locator(".world-pixels").first()).toBeVisible();
- await expect(page.locator(".world-sweep-light")).toBeHidden();await expect(page.locator(".world-sweep-light")).toHaveCSS("animation-name","none");
+ const light=page.locator(".world-sweep-light");
+ await expect(light).toBeVisible();await expect(light).toHaveCSS("animation-duration","14s");await expect(light).toHaveCSS("animation-iteration-count","infinite");
+ const initial=await light.evaluate(el=>getComputedStyle(el).maskPosition);
+ await expect.poll(()=>light.evaluate(el=>getComputedStyle(el).maskPosition)).not.toBe(initial);
  await expect(page.locator("#verification-trigger")).toBeVisible();await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
 });
