@@ -178,7 +178,7 @@ onUnmounted(resetBackdrop);
           </form>
         </div>
       </section>
-      <!-- DOM 中表单先于地图节点，键盘用户可直接输入账号；视觉布局仍保持左图右表单。 -->
+      <!-- 表单与装饰地图分层，窄屏背景始终位于输入区域下方。 -->
       <div class="business-world-map"><WorldExperienceMap /></div>
     </main>
 
