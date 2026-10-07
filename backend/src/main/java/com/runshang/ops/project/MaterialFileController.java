@@ -25,7 +25,7 @@ public class MaterialFileController {
     @GetMapping("/materials/{material}/files") public ApiResponse<Object> versions(@PathVariable UUID project,@PathVariable UUID material) { return result(service.versions(project,material)); }
     @PostMapping(value="/materials/{material}/files",consumes="multipart/form-data")
     public ApiResponse<Object> upload(@PathVariable UUID project,@PathVariable UUID material,@RequestPart MultipartFile file,
-            @RequestParam @PositiveOrZero long revision,@RequestParam @NotBlank @Size(max=1000) String reason) { return result(service.upload(project,material,file,revision,reason)); }
+            @RequestParam @PositiveOrZero long revision,@RequestParam(required=false) @Size(max=1000) String reason) { return result(service.upload(project,material,file,revision,reason)); }
     @PostMapping("/materials/{material}/files/{version}/download") public ResponseEntity<ApiResponse<Object>> download(@PathVariable UUID project,@PathVariable UUID material,@PathVariable UUID version) {
         return ResponseEntity.ok().header("Cache-Control","no-store").body(result(service.download(project,material,version)));
     }
@@ -35,5 +35,5 @@ public class MaterialFileController {
     public ApiResponse<Object> supplement(@PathVariable UUID project,@RequestPart MultipartFile file,
             @RequestParam @NotBlank @Size(max=160) String name,@RequestParam UUID categoryId,
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate materialDate,
-            @RequestParam @NotBlank @Size(max=1000) String reason) { return result(service.supplement(project,file,name,categoryId,materialDate,reason)); }
+            @RequestParam(required=false) @Size(max=1000) String reason) { return result(service.supplement(project,file,name,categoryId,materialDate,reason)); }
 }

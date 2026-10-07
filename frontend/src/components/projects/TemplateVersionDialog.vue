@@ -30,10 +30,10 @@ onMounted(() => { if (props.mode === "history") void load(); });
     <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="mode === 'history'" class="identity-link" @click="load">重试</button></p>
     <form v-if="mode === 'publish'" class="identity-form" :aria-busy="busy" @submit.prevent="publish">
       <p>即将发布 <strong>{{ record.name }} · V{{ record.publishedVersion + 1 }}</strong>。</p>
-      <p class="identity-notice">新版本发布后，新建项目使用此版本；已有项目继续保留原快照。正在填写旧版本的创建表单需要重新选择模板。</p>
+      <p class="identity-notice">新版本用于新建项目；已有项目保留原版本。</p>
       <div class="project-module-strip"><span v-for="module in record.definition.modules" :key="module">{{ moduleLabels[module] }}</span><span v-if="!record.definition.modules.length">仅通用项目模块</span></div>
       <PresetSummary :definition="record.definition" />
-      <label>发布说明<textarea v-model="reason" required maxlength="1000" rows="2" /></label>
+      <label>发布说明（选填）<textarea v-model="reason" maxlength="1000" rows="2" /></label>
       <label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对版本内容及影响范围</label>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '发布中…' : '确认发布' }}</button></div>
     </form>

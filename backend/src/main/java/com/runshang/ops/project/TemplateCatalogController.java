@@ -8,7 +8,7 @@ import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
 
-/** 管理员模板 API：保存草稿与发布是两个显式操作，发布必须提交最新修订号和原因。 */
+/** 管理员模板 API：保存草稿与发布是两个显式操作，发布须提交最新修订号，操作原因选填。 */
 @RestController
 @RequestMapping("/api/v1/admin/project-templates")
 public class TemplateCatalogController {

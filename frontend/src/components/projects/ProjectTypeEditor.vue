@@ -30,7 +30,7 @@ async function save() {
         <label>排序<input v-model.number="form.sortOrder" type="number" min="0" max="99999" required /></label>
       </div>
       <label>类型说明<textarea v-model="form.description" maxlength="1000" rows="3" /></label>
-      <label>操作原因<textarea v-model="form.reason" required maxlength="1000" rows="2" /></label>
+      <label>操作原因（选填）<textarea v-model="form.reason" maxlength="1000" rows="2" /></label>
       <p class="identity-notice">停用后，该类型及其模板将从新建项目中隐藏；历史项目仍可查看。</p>
       <label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对名称、状态及影响范围</label>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '保存中…' : '确认保存' }}</button></div>

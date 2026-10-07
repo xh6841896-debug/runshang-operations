@@ -46,9 +46,9 @@ onMounted(load);
         </div>
         <ResourcePicker v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业（可空）" />
         <fieldset class="execution-collaborators"><legend>协作人</legend><label v-for="member in members" :key="member.employeeId" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="member.employeeId" />{{ member.displayName }}</label><label v-for="id in missingCollaborators" :key="id" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="id" />{{ project.members.find(m => m.employeeId === id)?.displayName || '原协作人' }}（已退出或停用，请取消选择）</label></fieldset>
-        <label v-if="kind === 'EXECUTION' && (fields.includes('location') || form.location)">地点<input v-model="form.location" maxlength="500" /><small v-if="!fields.includes('location')">新类型不支持地点，服务器会阻止丢失已有数据的类型变更。</small></label>
+        <label v-if="kind === 'EXECUTION' && (fields.includes('location') || form.location)">地点<input v-model="form.location" maxlength="500" /><small v-if="!fields.includes('location')">所选类型不支持地点，请清空已有地点或选择其他类型。</small></label>
         <label v-if="kind === 'EXECUTION' && (fields.includes('participants') || form.participants)">参与情况<textarea v-model="form.participants" maxlength="1000" rows="2" /></label>
-        <label>变更原因<textarea v-model="form.reason" required maxlength="1000" rows="2" /></label>
+        <label>变更原因（选填）<textarea v-model="form.reason" maxlength="1000" rows="2" /></label>
         <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存计划' }}</button></div>
       </template>
     </form>

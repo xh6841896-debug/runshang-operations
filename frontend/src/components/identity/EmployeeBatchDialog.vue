@@ -31,7 +31,7 @@ async function submit() {
       <div class="identity-fields"><label>统一所属部门<select v-model="departmentId" required><option value="" disabled>请选择部门</option><option v-for="department in data.departments.filter(row => row.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label><label>初始角色<select v-model="roleId" required><option value="" disabled>请选择角色</option><option v-for="role in data.roles.filter(row => row.status === 'ACTIVE')" :key="role.id" :value="role.id">{{ role.name }}</option></select></label></div>
       <label>员工数据<textarea v-model="rows" required rows="6" autocomplete="off" spellcheck="false" aria-describedby="batchPrivacy"></textarea></label>
       <small id="batchPrivacy">此处临时密码明文可见，请在可信环境操作；关闭弹窗后清除。当前 {{ parsed.length }} 行。</small>
-      <label>操作原因<textarea v-model="reason" required rows="2" maxlength="1024"></textarea></label>
+      <label>操作原因（选填）<textarea v-model="reason" rows="2" maxlength="1024"></textarea></label>
       <label class="identity-inline"><input v-model="confirmed" type="checkbox" required />已核对名单均为内部员工、部门及初始角色正确</label>
       <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '创建中…' : '确认批量创建' }}</button></div>
     </form>

@@ -87,7 +87,7 @@ public class ActivityService {
                 if (before.get("confirmed_at")!=null || count("SELECT count(*) FROM business_audit_log WHERE project_id=? AND resource_id=? AND action='LECTURER_CONFIRM'",project,id.toString())>0 || count("SELECT count(*) FROM material_file_version f JOIN project_material m ON m.id=f.material_id WHERE m.agenda_id=?",id)>0
                     || count("SELECT count(*) FROM evaluation_response r JOIN activity_survey s ON s.id=r.survey_id WHERE s.agenda_id=?",id)>0)
                     fail("LECTURER_HISTORY","安排已有确认、答卷或文件，请取消旧议程并新建安排，保留历史证据");
-                if (input.lecturerId()==null) jdbc.update("UPDATE project_material SET status='EXEMPT',exemption_reason=?,exempted_by=?,exempted_at=now(),revision=revision+1 WHERE agenda_id=? AND status='MISSING'",input.reason().trim(),directory.actor().employeeId(),id);
+                if (input.lecturerId()==null) jdbc.update("UPDATE project_material SET status='EXEMPT',exemption_reason=?,exempted_by=?,exempted_at=now(),revision=revision+1 WHERE agenda_id=? AND status='MISSING'",ProjectAudit.optionalReason(input.reason()),directory.actor().employeeId(),id);
             }
         }
         if (input.lecturerId()!=null && !input.conflictAcknowledged() && count("""
@@ -128,8 +128,8 @@ public class ActivityService {
         directory.lockForWrite(); access.write(project,"activities"); access.activeActivity(project,activity);
         var before=agendaRow(project,activity,id); revision(before,input.revision());
         if (Boolean.TRUE.equals(before.get("cancelled"))) fail("AGENDA_CANCELLED","议程已经取消");
-        jdbc.update("UPDATE activity_agenda SET cancelled=true,cancellation_reason=?,revision=revision+1 WHERE id=?",input.reason().trim(),id);
-        jdbc.update("UPDATE project_material SET status='EXEMPT',exemption_reason=?,exempted_by=?,exempted_at=now(),revision=revision+1 WHERE agenda_id=? AND status='MISSING' AND NOT EXISTS (SELECT 1 FROM material_file_version f WHERE f.material_id=project_material.id)",input.reason().trim(),directory.actor().employeeId(),id);
+        jdbc.update("UPDATE activity_agenda SET cancelled=true,cancellation_reason=?,revision=revision+1 WHERE id=?",ProjectAudit.optionalReason(input.reason()),id);
+        jdbc.update("UPDATE project_material SET status='EXEMPT',exemption_reason=?,exempted_by=?,exempted_at=now(),revision=revision+1 WHERE agenda_id=? AND status='MISSING' AND NOT EXISTS (SELECT 1 FROM material_file_version f WHERE f.material_id=project_material.id)",ProjectAudit.optionalReason(input.reason()),directory.actor().employeeId(),id);
         jdbc.update("UPDATE activity_survey SET enabled=false,revision=revision+1 WHERE agenda_id=? AND enabled=true",id);
         audit.record("AGENDA_CANCEL","activity_agenda",id,project,input.reason(),before,agendaRow(project,activity,id));
     }

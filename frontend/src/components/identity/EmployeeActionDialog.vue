@@ -3,7 +3,7 @@ import { ref } from "vue";
 import { identityApi, type Employee } from "../../api/identity";
 import { ApiError } from "../../api/http";
 
-/** 高风险动作独立确认，明确员工、后果和原因；密码仅保留在当前弹窗内。 */
+/** 高风险动作独立核对员工与后果，原因选填；密码仅保留在当前弹窗内。 */
 const props = defineProps<{ employee: Employee; action: "password" | "sessions/revoke" | "mfa/reset" }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const reason = ref(""), password = ref(""), error = ref("");
@@ -26,7 +26,7 @@ async function submit() {
       <p class="identity-notice">该员工的现有会话将失效。{{ action === 'password' ? '新密码为临时密码，下次登录必须修改。' : action === 'mfa/reset' ? '请先通过公司内部渠道核验本人身份。原验证器和恢复码将失效，下次登录需重新绑定。' : '员工需要重新验证身份后才能继续操作。' }}</p>
       <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
       <label v-if="action === 'password'">新临时密码<input v-model="password" type="password" minlength="12" maxlength="72" required autocomplete="new-password" /></label>
-      <label>操作原因<textarea v-model="reason" rows="3" maxlength="1024" required></textarea></label>
+      <label>操作原因（选填）<textarea v-model="reason" rows="3" maxlength="1024"></textarea></label>
       <label class="identity-inline"><input v-model="confirmed" type="checkbox" required />我已核对员工身份及本次操作的影响</label>
       <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '处理中…' : `确认${labels[action]}` }}</button></div>
     </form>

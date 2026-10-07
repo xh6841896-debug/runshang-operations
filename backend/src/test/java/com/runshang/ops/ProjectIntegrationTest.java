@@ -95,6 +95,53 @@ class ProjectIntegrationTest {
         getAs(ROOT+"/options",member).andExpect(status().isForbidden());
     }
 
+    /** 普通员工和项目经理均不能维护全公司模板；误授原子权限也不能绕过管理员角色门禁。 */
+    @Test void everyTemplateWriteRequiresSystemAdministratorEvenWhenPermissionIsMisassigned() throws Exception {
+        UUID mistakenRole=UUID.randomUUID(); String mistakenCode="MISASSIGNED_"+mistakenRole.toString().replace("-","").toUpperCase(Locale.ROOT);
+        // 只给本用例的新角色误授权限，不修改全局角色种子；登录时才装载真实权限快照。
+        jdbc.update("INSERT INTO iam_role(id,code,name) VALUES (?,?,?)",mistakenRole,mistakenCode,"测试误授模板权限角色");
+        jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) SELECT ?,id FROM iam_permission WHERE code='template:manage'",mistakenRole);
+        User mistaken=user(mistakenCode,department), member=user("PROJECT_MEMBER",department);
+        var identity=data(getAs("/api/v1/auth/me",mistaken));
+        assertThat(identity.path("permissions").toString()).contains("template:manage");
+        assertThat(identity.path("roles").toString()).doesNotContain("SYSTEM_ADMIN");
+        for (User ordinary:List.of(member,manager,mistaken)) {
+            getAs(TEMPLATES,ordinary).andExpect(status().isForbidden());
+            getAs(TEMPLATES+"/templates/"+template+"/versions",ordinary).andExpect(status().isForbidden());
+            var typeUpdate=typeBody("ACTIVE"); typeUpdate.put("revision",0);
+            var templateUpdate=templateBody("ACTIVE"); templateUpdate.put("revision",1);
+            write(post(TEMPLATES+"/types"),typeBody("ACTIVE"),ordinary).andExpect(status().isForbidden());
+            write(put(TEMPLATES+"/types/"+type),typeUpdate,ordinary).andExpect(status().isForbidden());
+            write(post(TEMPLATES+"/templates"),templateBody("ACTIVE"),ordinary).andExpect(status().isForbidden());
+            write(put(TEMPLATES+"/templates/"+template),templateUpdate,ordinary).andExpect(status().isForbidden());
+            write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(1),ordinary).andExpect(status().isForbidden());
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE actor_employee_id=?",Long.class,ordinary.id())).isZero();
+        }
+        assertThat(jdbc.queryForObject("SELECT revision FROM project_type WHERE id=?",Long.class,type)).isZero();
+        assertThat(jdbc.queryForObject("SELECT revision FROM project_template WHERE id=?",Long.class,template)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_template_version WHERE template_id=?",Long.class,template)).isEqualTo(1L);
+    }
+
+    /** 角色配置只能由管理员执行，管理员也不能把模板管理权限下放给自定义业务角色。 */
+    @Test void ordinaryEmployeesCannotConfigureRolesAndTemplatePermissionRemainsReserved() throws Exception {
+        String identityRoot="/api/v1/admin/identity/roles"; UUID target=UUID.randomUUID();
+        String code="BUSINESS_"+target.toString().replace("-","").toUpperCase(Locale.ROOT);
+        jdbc.update("INSERT INTO iam_role(id,code,name) VALUES (?,?,?)",target,code,"测试业务角色");
+        UUID workspacePermission=jdbc.queryForObject("SELECT id FROM iam_permission WHERE code='workspace:view'",UUID.class);
+        var body=new HashMap<String,Object>(Map.of("code",code,"name","测试业务角色","description","测试职责","status","ACTIVE","importantRole",false,"permissionIds",List.of(workspacePermission),"revision",0,"reason","权限边界测试"));
+        User member=user("PROJECT_MEMBER",department);
+        for (User ordinary:List.of(member,manager)) {
+            write(post(identityRoot),body,ordinary).andExpect(status().isForbidden());
+            write(put(identityRoot+"/"+target),body,ordinary).andExpect(status().isForbidden());
+        }
+        UUID templatePermission=jdbc.queryForObject("SELECT id FROM iam_permission WHERE code='template:manage'",UUID.class);
+        body.put("code","RESERVED_"+UUID.randomUUID().toString().replace("-","").toUpperCase(Locale.ROOT));
+        body.put("permissionIds",List.of(templatePermission));
+        write(post(identityRoot),body,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ADMIN_PERMISSION_RESERVED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_role WHERE code=?",Long.class,body.get("code"))).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_role_permission WHERE role_id=?",Long.class,target)).isZero();
+    }
+
     @Test void creationCapturesCompletePublishedDefinitionAndInitialManager() throws Exception {
         UUID project=create(); JsonNode detail=data(getAs(ROOT+"/"+project,manager));
         assertThat(detail.path("status").asText()).isEqualTo("DRAFT");
@@ -106,6 +153,45 @@ class ProjectIntegrationTest {
         JsonNode log=data(getAs(ROOT+"/"+project+"/audit",manager));
         assertThat(log.path("items").get(0).path("action").asText()).isEqualTo("PROJECT_CREATE");
         assertThat(log.toString()).doesNotContain("password_hash","encrypted_secret",PASSWORD);
+    }
+
+    /** 模板发布和项目创建都允许选填原因，实际操作审计及发布快照不受影响。 */
+    @Test void optionalReasonsWorkForTemplatePublicationAndProjectCreation() throws Exception {
+        for (String mode:List.of("omitted","null","empty","blank")) {
+            var body=templateBody("ACTIVE"); body.remove("reason");
+            if (!mode.equals("omitted")) body.put("reason",mode.equals("null")?null:mode.equals("empty")?"":"  ");
+            UUID currentTemplate=created(write(post(TEMPLATES+"/templates"),body,admin));
+            var publish=new HashMap<String,Object>(); publish.put("revision",0);
+            if (!mode.equals("omitted")) publish.put("reason",body.get("reason"));
+            UUID currentVersion=created(write(post(TEMPLATES+"/templates/"+currentTemplate+"/publish"),publish,admin));
+            var projectBody=createBody(); projectBody.put("templateVersionId",currentVersion); projectBody.remove("reason");
+            if (!mode.equals("omitted")) projectBody.put("reason",body.get("reason"));
+            UUID project=created(write(post(ROOT),projectBody,manager));
+            var log=jdbc.queryForMap("SELECT actor_employee_id,request_id,reason,after_data::text FROM business_audit_log WHERE action='PROJECT_CREATE' AND resource_id=?",project.toString());
+            assertThat(log.get("actor_employee_id")).isEqualTo(manager.id());
+            assertThat(log.get("request_id").toString()).isNotBlank();
+            assertThat(log.get("reason")).isEqualTo("");
+            assertThat(log.get("after_data").toString()).contains(currentTemplate.toString());
+            assertThat(jdbc.queryForObject("SELECT template_version_id FROM project_record WHERE id=?",UUID.class,project)).isEqualTo(currentVersion);
+            assertThat(jdbc.queryForObject("SELECT reason FROM business_audit_log WHERE action='TEMPLATE_PUBLISH' AND resource_id=?",String.class,currentTemplate.toString())).isEmpty();
+        }
+        var oversized=createBody(); oversized.put("reason","a".repeat(1001));
+        write(post(ROOT),oversized,manager).andExpect(status().isBadRequest());
+    }
+
+    /** 豁免原因选填后数据库仍强制保留确认人和确认时间，撤销与再次豁免继续有前后审计。 */
+    @Test void materialExemptionWithoutReasonPreservesAccountability() throws Exception {
+        UUID project=create();
+        UUID material=jdbc.queryForObject("SELECT id FROM project_material WHERE project_id=?",UUID.class,project);
+        String url=ROOT+"/"+project+"/materials/"+material;
+        write(post(url+"/exemption").param("enabled","true"),Map.of("revision",0),manager).andExpect(status().isOk());
+        var saved=jdbc.queryForMap("SELECT status,exemption_reason,exempted_by,exempted_at FROM project_material WHERE id=?",material);
+        assertThat(saved.get("status")).isEqualTo("EXEMPT"); assertThat(saved.get("exemption_reason")).isEqualTo("");
+        assertThat(saved.get("exempted_by")).isEqualTo(manager.id()); assertThat(saved.get("exempted_at")).isNotNull();
+        assertThatThrownBy(()->jdbc.update("UPDATE project_material SET exempted_by=NULL WHERE id=?",material)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        write(post(url+"/exemption").param("enabled","false"),Map.of("revision",1,"reason",""),manager).andExpect(status().isOk());
+        var log=jdbc.queryForMap("SELECT reason,before_data::text,after_data::text FROM business_audit_log WHERE action='MATERIAL_RESTORE' AND resource_id=?",material.toString());
+        assertThat(log.get("reason")).isEqualTo(""); assertThat(log.get("before_data").toString()).contains("EXEMPT"); assertThat(log.get("after_data").toString()).contains("MISSING");
     }
 
     @Test void draftEditsAndPublicationNeverMutateExistingProjectSnapshot() throws Exception {

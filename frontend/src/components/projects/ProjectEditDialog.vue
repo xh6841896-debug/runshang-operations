@@ -26,7 +26,7 @@ onMounted(load);
     <form class="identity-form" :aria-busy="busy" @submit.prevent="save">
       <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="!options" type="button" class="identity-link" @click="load">重试</button></p>
       <p v-if="!options && busy" role="status">正在读取负责人目录…</p>
-      <template v-if="options"><ProjectDetailsFields v-model="form" :options="options" editing /><label>变更原因<textarea v-model="reason" required maxlength="1000" rows="2" /></label><label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对项目信息和负责人变更</label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '保存中…' : '确认保存' }}</button></div></template>
+      <template v-if="options"><ProjectDetailsFields v-model="form" :options="options" editing /><label>变更原因（选填）<textarea v-model="reason" maxlength="1000" rows="2" /></label><label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对项目信息和负责人变更</label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '保存中…' : '确认保存' }}</button></div></template>
     </form>
   </el-dialog>
 </template>

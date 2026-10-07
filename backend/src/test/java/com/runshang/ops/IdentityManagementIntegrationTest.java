@@ -117,6 +117,24 @@ class IdentityManagementIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT name FROM iam_department WHERE id=?", String.class, id)).isEqualTo("业务一部");
     }
 
+    /** 管理操作允许省略、null 和空白原因，但员工身份、请求标识和变更快照仍真实写入审计。 */
+    @Test void optionalReasonsStillRecordCompleteIdentityAudit() throws Exception {
+        for (String mode : List.of("omitted", "null", "empty", "blank")) {
+            var body = departmentBody("选填原因测试", "OPTIONAL-" + UUID.randomUUID(), null);
+            body.remove("reason");
+            if (!mode.equals("omitted")) body.put("reason", mode.equals("null") ? null : mode.equals("empty") ? "" : "  ");
+            UUID id = created(perform(post(ROOT + "/departments"), body, admin));
+            var log = jdbc.queryForMap("SELECT actor_employee_id,request_id,reason,before_data::text,after_data::text FROM business_audit_log WHERE action='DEPARTMENT_CREATE' AND resource_id=?", id.toString());
+            assertThat(log.get("actor_employee_id")).isEqualTo(administrator);
+            assertThat(log.get("request_id").toString()).isNotBlank();
+            assertThat(log.get("reason")).isEqualTo("");
+            assertThat(log.get("after_data").toString()).contains(id.toString(), "选填原因测试");
+        }
+        var oversized = departmentBody("拒绝超长原因", "LONG-" + UUID.randomUUID(), null);
+        oversized.put("reason", "a".repeat(1025));
+        perform(post(ROOT + "/departments"), oversized, admin).andExpect(status().isBadRequest());
+    }
+
     @Test void managerMustBeActiveInDepartmentAndCannotBeMovedWithoutHandover() throws Exception {
         String name = "manager-" + UUID.randomUUID(); UUID manager = seedEmployee(name, "PROJECT_MEMBER");
         var body = departmentBody("测试部门", "T-" + department, null); body.put("revision", revision("iam_department", department)); body.put("managerEmployeeId", manager);

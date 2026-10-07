@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
 public class ProjectModuleService {
-    public record Input(@NotNull @Size(max=6) Set<@NotNull Module> modules,@NotNull @PositiveOrZero Long revision,@NotBlank @Size(max=1000) String reason) {}
+    public record Input(@NotNull @Size(max=6) Set<@NotNull Module> modules,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper;
     public ProjectModuleService(JdbcTemplate jdbc,ProjectService projects,ProjectDirectory directory,ProjectAudit audit,ObjectMapper mapper) { this.jdbc=jdbc; this.projects=projects; this.directory=directory; this.audit=audit; this.mapper=mapper; }
     public void save(UUID project,Input input) {

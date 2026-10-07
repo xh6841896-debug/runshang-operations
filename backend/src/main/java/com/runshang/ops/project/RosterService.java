@@ -88,7 +88,7 @@ public class RosterService {
             jdbc.update("""
                 INSERT INTO attendance_record(project_id,activity_id,node_id,roster_id,status,reason,actor_id) VALUES (?,?,?,?,?,?,?)
                 ON CONFLICT(node_id,roster_id) DO UPDATE SET status=excluded.status,reason=excluded.reason,actor_id=excluded.actor_id,source='STAFF',updated_at=now()
-                """,project,activity,node,id,input.status(),input.reason().trim(),directory.actor().employeeId());
+                """,project,activity,node,id,input.status(),ProjectAudit.optionalReason(input.reason()),directory.actor().employeeId());
             audit.record("ATTENDANCE_MARK","activity_roster",id,project,input.reason(),before,Map.of("nodeId",node,"status",input.status(),"manual",true));
         }
     }

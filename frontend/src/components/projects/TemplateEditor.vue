@@ -53,7 +53,7 @@ async function save() {
       <label>立项确认角色<select v-model="form.definition.confirmationRole"><option v-for="(label, role) in confirmationLabels" :key="role" :value="role">{{ label }}</option></select></label>
       <TemplatePlanEditor v-model="form.definition" />
       <TemplateRequirementsEditor v-model="form.definition" />
-      <label>操作原因<textarea v-model="form.reason" required maxlength="1000" rows="2" /></label>
+      <label>操作原因（选填）<textarea v-model="form.reason" maxlength="1000" rows="2" /></label>
       <label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对模板预设及使用状态</label>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '保存中…' : '保存模板草稿' }}</button></div>
     </form>

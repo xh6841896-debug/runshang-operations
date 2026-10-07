@@ -29,9 +29,9 @@ public class ResourceService {
     public record Input(@NotNull Kind kind,@NotBlank @Size(max=160) String name,@NotNull @Size(max=100) String region,
             @NotNull @Pattern(regexp="|[0-9A-Z]{18}") String creditCode,@NotNull @Valid Profile profile,
             @NotNull @Pattern(regexp="ACTIVE|DISABLED") String status,@NotNull @PositiveOrZero Long revision,
-            boolean duplicateReviewed,@NotBlank @Size(max=1000) String reason) {}
+            boolean duplicateReviewed,@Size(max=1000) String reason) {}
     public record Merge(@NotNull UUID targetId,@NotNull @PositiveOrZero Long sourceRevision,@NotNull @PositiveOrZero Long targetRevision,
-            @Min(0) long expectedUsageCount,@NotBlank @Size(max=1000) String reason,boolean confirmed) {}
+            @Min(0) long expectedUsageCount,@Size(max=1000) String reason,boolean confirmed) {}
     private final JdbcTemplate jdbc;
     private final ProjectDirectory directory;
     private final ProjectService projects;

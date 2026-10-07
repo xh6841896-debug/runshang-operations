@@ -16,10 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
 public class ProjectResourceUsageService {
-    public record Review(@NotBlank @Size(max=1000) String review,@NotBlank @Size(max=1000) String reason) {}
+    public record Review(@NotBlank @Size(max=1000) String review,@Size(max=1000) String reason) {}
     public record Communication(@NotBlank @Size(max=200) String recipient,@NotBlank @Size(max=100) String channel,
             @NotNull OffsetDateTime occurredAt,@NotBlank @Size(max=2000) String result,@NotNull @Size(max=2000) String notes,
-            @NotBlank @Size(max=1000) String reason) {}
+            @Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper;
     public ProjectResourceUsageService(JdbcTemplate jdbc,ProjectService projects,ProjectDirectory directory,ProjectAudit audit,ObjectMapper mapper) { this.jdbc=jdbc; this.projects=projects; this.directory=directory; this.audit=audit; this.mapper=mapper; }
     @Transactional(readOnly=true)

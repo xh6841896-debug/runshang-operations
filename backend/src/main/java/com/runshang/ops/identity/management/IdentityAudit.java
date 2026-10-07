@@ -43,7 +43,8 @@ public class IdentityAudit {
                         resource_id, request_id, ip_address, reason, before_data, after_data)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
                     """, actor, department, action, type, id.toString(), RequestIdFilter.current(request),
-                    address.from(request), reason, mapper.writeValueAsString(before), mapper.writeValueAsString(after));
+                    // 原因选填不影响完整审计；省略、null 和空白原因统一按空串保存。
+                    address.from(request), reason==null ? "" : reason.trim(), mapper.writeValueAsString(before), mapper.writeValueAsString(after));
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("审计快照序列化失败", exception);
         }

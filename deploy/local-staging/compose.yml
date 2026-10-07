@@ -1,0 +1,68 @@
+# 复用正式栈的权限、扫描和迁移边界，仅把入口与存储替换为隔离的本机服务。
+services:
+  migrate:
+    image: ${STAGING_BACKEND_IMAGE:?set STAGING_BACKEND_IMAGE}
+  backend:
+    image: ${STAGING_BACKEND_IMAGE}
+    environment:
+      # 保留公共根证书，额外信任本环境的 HTTPS 存储证书，不关闭 TLS 校验。
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65 -Dfile.encoding=UTF-8 -Djava.awt.headless=true -Djavax.net.ssl.trustStore=/run/staging/cacerts -Djavax.net.ssl.trustStorePassword=changeit
+    volumes:
+      - ${STAGING_RUNTIME_DIR}/cacerts:/run/staging/cacerts:ro
+    depends_on:
+      storage: {condition: service_healthy}
+  web:
+    image: ${STAGING_WEB_IMAGE:?set STAGING_WEB_IMAGE}
+    # 首次初始化先启动网关以生成本机 CA；后端未就绪时 API 返回网关错误。
+    depends_on: !reset {}
+    ports: !override
+      - "127.0.0.1:18480:18480"
+      - "127.0.0.1:18443:18443"
+      - "127.0.0.1:19443:19443"
+    volumes:
+      - ../local-staging/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      data:
+        # 浏览器将 .localhost 解析为回环地址，容器通过此别名访问同一个 HTTPS 网关。
+        aliases: [storage.localhost]
+  storage:
+    image: ${STAGING_STORAGE_IMAGE:?set STAGING_STORAGE_IMAGE}
+    entrypoint: ["weed"]
+    command:
+      - mini
+      - -dir=/data
+      - -ip=storage
+      - -ip.bind=0.0.0.0
+      - -webdav=false
+      - -admin.ui=false
+      - -s3.iam=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -s3.config=/run/secrets/s3.json
+      - -s3.autoCreateBucket=false
+      - -s3.allowDeleteBucketNotEmpty=false
+      - -volume.max=64
+      - -master.volumeSizeLimitMB=128
+    environment:
+      # 加密主密钥独立保存；丢失它会导致已加密文件无法恢复。
+      WEED_S3_SSE_KEK: ${STAGING_STORAGE_KEK:?set STAGING_STORAGE_KEK}
+    volumes:
+      - storage_data:/data
+      - ${STAGING_RUNTIME_DIR}/s3.json:/run/secrets/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    # 内部管理接口不发布主机端口；用户下载只经过带 TLS 的 S3 网关。
+    networks: [data]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+volumes:
+  storage_data:

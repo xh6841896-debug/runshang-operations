@@ -23,6 +23,8 @@ public class ProjectAudit {
     public ProjectAudit(JdbcTemplate jdbc, ObjectMapper mapper, ProjectDirectory directory, HttpServletRequest request, ClientAddress address) {
         this.jdbc=jdbc; this.mapper=mapper; this.directory=directory; this.request=request; this.address=address;
     }
+    /** 操作原因选填，省略或空白统一存为空串；操作者、对象和变更快照仍必须记录。 */
+    static String optionalReason(String reason) { return reason==null ? "" : reason.trim(); }
     @Transactional(propagation=Propagation.MANDATORY)
     public void record(String action, String type, UUID id, UUID project, String reason, Object before, Object after) {
         try {
@@ -31,7 +33,7 @@ public class ProjectAudit {
                         resource_id, request_id, ip_address, reason, before_data, after_data)
                     VALUES (?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb)
                     """, directory.actor().employeeId(), directory.actor().departmentId(), project, action, type,
-                    id.toString(), RequestIdFilter.current(request), address.from(request), reason.trim(),
+                    id.toString(), RequestIdFilter.current(request), address.from(request), ProjectAudit.optionalReason(reason),
                     mapper.writeValueAsString(redact(mapper.valueToTree(before))), mapper.writeValueAsString(redact(mapper.valueToTree(after))));
         } catch (JsonProcessingException exception) { throw new IllegalStateException("项目审计序列化失败", exception); }
     }

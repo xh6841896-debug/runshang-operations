@@ -40,21 +40,38 @@ let csrf: CsrfView | null = null;
 /** 只对已失效的会话广播退出事件；密码输入错误与 MFA 挑战仍留在当前表单。 */
 export const SESSION_EXPIRED_EVENT = "runshang:session-expired";
 
+// 代理故障可能只有空响应或 HTML；按 HTTP 状态提示，避免误报业务数据格式错误。
+const httpErrorMessages: Record<number, string> = {
+  400: "请检查请求参数",
+  401: "请先登录",
+  403: "当前账号无权执行此操作",
+  404: "请求的页面或接口不存在",
+  405: "该接口不支持此请求方式",
+  429: "请求过于频繁，请稍后重试",
+  500: "系统暂时无法处理该请求，请稍后重试",
+  502: "暂时无法连接服务，请稍后重试",
+  503: "服务暂时不可用，请稍后重试",
+  504: "服务响应超时，请稍后重试",
+};
+
 /** 把所有 HTTP 响应还原成统一格式，并将非成功响应转换为 ApiError。 */
 async function parseEnvelope<T>(response: Response): Promise<ApiEnvelope<T>> {
   let envelope: ApiEnvelope<T> | undefined;
   try {
     envelope = (await response.json()) as ApiEnvelope<T>;
   } catch {
+    if (!response.ok) {
+      throw new ApiError(response.status, "HTTP_ERROR", httpErrorMessages[response.status] || "请求失败，请稍后重试");
+    }
     throw new ApiError(response.status, "INVALID_RESPONSE", "服务响应格式不正确");
   }
   if (!response.ok) {
     throw new ApiError(
       response.status,
-      envelope.code || "REQUEST_FAILED",
-      envelope.message || "请求失败",
-      envelope.requestId,
-      envelope.data,
+      envelope?.code || "REQUEST_FAILED",
+      envelope?.message || httpErrorMessages[response.status] || "请求失败",
+      envelope?.requestId,
+      envelope?.data,
     );
   }
   return envelope;

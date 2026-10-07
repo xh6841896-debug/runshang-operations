@@ -29,7 +29,7 @@ onMounted(() => { if (!props.removing) void load(); });
   <el-dialog :model-value="true" :title="removing ? '移出项目成员' : member ? '调整项目职责' : '添加内部成员'" width="min(620px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
     <form class="identity-form" :aria-busy="busy" @submit.prevent="save">
       <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="!removing && !options" type="button" class="identity-link" @click="load">重试</button></p>
-      <p v-if="removing" class="identity-notice">将移出 <strong>{{ member?.displayName }}</strong>，结束其当前项目成员授权并保留加入、退出和操作记录。部门负责人仍可能通过本部门范围查看项目。</p>
+      <p v-if="removing" class="identity-notice">将移出 <strong>{{ member?.displayName }}</strong>，结束其当前项目成员授权。部门负责人仍可能通过本部门范围查看项目。</p>
       <p v-else-if="busy && !options" role="status">正在读取可用内部员工…</p>
       <template v-else-if="options">
         <label>内部员工<select v-model="form.employeeId" required :disabled="!!member"><option value="">请选择员工</option><option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ options.departments.find(d => d.id === employee.departmentId)?.name }}</option></select></label>
@@ -37,7 +37,7 @@ onMounted(() => { if (!props.removing) void load(); });
         <label>职责说明<textarea v-model="form.duties" maxlength="500" rows="2" /></label>
 
       </template>
-      <template v-if="removing || options"><label>操作原因<textarea v-model="form.reason" required maxlength="1000" rows="2" /></label><label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对员工身份及授权影响</label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '处理中…' : removing ? '确认移出' : '确认授权' }}</button></div></template>
+      <template v-if="removing || options"><label>操作原因（选填）<textarea v-model="form.reason" maxlength="1000" rows="2" /></label><label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对员工身份及授权影响</label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '处理中…' : removing ? '确认移出' : '确认授权' }}</button></div></template>
     </form>
   </el-dialog>
 </template>

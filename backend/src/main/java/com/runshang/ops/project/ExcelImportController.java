@@ -14,7 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/projects/{project}/imports")
 public class ExcelImportController {
-    public record Commit(@NotNull UUID batchId,@NotNull @Size(min=1,max=500) Set<@NotNull @Min(2) @Max(501) Integer> rows,boolean duplicatesConfirmed,@NotBlank @Size(max=1000) String reason) {}
+    public record Commit(@NotNull UUID batchId,@NotNull @Size(min=1,max=500) Set<@NotNull @Min(2) @Max(501) Integer> rows,boolean duplicatesConfirmed,@Size(max=1000) String reason) {}
     private final ExcelImportService service; private final HttpServletRequest request;
     public ExcelImportController(ExcelImportService service,HttpServletRequest request) { this.service=service; this.request=request; }
     @PostMapping(consumes="multipart/form-data") public ApiResponse<Object> preview(@PathVariable UUID project,@RequestParam UUID activityId,@RequestParam String kind,@RequestParam(required=false) UUID subjectId,@RequestPart MultipartFile file) { return ApiResponse.success(service.preview(project,activityId,kind,subjectId,file),RequestIdFilter.current(request)); }

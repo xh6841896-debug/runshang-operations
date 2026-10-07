@@ -24,10 +24,10 @@ import org.springframework.web.multipart.MultipartFile;
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
 public class MaterialFileService {
-    public record FinalInput(@NotNull @PositiveOrZero Long revision,UUID versionId,@NotBlank @Size(max=1000) String reason) {}
+    public record FinalInput(@NotNull @PositiveOrZero Long revision,UUID versionId,@Size(max=1000) String reason) {}
     public record Review(@NotNull UUID versionId,@NotNull @Pattern(regexp="SUBMITTED|FEEDBACK|VOID") String action,
             @NotNull @Size(max=200) String recipient,@NotNull @Size(max=3000) String feedback,
-            @NotNull @Size(max=3000) String resolution,@NotNull LocalDate occurredOn,@NotBlank @Size(max=1000) String reason) {}
+            @NotNull @Size(max=3000) String resolution,@NotNull LocalDate occurredOn,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc;
     private final ProjectDirectory directory;
     private final ProjectService projects;
@@ -80,7 +80,7 @@ public class MaterialFileService {
         jdbc.update("""
             INSERT INTO project_material(id,project_id,name,category_id,directory_name,supplementary,material_date,supplement_reason)
             VALUES (?,?,?,?,'关闭后补充材料',true,?,?)
-            """,id,project,name.trim(),category,date,reason.trim());
+            """,id,project,name.trim(),category,date,ProjectAudit.optionalReason(reason));
         append(project,id,version,clean,reason,null);
         jdbc.update("UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=now(),status='COMPLETED' WHERE id=?",version,directory.actor().employeeId(),id);
         audit.record("MATERIAL_SUPPLEMENT","project_material",id,project,reason,null,material(project,id));
@@ -99,7 +99,7 @@ public class MaterialFileService {
         jdbc.update("""
             INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description)
             VALUES (?,?,?,?,?,?,?,?,?,?,?)
-            """,id,project,material,count+1,key,file.name(),file.type(),file.bytes().length,hash(file.bytes()),directory.actor().employeeId(),reason.trim());
+            """,id,project,material,count+1,key,file.name(),file.type(),file.bytes().length,hash(file.bytes()),directory.actor().employeeId(),ProjectAudit.optionalReason(reason));
         jdbc.update("UPDATE project_material SET status='UPLOADED',revision=revision+1,updated_at=now() WHERE id=?",material);
         audit.record("MATERIAL_FILE_UPLOAD","material_file_version",id,project,reason,before,Map.of("materialId",material,"version",count+1,"filename",file.name(),"sizeBytes",file.bytes().length));
         return id;
@@ -117,7 +117,7 @@ public class MaterialFileService {
             version(project,material,input.versionId());
             if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM material_review_event WHERE version_id=? AND action='VOID'",Long.class,input.versionId()))>0) fail("VERSION_VOID","已作废版本不能定稿");
             if (before.get("category_id")==null || "EXEMPT".equals(before.get("status"))) fail("MATERIAL_INCOMPLETE","材料须完成分类且未豁免后才能定稿");
-            if (before.get("final_version_id")!=null) fail("MATERIAL_FINAL","请先取消原定稿并说明原因");
+            if (before.get("final_version_id")!=null) fail("MATERIAL_FINAL","请先取消原定稿后再选择新版本");
         } else if (before.get("final_version_id")==null) fail("MATERIAL_NOT_FINAL","当前材料尚未定稿");
         jdbc.update("""
             UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=CASE WHEN ? THEN now() ELSE NULL END,

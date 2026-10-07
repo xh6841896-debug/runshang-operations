@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router"
 import { pinia } from "../stores";
 import { useAuthStore } from "../stores/auth";
 
-// 扩展路由元数据：页面标题用于浏览器标题，permission 用于前端导航体验。
+// 扩展路由元数据：页面标题用于工作区页头，permission 用于前端导航体验。
 declare module "vue-router" {
   interface RouteMeta {
     public?: boolean;
@@ -70,7 +70,8 @@ const routes: RouteRecordRaw[] = [
       { path: "forbidden", name: "forbidden", component: () => import("../views/ForbiddenView.vue"), meta: { title: "无访问权限" } },
     ],
   },
-  { path: "/:pathMatch(.*)*", redirect: "/" },
+  // 未知地址保留原路径并明确提示，避免静默跳转掩盖失效链接；页面不包含业务数据。
+  { path: "/:pathMatch(.*)*", name: "not-found", component: () => import("../views/NotFoundView.vue"), meta: { public: true, title: "页面不存在" } },
 ];
 
 const router = createRouter({
@@ -105,9 +106,9 @@ router.beforeEach(async (to) => {
   return true;
 });
 
-// 每次导航后同步浏览器标题，便于标签页辨识和无障碍工具朗读。
-router.afterEach((to) => {
-  document.title = `${to.meta.title || "工作空间"} · 润商网络项目运营管理系统`;
+// 标签页只展示产品名称，具体页面名称由工作区页头提供。
+router.afterEach(() => {
+  document.title = "润商项目管理系统";
 });
 
 export default router;

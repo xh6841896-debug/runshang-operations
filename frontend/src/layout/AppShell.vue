@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
+import brandLogo from "../assets/brand-logo-transparent.png";
 import { useAuthStore } from "../stores/auth";
 import { useInterfaceMotion } from "../composables/useInterfaceMotion";
 
@@ -78,8 +79,9 @@ async function signOut() {
     <!-- 桌面端固定导航：条目已经按当前员工权限过滤。 -->
     <aside class="workspace-sidebar" aria-label="系统导航">
       <div class="sidebar-brand">
-        <span class="logo-mark">润</span>
-        <span><strong>润商</strong><small>项目管理系统</small></span>
+        <!-- 导航与登录页使用同一份公司标志，收起侧栏时仍保留完整图形。 -->
+        <img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="40" height="40" />
+        <span><strong>润商网络</strong><small>项目管理系统</small></span>
       </div>
 
       <nav class="sidebar-nav">
@@ -135,7 +137,7 @@ async function signOut() {
 
     <!-- 小屏幕复用同一份可见导航数据，避免两套权限逻辑发生偏差。 -->
     <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer">
-      <div class="drawer-brand"><span class="logo-mark">润</span><strong>润商</strong><button class="icon-control" type="button" aria-label="关闭导航" @click="drawerOpen = false"><AppIcon name="chevron" :size="18" /></button></div>
+      <div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><strong>润商网络</strong><button class="icon-control" type="button" aria-label="关闭导航" @click="drawerOpen = false"><AppIcon name="chevron" :size="18" /></button></div>
       <nav class="drawer-nav" aria-label="移动端导航">
         <RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{ active: isActive(item.to) }" :aria-current="isActive(item.to) ? 'page' : undefined" @click="drawerOpen = false">
           <AppIcon :name="item.icon" :size="18" />{{ item.label }}

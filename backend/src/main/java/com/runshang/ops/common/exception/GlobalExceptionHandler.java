@@ -9,7 +9,9 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -100,9 +102,30 @@ public class GlobalExceptionHandler {
         ));
     }
 
-    /** 未预期异常完整记录在服务端，但响应只暴露通用消息和请求编号。 */
+    /** 框架 HTTP 错误保留协议状态与允许方法等响应头，意外异常才作为服务器故障记录。 */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception exception, HttpServletRequest request) {
+        if (exception instanceof ErrorResponse error) {
+            String code=switch (error.getStatusCode().value()) {
+                case 400 -> "INVALID_REQUEST";
+                case 404 -> "NOT_FOUND";
+                case 405 -> "METHOD_NOT_ALLOWED";
+                case 406 -> "NOT_ACCEPTABLE";
+                case 415 -> "UNSUPPORTED_MEDIA_TYPE";
+                default -> "HTTP_ERROR";
+            };
+            String message=switch (code) {
+                case "INVALID_REQUEST" -> "请检查请求参数";
+                case "NOT_FOUND" -> "请求的接口不存在";
+                case "METHOD_NOT_ALLOWED" -> "该接口不支持此请求方式";
+                case "NOT_ACCEPTABLE" -> "该接口不支持请求的响应格式";
+                case "UNSUPPORTED_MEDIA_TYPE" -> "该接口不支持请求的内容格式";
+                default -> "暂时无法处理该请求，请稍后重试";
+            };
+            // 不返回框架异常正文或原始请求；显式 JSON 保证 Accept 不匹配的 406 也有统一安全提示。
+            return ResponseEntity.status(error.getStatusCode()).headers(error.getHeaders()).contentType(MediaType.APPLICATION_JSON)
+                    .body(ApiResponse.failure(code,message,null,RequestIdFilter.current(request)));
+        }
         log.error("Unhandled API error", exception);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ApiResponse.failure(
                 "INTERNAL_ERROR",

@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @PreAuthorize("hasAuthority('project:read')")
 public class ActivityPartnerService {
     public record Input(@NotNull UUID resourceId,@NotNull @Pattern(regexp="HOST|ORGANIZER|COORGANIZER|SUPPORT") String role,
-            @NotNull @Size(max=1000) String duties,@NotNull @Size(max=100) String source,@NotNull @PositiveOrZero Long revision,@NotBlank @Size(max=1000) String reason) {}
+            @NotNull @Size(max=1000) String duties,@NotNull @Size(max=100) String source,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ResourceService resources; private final ProjectAudit audit;
     public ActivityPartnerService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; }
     @Transactional(readOnly=true)

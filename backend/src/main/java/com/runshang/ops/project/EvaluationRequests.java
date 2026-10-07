@@ -14,10 +14,10 @@ public final class EvaluationRequests {
             boolean required,@NotNull @Size(max=20) List<@NotBlank @Size(max=100) String> options) {}
     public record Survey(@NotBlank @Size(max=160) String name,@NotNull @Pattern(regexp="ACTIVITY|COURSE|LECTURER") String targetKind,
             UUID agendaId,@NotNull @Size(min=1,max=50) List<@NotNull @Valid Question> questions,boolean enabled,
-            @NotNull @PositiveOrZero Long revision,@NotBlank @Size(max=1000) String reason) {}
+            @NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     public record Response(@NotNull @Size(max=100) String respondentName,@NotNull @Pattern(regexp="[+0-9 -]{0,40}") String phone,UUID rosterId,
             @NotNull @Size(max=50) Map<@NotBlank @Size(max=32) String,@NotNull JsonNode> answers,boolean duplicateAcknowledged,
-            @NotBlank @Size(max=1000) String reason) {}
+            @Size(max=1000) String reason) {}
     public record Feedback(@NotNull LocalDate feedbackDate,@NotBlank @Size(max=100) String channel,
-            @NotBlank @Size(max=2000) String notes,@NotBlank @Size(max=1000) String reason) {}
+            @NotBlank @Size(max=2000) String notes,@Size(max=1000) String reason) {}
 }

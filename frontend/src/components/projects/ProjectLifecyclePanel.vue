@@ -4,7 +4,7 @@ import { ApiError } from "../../api/http";
 import type { ProjectDetail } from "../../api/projects";
 import { actionLabels, executionApi, type TransitionAction } from "../../api/execution";
 
-/** 立项提交减少重复确认，取消与退回等操作仍需说明原因；候选确认人来自服务端的实时成员和模板角色交集。 */
+/** 立项、取消与退回均允许选填原因；候选确认人来自服务端的实时成员和模板角色交集。 */
 const props = defineProps<{ project: ProjectDetail }>();
 const emit = defineEmits<{ changed: [] }>();
 const options = ref<Awaited<ReturnType<typeof executionApi.confirmation>>>(), busy = ref(false), error = ref("");
@@ -15,7 +15,7 @@ async function load() {
   catch (cause) { error.value = cause instanceof ApiError ? cause.message : "立项确认信息读取失败。"; }
   finally { busy.value = false; }
 }
-function open(value: TransitionAction) { action.value = value; reason.value = ["SUBMIT", "CONFIRM"].includes(value) ? actionLabels[value] : ""; confirmer.value = options.value?.confirmers.length === 1 ? options.value.confirmers[0]!.id : ""; error.value = ""; }
+function open(value: TransitionAction) { action.value = value; reason.value = ""; confirmer.value = options.value?.confirmers.length === 1 ? options.value.confirmers[0]!.id : ""; error.value = ""; }
 async function save() {
   if (!action.value || busy.value) return;
   busy.value = true; error.value = "";
@@ -44,10 +44,10 @@ onMounted(load);
     <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="action = undefined">
       <form class="identity-form" @submit.prevent="save">
         <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
-        <template v-if="action === 'SUBMIT'"><p>请核对完整项目信息。首次提交会从项目模板快照生成阶段、里程碑、任务及指标。</p><label>指定立项确认人<select v-model="confirmer" required><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><p v-if="!options?.confirmers.length" class="identity-error">尚无符合模板角色的成员，请先在成员页添加内部确认负责人。</p></template>
+        <template v-if="action === 'SUBMIT'"><p>首次提交将生成阶段、里程碑、任务和指标。</p><label>指定立项确认人<select v-model="confirmer" required><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><p v-if="!options?.confirmers.length" class="identity-error">尚无符合模板角色的成员，请先在成员页添加内部确认负责人。</p></template>
         <p v-if="action === 'REOPEN'">重新开启后回到草稿，保留执行历史，必须再次提交并确认立项。</p>
         <p v-if="action === 'CANCEL'">取消后保留历史记录，停止执行数据维护和待办提醒。</p>
-        <label v-if="!['SUBMIT','CONFIRM'].includes(action)">操作原因<textarea v-model="reason" required maxlength="1000" rows="3" /></label>
+        <label v-if="!['SUBMIT','CONFIRM'].includes(action)">操作原因（选填）<textarea v-model="reason" maxlength="1000" rows="3" /></label>
         <div class="identity-actions"><button class="secondary-action" type="button" :disabled="busy" @click="action = undefined">返回</button><button class="primary-action" :disabled="busy || (action === 'SUBMIT' && !confirmer)">{{ busy ? '提交中…' : actionLabels[action] }}</button></div>
       </form>
     </el-dialog>

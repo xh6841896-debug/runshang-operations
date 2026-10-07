@@ -16,7 +16,7 @@ public class WechatBindingService {
     public record Card(UUID rosterId,String name,String url,boolean bound) {}
     public record View(String activity,String name,String enterprise,String rosterStatus,boolean configured,boolean identified,boolean bound,boolean mine,boolean accepting) {}
     public record Confirm(@AssertTrue boolean confirmed) {}
-    public record Manage(@NotBlank @Pattern(regexp="ENABLE|ROTATE") String action,@NotBlank @Size(max=1000) String reason) {}
+    public record Manage(@NotBlank @Pattern(regexp="ENABLE|ROTATE") String action,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc;
     private final ModuleAccess access;
     private final PublicEntryLinks links;

@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { ApiError } from "../../api/http";
 import { executionApi, stateLabels, type WorkRecord, type WorkState } from "../../api/execution";
 
-/** 本人执行入口只发送进度和结果；终态重开限管理者，并强制填写原因和二次确认。 */
+/** 本人执行入口只发送进度和结果；终态重开限管理者并保留二次确认，操作原因选填。 */
 const props = defineProps<{ projectId: string; work: WorkRecord; canManage: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const terminal = ["COMPLETED", "CANCELLED"].includes(props.work.status);
@@ -26,7 +26,7 @@ async function save() {
       <label>执行状态<select v-model="status"><option v-for="s in states" :key="s" :value="s">{{ stateLabels[s] }}</option></select></label>
       <label>进度（%）<input v-model.number="progress" type="number" required min="0" :max="['IN_PROGRESS','BLOCKED'].includes(status) ? 99 : 100" step="1" :readonly="['NOT_STARTED','COMPLETED'].includes(status)" /></label>
       <label>执行结果<textarea v-model="result" :required="status === 'COMPLETED'" maxlength="3000" rows="4" /></label>
-      <label>操作原因<textarea v-model="reason" required maxlength="1000" rows="2" /></label>
+      <label>操作原因（选填）<textarea v-model="reason" maxlength="1000" rows="2" /></label>
       <label class="project-check"><input v-model="confirmed" required type="checkbox" />已核对状态、进度及结果</label>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">返回</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '提交中…' : '确认更新' }}</button></div>
     </form>

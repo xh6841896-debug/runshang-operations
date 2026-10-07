@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProjectClosureService {
     public enum Action { SUBMIT, CONFIRM, RETURN, WITHDRAW }
     public record Input(@NotNull @PositiveOrZero Long revision,@NotNull Action action,UUID confirmerId,
-            @NotBlank @Size(max=1000) String reason,boolean acknowledged) {}
+            @Size(max=1000) String reason,boolean acknowledged) {}
     private final JdbcTemplate jdbc;
     private final ProjectService projects;
     private final ProjectDirectory directory;
@@ -54,7 +54,7 @@ public class ProjectClosureService {
                 next=input.action()==Action.CONFIRM?"CLOSED":"ACTIVE";
                 if (input.action()==Action.CONFIRM) {
                     // 不要求所有指标达标，但任何缺口均写入不可变关闭记录，不能只保存页面当前分页。
-                    jdbc.update("INSERT INTO project_closure_record(project_id,actor_id,reason,risks) VALUES (?,?,?,?::jsonb)",project,directory.actor().employeeId(),input.reason().trim(),json(risks(project)));
+                    jdbc.update("INSERT INTO project_closure_record(project_id,actor_id,reason,risks) VALUES (?,?,?,?::jsonb)",project,directory.actor().employeeId(),ProjectAudit.optionalReason(input.reason()),json(risks(project)));
                     jdbc.update("UPDATE project_record SET closed_by=?,closed_at=now() WHERE id=?",directory.actor().employeeId(),project);
                 }
             }

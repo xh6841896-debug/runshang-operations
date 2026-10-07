@@ -19,8 +19,8 @@ public class OnlineParticipationService {
     public record Input(@NotBlank @Size(max=100) String name,@NotNull @Pattern(regexp="[+0-9 -]{0,40}") String phone,
             @NotNull @Size(max=160) String enterpriseName,@NotNull @Size(max=160) String meetingAccount,
             @NotNull OffsetDateTime enteredAt,@NotNull OffsetDateTime leftAt,@Min(0) @Max(100000) int minutes,
-            @NotBlank @Size(max=1000) String reason) {}
-    public record Match(@NotNull UUID rosterId,@NotNull @PositiveOrZero Long revision,@NotBlank @Size(max=1000) String reason) {}
+            @Size(max=1000) String reason) {}
+    public record Match(@NotNull UUID rosterId,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ProjectDirectory directory; private final ProjectAudit audit;
     public OnlineParticipationService(JdbcTemplate jdbc,ModuleAccess access,ProjectDirectory directory,ProjectAudit audit) { this.jdbc=jdbc; this.access=access; this.directory=directory; this.audit=audit; }
     @Transactional(readOnly=true)

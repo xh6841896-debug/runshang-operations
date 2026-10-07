@@ -106,7 +106,7 @@ public class ProjectMaterialService {
         jdbc.update("""
             UPDATE project_material SET status=?,exemption_reason=?,exempted_by=?,exempted_at=CASE WHEN ? THEN now() ELSE NULL END,
                 revision=revision+1,updated_at=now() WHERE project_id=? AND id=?
-            """,exempt?"EXEMPT":"MISSING",exempt?input.reason().trim():"",exempt?directory.actor().employeeId():null,exempt,project,id);
+            """,exempt?"EXEMPT":"MISSING",exempt?ProjectAudit.optionalReason(input.reason()):"",exempt?directory.actor().employeeId():null,exempt,project,id);
         audit.record(exempt?"MATERIAL_EXEMPT":"MATERIAL_RESTORE","project_material",id,project,input.reason(),before,require(project,id));
     }
     private void lock(UUID project) {

@@ -2,7 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { apiRequest, ApiError } from "../../api/http";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
-// 已保存图片只能使用授权地址；选择文件的本地预览不表示已上传，离开时撤销临时地址。
+// 已保存图片只能使用授权地址；本地预览离开时撤销，上传说明选填且不自动编造用户原因。
 const props = defineProps<{ resourceId?: string; projectId?: string; usageId?: string; canEdit: boolean; resourceKind?: string }>();
 const emit = defineEmits<{ close: []; updated: [] }>();
 interface ResourceFile { id:string; name:string; category:string; filename:string; content_type:string; size_bytes:number; uploaded_at:string; description:string }
@@ -27,7 +27,7 @@ function choose(event:Event){
 async function upload(){
  if(!file.value||uploading.value||!policy.value?.available)return;
  uploading.value=true;error.value='';notice.value='';
- const body=new FormData();body.append('file',file.value);body.append('name',name.value);body.append('category',category.value);body.append('reason',reason.value.trim()||`上传${category.value}`);
+ const body=new FormData();body.append('file',file.value);body.append('name',name.value);body.append('category',category.value);body.append('reason',reason.value.trim());
  try{await apiRequest(root,{method:'POST',body});clearPreview();file.value=undefined;name.value='';reason.value='';fileKey.value++;await load();notice.value='资料已保存。';emit('updated');}
  catch(cause){error.value=cause instanceof ApiError?cause.message:'上传失败，文件尚未保存。';}
  finally{uploading.value=false;}
@@ -41,7 +41,7 @@ onMounted(load);onBeforeUnmount(clearPreview);
 <template v-else><section v-if="images.length"><h3>图片</h3><div class="resource-gallery"><figure v-for="item in images" :key="item.id"><PrivateResourceImage :root="root" :file-id="item.id" :alt="item.name" /><figcaption>{{ item.name }}<button class="identity-link" @click="download(item.id)">下载</button></figcaption></figure></div></section>
 <section v-if="documents.length"><h3>{{ resourceKind==='LECTURER'?'课件与文字资料':'文字资料与资质' }}</h3><ul class="resource-documents"><li v-for="item in documents" :key="item.id"><div><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ (item.size_bytes/1024).toFixed(0) }} KB · {{ new Date(item.uploaded_at).toLocaleDateString('zh-CN') }}</small></div><button class="secondary-action" @click="download(item.id)">下载</button></li></ul></section><p v-if="!rows.length" class="identity-muted">暂未上传图片或资料。</p></template>
 <form v-if="canEdit" class="identity-form resource-upload" @submit.prevent="upload">
-<h3>添加图片或资料</h3><p v-if="policy && !policy.available" class="identity-notice">文件上传暂未启用。可以先选择图片预览，文件不会保存。</p>
+<h3>添加图片或资料</h3><p v-if="policy && !policy.available" class="identity-notice">上传未启用，预览文件不会保存。</p>
 <label class="file-drop">选择文件<input :key="fileKey" type="file" :accept="accept" :disabled="uploading" required @change="choose" /><small>{{ policy?.extensions.length?`支持 ${policy.extensions.join('、')}`:'图片支持 PNG / JPG，文字资料支持 PDF / Word / Excel' }}</small></label>
 <div v-if="localPreview" class="local-preview"><img :src="localPreview" alt="所选图片的本地预览" /><span>本地预览 · 尚未上传</span></div>
 <template v-if="file"><label>资料名称<input v-model="name" required maxlength="160" /></label><fieldset><legend>分类</legend><div class="file-categories"><label v-for="option in (resourceKind==='LECTURER'?['讲师照片','课件','资质证书']:['资源照片','资质证书','文字资料'])" :key="option"><input v-model="category" type="radio" :value="option" required />{{ option }}</label></div></fieldset><details><summary>补充说明（选填）</summary><textarea v-model="reason" maxlength="1000" aria-label="补充说明" /></details></template>

@@ -266,6 +266,21 @@ class ProjectExecutionIntegrationTest {
         body.put("lecturerId",replacement); body.put("revision",0); created(write(post(root),body,manager));
         write(post(root+"/"+agenda+"/confirm"),revisionBody(4),manager).andExpect(status().isBadRequest());
     }
+    /** 多部分上传省略原因仍保留扫描流程、文件版本和审计；业务名称与超长原因继续受限。 */
+    @Test void multipartMaterialUploadAllowsOmittedReason() throws Exception {
+        UUID p=active(),m=material(p);
+        org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("test.pdf","application/pdf",new byte[]{1,2,3}));
+        long revision=jdbc.queryForObject("SELECT revision FROM project_material WHERE id=?",Long.class,m);
+        UUID file=created(mvc.perform(multipart(ROOT+"/"+p+"/materials/"+m+"/files").file(new org.springframework.mock.web.MockMultipartFile("file","test.pdf","application/pdf",new byte[]{1}))
+            .param("revision",Long.toString(revision)).cookie(manager.session(),manager.csrf()).header("X-XSRF-TOKEN",manager.token())));
+        assertThat(jdbc.queryForObject("SELECT description FROM material_file_version WHERE id=?",String.class,file)).isEmpty();
+        var log=jdbc.queryForMap("SELECT actor_employee_id,request_id,reason,after_data::text FROM business_audit_log WHERE action='MATERIAL_FILE_UPLOAD' AND resource_id=?",file.toString());
+        assertThat(log.get("actor_employee_id")).isEqualTo(manager.id()); assertThat(log.get("request_id").toString()).isNotBlank();
+        assertThat(log.get("reason")).isEqualTo(""); assertThat(log.get("after_data").toString()).contains("test.pdf");
+        mvc.perform(multipart(ROOT+"/"+p+"/materials/"+m+"/files").file(new org.springframework.mock.web.MockMultipartFile("file","test.pdf","application/pdf",new byte[]{1}))
+            .param("revision",Long.toString(revision+1)).param("reason","a".repeat(1001)).cookie(manager.session(),manager.csrf()).header("X-XSRF-TOKEN",manager.token()))
+            .andExpect(status().isBadRequest());
+    }
     /** 扫描和存储均无活动事务；上传中被撤权时，不落文件元数据或上传审计。 */
     @Test void uploadDoesNotHoldTransactionAndRechecksRevocationBeforePublishing() throws Exception {
         UUID p=active(),m=material(p);

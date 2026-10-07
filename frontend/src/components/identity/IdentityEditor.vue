@@ -3,7 +3,7 @@ import { computed, nextTick, reactive, ref } from "vue";
 import { identityApi, type EditorKind, type IdentityOverview, type IdentityRecord, type IdentityStatus } from "../../api/identity";
 import { ApiError } from "../../api/http";
 
-/** 三类管理表单共用提交、原因、冲突提示和确认步骤；字段按领域显式列出。 */
+/** 三类管理表单共用提交与冲突提示；确认只提示实际影响，原因选填，字段按领域显式列出。 */
 const props = defineProps<{ kind: EditorKind; record?: IdentityRecord; data: IdentityOverview }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const busy = ref(false), error = ref("");
@@ -63,10 +63,10 @@ async function save() {
         </div>
         <div class="identity-fields">
           <label>状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
-          <label class="full-width">操作原因<textarea v-model="form.reason" required maxlength="1024" rows="2" placeholder="说明本次调整原因，写入操作记录"></textarea></label>
+          <label class="full-width">操作原因（选填）<textarea v-model="form.reason" maxlength="1024" rows="2"></textarea></label>
         </div>
       </fieldset>
-      <div v-if="confirming" class="identity-notice" role="status"><strong>确认{{ title }}？</strong><p>{{ kind === 'departments' ? '系统会检查部门层级、关联员工和子部门。' : '账号或角色调整会使相关员工的旧会话失效。' }}操作原因：{{ form.reason }}</p></div>
+      <div v-if="confirming" class="identity-notice" role="status"><strong>确认{{ title }}？</strong><p v-if="kind !== 'departments'">账号或角色调整会使相关员工的旧会话失效。</p><p v-if="form.reason.trim()">操作原因：{{ form.reason }}</p></div>
       <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="confirming ? confirming = false : emit('close')">{{ confirming ? '返回修改' : '取消' }}</button><button class="primary-action" type="submit" :disabled="busy || (kind === 'employees' && !form.roleIds.length)">{{ busy ? '正在保存…' : confirming ? '确认保存' : '检查并保存' }}</button></div>
     </form>
   </el-dialog>

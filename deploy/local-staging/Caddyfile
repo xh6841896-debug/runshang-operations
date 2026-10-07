@@ -1,0 +1,72 @@
+{
+    # 本机 CA 只用于隔离测试，不申请公网证书，也不记录带签名的文件 URL。
+    admin off
+    skip_install_trust
+    auto_https disable_redirects
+}
+http://localhost:18480 {
+    redir https://localhost:18443{uri} 308
+}
+https://localhost:18443 {
+    tls internal
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+    request_body {
+        max_size 51MB
+    }
+    route {
+        # 保持正式网关的运维和配置文件访问限制。
+        @operations path /actuator /actuator/* /api/v1/system/health
+        respond @operations 404
+        @private path /.git* /.env* /*.map
+        respond @private 404
+        @api path /api /api/*
+        handle @api {
+            reverse_proxy {$APP_BACKEND_IP}:8080 {
+                # 只信任网关实际观察的来源，覆盖客户端注入的代理头。
+                header_up -Forwarded
+                header_up X-Forwarded-For {http.request.remote.host}
+                header_up X-Real-IP {http.request.remote.host}
+                header_up X-Forwarded-Proto https
+                header_up X-Forwarded-Host localhost:18443
+                header_up Host localhost:18443
+                transport http {
+                    dial_timeout 3s
+                    response_header_timeout 60s
+                }
+            }
+        }
+        handle {
+            root * /srv
+            @assets path /assets/*
+            handle @assets {
+                header Cache-Control "public, max-age=31536000, immutable"
+                file_server
+            }
+            handle {
+                header Cache-Control no-cache
+                try_files {path} /index.html
+                file_server
+            }
+        }
+    }
+}
+https://storage.localhost:19443 {
+    tls internal
+    header {
+        Referrer-Policy no-referrer
+        X-Content-Type-Options nosniff
+        -Server
+    }
+    request_body {
+        max_size 21MB
+    }
+    # 必须保留原始 Host 和查询参数，S3 签名依赖它们；私有鉴权由存储服务执行。
+    reverse_proxy storage:8333
+}

@@ -22,7 +22,7 @@ public class EnterpriseService {
             @NotNull @Size(max=2000) String objective,@NotNull @Size(max=3000) String diagnosis,@NotNull @Size(max=3000) String advice,
             @NotNull @Size(max=3000) String feedback,@NotNull @Size(max=3000) String result,
             @NotNull @Pattern(regexp="PLANNED|EXECUTED|FOLLOWING|CLOSED") String status,
-            @NotNull @PositiveOrZero Long revision,@NotBlank @Size(max=1000) String reason) {}
+            @NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ResourceService resources;
     private final ProjectAudit audit; private final ObjectMapper mapper;
     public EnterpriseService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit,ObjectMapper mapper) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; this.mapper=mapper; }

@@ -35,7 +35,7 @@ public class ResourceFileService {
         String key="resources/"+resource+"/"+id; store.put(key,clean.bytes(),clean.type());
         return transactions.execute(tx -> {
         directory.lockForWrite(); resources.require(resource);
-        jdbc.update("INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)",id,resource,name.trim(),category.trim(),key,clean.name(),clean.type(),clean.bytes().length,MaterialFileService.hash(clean.bytes()),reason.trim(),directory.actor().employeeId());
+        jdbc.update("INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)",id,resource,name.trim(),category.trim(),key,clean.name(),clean.type(),clean.bytes().length,MaterialFileService.hash(clean.bytes()),ProjectAudit.optionalReason(reason),directory.actor().employeeId());
         audit.record("RESOURCE_FILE_UPLOAD","resource_file_version",id,null,reason,null,Map.of("resourceId",resource,"filename",clean.name(),"category",category)); return id;
         });
     }

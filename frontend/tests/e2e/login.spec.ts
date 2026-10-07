@@ -22,3 +22,15 @@ test("mobile login remains within viewport",async({page})=>{
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeVisible();
 });
+// 失效链接应保留地址并给出返回入口；初始 HTML 和路由后的标签页均只显示产品名称。
+test("unknown pages show 404 and return through the login guard",async({page})=>{
+ await page.goto("/missing-page");
+ await expect(page).toHaveURL(/\/missing-page$/);
+ await expect(page).toHaveTitle("润商项目管理系统");
+ await expect(page.getByRole("heading",{name:"404 · 页面不存在",exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.getByRole("link",{name:"返回工作台",exact:true}).click();
+ await expect(page).toHaveURL(/\/login\?redirect=\/$/);
+ await expect(page.getByRole("heading",{name:"欢迎回来",exact:true})).toBeVisible();
+ await expect(page).toHaveTitle("润商项目管理系统");
+});
