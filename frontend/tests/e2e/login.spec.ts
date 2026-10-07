@@ -35,32 +35,30 @@ test("unknown pages show 404 and return through the login guard",async({page})=>
  await expect(page).toHaveTitle("润商项目管理系统");
 });
 
-// 地图只提供无文字的视觉反馈，不增加按钮或提示，也不抢占登录焦点、提交认证或清空输入。
-test("map stays text-free and decorative while responding to hover",async({page})=>{
+// 装饰不能增加焦点、文字或认证动作；在地图区域点击和移动鼠标后输入内容仍须保留。
+test("map stays text-free and decorative without pointer glow",async({page})=>{
  await page.goto("/login");await page.getByRole("heading",{name:"欢迎回来",exact:true}).waitFor();
  expect((await page.locator(".business-world-map").innerText()).trim()).toBe("");
- await expect(page.locator(".world-canvas button, .world-canvas [role='tooltip'], .world-origin-label, .world-caption")).toHaveCount(0);
+ await expect(page.locator(".world-canvas button, .world-canvas [role='tooltip'], .world-node, .world-origin, .world-caption, .business-pointer-glow")).toHaveCount(0);
  await expect(page.locator(".world-canvas")).toHaveAttribute("aria-hidden","true");
  await page.keyboard.press("Tab");await expect(page.locator("#username")).toBeFocused();
  await page.locator("#username").fill("map-test-user");await page.locator("#password").fill("Map-test-password");
- await expect(page.locator(".world-node")).toHaveCount(6);
- if(page.viewportSize()!.width<=1024){await expect(page.locator(".world-node").first()).toHaveCSS("pointer-events","none");return;}
- const connection=page.locator(".world-connection").nth(2),node=connection.locator(".world-node"),route=connection.locator(".world-route");
- await node.hover();await expect.poll(()=>route.evaluate(el=>Number(getComputedStyle(el).opacity))).toBeGreaterThan(.8);
- await node.click();await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
- await page.mouse.move(20,20);await expect(route).toHaveCSS("opacity","0.28");
+ let loginRequests=0;page.on("request",request=>{if(request.url().endsWith("/auth/login"))loginRequests++;});
+ const map=await page.locator(".world-canvas").boundingBox();
+ await page.mouse.click(map!.x+map!.width*.2,map!.y+map!.height*.5);await page.mouse.move(20,20);
+ expect(loginRequests).toBe(0);await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
  await expect(page.locator("#username")).toHaveValue("map-test-user");await expect(page.locator("#password")).toHaveValue("Map-test-password");
- // 使用虚拟时间跨过旧轮换周期，验证悬停对象及其路线保持稳定。
- const paths=await page.locator(".world-route").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("d")));
- await page.clock.install();await page.clock.fastForward(17000);
- expect(await page.locator(".world-route").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("d")))).toEqual(paths);
+ // 桌面扫光确实移动，触屏布局则关闭循环动画，保留清晰静态表单。
+ const light=page.locator(".world-sweep-light");
+ if(page.viewportSize()!.width<=1024){await expect(light).toBeHidden();await expect(light).toHaveCSS("animation-name","none");return;}
+ await expect(light).toBeVisible();
+ const initial=await light.evaluate(el=>getComputedStyle(el).maskPosition);
+ await expect.poll(()=>light.evaluate(el=>getComputedStyle(el).maskPosition)).not.toBe(initial);
 });
-// 减少动态效果时连线直接呈现，移动端背景同样不保留绘制动画。
-test("map routes respect reduced motion",async({page})=>{
+// 系统减少动态偏好必须关闭扫光，静态地图与安全验证入口仍然可见。
+test("map sweep respects reduced motion",async({page})=>{
  await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/login");
- await expect(page.locator(".world-route")).toHaveCount(6);
- for(const route of await page.locator(".world-route").all()){
-  await expect(route).toHaveCSS("animation-name","none");await expect(route).toHaveCSS("stroke-dashoffset","0px");
- }
- await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
+ await expect(page.locator(".world-pixels").first()).toBeVisible();
+ await expect(page.locator(".world-sweep-light")).toBeHidden();await expect(page.locator(".world-sweep-light")).toHaveCSS("animation-name","none");
+ await expect(page.locator("#verification-trigger")).toBeVisible();await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
 });

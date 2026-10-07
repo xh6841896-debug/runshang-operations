@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from "vue";
+import { ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiRequest } from "../api/http";
 import { useAuthStore } from "../stores/auth";
@@ -15,30 +15,7 @@ const username = ref(""), password = ref(""), rememberMe = ref(false), error = r
 const position = ref(0), puzzle = ref<Puzzle>(), ticket = ref(""), verifying = ref(false);
 const showPassword = ref(false), helpOpen = ref(false), puzzleError = ref("");
 const puzzleDialog = ref<HTMLDialogElement>(), puzzleTrigger = ref<HTMLButtonElement>();
-const loginSurface = ref<HTMLElement>();
 const { motionEnabled } = useInterfaceMotion();
-let backdropFrame = 0;
-
-// 指针每帧只更新一次：聚光跟随鼠标，地图与节点保持稳定，避免悬停目标跟着指针移动。
-function moveBackdrop(event: PointerEvent) {
-  if (!motionEnabled.value || event.pointerType !== "mouse" || backdropFrame) return;
-  const { clientX, clientY } = event;
-  backdropFrame = requestAnimationFrame(() => {
-    backdropFrame = 0;
-    const surface = loginSurface.value;
-    if (!surface) return;
-    const bounds = surface.getBoundingClientRect(), x = clientX - bounds.left, y = clientY - bounds.top;
-    // 保存鼠标中心坐标，聚光由 CSS 按自身尺寸居中；缩小光斑不会产生跟随位置偏移。
-    surface.style.setProperty("--glow-x", `${x}px`);
-    surface.style.setProperty("--glow-y", `${y}px`);
-    surface.style.setProperty("--glow-visible", "1");
-  });
-}
-function resetBackdrop() {
-  cancelAnimationFrame(backdropFrame); backdropFrame = 0;
-  // 聚光停在最后的鼠标位置淡出，避免重置坐标时飞回左上角；组件卸载后局部样式自然释放。
-  loginSurface.value?.style.removeProperty("--glow-visible");
-}
 
 // 刷新挑战时清空旧票据，沿用 320×140 的服务端逻辑画布，不在浏览器保存认证数据。
 async function resetSlide() {
@@ -104,15 +81,12 @@ async function submit() {
   finally { signingIn.value = false; }
 }
 onMounted(() => { void resetSlide(); });
-onUnmounted(resetBackdrop);
 </script>
 
 <template>
-  <div ref="loginSurface" class="business-login" :data-motion="motionEnabled ? 'on' : 'off'" @pointermove="moveBackdrop" @pointerleave="resetBackdrop">
-    <!-- 背景聚光跟随鼠标，地图独立放在左栏；所有装饰均不拦截登录输入。 -->
-    <div class="business-backdrop" aria-hidden="true">
-      <div class="business-pointer-glow"></div>
-    </div>
+  <div class="business-login" :data-motion="motionEnabled ? 'on' : 'off'">
+    <!-- 静态蓝橙底色承接公司品牌，装饰不监听鼠标，也不拦截登录输入。 -->
+    <div class="business-backdrop" aria-hidden="true"></div>
     <Transition name="business-feedback">
       <div v-if="signingIn || entering" class="business-transition" role="status" aria-live="polite">
         <span class="business-spinner"></span>
@@ -240,8 +214,6 @@ onUnmounted(resetBackdrop);
 }
 .business-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .business-backdrop::after { position: absolute; inset: 0; content: ""; background: linear-gradient(90deg, transparent 38%, #f7fafb45 64%, #fdfcf988); }
-/* 聚光收紧为鼠标周围的小光点，只平移、不循环缩放；自身百分比居中，触屏不会触发。 */
-.business-pointer-glow { position: absolute; top: 0; left: 0; width: 96px; height: 96px; border-radius: 50%; opacity: var(--glow-visible, 0); background: radial-gradient(ellipse at 42% 42%, color-mix(in srgb, var(--rs-brand-blue) 24%, transparent), transparent 60%), radial-gradient(ellipse at 60% 58%, color-mix(in srgb, var(--rs-brand-orange) 22%, transparent), transparent 65%); transform: translate3d(var(--glow-x, 0px), var(--glow-y, 0px), 0) translate(-50%, -50%); transition: transform 120ms ease-out, opacity 180ms ease !important; }
 /* 品牌靠页面左上角定位，不再跟随居中的表单宽度；主区域为它预留顶部空间。 */
 .business-header { position: absolute; top: 28px; left: clamp(24px, 2.2vw, 48px); z-index: 1; display: flex; align-items: center; gap: 16px; max-width: calc(100% - 48px); min-height: 48px; }
 .business-brand { display: flex; align-items: center; gap: 12px; }
