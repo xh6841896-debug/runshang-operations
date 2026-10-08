@@ -59,10 +59,11 @@ public class ProjectService {
         return Map.of("items",rows,"total",total==null?0:total,"page",page,"pageSize",25);
     }
 
-    /** 非管理员只得到启用类型和最新发布版，未发布草稿和停用模板不进入新建选择。 */
+    /** 新建入口直接列出启用类型；版本列表只为旧客户端保留，不是新项目创建的前置步骤。 */
     @Transactional(readOnly=true)
     public Map<String,Object> catalog() {
-        var types=jdbc.queryForList("SELECT id,code,name,description FROM project_type WHERE status='ACTIVE' ORDER BY sort_order,code");
+        var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE status='ACTIVE' ORDER BY sort_order,code");
+        types.forEach(row -> row.put("modules",read((String)row.get("modules"))));
         var versions=jdbc.queryForList("""
                 SELECT v.id,t.type_id AS "typeId",v.version,v.snapshot::text AS snapshot
                 FROM project_template_version v JOIN project_template t ON t.id=v.template_id AND v.version=t.published_version
@@ -90,21 +91,34 @@ public class ProjectService {
     @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
     public UUID create(CreateInput input) {
         directory.lockForProjectWrite();
-        validateDetails(input.details());
-        if (!directory.admin() && (!directory.actor().employeeId().equals(input.details().managerId()) || !directory.actor().departmentId().equals(input.details().departmentId())))
+        var d=normalize(input.details(),directory.actor().departmentId(),directory.actor().employeeId());
+        validateDetails(d);
+        if (!directory.admin() && (!directory.actor().employeeId().equals(d.managerId()) || !directory.actor().departmentId().equals(d.departmentId())))
             throw new ApiException("PROJECT_CREATE_SCOPE","项目经理只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
-        var versions=jdbc.queryForList("""
+        String snapshot;
+        if (input.templateVersionId()==null) {
+            var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS role FROM project_type WHERE id=? AND status='ACTIVE'",input.typeId());
+            if (types.isEmpty()) throw new ApiException("PROJECT_TYPE_UNAVAILABLE","项目类型已停用或不存在，请重新选择",HttpStatus.CONFLICT);
+            var type=types.getFirst();
+            var modules=mapper.convertValue(read((String)type.get("modules")),new com.fasterxml.jackson.core.type.TypeReference<Set<TemplateDefinition.Module>>(){});
+            var definition=TemplateDefinition.forType(modules,TemplateDefinition.ConfirmationRole.valueOf((String)type.get("role")));
+            // 配置冻结在项目自身记录中；之后修改类型只影响新项目，不创建隐藏模板或虚构发布版本。
+            snapshot=json(Map.of("source","TYPE","typeId",input.typeId(),"typeCode",type.get("code"),"typeName",type.get("name"),"description",type.get("description"),"definition",definition));
+        } else {
+            var versions=jdbc.queryForList("""
                 SELECT v.snapshot::text FROM project_template_version v JOIN project_template t ON t.id=v.template_id
                 JOIN project_type ty ON ty.id=t.type_id WHERE v.id=? AND t.type_id=? AND v.version=t.published_version
                     AND t.status='ACTIVE' AND ty.status='ACTIVE'
                 """,input.templateVersionId(),input.typeId());
-        if (versions.isEmpty()) throw new ApiException("TEMPLATE_UNAVAILABLE","所选模板已更新、停用或与类型不匹配，请重新选择",HttpStatus.CONFLICT);
-        UUID id=UUID.randomUUID(); var d=input.details();
+            if (versions.isEmpty()) throw new ApiException("TEMPLATE_UNAVAILABLE","所选模板已更新、停用或与类型不匹配，请重新选择",HttpStatus.CONFLICT);
+            snapshot=(String)versions.getFirst().get("snapshot");
+        }
+        UUID id=UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO project_record(id,type_id,template_version_id,template_snapshot,name,department_id,manager_id,
                     service_unit,region,target_audience,objective,start_date,end_date,created_by)
                 VALUES (?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?)
-                """,id,input.typeId(),input.templateVersionId(),versions.getFirst().get("snapshot"),d.name().trim(),d.departmentId(),d.managerId(),
+                """,id,input.typeId(),input.templateVersionId(),snapshot,d.name().trim(),d.departmentId(),d.managerId(),
                 d.serviceUnit().trim(),d.region().trim(),d.targetAudience().trim(),d.objective().trim(),d.startDate(),d.endDate(),directory.actor().employeeId());
         jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,'MANAGER','项目负责人')",id,d.managerId());
         // 创建即生成独立清单，旧快照未配置分类时保留待分类，不猜测正式材料规则。
@@ -123,7 +137,7 @@ public class ProjectService {
     public void update(UUID id, UpdateInput input) {
         var before=lockProject(id,input.revision());
         if (!"DRAFT".equals(before.get("status"))) fail("PROJECT_NOT_DRAFT","基本资料仅在草稿状态维护，避免改变已确认的立项依据");
-        validateDetails(input.details()); var d=input.details();
+        var d=normalize(input.details(),(UUID)before.get("departmentId"),(UUID)before.get("managerId")); validateDetails(d);
         if (!directory.admin() && !before.get("departmentId").equals(d.departmentId()))
             throw new ApiException("PROJECT_DEPARTMENT_SCOPE","只有系统管理员可调整项目所属部门",HttpStatus.FORBIDDEN);
         if (!before.get("managerId").equals(d.managerId())) {
@@ -147,7 +161,7 @@ public class ProjectService {
         long active=before.stream().filter(m -> m.get("leftAt")==null).count();
         boolean existing=before.stream().anyMatch(m -> m.get("leftAt")==null && input.employeeId().equals(m.get("employeeId")));
         if (!existing && active>=200) fail("PROJECT_TEAM_LIMIT","一个项目最多配置 200 名有效成员");
-        replaceMembership(id,input.employeeId(),input.responsibility(),input.duties().trim());
+        replaceMembership(id,input.employeeId(),input.responsibility(),input.duties()==null?"":input.duties().trim());
         touch(id);
         audit.record("PROJECT_MEMBER_SAVE","project",id,id,input.reason(),before,members(id));
     }
@@ -211,6 +225,13 @@ public class ProjectService {
             fail("PROJECT_DEPARTMENT_DISABLED","请选择启用的项目所属部门");
         if (d.startDate()!=null && d.endDate()!=null && d.endDate().isBefore(d.startDate())) fail("PROJECT_DATE_RANGE","结束日期不能早于开始日期");
     }
+    /** 选填字段允许旧客户端传空串或新客户端省略；组织默认值来自认证上下文或项目原值。 */
+    private Details normalize(Details d,UUID department,UUID manager) {
+        return new Details(d.name(),d.departmentId()==null?department:d.departmentId(),d.managerId()==null?manager:d.managerId(),
+                optional(d.serviceUnit()),optional(d.region()),optional(d.targetAudience()),optional(d.objective()),d.startDate(),d.endDate());
+    }
+    private String optional(String value) { return value==null?"":value.trim(); }
+    private String json(Object value) { try { return mapper.writeValueAsString(value); } catch(JsonProcessingException e) { throw new IllegalStateException("项目配置序列化失败",e); } }
     private List<Map<String,Object>> members(UUID id) {
         return jdbc.queryForList("""
                 SELECT m.id,m.employee_id AS "employeeId",e.display_name AS "displayName",d.name AS "departmentName",

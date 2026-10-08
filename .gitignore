@@ -26,6 +26,8 @@ Thumbs.db
 secrets/
 # 数据库和交付包在运行环境或制品存储中维护。
 **/data/
+# 前端行政区划是构建所需的公开静态数据及授权文件，必须随源码交付。
+!frontend/src/data/
 *.db
 *.sqlite*
 *.rdb

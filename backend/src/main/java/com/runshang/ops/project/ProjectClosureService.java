@@ -45,12 +45,12 @@ public class ProjectClosureService {
         switch (input.action()) {
             case SUBMIT -> {
                 projects.requireManage(p); state(p,"ACTIVE");
-                if (input.confirmerId()==null || !eligible(project,input.confirmerId())) fail("INVALID_CONFIRMER","请选择符合模板角色的当前项目成员");
+                if (input.confirmerId()==null || !eligible(project,input.confirmerId())) fail("INVALID_CONFIRMER","请选择符合项目确认角色的当前项目成员");
                 jdbc.update("UPDATE project_record SET close_confirmer_id=? WHERE id=?",input.confirmerId(),project); next="PENDING_CLOSE";
             }
             case CONFIRM, RETURN -> {
                 state(p,"PENDING_CLOSE");
-                if (!canConfirm(project,p)) throw new ApiException("CLOSURE_FORBIDDEN","仅当前指定且符合模板角色的确认人可确认关闭或退回",HttpStatus.FORBIDDEN);
+                if (!canConfirm(project,p)) throw new ApiException("CLOSURE_FORBIDDEN","仅当前指定且符合项目确认角色的确认人可确认关闭或退回",HttpStatus.FORBIDDEN);
                 next=input.action()==Action.CONFIRM?"CLOSED":"ACTIVE";
                 if (input.action()==Action.CONFIRM) {
                     // 不要求所有指标达标，但任何缺口均写入不可变关闭记录，不能只保存页面当前分页。

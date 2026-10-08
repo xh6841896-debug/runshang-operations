@@ -67,6 +67,9 @@ public class ProjectExecutionService {
     }
     public UUID save(UUID project,UUID id,Work input) {
         var p=lock(project); projects.requireManage(p);
+        // 新类型项目不再引入里程碑；历史模板项目的既有里程碑仍可正常读取和维护。
+        if (input.kind()==Kind.MILESTONE && "TYPE".equals(((JsonNode)p.get("snapshot")).path("source").asText()))
+            fail("WORK_KIND_DISABLED","当前项目不使用里程碑，请直接创建任务");
         Map<String,Object> before=id==null?null:require(project,id);
         if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind"))) fail("WORK_KIND_IMMUTABLE","不能变更记录类别"); }
         if (input.startDate()!=null && input.dueDate()!=null && input.dueDate().isBefore(input.startDate())) fail("WORK_DATE_RANGE","截止日期不能早于开始日期");
@@ -114,7 +117,7 @@ public class ProjectExecutionService {
             fail("WORK_FINAL_STATE","完成或取消的记录须由项目管理者重新开启后修改");
         if (("COMPLETED".equals(to) && input.progress()!=100) || ("NOT_STARTED".equals(to) && input.progress()!=0)
                 || (Set.of("IN_PROGRESS","BLOCKED").contains(to) && input.progress()==100)) fail("INVALID_PROGRESS","未开始进度须为 0，完成须为 100，进行中或阻塞须小于 100");
-        if ("COMPLETED".equals(to) && input.result().isBlank()) fail("RESULT_REQUIRED","完成前请填写执行结果");
+        // 普通完成操作只需状态与进度一致；结果允许留空，实际操作者及变更前后值仍自动审计。
         jdbc.update("UPDATE project_work SET status=?,progress=?,result=?,revision=revision+1,updated_at=now() WHERE id=? AND project_id=?",to,input.progress(),input.result().trim(),id,project);
         audit.record("WORK_PROGRESS","project_work",id,project,input.reason(),before,require(project,id));
     }

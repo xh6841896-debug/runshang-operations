@@ -2,8 +2,9 @@
 import { computed, nextTick, reactive, ref } from "vue";
 import { identityApi, type EditorKind, type IdentityOverview, type IdentityRecord, type IdentityStatus } from "../../api/identity";
 import { ApiError } from "../../api/http";
+import PasswordStrength from "../PasswordStrength.vue";
 
-/** 三类管理表单共用提交与冲突提示；确认只提示实际影响，原因选填，字段按领域显式列出。 */
+/** 三类管理表单共用提交与冲突提示；授权确认保留，日常原因移除，密码强度只在当前表单计算。 */
 const props = defineProps<{ kind: EditorKind; record?: IdentityRecord; data: IdentityOverview }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const busy = ref(false), error = ref("");
@@ -52,7 +53,7 @@ async function save() {
           <label>姓名<input v-model="form.displayName" required maxlength="128" autofocus /></label>
           <label>内部账号<input v-model="form.username" required pattern="[A-Za-z0-9_.@+\-]{1,128}" maxlength="128" autocomplete="off" /></label>
           <label>所属部门<select v-model="form.departmentId" required><option value="" disabled>请选择部门</option><option v-for="department in data.departments.filter(item => item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
-          <label v-if="!record">临时密码<input v-model="form.initialPassword" type="password" required minlength="12" maxlength="72" autocomplete="new-password" /><small>至少 12 个字符；员工首次登录须自行修改。</small></label>
+          <label v-if="!record">临时密码<input v-model="form.initialPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" /><small>至少 8 个字符；员工首次登录须自行修改。</small><PasswordStrength :password="form.initialPassword" /></label>
           <fieldset class="identity-checks full-width"><legend>分配角色（至少一项）</legend><label v-for="role in data.roles.filter(item => item.status === 'ACTIVE')" :key="role.id"><input v-model="form.roleIds" type="checkbox" :value="role.id" />{{ role.name }}</label></fieldset>
         </div>
         <div v-if="kind === 'roles'" class="identity-fields">
@@ -63,7 +64,6 @@ async function save() {
         </div>
         <div class="identity-fields">
           <label>状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
-          <label class="full-width">操作原因（选填）<textarea v-model="form.reason" maxlength="1024" rows="2"></textarea></label>
         </div>
       </fieldset>
       <div v-if="confirming" class="identity-notice" role="status"><strong>确认{{ title }}？</strong><p v-if="kind !== 'departments'">账号或角色调整会使相关员工的旧会话失效。</p><p v-if="form.reason.trim()">操作原因：{{ form.reason }}</p></div>

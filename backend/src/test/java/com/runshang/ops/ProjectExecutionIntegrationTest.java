@@ -63,10 +63,10 @@ class ProjectExecutionIntegrationTest {
         version=created(write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(0),admin));
     }
 
-    @Test void confirmationRequiresCompleteDetailsCurrentMemberAndExactTemplateRole() throws Exception {
+    /** 项目资料允许后补，但确认人仍必须是项目成员并具有指定角色。 */
+    @Test void confirmationAllowsOptionalDetailsButRequiresCurrentMemberAndExactTemplateRole() throws Exception {
         UUID p=create(); User leader=user("DEPARTMENT_MANAGER",department);
-        transition(p,"SUBMIT",leader.id(),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_INCOMPLETE"));
-        complete(p); transition(p,"SUBMIT",leader.id(),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CONFIRMER"));
+        transition(p,"SUBMIT",leader.id(),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CONFIRMER"));
         add(p,leader); transition(p,"SUBMIT",leader.id(),manager).andExpect(status().isOk());
         transition(p,"CONFIRM",null,manager).andExpect(status().isForbidden());
         transition(p,"CONFIRM",null,admin).andExpect(status().isForbidden());

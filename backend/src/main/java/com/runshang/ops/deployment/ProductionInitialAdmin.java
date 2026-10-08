@@ -3,6 +3,7 @@ package com.runshang.ops.deployment;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.UUID;
+import com.runshang.ops.identity.management.IdentityManagementService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 
 /** 首个正式管理员只通过离线命令创建；密码由标准输入读取，绝不重置已有账号或绕过正常登录。 */
@@ -11,11 +12,10 @@ public final class ProductionInitialAdmin {
     public static void main(String[] args) throws Exception {
         if(args.length!=1 || !args[0].matches("[A-Za-z0-9._-]{3,64}")) throw new IllegalArgumentException("请提供3至64字符的内部管理员账号");
         byte[] input=System.in.readNBytes(257);
-        String password=new String(input,StandardCharsets.UTF_8).stripTrailing();
-        if(password.length()<16 || password.getBytes(StandardCharsets.UTF_8).length>72 || input.length>256)
-            throw new IllegalArgumentException("首次临时密码需至少16字符且UTF8长度不超过72字节");
+        String password;
+        try { password=passwordFromInput(input); }
+        finally { java.util.Arrays.fill(input,(byte)0); }
         String hash=PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(password);
-        java.util.Arrays.fill(input,(byte)0);
         UUID department=UUID.randomUUID(), employee=UUID.randomUUID();
         try(var c=DriverManager.getConnection(ProductionMigration.required("DB_URL"),ProductionMigration.required("DB_MIGRATION_USERNAME"),ProductionMigration.required("DB_MIGRATION_PASSWORD"))) {
             c.setAutoCommit(false);
@@ -46,5 +46,17 @@ public final class ProductionInitialAdmin {
                 System.out.println("PASS: 首个管理员已创建；首次登录必须修改临时密码");
             } catch(Exception e) {c.rollback(); throw e;}
         }
+    }
+
+    /** 仅移除终端提交的一次换行，保留密码自身的空格；与员工入口共用八字符及字节边界。 */
+    static String passwordFromInput(byte[] input) {
+        if(input.length>256) throw new IllegalArgumentException("首次临时密码输入过长");
+        String password=new String(input,StandardCharsets.UTF_8);
+        if(password.endsWith("\n")) {
+            password=password.substring(0,password.length()-1);
+            if(password.endsWith("\r")) password=password.substring(0,password.length()-1);
+        }
+        IdentityManagementService.validatePassword(password);
+        return password;
     }
 }

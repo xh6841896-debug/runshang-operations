@@ -30,7 +30,7 @@ const primaryItems: NavItem[] = [
   { to: "/", label: "工作台", icon: "grid" },
   { to: "/projects", label: "项目管理", icon: "folder", permission: "project:read" },
   { to: "/resources", label: "共享资源", icon: "users", permission: "project:manage" },
-  { to: "/templates", label: "项目模板", icon: "layers", permission: "template:manage" },
+  { to: "/templates", label: "项目类型", icon: "layers", permission: "template:manage" },
 ];
 
 const governanceItems: NavItem[] = [

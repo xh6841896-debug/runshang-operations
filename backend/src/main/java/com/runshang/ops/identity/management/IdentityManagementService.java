@@ -239,10 +239,10 @@ public class IdentityManagementService {
     private void checkRevision(Map<String,Object> row, long expected) {
         if (((Number) row.get("revision")).longValue() != expected) throw new ApiException("STALE_REVISION", "记录已被更新，请刷新后重新编辑", HttpStatus.CONFLICT);
     }
-    /** BCrypt 以字节为边界，禁止长密码被静默截断；支持密码管理器生成的长口令。 */
+    /** 用户约定最低八字符；BCrypt 仍以字节为上限，禁止长密码被静默截断，强度提示不作为组合限制。 */
     public static void validatePassword(String password) {
-        if (password == null || password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72 || password.isBlank())
-            fail("PASSWORD_POLICY", "密码至少 12 个字符且 UTF-8 编码不超过 72 字节");
+        if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72 || password.isBlank())
+            fail("PASSWORD_POLICY", "密码至少 8 个字符且 UTF-8 编码不超过 72 字节");
     }
     private static ApiException missing(String name) { return new ApiException("IDENTITY_NOT_FOUND", name + "不存在", HttpStatus.NOT_FOUND); }
     private static void fail(String code, String message) { throw new ApiException(code, message, HttpStatus.BAD_REQUEST); }

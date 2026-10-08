@@ -49,13 +49,19 @@ test("employee creation requires confirmation and submits precise fields with CS
   await dialog.getByLabel("姓名", { exact: true }).fill("陈新员工");
   await dialog.getByLabel(/^内部账号/).fill("employee-new");
   await dialog.getByRole("combobox", { name: "所属部门", exact: true }).selectOption("dept-1");
-  await dialog.getByLabel(/^临时密码/).fill("Temporary-test-password-2026");
+  // 八字符密码可提交，强度按组合实时变化，不给弱密码额外增加提交限制。
+  await expect(dialog.getByLabel(/^临时密码/)).toHaveAttribute("minlength", "8");
+  await dialog.getByLabel(/^临时密码/).fill("12345678");
+  await expect(dialog.getByRole("status")).toHaveText("强度：弱");
+  await dialog.getByLabel(/^临时密码/).fill("Abcdef12");
+  await expect(dialog.getByRole("status")).toHaveText("强度：中");
+  await dialog.getByLabel(/^临时密码/).fill("Abcdef1!");
+  await expect(dialog.getByRole("status")).toHaveText("强度：强");
   await dialog.getByLabel("项目成员", { exact: true }).check();
-  await dialog.getByLabel("操作原因（选填）", { exact: true }).fill("新增内部项目成员");
   await dialog.getByRole("button", { name: "检查并保存" }).click(); expect(submitted).toBeUndefined();
   await dialog.getByRole("button", { name: "确认保存" }).click();
   await expect(dialog).toBeHidden();
-  expect(submitted).toMatchObject({ username: "employee-new", displayName: "陈新员工", departmentId: "dept-1", roleIds: ["role-member"], reason: "新增内部项目成员", status: "ACTIVE" });
+  expect(submitted).toMatchObject({ username: "employee-new", displayName: "陈新员工", departmentId: "dept-1", roleIds: ["role-member"], reason: "", status: "ACTIVE" });
   expect(submitted).not.toHaveProperty("permissionIds");
   // 保存提示已简化，仍验证写入后的可访问状态反馈。
   await expect(page.getByRole("status").filter({ hasText: "已保存。" })).toBeVisible();
@@ -67,7 +73,6 @@ test("stale department edit preserves form and displays a conflict", async ({ pa
   await page.goto("/admin/identity"); await page.getByRole("button", { name: /部门架构/ }).click();
   await page.getByRole("button", { name: "编辑项目运营部" }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByLabel("部门名称", { exact: true }).fill("新部门名称");
-  await dialog.getByLabel("操作原因（选填）", { exact: true }).fill("部门名称调整");
   await dialog.getByRole("button", { name: "检查并保存" }).click(); await dialog.getByRole("button", { name: "确认保存" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("记录已被更新，请刷新后重新编辑");
   await expect(dialog.getByRole("alert")).toBeFocused();
@@ -100,7 +105,7 @@ test("temporary password redirects directly to personal security", async ({ page
   await expect(page.getByRole("alert")).toHaveText("两次输入的新密码不一致。");
 });
 
-// 高风险动作仍须核对员工与影响，但留空原因应允许提交并原样传到服务端审计。
+// 高风险动作仍核对员工与影响；密码与日常原因不会重复出现在确认页面。
 test("employee security action keeps confirmation while allowing an empty reason", async ({ page }) => {
   await prepare(page);
   const member = { ...employee, id: "employee-member", username: "internal-member", displayName: "陈成员", roleIds: ["role-member"], revision: 7 };
@@ -111,7 +116,7 @@ test("employee security action keeps confirmation while allowing an empty reason
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("陈成员（internal-member）");
   await expect(dialog.getByRole("button", { name: "确认撤销会话" })).toBeDisabled();
-  await expect(dialog.getByLabel("操作原因（选填）", { exact: true })).toHaveValue("");
+  await expect(dialog.getByLabel("操作原因（选填）", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("我已核对员工身份及本次操作的影响").check();
   await dialog.getByRole("button", { name: "确认撤销会话" }).click();
   await expect(dialog).toBeHidden();
@@ -126,7 +131,6 @@ test("batch employee creation parses pasted rows without changing passwords", as
   await dialog.getByRole("combobox", { name: "统一所属部门" }).selectOption("dept-1");
   await dialog.getByRole("combobox", { name: "初始角色" }).selectOption("role-member");
   await dialog.getByLabel("员工数据", { exact: true }).fill("employee-one\t陈一\tTemporary-test-password-1\nemployee-two\t陈二\t Temporary-test-password-2 ");
-  await dialog.getByLabel("操作原因（选填）", { exact: true }).fill("内部团队入职");
   await dialog.getByLabel("已核对名单均为内部员工、部门及初始角色正确").check();
   await dialog.getByRole("button", { name: "确认批量创建" }).click(); await expect(dialog).toBeHidden();
   expect(submitted?.employees).toHaveLength(2);
@@ -142,7 +146,6 @@ test("custom role editor excludes identity administration and submits chosen per
   await dialog.getByLabel("角色名称", { exact: true }).fill("业务协调员");
   await dialog.getByLabel(/^角色编码/).fill("BUSINESS_COORDINATOR");
   await dialog.getByLabel("访问内部工作空间", { exact: true }).check();
-  await dialog.getByLabel("操作原因（选填）", { exact: true }).fill("新增内部业务职责");
   await dialog.getByRole("button", { name: "检查并保存" }).click(); await dialog.getByRole("button", { name: "确认保存" }).click();
   await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ code: "BUSINESS_COORDINATOR", permissionIds: ["permission-1"], status: "ACTIVE" });
 });

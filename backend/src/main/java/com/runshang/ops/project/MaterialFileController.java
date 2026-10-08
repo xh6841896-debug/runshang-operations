@@ -22,6 +22,8 @@ public class MaterialFileController {
     private final HttpServletRequest request;
     public MaterialFileController(MaterialFileService service,HttpServletRequest request) { this.service=service; this.request=request; }
     private ApiResponse<Object> result(Object value) { return ApiResponse.success(value,RequestIdFilter.current(request)); }
+    /** 直接归档沿用 JSON 请求的 CSRF 校验，客户端仅提交筛选和目标材料，不能指定存储地址。 */
+    @PostMapping("/generated-materials") public ApiResponse<Object> generated(@PathVariable UUID project,@Valid @RequestBody MaterialFileService.GeneratedInput input) { return result(service.archiveGenerated(project,input)); }
     @GetMapping("/materials/{material}/files") public ApiResponse<Object> versions(@PathVariable UUID project,@PathVariable UUID material) { return result(service.versions(project,material)); }
     @PostMapping(value="/materials/{material}/files",consumes="multipart/form-data")
     public ApiResponse<Object> upload(@PathVariable UUID project,@PathVariable UUID material,@RequestPart MultipartFile file,

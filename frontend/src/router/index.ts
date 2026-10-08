@@ -46,7 +46,7 @@ const routes: RouteRecordRaw[] = [
         path: "templates",
         name: "templates",
         component: () => import("../views/TemplatesView.vue"),
-        meta: { title: "项目模板", permission: "template:manage" },
+        meta: { title: "项目类型", permission: "template:manage" },
       },
       {
         path: "admin/identity",

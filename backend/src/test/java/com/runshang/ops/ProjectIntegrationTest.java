@@ -302,7 +302,53 @@ class ProjectIntegrationTest {
         body=createBody(); body.put("typeId",UUID.randomUUID());
         write(post(ROOT),body,manager).andExpect(status().isConflict());
         body=createBody(); body.put("templateVersionId",null);
-        write(post(ROOT),body,manager).andExpect(status().isBadRequest());
+        write(post(ROOT),body,manager).andExpect(status().isOk());
+    }
+
+    /** 类型直接建项目不产生隐形模板；选填资料和组织缺省值在服务端也成立。 */
+    @Test void typeCreatesIndependentProjectWithoutTemplatesAndKeepsOptionalDetailsOptional() throws Exception {
+        long templateCount=jdbc.queryForObject("SELECT count(*) FROM project_template",Long.class);
+        var input=typeBody("ACTIVE"); input.remove("code"); input.put("name","直接创建类型"); input.put("modules",List.of("activities"));
+        UUID directType=created(write(post(TEMPLATES+"/types"),input,admin));
+        String code=jdbc.queryForObject("SELECT code FROM project_type WHERE id=?",String.class,directType);
+        assertThat(code).startsWith("TYPE_");
+        UUID project=created(write(post(ROOT),Map.of("typeId",directType,"details",Map.of("name","仅名称和类型")),admin));
+        var detail=data(getAs(ROOT+"/"+project,admin));
+        assertThat(detail.path("snapshot").path("source").asText()).isEqualTo("TYPE");
+        assertThat(detail.path("snapshot").has("templateId")).isFalse();
+        assertThat(detail.path("snapshot").has("version")).isFalse();
+        assertThat(detail.path("snapshot").path("definition").path("milestones")).isEmpty();
+        assertThat(detail.path("departmentId").asText()).isEqualTo(department.toString());
+        assertThat(detail.path("managerId").asText()).isEqualTo(admin.id().toString());
+        assertThat(detail.path("objective").asText()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT template_version_id FROM project_record WHERE id=?",UUID.class,project)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_template",Long.class)).isEqualTo(templateCount);
+        // 更新类型配置不得改变已创建项目；不完整的模块依赖仍拒绝写入。
+        input.put("revision",0); input.put("modules",List.of());
+        write(put(TEMPLATES+"/types/"+directType),input,admin).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/"+project,admin)).path("enabledModules").toString()).contains("activities");
+        input.put("revision",1); input.put("modules",List.of("attendance"));
+        write(put(TEMPLATES+"/types/"+directType),input,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MODULE_DEPENDENCY"));
+        write(post(ROOT+"/"+project+"/transition"),Map.of("revision",0,"action","SUBMIT","confirmerId",admin.id()),admin).andExpect(status().isOk());
+        write(post(ROOT+"/"+project+"/transition"),Map.of("revision",1,"action","CONFIRM"),admin).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/"+project,admin)).path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_work WHERE project_id=?",Long.class,project)).isZero();
+    }
+
+    /** 结果不填也能完成任务，状态进度、终态重开与项目数据范围仍由正式执行接口校验。 */
+    @Test void directProjectCanCompleteTaskWithoutResultAndUseGeneralExecutionType() throws Exception {
+        UUID project=created(write(post(ROOT),Map.of("typeId",type,"details",Map.of("name","直接执行项目")),admin));
+        write(post(ROOT+"/"+project+"/transition"),Map.of("revision",0,"action","SUBMIT","confirmerId",admin.id()),admin).andExpect(status().isOk());
+        write(post(ROOT+"/"+project+"/transition"),Map.of("revision",1,"action","CONFIRM"),admin).andExpect(status().isOk());
+        var work=new HashMap<String,Object>(Map.of("revision",0,"kind","TASK","name","最小任务","description","","executionType","","collaborators",List.of(),"priority","NORMAL","location","","participants",""));
+        work.put("ownerId",admin.id());
+        UUID task=created(write(post(ROOT+"/"+project+"/work"),work,admin));
+        write(post(ROOT+"/"+project+"/work/"+task+"/progress"),Map.of("revision",0,"status","COMPLETED","progress",100),admin).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT result FROM project_work WHERE id=?",String.class,task)).isEmpty();
+        work.put("kind","EXECUTION"); work.put("executionType","通用事项");
+        write(post(ROOT+"/"+project+"/work"),work,admin).andExpect(status().isOk());
+        work.put("kind","MILESTONE"); work.put("executionType","");
+        write(post(ROOT+"/"+project+"/work"),work,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("WORK_KIND_DISABLED"));
     }
 
     @Test void databaseProtectsReleasedVersionsAndProjectTemplateOrigin() throws Exception {

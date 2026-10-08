@@ -48,3 +48,16 @@ test("venue layout is selected visually and saved with facilities",async({page})
  await dialog.getByLabel("设施及适用活动",{exact:true}).fill("投影、白板");await dialog.getByRole("button",{name:"保存资源",exact:true}).click();
  await expect(dialog).toBeHidden();expect(saved.profile.facilities).toBe("布局：围桌式；投影、白板");
 });
+
+// 场地使用同一个地区组件，真实选择到区县后应保存中文完整路径，避免只提交末级名称或内部编码。
+test("venue region can be searched to county and saved as a full path",async({page})=>{
+ await prepare(page);let saved:Record<string,unknown>|undefined;
+ await page.route("**/api/v1/resources",r=>{saved=r.request().postDataJSON();return r.fulfill({json:envelope("venue-region")});});
+ await page.goto("/resources");await page.getByRole("navigation",{name:"资源分类"}).getByRole("button",{name:"场地",exact:true}).click();
+ await page.getByRole("button",{name:"新增场地",exact:true}).click();const dialog=page.getByRole("dialog");
+ await dialog.getByLabel("名称",{exact:true}).fill("企业培训会议室");await dialog.getByLabel("资源类型",{exact:true}).fill("会议室");await dialog.getByLabel("地址",{exact:true}).fill("公司培训中心");
+ await dialog.getByPlaceholder("请选择地区",{exact:true}).fill("鼓楼区");
+ await page.getByText("福建省 / 福州市 / 鼓楼区",{exact:true}).click();
+ await dialog.getByRole("button",{name:"保存资源",exact:true}).click();await expect(dialog).toBeHidden();
+ expect(saved).toMatchObject({kind:"VENUE",region:"福建省 / 福州市 / 鼓楼区"});
+});

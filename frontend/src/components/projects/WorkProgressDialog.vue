@@ -3,16 +3,17 @@ import { computed, ref, watch } from "vue";
 import { ApiError } from "../../api/http";
 import { executionApi, stateLabels, type WorkRecord, type WorkState } from "../../api/execution";
 
-/** 本人执行入口只发送进度和结果；终态重开限管理者并保留二次确认，操作原因选填。 */
+/** 普通进度直接保存，备注选填；终态重开及取消仍需确认，服务端继续限制管理权限。 */
 const props = defineProps<{ projectId: string; work: WorkRecord; canManage: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const terminal = ["COMPLETED", "CANCELLED"].includes(props.work.status);
 const status = ref<WorkState>(terminal ? "NOT_STARTED" : props.work.status), progress = ref(terminal ? 0 : props.work.progress);
 const result = ref(props.work.result), reason = ref(""), busy = ref(false), error = ref(""), confirmed = ref(false);
+const needsConfirmation = computed(() => terminal || status.value === "CANCELLED");
 const states = computed(() => (Object.keys(stateLabels) as WorkState[]).filter(s => terminal ? s === "NOT_STARTED" : (s !== "CANCELLED" || (props.canManage && props.work.kind === "EXECUTION")) && (s !== "BLOCKED" || ["TASK", "ISSUE"].includes(props.work.kind))));
 watch(status, value => { if (value === "COMPLETED") progress.value = 100; else if (value === "NOT_STARTED") progress.value = 0; else if (progress.value === 100) progress.value = 99; });
 async function save() {
-  if (busy.value || !confirmed.value) return; busy.value = true; error.value = "";
+  if (busy.value || (needsConfirmation.value && !confirmed.value)) return; busy.value = true; error.value = "";
   try { await executionApi.progress(props.projectId, props.work.id, { revision: props.work.revision, status: status.value, progress: progress.value, result: result.value, reason: reason.value }); emit("saved"); }
   catch (cause) { error.value = cause instanceof ApiError ? cause.message : "进度提交失败，请刷新核对后重试。"; }
   finally { busy.value = false; }
@@ -25,10 +26,10 @@ async function save() {
       <p>{{ work.name }}</p><p v-if="error" class="identity-error" role="alert">{{ error }}</p>
       <label>执行状态<select v-model="status"><option v-for="s in states" :key="s" :value="s">{{ stateLabels[s] }}</option></select></label>
       <label>进度（%）<input v-model.number="progress" type="number" required min="0" :max="['IN_PROGRESS','BLOCKED'].includes(status) ? 99 : 100" step="1" :readonly="['NOT_STARTED','COMPLETED'].includes(status)" /></label>
-      <label>执行结果<textarea v-model="result" :required="status === 'COMPLETED'" maxlength="3000" rows="4" /></label>
-      <label>操作原因（选填）<textarea v-model="reason" maxlength="1000" rows="2" /></label>
-      <label class="project-check"><input v-model="confirmed" required type="checkbox" />已核对状态、进度及结果</label>
-      <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">返回</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '提交中…' : '确认更新' }}</button></div>
+      <details><summary>执行备注（选填）</summary><label>执行结果<textarea v-model="result" maxlength="3000" rows="3" /></label></details>
+      <label v-if="terminal">重新开启原因<select v-model="reason"><option value="">请选择（选填）</option><option>继续推进</option><option>补充遗漏工作</option><option>更正完成状态</option></select></label>
+      <label v-if="needsConfirmation" class="project-check"><input v-model="confirmed" required type="checkbox" />确认{{ terminal ? '重新开启此记录' : '取消此事项' }}</label>
+      <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">返回</button><button class="primary-action" :disabled="busy || (needsConfirmation && !confirmed)">{{ busy ? '提交中…' : '保存进度' }}</button></div>
     </form>
   </el-dialog>
 </template>

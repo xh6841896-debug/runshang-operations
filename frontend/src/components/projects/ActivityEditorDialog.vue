@@ -1,15 +1,48 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { apiRequest, ApiError } from "../../api/http";
-import { activityTypes, localDateTime, type Activity } from "../../api/activities";
+import { activityTypeName, activityDelivery, deliveryModes, localDateTime, type Activity } from "../../api/activities";
 import ResourcePicker from "./ResourcePicker.vue";
-/** 活动编辑沿用历史场地引用；重新选择资源由后端生成独立使用快照。 */
+import RegionPicker from "../RegionPicker.vue";
+/** 活动先填写名称与时间；场地只提供一个入口，历史保障与场地补充资料随编辑保留。 */
 const props = defineProps<{ projectId: string; item?: Activity; copy?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const item = props.item;
-const form = ref({ name: item?.name || "", kind: item?.kind || "TRAINING", startsAt: localDateTime(item?.starts_at), endsAt: localDateTime(item?.ends_at), region: item?.region || "", capacity: item?.capacity || 0, rosterDeadline: localDateTime(item?.roster_deadline), venueId: item?.venue_id || null, venueDetails: item?.venue_details || "", logistics: item?.logistics || "", meetingUrl: item?.meeting_url || "", revision: item?.revision || 0, reason: "" });
+const venueMode = ref(item?.venue_id ? "resource" : "text");
+const form = ref({ name: item?.name || "", kind: activityTypeName(item?.kind || "集中培训"), deliveryMode: activityDelivery(item), startsAt: localDateTime(item?.starts_at), endsAt: localDateTime(item?.ends_at), region: item?.region || "", capacity: (item?.capacity ?? null) as number | string | null, rosterDeadline: localDateTime(item?.roster_deadline), venueId: item?.venue_id || null, venueDetails: item?.venue_details || "", logistics: item?.logistics || "", meetingUrl: item?.meeting_url || "", revision: item?.revision || 0 });
 const busy = ref(false), error = ref("");
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.projectId}/activities${props.copy && item ? `/${item.id}/copy` : item ? `/${item.id}` : ""}`, { method: item && !props.copy ? "PUT" : "POST", body: JSON.stringify({ ...form.value, startsAt: new Date(form.value.startsAt).toISOString(), endsAt: new Date(form.value.endsAt).toISOString(), rosterDeadline: form.value.rosterDeadline ? new Date(form.value.rosterDeadline).toISOString() : null }) }); emit("saved"); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "活动保存失败，请检查日期。"; } finally { busy.value = false; } }
+async function save() {
+  if (busy.value) return; busy.value = true; error.value = "";
+  try {
+    const venueId = venueMode.value === "resource" ? form.value.venueId : null;
+    const venueDetails = venueMode.value === "text" ? form.value.venueDetails : venueId === item?.venue_id ? item?.venue_details || "" : "";
+    await apiRequest(`/projects/${props.projectId}/activities${props.copy && item ? `/${item.id}/copy` : item ? `/${item.id}` : ""}`, { method: item && !props.copy ? "PUT" : "POST", body: JSON.stringify({ ...form.value, venueId, venueDetails, capacity: form.value.capacity === null || form.value.capacity === "" ? null : Number(form.value.capacity), startsAt: new Date(form.value.startsAt).toISOString(), endsAt: new Date(form.value.endsAt).toISOString(), rosterDeadline: form.value.rosterDeadline ? new Date(form.value.rosterDeadline).toISOString() : null }) });
+    emit("saved");
+  } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "活动保存失败，请检查日期。"; }
+  finally { busy.value = false; }
+}
 </script>
-<template><el-dialog :model-value="true" title="维护活动" width="min(720px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')"><form class="identity-form" @submit.prevent="save"><p v-if="copy">复制活动计划、议程和组织单位。请选择新时间；名单、签到、评价结果和文件不会复制。</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><label>活动名称<input v-model="form.name" required maxlength="160" /></label><div class="identity-fields"><label>活动类型<select v-model="form.kind"><option v-for="(label, key) in activityTypes" :key="key" :value="key">{{ label }}</option></select></label><label>地区<input v-model="form.region" maxlength="100" /></label><label>开始时间<input v-model="form.startsAt" type="datetime-local" required /></label><label>结束时间<input v-model="form.endsAt" type="datetime-local" required /></label><label>预计规模 / 正式容量<input v-model.number="form.capacity" type="number" min="0" max="100000" required /></label><label>名单收集截止<input v-model="form.rosterDeadline" type="datetime-local" /></label></div><ResourcePicker v-model="form.venueId" kind="VENUE" label="场地资源" /><label>临时场地 / 本场补充说明<textarea v-model="form.venueDetails" maxlength="2000" /></label><label>食宿、交通、资料与停车保障<textarea v-model="form.logistics" maxlength="2000" /></label><label v-if="['ONLINE','HYBRID'].includes(form.kind)">会议 / 直播链接<input v-model="form.meetingUrl" type="url" maxlength="1000" placeholder="https://" /></label><label>操作原因（选填）<textarea v-model="form.reason" maxlength="1000" /></label><button class="primary-action" :disabled="busy">保存活动</button></form></el-dialog></template>
-
+<template>
+  <el-dialog :model-value="true" :title="copy ? '复制活动计划' : item ? '编辑活动' : '新建活动'" width="min(720px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
+    <form class="identity-form" @submit.prevent="save">
+      <p v-if="error" role="alert" class="identity-error">{{ error }}</p>
+      <label>活动名称<input v-model="form.name" required maxlength="160" /></label>
+      <div class="identity-fields">
+        <label>活动类型<input v-model="form.kind" list="activity-kind-options" maxlength="100" /><datalist id="activity-kind-options"><option value="集中培训" /><option value="上门辅导" /><option value="交流研讨" /><option value="项目会议" /></datalist></label>
+        <label>举办方式<select v-model="form.deliveryMode"><option v-for="(label, value) in deliveryModes" :key="value" :value="value">{{ label }}</option></select></label>
+        <label>开始时间<input v-model="form.startsAt" type="datetime-local" required /></label>
+        <label>结束时间<input v-model="form.endsAt" type="datetime-local" required /></label>
+      </div>
+      <label v-if="['ONLINE','HYBRID'].includes(form.deliveryMode)">会议 / 直播链接（选填）<input v-model="form.meetingUrl" type="url" maxlength="1000" placeholder="https://" /></label>
+      <details :open="!!item"><summary>更多选项</summary><div class="identity-form">
+        <label>地区（选填）<RegionPicker v-model="form.region" /></label>
+        <div class="identity-fields"><label>人数上限（选填）<input v-model.number="form.capacity" type="number" min="0" max="100000" placeholder="不限" /></label><label>名单收集截止（选填）<input v-model="form.rosterDeadline" type="datetime-local" /></label></div>
+        <label>地点（选填）<select v-model="venueMode"><option value="text">直接填写</option><option value="resource">选择已有场地</option></select></label>
+        <ResourcePicker v-if="venueMode === 'resource'" v-model="form.venueId" kind="VENUE" label="地点" />
+        <label v-else>地点名称 / 地址<input v-model="form.venueDetails" maxlength="2000" /></label>
+        <details v-if="item?.logistics || (item?.venue_id && item?.venue_details)"><summary>历史资料</summary><p v-if="item.venue_id && item.venue_details">{{ item.venue_details }}</p><p v-if="item.logistics">{{ item.logistics }}</p></details>
+      </div></details>
+      <button class="primary-action" :disabled="busy">保存活动</button>
+    </form>
+  </el-dialog>
+</template>

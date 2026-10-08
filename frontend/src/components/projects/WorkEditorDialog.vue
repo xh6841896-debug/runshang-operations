@@ -5,7 +5,7 @@ import type { ProjectDetail } from "../../api/projects";
 import { executionApi, kindLabels, priorityLabels, type WorkInput, type WorkKind, type WorkRecord } from "../../api/execution";
 import ResourcePicker from "./ResourcePicker.vue";
 
-/** 计划编辑只选择当前在职项目成员；已有失效分配显式显示，避免保存时悄悄换人。 */
+/** 计划先显示名称、负责人和截止日期，其他信息按需展开；分配仍仅限当前在职项目成员。 */
 const props = defineProps<{ project: ProjectDetail; kind: WorkKind; work?: WorkRecord; sourceExecution?: WorkRecord }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const w = props.work;
@@ -15,6 +15,8 @@ const options = ref<Awaited<ReturnType<typeof executionApi.options>>>(), busy = 
 const members = computed(() => props.project.members.filter(m => !m.leftAt && m.employeeStatus === "ACTIVE"));
 const missingOwner = computed(() => form.value.ownerId && !members.value.some(m => m.employeeId === form.value.ownerId));
 const missingCollaborators = computed(() => form.value.collaborators.filter(id => !members.value.some(m => m.employeeId === id)));
+if (!form.value.executionType && props.kind === "EXECUTION" && props.project.snapshot.definition.executionTypes.length === 1) form.value.executionType = props.project.snapshot.definition.executionTypes[0]!.name;
+const expanded = ref(!!w && !!(w.description || w.stageId || w.executionId || w.activityId || w.enterpriseId || w.materialId || w.collaborators.length || w.startDate || w.priority !== "NORMAL" || w.location || w.participants));
 const fields = computed(() => props.project.snapshot.definition.executionTypes.find(t => t.name === form.value.executionType)?.fields || []);
 async function load() { busy.value = true; error.value = ""; try { options.value = await executionApi.options(props.project.id); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "关联计划读取失败。"; } finally { busy.value = false; } }
 async function save() {
@@ -33,22 +35,27 @@ onMounted(load);
       <p v-if="!options && busy" role="status">正在读取关联计划…</p>
       <template v-if="options">
         <label>名称<input v-model="form.name" required maxlength="160" /></label>
-        <label>内容说明<textarea v-model="form.description" maxlength="3000" rows="3" /></label>
         <div class="execution-form-grid">
-          <label v-if="kind !== 'STAGE'">关联阶段<select v-model="form.stageId"><option :value="null">不关联阶段</option><option v-for="stage in options.stages" :key="stage.id" :value="stage.id">{{ stage.name }}</option></select></label>
-          <label v-if="kind === 'TASK'">来源执行事项<select v-model="form.executionId"><option :value="null">无来源事项</option><option v-for="item in options.executions" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-          <label v-if="kind === 'TASK' && project.enabledModules.includes('activities')">关联活动<select v-model="form.activityId"><option :value="null">不关联活动</option><option v-for="item in options.activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-          <label v-if="kind === 'TASK'">关联材料项<select v-model="form.materialId"><option :value="null">不关联材料</option><option v-for="item in options.materials" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-          <label v-if="kind === 'EXECUTION'">事项类型<select v-model="form.executionType" required><option value="" disabled>请选择事项类型</option><option v-for="type in project.snapshot.definition.executionTypes" :key="type.name" :value="type.name">{{ type.name }}</option></select></label>
           <label>负责人<select v-model="form.ownerId"><option :value="null">待分配</option><option v-if="missingOwner" :value="form.ownerId" disabled>原负责人已退出或停用，请重新分配</option><option v-for="member in members" :key="member.employeeId" :value="member.employeeId">{{ member.displayName }}</option></select></label>
-          <label>开始日期<input v-model="form.startDate" type="date" /></label><label>截止日期<input v-model="form.dueDate" type="date" :min="form.startDate || undefined" /></label>
-          <label>优先级<select v-model="form.priority"><option v-for="(name, key) in priorityLabels" :key="key" :value="key">{{ name }}</option></select></label>
+          <label>截止日期<input v-model="form.dueDate" type="date" :min="form.startDate || undefined" /></label>
+          <label v-if="kind === 'EXECUTION' && project.snapshot.definition.executionTypes.length > 1">事项类型<select v-model="form.executionType" required><option value="" disabled>请选择事项类型</option><option v-for="type in project.snapshot.definition.executionTypes" :key="type.name" :value="type.name">{{ type.name }}</option></select></label>
         </div>
-        <ResourcePicker v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业（可空）" />
-        <fieldset class="execution-collaborators"><legend>协作人</legend><label v-for="member in members" :key="member.employeeId" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="member.employeeId" />{{ member.displayName }}</label><label v-for="id in missingCollaborators" :key="id" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="id" />{{ project.members.find(m => m.employeeId === id)?.displayName || '原协作人' }}（已退出或停用，请取消选择）</label></fieldset>
-        <label v-if="kind === 'EXECUTION' && (fields.includes('location') || form.location)">地点<input v-model="form.location" maxlength="500" /><small v-if="!fields.includes('location')">所选类型不支持地点，请清空已有地点或选择其他类型。</small></label>
-        <label v-if="kind === 'EXECUTION' && (fields.includes('participants') || form.participants)">参与情况<textarea v-model="form.participants" maxlength="1000" rows="2" /></label>
-        <label>变更原因（选填）<textarea v-model="form.reason" maxlength="1000" rows="2" /></label>
+        <details :open="expanded">
+          <summary>更多信息（选填）</summary>
+          <label>内容说明<textarea v-model="form.description" maxlength="3000" rows="3" /></label>
+          <div class="execution-form-grid">
+            <label v-if="kind !== 'STAGE' && options.stages.length">关联阶段<select v-model="form.stageId"><option :value="null">不关联阶段</option><option v-for="stage in options.stages" :key="stage.id" :value="stage.id">{{ stage.name }}</option></select></label>
+            <label v-if="kind === 'TASK' && options.executions.length">来源执行事项<select v-model="form.executionId"><option :value="null">无来源事项</option><option v-for="item in options.executions" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+            <label v-if="kind === 'TASK' && project.enabledModules.includes('activities')">关联活动<select v-model="form.activityId"><option :value="null">不关联活动</option><option v-for="item in options.activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+            <label v-if="kind === 'TASK'">关联材料项<select v-model="form.materialId"><option :value="null">不关联材料</option><option v-for="item in options.materials" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+            <label>开始日期<input v-model="form.startDate" type="date" /></label>
+            <label>优先级<select v-model="form.priority"><option v-for="(name, key) in priorityLabels" :key="key" :value="key">{{ name }}</option></select></label>
+          </div>
+          <ResourcePicker v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业（选填）" />
+          <fieldset class="execution-collaborators"><legend>协作人</legend><label v-for="member in members" :key="member.employeeId" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="member.employeeId" />{{ member.displayName }}</label><label v-for="id in missingCollaborators" :key="id" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="id" />{{ project.members.find(m => m.employeeId === id)?.displayName || '原协作人' }}（已退出或停用，请取消选择）</label></fieldset>
+          <label v-if="kind === 'EXECUTION' && (fields.includes('location') || form.location)">地点<input v-model="form.location" maxlength="500" /><small v-if="!fields.includes('location')">所选类型不支持地点，请清空已有地点或选择其他类型。</small></label>
+          <label v-if="kind === 'EXECUTION' && (fields.includes('participants') || form.participants)">参与情况<textarea v-model="form.participants" maxlength="1000" rows="2" /></label>
+        </details>
         <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存计划' }}</button></div>
       </template>
     </form>

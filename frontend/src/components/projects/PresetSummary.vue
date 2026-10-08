@@ -3,7 +3,7 @@ import { computed } from "vue";
 import type { TemplateDefinition } from "../../api/projects";
 
 /** 发布版本与项目详情共用只读预设展示，名称及说明按纯文本渲染，禁止执行配置中的 HTML。 */
-const props = defineProps<{ definition: TemplateDefinition; section?: string }>();
+const props = defineProps<{ definition: TemplateDefinition; section?: string; showMilestones?: boolean }>();
 const fieldLabels = { location: "地点", result: "处理结果", participants: "参与对象" };
 const groups = computed(() => [
   { key: "stages", title: "阶段预设", rows: props.definition.stages.map(i => ({ name: `${i.code} · ${i.name}`, detail: i.description })) },
@@ -12,7 +12,7 @@ const groups = computed(() => [
   { key: "indicators", title: "指标预设", rows: props.definition.indicators.map(i => ({ name: `${i.name} · 目标 ${i.target} ${i.unit}`, detail: `统计口径：${i.calculation}` })) },
   { key: "materials", title: "材料清单预设", rows: props.definition.materials.map(i => ({ name: `${i.name} · ${i.required ? '必交' : '按需'}`, detail: i.description })) },
   { key: "executions", title: "执行事项类型", rows: props.definition.executionTypes.map(i => ({ name: i.name, detail: [i.description, i.fields.map(field => fieldLabels[field]).join("、")].filter(Boolean).join(" · 补充字段：") })) },
-].filter(group => !props.section || props.section === group.key));
+].filter(group => (!props.section || props.section === group.key) && (props.showMilestones !== false || group.title !== "里程碑预设")));
 </script>
 
 <template>

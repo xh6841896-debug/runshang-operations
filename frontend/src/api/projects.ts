@@ -1,6 +1,6 @@
 import { apiRequest } from "./http";
 
-/** 项目模板与基本资料接口契约；发布版和来源快照只读，执行操作使用独立接口契约。 */
+/** 类型直接创建项目；项目冻结配置只读，旧模板字段保留历史项目和旧客户端兼容。 */
 export type Status = "ACTIVE" | "DISABLED";
 export type ProjectModule = "activities" | "lecturers" | "roster" | "attendance" | "evaluation" | "enterpriseService";
 export const moduleLabels: Record<ProjectModule, string> = { activities: "活动", lecturers: "讲师", roster: "名单", attendance: "签到", evaluation: "评价", enterpriseService: "企业服务" };
@@ -19,9 +19,9 @@ export interface TemplateDefinition {
   evaluationQuestions?: EvaluationQuestion[];
 }
 export const emptyDefinition = (): TemplateDefinition => ({ modules: [], stages: [], milestones: [], tasks: [], indicators: [], materials: [], executionTypes: [], confirmationRole: "DEPARTMENT_MANAGER" });
-export interface ProjectType { id: string; code: string; name: string; description: string; status: Status; sortOrder: number; revision: number }
+export interface ProjectType { id: string; code: string; name: string; description: string; status: Status; sortOrder: number; revision: number; modules?: ProjectModule[]; confirmationRole?: keyof typeof confirmationLabels }
 export interface ProjectTemplate { id: string; typeId: string; code: string; name: string; description: string; status: Status; definition: TemplateDefinition; publishedVersion: number; revision: number }
-export interface TemplateSnapshot { typeId: string; typeCode: string; typeName: string; templateId: string; templateCode: string; templateName: string; description: string; version: number; definition: TemplateDefinition }
+export interface TemplateSnapshot { source?: "TYPE"; typeId: string; typeCode: string; typeName: string; templateId?: string; templateCode?: string; templateName?: string; description: string; version?: number; definition: TemplateDefinition }
 export interface TemplateVersion { id: string; typeId?: string; version: number; snapshot: TemplateSnapshot; publishedAt?: string }
 export interface TemplateOverview { types: ProjectType[]; templates: ProjectTemplate[] }
 export interface ProjectCatalog { types: Pick<ProjectType,"id"|"code"|"name"|"description">[]; versions: TemplateVersion[] }
@@ -48,7 +48,7 @@ export const projectApi = {
   catalog: () => apiRequest<ProjectCatalog>("/projects/catalog"),
   options: (projectId?: string) => apiRequest<ProjectOptions>(`/projects/options${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
   detail: (id: string) => apiRequest<ProjectDetail>(`/projects/${id}`),
-  create: (value: { typeId: string; templateVersionId: string; details: ProjectDetails; reason: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
+  create: (value: { typeId: string; templateVersionId?: string; details: ProjectDetails; reason?: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
   update: (id: string, details: ProjectDetails, revision: number, reason: string) => apiRequest<void>(`/projects/${id}`, { method: "PUT", ...body({ details, revision, reason }) }),
   member: (id: string, value: { employeeId: string; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members`, { method: "POST", ...body(value) }),
   remove: (id: string, employeeId: string, revision: number, reason: string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason }) }),

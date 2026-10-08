@@ -38,12 +38,13 @@ public class ProjectExportService {
             if (template) rows=List.of();
             else rows=switch(kind) {
                 case "ROSTER" -> exportRows("SELECT name AS \"姓名\",phone AS \"手机号\",enterprise_id AS \"企业ID\",enterprise_name AS \"企业名称\",position AS \"职务\",source AS \"来源\",status AS \"名单状态\",id AS \"名单ID\" FROM activity_roster WHERE project_id=? AND activity_id=? AND (?='' OR status=?) AND (name ILIKE ? ESCAPE '!' OR phone ILIKE ? ESCAPE '!') ORDER BY created_at,id ",project,activity,status,status,pattern,pattern);
+                // 签到只统计正式名单，并与当前状态筛选取交集，防止导出或归档扩大当前范围。
                 case "ATTENDANCE" -> exportRows("""
                     SELECT r.id AS "名单ID",r.name AS "姓名",coalesce(a.status,'未登记') AS "状态",a.reason AS "登记原因"
                     FROM activity_roster r LEFT JOIN attendance_record a ON a.roster_id=r.id AND a.node_id=?
-                    WHERE r.project_id=? AND r.activity_id=? AND r.status='FORMAL' AND (r.name ILIKE ? ESCAPE '!' OR r.phone ILIKE ? ESCAPE '!')
+                    WHERE r.project_id=? AND r.activity_id=? AND r.status='FORMAL' AND (?='' OR r.status=?) AND (r.name ILIKE ? ESCAPE '!' OR r.phone ILIKE ? ESCAPE '!')
                     ORDER BY r.created_at,r.id
-                    """,subject,project,activity,pattern,pattern);
+                    """,subject,project,activity,status,status,pattern,pattern);
                 case "ONLINE" -> exportRows("SELECT name AS \"姓名\",phone AS \"手机号\",enterprise_name AS \"企业名称\",meeting_account AS \"会议账号\",entered_at AS \"进入时间\",left_at AS \"退出时间\",minutes AS \"观看分钟\",roster_id AS \"名单ID\" FROM online_participation WHERE project_id=? AND activity_id=? ORDER BY created_at,id ",project,activity);
                 case "EVALUATION" -> evaluationRows(project,activity,subject);
                 default -> throw new IllegalStateException();
@@ -56,6 +57,8 @@ public class ProjectExportService {
         } else throw new ApiException("EXPORT_KIND","不支持的导出类型",HttpStatus.BAD_REQUEST);
         try (var workbook=new SXSSFWorkbook(100); var bytes=new ByteArrayOutputStream()) {
             workbook.setCompressTempFiles(true);
+            // OOXML 继续走严格 ZIP/扫描校验；按需 ZIP64 避免默认描述符与 JDK 流式解析不兼容。
+            workbook.setZip64Mode(org.apache.commons.compress.archivers.zip.Zip64Mode.AsNeeded);
             var sheet=workbook.createSheet(template?"导入模板":"数据"); writeHeader(sheet,headers);
             int count=0, sheetRow=1, sheetNumber=1;
             for (var values:rows) {

@@ -8,7 +8,7 @@ import ProjectEvaluationPanel from "../src/components/projects/ProjectEvaluation
 vi.mock("../src/api/http", async importOriginal => ({ ...await importOriginal<typeof import("../src/api/http")>(), apiRequest: vi.fn() }));
 vi.mock("../src/api/activities", async importOriginal => ({ ...await importOriginal<typeof import("../src/api/activities")>(), activityApi: { list: vi.fn() } }));
 
-/** 从实际表单交互验证名单选择、分页保留和匿名提交，防止页面再次固定发送空关联。 */
+/** 验证名单关联及匿名提交；普通评价不再要求额外录入原因。 */
 describe("评价名单关联", () => {
   const survey = { id: "survey-a", name: "满意度", target_kind: "ACTIVITY", agenda_id: null, enabled: true, revision: 0,
     questions: [{ code: "score", title: "评分", type: "SCORE", required: true, options: [] }] };
@@ -36,7 +36,7 @@ describe("评价名单关联", () => {
     const select = wrapper.findAll("select")[1]!; await select.setValue("person-a");
     await button(wrapper, "下一页").trigger("click"); await flushPromises();
     expect(select.element.value).toBe("person-a"); expect(select.text()).toContain("名单甲");
-    await wrapper.get('input[type="number"]').setValue(5); await wrapper.get("textarea").setValue("核对后录入");
+    await wrapper.get('input[type="number"]').setValue(5);
     await wrapper.get("form").trigger("submit"); await flushPromises();
     const call = vi.mocked(apiRequest).mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(call[0]).toBe("/projects/project-a/activities/activity-a/surveys/survey-a/responses");
@@ -49,7 +49,7 @@ describe("评价名单关联", () => {
     await wrapper.findAll("select")[0]!.setValue("activity-b"); await flushPromises();
     expect(wrapper.find("form").exists()).toBe(false);
     await button(wrapper, "录入一份评价").trigger("click");
-    await wrapper.get('input[type="number"]').setValue(5); await wrapper.get("textarea").setValue("匿名录入");
+    await wrapper.get('input[type="number"]').setValue(5);
     await wrapper.get("form").trigger("submit"); await flushPromises();
     const call = vi.mocked(apiRequest).mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(call[0]).toContain("/activities/activity-b/"); expect(JSON.parse(call[1]!.body as string).rosterId).toBeNull();
@@ -58,7 +58,7 @@ describe("评价名单关联", () => {
   it("名单模块关闭时仍可匿名提交且不读取名单", async () => {
     const wrapper = await open(["activities", "evaluation"]);
     expect(wrapper.text()).not.toContain("对应名单人员");
-    await wrapper.get('input[type="number"]').setValue(5); await wrapper.get("textarea").setValue("匿名录入");
+    await wrapper.get('input[type="number"]').setValue(5);
     await wrapper.get("form").trigger("submit"); await flushPromises();
     const call = vi.mocked(apiRequest).mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(JSON.parse(call[1]!.body as string).rosterId).toBeNull();

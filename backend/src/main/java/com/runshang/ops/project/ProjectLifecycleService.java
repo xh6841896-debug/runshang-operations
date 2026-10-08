@@ -11,7 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 单级指定负责人确认；每次确认重新校验模板角色及当前成员关系，不授予编辑能力。 */
+/** 单级指定负责人确认；每次确认重新校验项目冻结的确认职责及当前成员关系，不授予编辑能力。 */
 @Service
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
@@ -35,13 +35,13 @@ public class ProjectLifecycleService {
         String state=(String)before.get("status"), next;
         boolean confirmation=Set.of(ExecutionRequests.Action.CONFIRM,ExecutionRequests.Action.RETURN).contains(input.action());
         if (confirmation) {
-            if (!canConfirm(before)) throw new ApiException("CONFIRMATION_FORBIDDEN","仅当前指定且仍符合模板角色的项目成员可确认或退回",HttpStatus.FORBIDDEN);
+            if (!canConfirm(before)) throw new ApiException("CONFIRMATION_FORBIDDEN","仅当前指定且仍符合项目确认角色的项目成员可确认或退回",HttpStatus.FORBIDDEN);
         } else projects.requireManage(before);
         switch(input.action()) {
             case SUBMIT -> {
                 requireState(state,"DRAFT"); validateComplete(before);
                 if (input.confirmerId()==null || confirmers(before).stream().noneMatch(c -> input.confirmerId().equals(c.get("id"))))
-                    fail("INVALID_CONFIRMER","请选择项目内符合模板确认角色的在职员工；如无候选，请先添加成员");
+                    fail("INVALID_CONFIRMER","请选择项目内符合项目确认角色的在职员工；如无候选，请先添加成员");
                 initialize(before);
                 jdbc.update("UPDATE project_record SET confirmer_id=? WHERE id=?",input.confirmerId(),id);
                 next="PENDING_CONFIRMATION";
@@ -84,8 +84,8 @@ public class ProjectLifecycleService {
             """,p.get("id"),role);
     }
     private void validateComplete(Map<String,Object> p) {
-        for (String field:List.of("name","serviceUnit","region","targetAudience","objective","startDate","endDate"))
-            if (p.get(field)==null || p.get(field).toString().isBlank()) fail("PROJECT_INCOMPLETE","请补齐项目名称、委托或服务单位、地区、对象、目标及起止日期后提交立项");
+        // 目标、服务信息和周期为选填；提交仍检查负责人在职及管理资格，不以补齐描述代替授权。
+        if (p.get("name")==null || p.get("name").toString().isBlank()) fail("PROJECT_INCOMPLETE","请填写项目名称后提交立项");
         directory.requireEmployee((UUID)p.get("managerId"),true);
     }
     /** 在同一立项事务中只生成一次，退回、重开和并发提交都不能重复复制模板记录。 */

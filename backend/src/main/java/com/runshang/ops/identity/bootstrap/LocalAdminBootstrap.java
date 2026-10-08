@@ -59,9 +59,8 @@ public class LocalAdminBootstrap implements ApplicationRunner {
             log.warn("Local bootstrap admin is enabled but credentials are absent; no account was created");
             return;
         }
-        if (password.length() < 12) {
-            throw new IllegalStateException("Local bootstrap admin password must contain at least 12 characters");
-        }
+        // 初始化和员工改密复用同一八字符及 BCrypt 字节边界，不另设隐形长度要求。
+        com.runshang.ops.identity.management.IdentityManagementService.validatePassword(password);
         if (employees.existsByUsernameIgnoreCase(username)) {
             return;
         }

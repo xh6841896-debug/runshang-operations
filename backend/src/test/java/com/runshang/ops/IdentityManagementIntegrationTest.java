@@ -146,6 +146,24 @@ class IdentityManagementIntegrationTest {
         perform(put(ROOT + "/departments/" + other), invalid, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_MANAGER"));
     }
 
+    /** 八字符弱密码也允许保存；创建、本人改密和管理员重置必须遵循同一长度与会话撤销规则。 */
+    @Test void eightCharacterPasswordsWorkAcrossCreationChangeAndReset() throws Exception {
+        String name = "eight-" + UUID.randomUUID();
+        var body = employeeBody(name, department, "PROJECT_MEMBER");
+        body.put("initialPassword", "12345678");
+        UUID id = created(perform(post(ROOT + "/employees"), body, admin));
+        body.put("username", "short-" + UUID.randomUUID());
+        body.put("initialPassword", "1234567");
+        perform(post(ROOT + "/employees"), body, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PASSWORD_POLICY"));
+        Browser user = login(name, "12345678", null);
+        perform(post("/api/v1/auth/password"), Map.of("currentPassword", "12345678", "newPassword", "87654321"), user).andExpect(status().isOk());
+        user = login(name, "87654321", null);
+        perform(post(ROOT + "/employees/" + id + "/password"), Map.of("revision", revision("iam_employee", id), "password", "Abcd1234"), admin).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/auth/me").cookie(user.session())).andExpect(status().isUnauthorized());
+        assertThat(passwords.matches("Abcd1234", jdbc.queryForObject("SELECT password_hash FROM iam_employee WHERE id=?", String.class, id))).isTrue();
+        login(name, "Abcd1234", null);
+    }
+
     @Test void newEmployeeMustChangeTemporaryPasswordBeforeAccessingBusiness() throws Exception {
         String name = "created-" + UUID.randomUUID();
         UUID id = created(perform(post(ROOT + "/employees"), employeeBody(name, department, "PROJECT_MEMBER"), admin));

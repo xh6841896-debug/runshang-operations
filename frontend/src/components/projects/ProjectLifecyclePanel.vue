@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ApiError } from "../../api/http";
 import type { ProjectDetail } from "../../api/projects";
+import OperationReason from "../OperationReason.vue";
 import { actionLabels, executionApi, type TransitionAction } from "../../api/execution";
 
-/** 立项、取消与退回均允许选填原因；候选确认人来自服务端的实时成员和模板角色交集。 */
+/** 日常立项不填写原因，异常取消、退回和重开使用短原因选项；候选确认人仍须满足实时授权。 */
 const props = defineProps<{ project: ProjectDetail }>();
 const emit = defineEmits<{ changed: [] }>();
 const options = ref<Awaited<ReturnType<typeof executionApi.confirmation>>>(), busy = ref(false), error = ref("");
 const action = ref<TransitionAction>(), reason = ref(""), confirmer = ref("");
+const reasonOptions = computed(() => action.value === "REOPEN" ? ["补录", "继续执行", "状态修正"] : action.value === "CANCEL" ? ["计划调整", "重复项目", "项目终止"] : ["资料需调整", "确认人需调整", "状态修正"]);
 async function load() {
   busy.value = true; error.value = "";
   try { options.value = await executionApi.confirmation(props.project.id); }
@@ -44,10 +46,10 @@ onMounted(load);
     <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="action = undefined">
       <form class="identity-form" @submit.prevent="save">
         <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
-        <template v-if="action === 'SUBMIT'"><p>首次提交将生成阶段、里程碑、任务和指标。</p><label>指定立项确认人<select v-model="confirmer" required><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><p v-if="!options?.confirmers.length" class="identity-error">尚无符合模板角色的成员，请先在成员页添加内部确认负责人。</p></template>
+        <template v-if="action === 'SUBMIT'"><p v-if="project.snapshot.templateId && !project.executionInitialized">提交后将生成预设计划。</p><label>指定立项确认人<select v-model="confirmer" required><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><p v-if="!options?.confirmers.length" class="identity-error">尚无符合确认角色的成员。<RouterLink :to="{path: `/projects/${project.id}`, query: {tab: 'members'}}" class="identity-link" @click="action = undefined">添加确认人</RouterLink></p></template>
         <p v-if="action === 'REOPEN'">重新开启后回到草稿，保留执行历史，必须再次提交并确认立项。</p>
         <p v-if="action === 'CANCEL'">取消后保留历史记录，停止执行数据维护和待办提醒。</p>
-        <label v-if="!['SUBMIT','CONFIRM'].includes(action)">操作原因（选填）<textarea v-model="reason" maxlength="1000" rows="3" /></label>
+        <OperationReason v-if="['REOPEN','CANCEL','RETURN'].includes(action)" v-model="reason" :options="reasonOptions" />
         <div class="identity-actions"><button class="secondary-action" type="button" :disabled="busy" @click="action = undefined">返回</button><button class="primary-action" :disabled="busy || (action === 'SUBMIT' && !confirmer)">{{ busy ? '提交中…' : actionLabels[action] }}</button></div>
       </form>
     </el-dialog>

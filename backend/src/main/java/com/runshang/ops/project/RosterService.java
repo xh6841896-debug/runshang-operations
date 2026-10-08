@@ -44,7 +44,9 @@ public class RosterService {
         if (!Set.of("PENDING","FORMAL","WAITLIST","REJECTED","CANCELLED").contains(input.status()) || input.status().equals(before.get("status"))) fail("ROSTER_STATE","名单状态无效或未变化");
         if ("FORMAL".equals(input.status())) {
             if (!Set.of("PENDING","WAITLIST").contains(before.get("status"))) fail("ROSTER_STATE","拒绝或取消人员须重新核验后进入正式名单");
-            if (count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,activity)>=((Number)access.activity(project,activity).get("capacity")).longValue()) fail("ROSTER_FULL","正式名单已满，请转候补或调整活动容量");
+            // 未设置人数上限时不限制正式名额；历史零容量仍表示没有名额。
+            var capacity=(Number)access.activity(project,activity).get("capacity");
+            if (capacity!=null && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,activity)>=capacity.longValue()) fail("ROSTER_FULL","正式名单已满，请转候补或调整活动容量");
         }
         jdbc.update("UPDATE activity_roster SET status=?,revision=revision+1 WHERE id=?",input.status(),id);
         audit.record("ROSTER_STATE","activity_roster",id,project,input.reason(),before,row(project,activity,id));

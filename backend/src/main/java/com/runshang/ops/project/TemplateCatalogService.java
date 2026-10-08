@@ -12,7 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 管理可编辑模板草稿和只追加发布版，创建项目只能引用当前启用模板的最新发布版。 */
+/** 管理项目类型默认配置；模板及只追加发布版接口仅为既有项目和旧客户端保留兼容。 */
 @Service
 @Transactional
 @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('template:manage')")
@@ -28,7 +28,9 @@ public class TemplateCatalogService {
     public Map<String,Object> overview() {
         var templates = jdbc.queryForList("SELECT id,type_id AS \"typeId\",code,name,description,status,definition::text,published_version AS \"publishedVersion\",revision FROM project_template ORDER BY code");
         templates.forEach(row -> row.put("definition", read((String)row.get("definition"))));
-        return Map.of("types", jdbc.queryForList("SELECT id,code,name,description,status,sort_order AS \"sortOrder\",revision FROM project_type ORDER BY sort_order,code"), "templates", templates);
+        var types=jdbc.queryForList("SELECT id,code,name,description,status,sort_order AS \"sortOrder\",revision,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type ORDER BY sort_order,code");
+        types.forEach(row -> row.put("modules",read((String)row.get("modules"))));
+        return Map.of("types", types, "templates", templates);
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> versions(UUID id) {
@@ -42,8 +44,13 @@ public class TemplateCatalogService {
         var before = id == null ? null : require("project_type", id);
         if (before != null) revision(before, input.revision());
         UUID target = id == null ? UUID.randomUUID() : id;
-        if (id == null) jdbc.update("INSERT INTO project_type(id,code,name,description,status,sort_order) VALUES (?,?,?,?,?,?)", target,input.code(),input.name().trim(),input.description().trim(),input.status(),input.sortOrder());
-        else jdbc.update("UPDATE project_type SET code=?,name=?,description=?,status=?,sort_order=?,revision=revision+1 WHERE id=?",input.code(),input.name().trim(),input.description().trim(),input.status(),input.sortOrder(),id);
+        // 编码由服务端生成且修改类型时保持稳定；旧客户端显式编码仍受唯一约束保护。
+        String code=input.code()==null || input.code().isBlank() ? (before==null?"TYPE_"+target.toString().replace("-","").toUpperCase(Locale.ROOT):(String)before.get("code")) : input.code();
+        var modules=input.modules()==null ? (before==null?Set.<TemplateDefinition.Module>of():mapper.convertValue(read(before.get("default_modules").toString()),new com.fasterxml.jackson.core.type.TypeReference<Set<TemplateDefinition.Module>>(){})) : input.modules();
+        var role=input.confirmationRole()==null ? (before==null?TemplateDefinition.ConfirmationRole.SYSTEM_ADMIN:TemplateDefinition.ConfirmationRole.valueOf((String)before.get("confirmation_role"))) : input.confirmationRole();
+        validate(TemplateDefinition.forType(modules,role));
+        if (id == null) jdbc.update("INSERT INTO project_type(id,code,name,description,status,sort_order,default_modules,confirmation_role) VALUES (?,?,?,?,?,?,?::jsonb,?)", target,code,input.name().trim(),input.description().trim(),input.status(),input.sortOrder(),json(modules),role.name());
+        else jdbc.update("UPDATE project_type SET code=?,name=?,description=?,status=?,sort_order=?,default_modules=?::jsonb,confirmation_role=?,revision=revision+1 WHERE id=?",code,input.name().trim(),input.description().trim(),input.status(),input.sortOrder(),json(modules),role.name(),id);
         audit.record(id==null?"PROJECT_TYPE_CREATE":"PROJECT_TYPE_UPDATE","project_type",target,null,input.reason(),before,require("project_type",target));
         return target;
     }

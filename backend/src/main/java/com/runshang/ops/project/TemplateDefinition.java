@@ -31,6 +31,11 @@ public record TemplateDefinition(
     public enum Module { activities, lecturers, roster, attendance, evaluation, enterpriseService }
     public enum ConfirmationRole { SYSTEM_ADMIN, COMPANY_LEADER, DEPARTMENT_MANAGER }
     public enum ExecutionField { location, result, participants }
+    /** 类型直接建项目时只冻结模块与确认职责，不生成模板、版本或计划；通用事项仍可独立使用。 */
+    static TemplateDefinition forType(Set<Module> modules, ConfirmationRole confirmationRole) {
+        return new TemplateDefinition(modules,List.of(),List.of(),List.of(),List.of(),List.of(),
+                List.of(new ExecutionType("通用事项","",Set.of(ExecutionField.location,ExecutionField.result,ExecutionField.participants))),confirmationRole);
+    }
     public record Stage(@NotBlank @Pattern(regexp="[A-Z][A-Z0-9_-]{0,31}") String code,
                         @NotBlank @Size(max=100) String name, @NotNull @Size(max=500) String description) {}
     public record PlanItem(@NotBlank @Size(max=160) String name, @NotNull @Size(max=32) String stageCode,

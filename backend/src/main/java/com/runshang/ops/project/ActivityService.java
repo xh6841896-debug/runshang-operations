@@ -35,17 +35,17 @@ public class ActivityService {
             try { var uri=java.net.URI.create(input.meetingUrl()); if (!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) fail("MEETING_URL","会议链接须为不含账号密码的 HTTPS 地址"); }
             catch (IllegalArgumentException e) { fail("MEETING_URL","会议链接无效"); }
         }
-        if (before!=null && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,id)>input.capacity()) fail("CAPACITY_TOO_SMALL","容量不能小于现有正式名单人数");
+        if (before!=null && input.capacity()!=null && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,id)>input.capacity()) fail("CAPACITY_TOO_SMALL","容量不能小于现有正式名单人数");
         if (before!=null && count("SELECT count(*) FROM activity_agenda WHERE project_id=? AND activity_id=? AND NOT cancelled AND (starts_at<? OR ends_at>?)",project,id,input.startsAt(),input.endsAt())>0) fail("AGENDA_OUTSIDE_ACTIVITY","活动新时间必须覆盖已有议程");
         if (id==null) {
             if (count("SELECT count(*) FROM project_activity WHERE project_id=?",project)>=1000) fail("ACTIVITY_LIMIT","单项目最多 1000 个活动");
             id=UUID.randomUUID(); jdbc.update("""
-                INSERT INTO project_activity(id,project_id,name,kind,starts_at,ends_at,region,capacity,roster_deadline,venue_id,venue_details,logistics,meeting_url)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-                """,id,project,input.name().trim(),input.kind(),input.startsAt(),input.endsAt(),input.region().trim(),input.capacity(),input.rosterDeadline(),input.venueId(),input.venueDetails().trim(),input.logistics().trim(),input.meetingUrl().trim());
+                INSERT INTO project_activity(id,project_id,name,kind,starts_at,ends_at,region,capacity,roster_deadline,venue_id,venue_details,logistics,meeting_url,delivery_mode)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,id,project,input.name().trim(),input.kind(),input.startsAt(),input.endsAt(),input.region().trim(),input.capacity(),input.rosterDeadline(),input.venueId(),input.venueDetails().trim(),input.logistics().trim(),input.meetingUrl().trim(),input.deliveryMode());
         } else jdbc.update("""
-            UPDATE project_activity SET name=?,kind=?,starts_at=?,ends_at=?,region=?,capacity=?,roster_deadline=?,venue_id=?,venue_details=?,logistics=?,meeting_url=?,revision=revision+1 WHERE project_id=? AND id=?
-            """,input.name().trim(),input.kind(),input.startsAt(),input.endsAt(),input.region().trim(),input.capacity(),input.rosterDeadline(),input.venueId(),input.venueDetails().trim(),input.logistics().trim(),input.meetingUrl().trim(),project,id);
+            UPDATE project_activity SET name=?,kind=?,starts_at=?,ends_at=?,region=?,capacity=?,roster_deadline=?,venue_id=?,venue_details=?,logistics=?,meeting_url=?,delivery_mode=?,revision=revision+1 WHERE project_id=? AND id=?
+            """,input.name().trim(),input.kind(),input.startsAt(),input.endsAt(),input.region().trim(),input.capacity(),input.rosterDeadline(),input.venueId(),input.venueDetails().trim(),input.logistics().trim(),input.meetingUrl().trim(),input.deliveryMode(),project,id);
         resources.use(project,input.venueId(),ResourceService.Kind.VENUE,"ACTIVITY_VENUE",id);
         audit.record("ACTIVITY_SAVE","project_activity",id,project,input.reason(),before,access.activity(project,id)); return id;
     }
@@ -53,7 +53,6 @@ public class ActivityService {
         directory.lockForWrite(); access.write(project,"activities"); var before=access.activity(project,id); revision(before,input.revision());
         if (!Set.of("PLANNED","COMPLETED","CANCELLED").contains(input.status()) || input.status().equals(before.get("status"))) fail("ACTIVITY_STATE","活动状态无效或未变化");
         if (!"PLANNED".equals(before.get("status")) && !"PLANNED".equals(input.status())) fail("ACTIVITY_STATE","终态活动须先重新开启");
-        if ("COMPLETED".equals(input.status()) && input.result().isBlank()) fail("ACTIVITY_RESULT","完成活动须填写执行结果");
         jdbc.update("UPDATE project_activity SET status=?,result=?,revision=revision+1 WHERE project_id=? AND id=?",input.status(),input.result().trim(),project,id);
         audit.record("ACTIVITY_STATE","project_activity",id,project,input.reason(),before,access.activity(project,id));
     }

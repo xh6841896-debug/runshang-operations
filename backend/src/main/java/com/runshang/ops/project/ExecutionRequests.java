@@ -25,8 +25,11 @@ public final class ExecutionRequests {
                        UUID activityId, UUID enterpriseId, UUID materialId,
                        @Size(max=1000) String reason) {}
     public record Progress(@NotNull @Min(0) Long revision, @NotNull State status,
-                           @Min(0) @Max(100) int progress, @NotNull @Size(max=3000) String result,
-                           @Size(max=1000) String reason) {}
+                           @Min(0) @Max(100) int progress, @Size(max=3000) String result,
+                           @Size(max=1000) String reason) {
+        /** 结果为选填文本，省略和空串保持同一含义，不影响状态、进度和审计校验。 */
+        public Progress { if (result==null) result=""; }
+    }
     public record Indicator(@NotNull @Min(0) Long revision, @NotBlank @Size(max=100) String name,
                             @NotBlank @Size(max=30) String unit,
                             @NotNull @DecimalMin("0") @Digits(integer=9,fraction=3) BigDecimal target,

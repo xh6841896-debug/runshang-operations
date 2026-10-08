@@ -28,15 +28,75 @@ public class MaterialFileService {
     public record Review(@NotNull UUID versionId,@NotNull @Pattern(regexp="SUBMITTED|FEEDBACK|VOID") String action,
             @NotNull @Size(max=200) String recipient,@NotNull @Size(max=3000) String feedback,
             @NotNull @Size(max=3000) String resolution,@NotNull LocalDate occurredOn,@Size(max=1000) String reason) {}
+    /** 系统报表只能归档名单或当前节点签到表；筛选由原导出服务再次验证，不能上传客户端字节。 */
+    public record GeneratedInput(@NotNull @Pattern(regexp="ROSTER|ATTENDANCE") String kind,@NotNull UUID activityId,
+            UUID subjectId,@Size(max=100) String search,@Size(max=20) String status,@NotBlank @Size(max=160) String name,
+            UUID materialId,@PositiveOrZero Long revision) {
+        public GeneratedInput { search=search==null?"":search; status=status==null?"":status; }
+    }
     private final JdbcTemplate jdbc;
     private final ProjectDirectory directory;
     private final ProjectService projects;
     private final ProjectAudit audit;
     private final FileSafety safety;
     private final PrivateObjectStore store;
+    private final ModuleAccess access;
+    private final ProjectExportService exports;
     private final TransactionTemplate transactions;
-    public MaterialFileService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit,FileSafety safety,PrivateObjectStore store,PlatformTransactionManager transactionManager) {
-        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit; this.safety=safety; this.store=store; this.transactions=new TransactionTemplate(transactionManager);
+    public MaterialFileService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit,FileSafety safety,PrivateObjectStore store,PlatformTransactionManager transactionManager,ModuleAccess access,ProjectExportService exports) {
+        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit; this.safety=safety; this.store=store; this.transactions=new TransactionTemplate(transactionManager); this.access=access; this.exports=exports;
+    }
+    /** 生成、扫描与入库之间重验权限；活动完成后仍可归档，但已关闭项目不能改写原材料。 */
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public Map<String,Object> archiveGenerated(UUID project,GeneratedInput input) {
+        byte[] report=transactions.execute(tx -> {
+            generatedAllowed(project,input);
+            return exports.export(project,input.activityId(),input.kind(),input.subjectId(),false,input.search(),input.status());
+        });
+        String filename=input.kind().equals("ROSTER")?"活动名单.xlsx":"签到表.xlsx";
+        var clean=safety.prepare(new GeneratedReportFile(filename,report)); UUID version=UUID.randomUUID();
+        // 扫描后先排除已发生的撤权再写对象；提交仍重验，竞态回滚遵循现有不可下载孤立对象策略。
+        transactions.executeWithoutResult(tx -> generatedAllowed(project,input));
+        store.put("materials/"+project+"/"+version,clean.bytes(),clean.type());
+        return transactions.execute(tx -> {
+            generatedAllowed(project,input); UUID material=input.materialId(); Map<String,Object> before=null;
+            if (material==null) {
+                if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project))>=2000) fail("MATERIAL_LIMIT","单项目最多维护 2000 条材料清单");
+                var categories=jdbc.queryForList("SELECT id FROM material_category WHERE status='ACTIVE' AND name='过程记录' LIMIT 1");
+                if (categories.isEmpty()) fail("MATERIAL_CATEGORY_DISABLED","请启用过程记录类别，或选择已分类的材料归档");
+                material=UUID.randomUUID();
+                jdbc.update("INSERT INTO project_material(id,project_id,name,category_id,directory_name,activity_id) VALUES (?,?,?,?,'活动材料',?)",material,project,input.name().trim(),categories.getFirst().get("id"),input.activityId());
+            } else {
+                before=uploadable(project,material,input.revision());
+                if (before.get("category_id")==null) fail("MATERIAL_INCOMPLETE","请先为目标材料选择类别");
+            }
+            append(project,material,version,clean,"系统生成报表直接归档",before);
+            jdbc.update("UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=now(),status='COMPLETED',revision=revision+1,updated_at=now() WHERE id=?",version,directory.actor().employeeId(),material);
+            audit.record("MATERIAL_GENERATED_ARCHIVE","project_material",material,project,"系统生成报表直接归档",before,Map.of("activityId",input.activityId(),"kind",input.kind(),"versionId",version,"search",input.search(),"status",input.status(),"subjectId",Objects.toString(input.subjectId(),"")));
+            return Map.of("materialId",material,"versionId",version);
+        });
+    }
+    private void generatedAllowed(UUID project,GeneratedInput input) {
+        access.write(project,ExcelImportService.module(input.kind())); access.activity(project,input.activityId());
+        if (input.materialId()!=null) {
+            if (input.revision()==null) fail("MATERIAL_REVISION_REQUIRED","请选择当前材料版本后归档");
+            var target=uploadable(project,input.materialId(),input.revision());
+            if (target.get("category_id")==null) fail("MATERIAL_INCOMPLETE","请先为目标材料选择类别");
+            if (target.get("activity_id")!=null && !input.activityId().equals(target.get("activity_id"))) fail("MATERIAL_ACTIVITY_SCOPE","目标材料须属于当前活动或项目级材料");
+        }
+        // 签到节点绑定当前活动，避免扫描期间节点范围被替换或跨活动归档。
+        if (input.kind().equals("ATTENDANCE") && Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM attendance_node WHERE project_id=? AND activity_id=? AND id=?",Long.class,project,input.activityId(),input.subjectId()))!=1) fail("EXPORT_NODE","请选择当前活动的签到节点");
+    }
+    /** 仅服务端生成的固定文件名和 Excel 字节进入既有扫描边界，不提供额外上传通道。 */
+    private record GeneratedReportFile(String filename,byte[] bytes) implements MultipartFile {
+        public String getName() { return "file"; }
+        public String getOriginalFilename() { return filename; }
+        public String getContentType() { return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; }
+        public boolean isEmpty() { return bytes.length==0; }
+        public long getSize() { return bytes.length; }
+        public byte[] getBytes() { return bytes; }
+        public java.io.InputStream getInputStream() { return new java.io.ByteArrayInputStream(bytes); }
+        public void transferTo(java.io.File destination) throws java.io.IOException { java.nio.file.Files.write(destination.toPath(),bytes); }
     }
     @Transactional(readOnly=true)
     public Map<String,Object> versions(UUID project,UUID material) {

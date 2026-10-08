@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 // 页面测试使用明确的临时数据验证交互；权限和快照隔离另由真实容器集成测试覆盖。
 const definition = { modules: [], stages: [{ code: "PREP", name: "项目准备", description: "核对委托依据" }], milestones: [], tasks: [{ name: "整理需求", stageCode: "PREP", description: "形成需求清单" }], indicators: [{ name: "服务企业数", unit: "家", target: 10, calculation: "按服务记录去重" }], materials: [{ name: "项目方案", required: true, description: "经确认版本" }], executionTypes: [], confirmationRole: "DEPARTMENT_MANAGER" };
-const type = { id: "type-1", code: "SERVICE", name: "服务项目", description: "内部项目测试类型", status: "ACTIVE", sortOrder: 0, revision: 0 };
+const type = { id: "type-1", code: "SERVICE", name: "服务项目", description: "内部项目测试类型", status: "ACTIVE", sortOrder: 0, revision: 0, modules: [], confirmationRole: "SYSTEM_ADMIN" };
 const template = { id: "template-1", typeId: type.id, code: "GENERAL", name: "通用服务模板", description: "预设计划和材料要求", status: "ACTIVE", definition, publishedVersion: 1, revision: 1 };
 const snapshot = { typeId: type.id, typeCode: type.code, typeName: type.name, templateId: template.id, templateCode: template.code, templateName: template.name, description: template.description, version: 1, definition };
 const version = { id: "version-1", typeId: type.id, version: 1, snapshot, publishedAt: "2026-09-08T09:00:00Z" };
@@ -33,8 +33,6 @@ async function prepare(page: Page, readOnly = false) {
 async function wizard(page: Page) {
   await page.goto("/projects"); await page.getByRole("button", { name: "新建项目", exact: true }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: /服务项目/ }).click();
-  await dialog.getByRole("button", { name: /通用服务模板/ }).click();
-  for(const [label,value] of Object.entries({"委托或服务单位":"测试单位","服务地区":"测试地区","计划开始日期":"2026-10-01","计划结束日期":"2026-10-31","服务对象":"企业","项目目标":"测试立项"})) await dialog.getByLabel(label,{exact:true}).fill(value);
   return dialog;
 }
 
@@ -51,11 +49,12 @@ test("task business links can be selected saved and reopened", async ({ page }, 
   });
   await page.goto("/projects/project-1?tab=tasks"); await page.getByRole("button", { name: "新增任务", exact: true }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByLabel("名称", { exact: true }).fill("核对活动成果");
+  await dialog.getByText("更多信息（选填）", { exact: true }).click();
   await dialog.getByRole("combobox", { name: "关联活动", exact: true }).selectOption("activity-1"); await dialog.getByRole("combobox", { name: "关联材料项", exact: true }).selectOption("material-1");
   await dialog.getByLabel("搜索企业", { exact: true }).fill("测试企业"); await dialog.getByRole("button", { name: "搜索", exact: true }).click();
   await dialog.getByRole("combobox", { name: "搜索结果", exact: true }).selectOption("enterprise-1");
   // 原因留空仍可保存关联任务，名称与业务关联字段继续按正式表单提交。
-  await expect(dialog.getByLabel("变更原因（选填）", { exact: true })).toHaveValue("");
+  await expect(dialog.getByLabel("变更原因（选填）", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("task-relations.png"), fullPage: true });
   await dialog.getByRole("button", { name: "保存计划", exact: true }).click(); await expect(dialog).toBeHidden();
@@ -83,16 +82,16 @@ for (const linked of [false, true]) test(`evaluation submits ${linked ? "selecte
     await dialog.getByRole("button", { name: "搜索名单", exact: true }).click(); await dialog.getByRole("combobox", { name: "名单人员", exact: true }).selectOption("person-1");
     await dialog.getByRole("button", { name: "下一页", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "名单人员", exact: true })).toHaveValue("person-1");
   } else await expect(dialog.getByText("对应名单人员（可空）", { exact: true })).toHaveCount(0);
-  await dialog.getByLabel("评分", { exact: true }).fill("5"); await dialog.getByLabel("录入说明（选填）", { exact: true }).fill("核对线下答卷");
+  await dialog.getByLabel("评分", { exact: true }).fill("5");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath(`evaluation-${linked ? "linked" : "anonymous"}.png`), fullPage: true });
   await dialog.getByRole("button", { name: "保存评价明细", exact: true }).click(); await expect(dialog).toBeHidden();
   expect(saved).toMatchObject({ rosterId: linked ? "person-1" : null, respondentName: "", phone: "", answers: { score: 5 } });
 });
 
-// 四种宽度检查列表、向导、模板编辑器与键盘焦点，不使用真实业务或员工资料。
+// 四种宽度检查列表、简化创建表单、类型编辑器与键盘焦点，不使用真实业务或员工资料。
 for (const width of [320, 768, 1024, 1440]) {
-  test(`project and template interfaces fit ${width}px with keyboard focus`, async ({ page }, info) => {
+  test(`project and type interfaces fit ${width}px with keyboard focus`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 960 }); await prepare(page);
     const errors: string[] = []; page.on("pageerror", e => errors.push(e.message));
     await page.goto("/projects"); await expect(page.getByRole("link", { name: project.name })).toBeVisible();
@@ -107,17 +106,17 @@ for (const width of [320, 768, 1024, 1440]) {
     await page.screenshot({ path: info.outputPath(`wizard-${width}.png`), fullPage: true, animations: "disabled" });
     await page.keyboard.press("Escape"); await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "新建项目", exact: true })).toBeFocused();
-    await page.goto("/templates"); await page.getByRole("button", { name: "编辑草稿" }).click();
-    await expect(dialog.getByLabel("模板名称", { exact: true })).toHaveValue(template.name);
-    await dialog.getByLabel("模板名称", { exact: true }).focus(); await page.keyboard.press("Tab");
-    await expect(dialog.getByLabel(/^模板编码/)).toBeFocused();
+    await page.goto("/templates"); await page.getByRole("button", { name: "编辑类型" }).click();
+    await expect(dialog.getByLabel("类型名称", { exact: true })).toHaveValue(type.name);
+    await dialog.getByLabel("类型名称", { exact: true }).focus(); await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("checkbox", { name: "活动", exact: true })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`template-editor-${width}.png`), fullPage: true, animations: "disabled" });
     expect(errors).toEqual([]);
   });
 }
 
-test("creation requires active selection and preserves exact version with CSRF", async ({ page }) => {
+test("creation only requires name and type and sends CSRF without a template", async ({ page }) => {
   await prepare(page); const sent: { data: Record<string,unknown>; csrf: string | undefined }[] = [];
   await page.route("**/api/v1/projects", r => { sent.push({ data: r.request().postDataJSON(), csrf: r.request().headers()["x-xsrf-token"] }); return r.fulfill({ json: envelope(project.id) }); });
   const dialog = await wizard(page);
@@ -126,44 +125,97 @@ test("creation requires active selection and preserves exact version with CSRF",
   await dialog.getByRole("button", { name: "创建项目" }).click();
   await expect(page).toHaveURL(/\/projects\/project-1/);
   expect(sent).toHaveLength(1); expect(sent[0]?.csrf).toBe("project-test-csrf");
-  expect(sent[0]?.data).toMatchObject({ typeId: type.id, templateVersionId: version.id, details: { name: "正式测试项目", departmentId: owner.departmentId, managerId: owner.id, startDate: "2026-10-01", endDate: "2026-10-31" } });
+  expect(sent[0]?.data).toMatchObject({ typeId: type.id, details: { name: "正式测试项目", departmentId: owner.departmentId, managerId: owner.id, objective: "", startDate: null, endDate: null } });
+  expect(sent[0]?.data).not.toHaveProperty("templateVersionId");
+  await expect(page.getByRole("region", { name: "项目下一步" })).toBeVisible();
+  await page.getByRole("region", { name: "项目下一步" }).getByRole("button", { name: "添加成员" }).click();
+  await expect(page.getByRole("dialog").getByRole("combobox", { name: "内部员工" })).toBeVisible();
 });
 
-test("template version conflict preserves draft input and requires new selection", async ({ page }) => {
+test("disabled type conflict preserves draft input and allows a fresh selection", async ({ page }) => {
   await prepare(page);
-  await page.route("**/api/v1/projects", r => r.fulfill({ status: 409, json: envelope(null, "TEMPLATE_UNAVAILABLE", "模板已更新，请重新选择") }));
+  await page.route("**/api/v1/projects", r => r.fulfill({ status: 409, json: envelope(null, "PROJECT_TYPE_UNAVAILABLE", "项目类型已停用，请重新选择") }));
   const dialog = await wizard(page); await dialog.getByLabel("项目名称", { exact: true }).fill("保留填写内容");
   await dialog.getByRole("button", { name: "创建项目" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("模板已更新");
+  await expect(dialog.getByRole("alert")).toContainText("项目类型已停用");
   await expect(dialog.getByRole("button", { name: "创建项目" })).toBeDisabled();
-  await dialog.getByRole("button", { name: /通用服务模板/ }).click();
+  await dialog.getByRole("button", { name: /服务项目/ }).click();
   await expect(dialog.getByLabel("项目名称", { exact: true })).toHaveValue("保留填写内容");
   await expect(dialog.getByRole("button", { name: "创建项目" })).toBeEnabled();
 });
 
-test("template drafts stay separate from explicit publication and published history is readable", async ({ page }) => {
-  await prepare(page); let publications = 0;
-  await page.route("**/api/v1/admin/project-templates/templates/template-1/publish", r => { publications++; expect(r.request().postDataJSON()).toEqual({ revision: 1, reason: "已确认本版模板" }); return r.fulfill({ json: envelope("version-2") }); });
-  await page.goto("/templates"); await page.getByRole("button", { name: "发布版本" }).click();
-  const dialog = page.getByRole("dialog"); await expect(dialog).toContainText("V2");
-  await expect(dialog.getByRole("button", { name: "确认发布" })).toBeDisabled(); expect(publications).toBe(0);
-  await dialog.getByLabel("发布说明（选填）").fill("已确认本版模板"); await dialog.getByRole("checkbox", { name: /已核对版本/ }).check();
-  await dialog.getByRole("button", { name: "确认发布" }).click(); await expect(dialog).toBeHidden(); expect(publications).toBe(1);
-  await page.getByRole("button", { name: "版本记录" }).click(); await expect(dialog.getByRole("heading", { name: /通用服务模板/ })).toBeVisible();
-  await expect(dialog.getByText("服务企业数 · 目标 10 家")).toBeVisible();
+/** 类型保存直接可用，不发送发布请求；名称保留及依赖联动覆盖真实表单行为。 */
+test("type creation generates code on the server and needs no publication", async ({ page }) => {
+  await prepare(page); let saved: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/admin/project-templates/types", r => { saved = r.request().postDataJSON(); return r.fulfill({ json: envelope("type-new") }); });
+  await page.goto("/templates");
+  await expect(page.getByRole("button", { name: "发布版本" })).toHaveCount(0);
+  await page.getByRole("button", { name: "新建项目类型" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("类型编码", { exact: true })).toHaveCount(0);
+  await dialog.getByLabel("类型名称", { exact: true }).fill("企业培训");
+  await dialog.getByRole("checkbox", { name: "签到", exact: true }).check();
+  await expect(dialog.getByRole("checkbox", { name: "活动", exact: true })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "名单", exact: true })).toBeChecked();
+  await dialog.getByRole("button", { name: "保存类型", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(saved).toMatchObject({ name: "企业培训", code: "", confirmationRole: "SYSTEM_ADMIN" });
+  expect(saved?.modules).toEqual(expect.arrayContaining(["activities", "roster", "attendance"]));
 });
 
-test("template editor enforces module dependencies and keeps stale edits visible", async ({ page }) => {
+test("type editor keeps stale edits visible without unnecessary reason fields", async ({ page }) => {
   await prepare(page);
-  await page.route("**/api/v1/admin/project-templates/templates/template-1", r => r.fulfill({ status: 409, json: envelope(null, "REVISION_CONFLICT", "记录已被其他人修改，请刷新后核对") }));
-  await page.goto("/templates"); await page.getByRole("button", { name: "编辑草稿" }).click();
+  await page.route("**/api/v1/admin/project-templates/types/type-1", r => r.fulfill({ status: 409, json: envelope(null, "REVISION_CONFLICT", "记录已被其他人修改，请刷新后核对") }));
+  await page.goto("/templates"); await page.getByRole("button", { name: "编辑类型" }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByRole("checkbox", { name: "签到", exact: true }).check();
   await expect(dialog.getByRole("checkbox", { name: "活动", exact: true })).toBeChecked(); await expect(dialog.getByRole("checkbox", { name: "名单", exact: true })).toBeChecked();
   await dialog.getByRole("checkbox", { name: "活动", exact: true }).uncheck();
   await expect(dialog.getByRole("checkbox", { name: "签到", exact: true })).not.toBeChecked();
-  await dialog.getByLabel("模板名称", { exact: true }).fill("保留的新名称"); await dialog.getByLabel("操作原因（选填）").fill("调整模板说明");
-  await dialog.getByRole("checkbox", { name: /已核对模板预设/ }).check(); await dialog.getByRole("button", { name: "保存模板草稿" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("记录已被其他人修改"); await expect(dialog.getByLabel("模板名称", { exact: true })).toHaveValue("保留的新名称");
+  await dialog.getByLabel("类型名称", { exact: true }).fill("保留的新名称");
+  await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "保存类型" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("记录已被其他人修改"); await expect(dialog.getByLabel("类型名称", { exact: true })).toHaveValue("保留的新名称");
+});
+
+/** 已立项后才显示执行入口，直接新建任务时保持只有基本字段展开。 */
+test("new project guide opens member and task creation and can be dismissed", async ({ page }) => {
+  await prepare(page);
+  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, status: "ACTIVE", executionInitialized: true, enabledModules: ["activities"], snapshot: { ...snapshot, source: "TYPE", templateId: undefined, templateName: undefined, version: undefined, definition: { ...definition, stages: [], milestones: [], tasks: [] } } }) }));
+  await page.route("**/api/v1/projects/project-1/work-options", r => r.fulfill({ json: envelope({ stages: [], executions: [], activities: [], materials: [] }) }));
+  await page.route("**/api/v1/projects/project-1/activities", r => r.fulfill({ json: envelope([]) }));
+  await page.goto("/projects/project-1?created=1");
+  const guide = page.getByRole("region", { name: "项目下一步" });
+  await guide.getByRole("button", { name: "分配任务", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("名称", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "负责人", exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("内容说明", { exact: true })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await guide.getByRole("link", { name: "新建活动", exact: true }).click();
+  await expect(page).toHaveURL(/tab=activities/);
+  await guide.getByRole("button", { name: "收起", exact: true }).click();
+  await expect(guide).toBeHidden();
+});
+
+// 同一正式接口覆盖弹窗保存和列表完成，均不要求执行结果或普通确认勾选。
+for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts an empty result without reason input`, async ({ page }) => {
+  await prepare(page); let submitted: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, status: "ACTIVE", executionInitialized: true }) }));
+  const work = { id: "work-1", projectId: project.id, revision: 0, kind: "TASK", name: "整理培训资料", description: "", ownerId: owner.id, ownerName: owner.displayName, collaborators: [], status: "NOT_STARTED", progress: 0, result: "", priority: "NORMAL", canExecute: true };
+  await page.route("**/api/v1/projects/project-1/work?**", r => r.fulfill({ json: envelope({ items: [work], total: 1, page: 0 }) }));
+  await page.route("**/api/v1/projects/project-1/work/work-1/progress", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
+  await page.goto("/projects/project-1?tab=tasks");
+  await page.getByRole("button", { name: mode, exact: true }).click();
+  if (mode === "更新进度") {
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("combobox", { name: "执行状态", exact: true }).selectOption("COMPLETED");
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "保存进度", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await expect.poll(() => submitted).toBeDefined();
+  expect(submitted).toMatchObject({ status: "COMPLETED", progress: 100, result: "", reason: "" });
 });
 
 test("project details group common tabs and reject disabled optional routes", async ({ page }) => {
@@ -180,9 +232,9 @@ test("cross department member authorization submits chosen employee with confirm
   await page.goto("/projects/project-1?tab=members"); await page.getByRole("button", { name: "添加内部成员" }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByRole("combobox", { name: "内部员工" }).selectOption(colleague.id);
   await expect(dialog.getByRole("option", { name: /授权管理者/ })).toHaveJSProperty("disabled", true);
-  await dialog.getByLabel("职责说明").fill("跨部门协作"); await dialog.getByLabel("操作原因（选填）").fill("已确认加入本项目");
+  await expect(dialog.getByLabel("职责说明")).toHaveCount(0); await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
   await dialog.getByRole("checkbox", { name: /已核对员工身份/ }).check(); await dialog.getByRole("button", { name: "确认授权" }).click();
-  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ employeeId: colleague.id, responsibility: "MEMBER", duties: "跨部门协作", revision: 0 });
+  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ employeeId: colleague.id, responsibility: "MEMBER", duties: "", revision: 0 });
 });
 
 test("project list supports loading retry empty state and backend scope denial", async ({ page }) => {

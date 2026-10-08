@@ -1,10 +1,15 @@
 package com.runshang.ops.project.files;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.model.ExposedPort;
 import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import com.runshang.ops.project.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -13,6 +18,7 @@ import java.util.*;
 import java.util.zip.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.*;
@@ -42,6 +48,13 @@ class ClamAvFileIntegrationTest {
         var safety=new FileSafety(config);
         byte[] clean="%PDF-1.4\nsynthetic-clean".getBytes(StandardCharsets.US_ASCII);
         assertThat(safety.prepare(new MockMultipartFile("file","clean.pdf","application/pdf",clean)).bytes()).isEqualTo(clean);
+        // 真实业务导出必须同时兼容 JDK OOXML 结构检查和实际病毒引擎，不能只 mock prepare 掩盖格式问题。
+        var jdbc=mock(JdbcTemplate.class);
+        when(jdbc.queryForList(startsWith("SELECT name AS"),any(Object[].class))).thenReturn(List.of(Map.of("姓名","验收人员","手机号","","企业名称","验收企业","职务","","来源","验收","名单状态","FORMAL","名单ID",UUID.randomUUID())));
+        var exports=new ProjectExportService(jdbc,mock(ModuleAccess.class),mock(ProjectService.class),mock(ProjectDirectory.class),mock(ProjectAudit.class),new ObjectMapper());
+        byte[] generated=exports.export(UUID.randomUUID(),UUID.randomUUID(),"ROSTER",null,false,"","FORMAL");
+        assertThat(safety.prepare(new MockMultipartFile("file","系统活动名单.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",generated)).bytes()).isEqualTo(generated);
         var zipBytes=new ByteArrayOutputStream();
         try(var zip=new ZipOutputStream(zipBytes)) {
             // EICAR为标准无害检测样本；仅在内存中解码，不向用户工作区写入可触发终端防护的文件。

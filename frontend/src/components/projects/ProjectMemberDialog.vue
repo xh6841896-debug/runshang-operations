@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { ApiError } from "../../api/http";
 import { projectApi, type ProjectDetail, type ProjectMember, type ProjectOptions } from "../../api/projects";
 
-/** 成员新增、职责调整和退出都有明确确认；管理职责仍需目标员工拥有全局项目管理权限。 */
+/** 成员授权保留明确确认；职责文字和操作原因不参与授权，管理资格仍由服务端校验。 */
 const props = defineProps<{ project: ProjectDetail; member?: ProjectMember; removing?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const form = reactive({ employeeId: props.member?.employeeId || "", responsibility: props.member?.responsibility || "MEMBER" as "MANAGER"|"MEMBER", duties: props.member?.duties || "", reason: "" });
@@ -33,11 +33,10 @@ onMounted(() => { if (!props.removing) void load(); });
       <p v-else-if="busy && !options" role="status">正在读取可用内部员工…</p>
       <template v-else-if="options">
         <label>内部员工<select v-model="form.employeeId" required :disabled="!!member"><option value="">请选择员工</option><option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ options.departments.find(d => d.id === employee.departmentId)?.name }}</option></select></label>
-        <label>项目职责<select v-model="form.responsibility"><option value="MEMBER">普通成员（只读）</option><option value="MANAGER" :disabled="!selected?.canManage">授权管理者（可维护项目及成员）</option></select></label>
-        <label>职责说明<textarea v-model="form.duties" maxlength="500" rows="2" /></label>
+        <label>项目职责<select v-model="form.responsibility"><option value="MEMBER">普通成员（执行分配任务）</option><option value="MANAGER" :disabled="!selected?.canManage">授权管理者（可维护项目及成员）</option></select></label>
 
       </template>
-      <template v-if="removing || options"><label>操作原因（选填）<textarea v-model="form.reason" maxlength="1000" rows="2" /></label><label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对员工身份及授权影响</label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '处理中…' : removing ? '确认移出' : '确认授权' }}</button></div></template>
+      <template v-if="removing || options"><label class="project-check"><input v-model="confirmed" type="checkbox" required />已核对员工身份及授权影响</label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '处理中…' : removing ? '确认移出' : '确认授权' }}</button></div></template>
     </form>
   </el-dialog>
 </template>
