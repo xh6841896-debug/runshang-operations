@@ -64,11 +64,14 @@ public class ProjectClosureService {
         jdbc.update("UPDATE project_record SET status=?,revision=revision+1,updated_at=now() WHERE id=?",next,project);
         audit.record("PROJECT_CLOSE_"+input.action(),"project",project,project,input.reason(),p,projects.require(project));
     }
-    /** 关闭检查覆盖没有截止日期的未完成记录；材料豁免不作为缺失，未分类会明确列为风险。 */
+    /**
+     * 关闭检查覆盖无截止日期的未完成记录；材料豁免不算缺失，未分类明确列为风险。
+     * 退出操作界面的里程碑保留历史但不再计为待处理风险，其余风险核对与授权规则保持一致。
+     */
     private List<Map<String,Object>> risks(UUID project) {
         return jdbc.queryForList("""
             SELECT id,name,kind,'未完成执行记录' AS risk FROM project_work
-                WHERE project_id=? AND status NOT IN ('COMPLETED','CANCELLED')
+                WHERE project_id=? AND kind<>'MILESTONE' AND status NOT IN ('COMPLETED','CANCELLED')
             UNION ALL SELECT id,name,'INDICATOR','指标未达标' FROM project_indicator WHERE project_id=? AND actual<target
             UNION ALL SELECT id,name,'MATERIAL',CASE WHEN category_id IS NULL THEN '材料待分类' ELSE '必交材料未完成' END
                 FROM project_material WHERE project_id=? AND status<>'EXEMPT' AND (category_id IS NULL OR (required AND status<>'COMPLETED'))

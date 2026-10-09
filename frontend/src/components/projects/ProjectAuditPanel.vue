@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppIcon from "../AppIcon.vue";
+import "../../styles/project-module.css";
 import { onMounted, ref } from "vue";
 import { ApiError } from "../../api/http";
 import { projectApi, type PageResult, type ProjectLog } from "../../api/projects";
@@ -25,7 +27,7 @@ onMounted(load);
 </script>
 
 <template>
-  <section><div class="project-section-heading"><h2>项目操作日志</h2><button class="secondary-action" :disabled="busy" @click="load">刷新日志</button></div>
+  <section class="project-module" :aria-busy="busy"><header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="clock" :size="20" />项目操作日志</h2><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="load">刷新日志</button></div></header>
     <PageState v-if="busy" kind="loading" title="正在读取日志" />
     <PageState v-else-if="error" kind="error" title="日志加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
     <PageState v-else-if="!result.items.length" kind="empty" title="暂无项目操作记录" />

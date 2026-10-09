@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import AppIcon from "../AppIcon.vue";
+import "../../styles/project-module.css";
+import OwnerBadge from "./OwnerBadge.vue";
+import ProjectProgress from "./ProjectProgress.vue";
 import { computed, ref, watch } from "vue";
 import { ApiError } from "../../api/http";
 import type { PageResult, ProjectDetail } from "../../api/projects";
@@ -36,8 +40,8 @@ watch(() => [props.project.id, props.kind, props.project.status], () => { page.v
 </script>
 
 <template>
-  <section class="execution-section">
-    <header class="identity-toolbar"><div><h2>{{ kindLabels[kind] }}</h2></div><button v-if="managing" class="primary-action" @click="open('edit')">新增{{ kindLabels[kind] }}</button></header>
+  <section class="execution-section project-module" :aria-busy="busy">
+    <header class="project-module-heading"><h2 class="project-module-title"><AppIcon :name="kind === 'TASK' ? 'check-square' : kind === 'ISSUE' ? 'alert' : kind === 'EXECUTION' ? 'list' : 'flag'" :size="20" />{{ kindLabels[kind] }}</h2><div class="identity-actions"><button v-if="managing" class="primary-action" @click="open('edit')">新增{{ kindLabels[kind] }}</button></div></header>
     <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
     <PageState v-if="busy" kind="loading" title="正在读取执行记录" />
     <PageState v-else-if="error" kind="error" title="执行记录加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
@@ -45,8 +49,8 @@ watch(() => [props.project.id, props.kind, props.project.status], () => { page.v
     <template v-else-if="data">
       <div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>名称 / 说明</th><th>负责人 / 期限</th><th>状态 / 进度</th><th>操作</th></tr></thead><tbody><tr v-for="row in data.items" :key="row.id">
         <td><strong>{{ row.name }}</strong><small v-if="row.description">{{ row.description }}</small><small v-if="row.executionType">类型：{{ row.executionType }}</small><small v-if="row.location">地点：{{ row.location }}</small><small v-if="row.participants">参与情况：{{ row.participants }}</small><small v-if="row.stageName">阶段：{{ row.stageName }}</small><RouterLink v-if="row.serviceId" class="identity-link" :to="{ path: `/projects/${project.id}`, query: { tab: 'enterpriseService', service: row.serviceId } }">查看来源企业服务</RouterLink><small v-if="row.executionName">来源事项：{{ row.executionName }}</small><small v-if="row.activityName">关联活动：{{ row.activityName }}</small><small v-if="row.enterpriseName">关联企业：{{ row.enterpriseName }}</small><small v-if="row.materialName">关联材料：{{ row.materialName }}</small><details v-if="row.result"><summary>查看执行结果</summary><p class="execution-text">{{ row.result }}</p></details></td>
-        <td>{{ row.ownerName || '待分配' }}<small v-if="row.collaboratorNames">协作：{{ row.collaboratorNames }}</small><small>{{ row.startDate || '未设开始日' }} → {{ row.dueDate || '未设截止日' }}</small><small>{{ priorityLabels[row.priority] }}优先级</small></td>
-        <td><span class="execution-state">{{ stateLabels[row.status] }}</span><small>{{ row.progress }}%</small><small v-if="row.overdue" class="execution-risk">已逾期</small><small v-else-if="row.dueSoon" class="execution-risk">3天内到期</small></td>
+        <td><OwnerBadge :name="row.ownerName" /><small v-if="row.collaboratorNames">协作：{{ row.collaboratorNames }}</small><small>{{ row.startDate || '未设开始日' }} → {{ row.dueDate || '未设截止日' }}</small><small>{{ priorityLabels[row.priority] }}优先级</small></td>
+        <td><span class="module-status" :data-state="row.status">{{ stateLabels[row.status] }}</span><ProjectProgress :value="row.progress" :label="kindLabels[kind] + '进度'" /><small v-if="row.overdue" class="execution-risk">已逾期</small><small v-else-if="row.dueSoon" class="execution-risk">3天内到期</small></td>
         <td><div class="identity-row-actions"><button v-if="managing" class="identity-link" @click="open('edit', row)">编辑计划</button><button v-if="row.canExecute && (!['COMPLETED','CANCELLED'].includes(row.status) || managing)" class="identity-link" @click="open('progress', row)">{{ ['COMPLETED','CANCELLED'].includes(row.status) ? '重新开启' : '更新进度' }}</button><button v-if="kind === 'TASK' && row.canExecute && !['COMPLETED','CANCELLED'].includes(row.status)" class="identity-link" :disabled="!!completing" @click="complete(row)">{{ completing === row.id ? '保存中…' : '标记完成' }}</button><button class="identity-link" @click="open('logs', row)">过程日志</button><button v-if="managing && kind === 'EXECUTION'" class="identity-link" @click="followup(row)">生成后续任务</button></div></td>
       </tr></tbody></table></div>
       <div class="identity-actions execution-pagination"><button class="secondary-action" :disabled="page === 0" @click="turn(page - 1)">上一页</button><span>第 {{ page + 1 }} 页 / 共 {{ data.total }} 条</span><button class="secondary-action" :disabled="(page + 1) * 25 >= data.total" @click="turn(page + 1)">下一页</button></div>

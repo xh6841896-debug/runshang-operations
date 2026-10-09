@@ -1,148 +1,121 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
+import AccountMenu from "../components/workspace/AccountMenu.vue";
+import WorkspaceSearch from "../components/workspace/WorkspaceSearch.vue";
 import brandLogo from "../assets/brand-logo-transparent.png";
 import { useAuthStore } from "../stores/auth";
 import { useInterfaceMotion } from "../composables/useInterfaceMotion";
 
-/** 侧边栏条目；permission 为空表示所有已登录员工都可见。 */
-interface NavItem {
-  to: string;
-  label: string;
-  icon: string;
-  permission?: string;
-}
-
-const route = useRoute();
-const router = useRouter();
-const auth = useAuthStore();
-const drawerOpen = ref(false);
-const accountOpen = ref(false);
+/** 工作空间保留真实路由和授权导航；页面过渡不缓存旧页面，登出和失效会话仍立即卸载业务内容。 */
+const route = useRoute(), router = useRouter(), auth = useAuthStore();
+const drawerOpen = ref(false), sidebarCollapsed = ref(false), searchOpen = ref(false);
 const signingOut = ref(false), logoutError = ref("");
-const sidebarCollapsed = ref(false);
+const searchTrigger = ref<HTMLButtonElement>();
+/** 搜索关闭后把焦点交还触发按钮，键盘用户可以继续导航。 */
+function closeSearch() { searchOpen.value=false; void nextTick(()=>searchTrigger.value?.focus()); }
 const { motionEnabled } = useInterfaceMotion();
-// 切换页面后关闭浮层；路由子页继续使用原有组件状态，不通过重新挂载制造动画。
-watch(() => route.path, () => { accountOpen.value = false; drawerOpen.value = false; });
-
-// 主导航仅保留日常业务；系统管理入口按用户约定收在账号菜单中。
-const primaryItems: NavItem[] = [
-  { to: "/", label: "工作台", icon: "grid" },
-  { to: "/projects", label: "项目管理", icon: "folder", permission: "project:read" },
-  { to: "/resources", label: "共享资源", icon: "users", permission: "project:manage" },
-  { to: "/templates", label: "项目类型", icon: "layers", permission: "template:manage" },
+const primaryItems = [
+  {to:"/",label:"工作台",icon:"grid",permission:""},
+  {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
+  {to:"/resources",label:"共享资源",icon:"users",permission:"project:manage"},
+  {to:"/templates",label:"项目类型",icon:"layers",permission:"template:manage"},
 ];
-
-const governanceItems: NavItem[] = [
-
-  { to: "/admin/identity", label: "组织与权限", icon: "users", permission: "identity:manage" },
-  { to: "/audit", label: "审计记录", icon: "shield", permission: "audit:read" },
-
-];
-
-// 过滤只能改善界面体验；用户即使手工输入地址，后端仍会独立校验权限。
-const visiblePrimary = computed(() => primaryItems.filter((item) => !item.permission || auth.can(item.permission)));
-const visibleGovernance = computed(() => governanceItems.filter((item) =>
-  (!item.permission || auth.can(item.permission)) &&
-  (item.to !== "/admin/identity" || auth.user?.roles.includes("SYSTEM_ADMIN")),
-));
-const pageTitle = computed(() => route.meta.title || "工作台");
-const userInitial = computed(() => auth.user?.displayName?.slice(0, 1) || "内");
-
-/** 根路由要求精确匹配，其余模块允许子页面沿用高亮状态。 */
-function isActive(path: string): boolean {
-  return path === "/" ? route.path === "/" : route.path.startsWith(path);
+const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));
+const pageTitle = computed(()=>route.meta.title || "工作台");
+function isActive(path: string) { return path === "/" ? route.path === "/" : route.path.startsWith(path); }
+watch(()=>route.fullPath,()=>{drawerOpen.value=false;searchOpen.value=false;});
+/** 快捷键只在非输入区工作，不劫持密码输入、编辑器或已有弹窗。 */
+function shortcut(event: KeyboardEvent) {
+  const target=event.target as HTMLElement;
+  if(event.key!=="/" || event.ctrlKey || event.metaKey || event.altKey || target.closest("input,textarea,select,[contenteditable='true'],[role='dialog']") || !auth.can("project:read")) return;
+  event.preventDefault();searchOpen.value=true;
 }
-
-/** 先关闭账号浮层，再销毁服务端会话并返回登录页。 */
+onMounted(()=>window.addEventListener("keydown",shortcut));
+onUnmounted(()=>window.removeEventListener("keydown",shortcut));
 async function signOut() {
-  accountOpen.value = false;
-  // 退出期间卸载业务页面；服务端未确认销毁会话时保留重试入口，不能假报成功。
-  signingOut.value = true; logoutError.value = "";
-  try {
-    await auth.logout();
-    await router.push({ name: "login" });
-  } catch {
-    logoutError.value = "退出尚未完成，业务页面已隐藏。请重试以结束服务器会话；刷新页面可能恢复登录。";
-  } finally { signingOut.value = false; }
+  signingOut.value=true;logoutError.value="";
+  try{await auth.logout();await router.push({name:"login"});}
+  catch{logoutError.value="退出尚未完成，请重试。";}
+  finally{signingOut.value=false;}
 }
 </script>
-
 <template>
-  <section v-if="signingOut || logoutError" class="identity-form" aria-live="polite">
-    <p v-if="signingOut" role="status">正在结束会话…</p>
-    <template v-else><p role="alert">{{ logoutError }}</p><button class="primary-action" @click="signOut">重试退出</button></template>
-  </section>
-  <div v-else class="workspace-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }" :data-motion="motionEnabled ? 'on' : 'off'">
+  <section v-if="signingOut || logoutError" class="identity-form" aria-live="polite"><p v-if="signingOut" role="status">正在结束会话…</p><template v-else><p role="alert">{{ logoutError }}</p><button class="primary-action" @click="signOut">重试退出</button></template></section>
+  <div v-else class="workspace-shell" :class="{'sidebar-collapsed':sidebarCollapsed}" :data-motion="motionEnabled ? 'on' : 'off'">
     <a class="skip-link" href="#mainContent">跳到主要内容</a>
-
-    <!-- 桌面端固定导航：条目已经按当前员工权限过滤。 -->
     <aside class="workspace-sidebar" aria-label="系统导航">
-      <div class="sidebar-brand">
-        <!-- 导航与登录页使用同一份公司标志，收起侧栏时仍保留完整图形。 -->
-        <img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="40" height="40" />
-        <span><strong>润商网络</strong><small>项目管理系统</small></span>
-      </div>
-
-      <nav class="sidebar-nav">
-        <span class="nav-section">工作空间</span>
-        <RouterLink
-          v-for="item in visiblePrimary"
-          :key="item.to"
-          :to="item.to"
-          :class="{ active: isActive(item.to) }"
-          :aria-label="item.label"
-          :title="item.label"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-        >
-          <AppIcon :name="item.icon" :size="18" />
-          <span>{{ item.label }}</span>
-        </RouterLink>
-      </nav>
-      <button class="sidebar-collapse" type="button" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" :title="sidebarCollapsed ? '展开导航' : '收起导航'" @click="sidebarCollapsed = !sidebarCollapsed"><AppIcon name="chevron" :size="18" /><span>收起导航</span></button>
+      <div class="sidebar-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><span><strong>润商网络</strong><small>项目运营管理系统</small></span></div>
+      <nav class="sidebar-nav"><span class="nav-section">工作空间</span><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" :aria-label="item.label" :title="item.label" :aria-current="isActive(item.to) ? 'page' : undefined"><AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span></RouterLink></nav>
+      <div class="sidebar-bottom"><button class="sidebar-collapse" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed=!sidebarCollapsed"><AppIcon name="chevron" :size="16" /><span>{{ sidebarCollapsed ? '展开导航' : '收起导航' }}</span></button></div>
     </aside>
-
-    <!-- 页头只保留导航和真实账号操作；动效统一开启，无需员工逐个设置。 -->
-    <div class="workspace-main">
-      <header class="workspace-header">
-        <div class="header-leading">
-          <button class="icon-control mobile-nav-trigger" type="button" aria-label="打开导航" @click="drawerOpen = true">
-            <AppIcon name="menu" />
-          </button>
-          <strong>{{ pageTitle }}</strong>
-        </div>
-        <div class="header-actions">
-          <el-popover v-model:visible="accountOpen" placement="bottom-end" :width="250" trigger="click">
-            <template #reference>
-              <button class="account-control" type="button" aria-label="账号菜单" :aria-expanded="accountOpen">
-                <span class="account-avatar">{{ userInitial }}</span>
-                <span class="account-copy"><strong>{{ auth.user?.displayName }}</strong></span>
-                <AppIcon name="chevron" :size="14" />
-              </button>
-            </template>
-            <div class="account-popover">
-              <span>登录账号</span>
-              <strong>{{ auth.user?.username }}</strong>
-              <RouterLink v-for="item in visibleGovernance" :key="item.to" :to="item.to" :aria-current="isActive(item.to) ? 'page' : undefined" @click="accountOpen = false"><AppIcon :name="item.icon" :size="16" />{{ item.label }}</RouterLink>
-              <RouterLink to="/account/security" @click="accountOpen = false"><AppIcon name="lock" :size="16" />账号与密码</RouterLink><button type="button" @click="signOut"><AppIcon name="logout" :size="16" />退出登录</button>
-            </div>
-          </el-popover>
-        </div>
-      </header>
-
-      <main id="mainContent" class="workspace-content" tabindex="-1">
-        <RouterView />
-      </main>
+    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><span class="header-workspace-name">润商工作空间</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索项目、资源…</span><kbd>/</kbd></button><RouterLink v-if="auth.can('project:read')" class="icon-control header-notices" to="/#project-updates" aria-label="查看项目动态"><AppIcon name="bell" :size="20" /></RouterLink><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
+      <main id="mainContent" class="workspace-content" tabindex="-1"><RouterView v-slot="{ Component, route: pageRoute }"><Transition name="workspace-route" mode="out-in"><component :is="Component" :key="pageRoute.path" /></Transition></RouterView></main>
     </div>
-
-    <!-- 小屏幕复用同一份可见导航数据，避免两套权限逻辑发生偏差。 -->
-    <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer">
-      <div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><strong>润商网络</strong><button class="icon-control" type="button" aria-label="关闭导航" @click="drawerOpen = false"><AppIcon name="chevron" :size="18" /></button></div>
-      <nav class="drawer-nav" aria-label="移动端导航">
-        <RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{ active: isActive(item.to) }" :aria-current="isActive(item.to) ? 'page' : undefined" @click="drawerOpen = false">
-          <AppIcon :name="item.icon" :size="18" />{{ item.label }}
-        </RouterLink>
-      </nav>
-    </el-drawer>
+    <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer"><div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><strong>润商网络</strong><button class="icon-control" aria-label="关闭导航" @click="drawerOpen=false"><AppIcon name="chevron" :size="18" /></button></div><nav class="drawer-nav" aria-label="移动端导航"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" @click="drawerOpen=false"><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink></nav></el-drawer>
+    <WorkspaceSearch v-if="auth.can('project:read') && searchOpen" :open="searchOpen" @close="closeSearch" />
   </div>
 </template>
+<style scoped>
+/* 侧栏只承载业务导航，账号与安全操作统一放在右上角；收起后仍保留链接名称和展开按钮。 */
+.workspace-shell { grid-template-columns:216px minmax(0,1fr); transition:grid-template-columns .22s ease; }
+.workspace-sidebar { width:auto; min-width:0; background:#f8fafc; border-right:1px solid var(--rs-border); padding:26px 16px 18px; display:flex; flex-direction:column; }
+.workspace-main { margin-left:0; min-width:0; }
+.sidebar-brand { padding:0 8px 32px; gap:10px; }
+.sidebar-brand strong { font-size:15px; letter-spacing:1px; }
+.sidebar-brand small { font-size:10px; margin-top:4px; }
+.sidebar-nav { display:flex; flex-direction:column; flex:0 0 auto; gap:4px; margin-top:16px; }
+.sidebar-nav a { min-height:44px; border-radius:7px; margin-bottom:5px; font-size:13px; gap:12px; }
+.sidebar-nav a.active { background:#e4eff8; color:var(--rs-primary); }
+.nav-section { font-size:10px; padding:6px 12px 12px; }
+.sidebar-bottom { margin-top:auto; padding-top:16px; }
+.sidebar-collapse { display:flex; margin:0; width:100%; justify-content:flex-start; padding-left:10px; }
+.workspace-header { height:64px; min-height:64px; padding:0 32px; background:white; border-bottom:1px solid var(--rs-border); }
+.header-leading { font-size:12px; gap:14px; min-width:0; }
+.header-leading strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.header-workspace-name { color:var(--rs-text-secondary); white-space:nowrap; }
+.breadcrumb-divider { color:var(--rs-text-secondary); flex-shrink:0; }
+.workspace-content { padding:30px 32px 36px; }
+.workspace-search-trigger { display:flex; gap:9px; align-items:center; background:#f8fafc; border:1px solid var(--rs-border); border-radius:7px; color:var(--rs-text-secondary); padding:8px 12px; cursor:pointer; font-size:12px; transition:border-color .18s,background .18s; }
+.workspace-search-trigger:hover { border-color:var(--rs-primary); background:#eef5fb; }
+.workspace-search-trigger kbd { font:11px inherit; border:1px solid var(--rs-border); border-radius:3px; padding:0 4px; margin-left:24px; background:white; }
+.header-actions { flex-shrink:0; }
+.header-notices { text-decoration:none; color:var(--rs-text); }
+.header-account :deep(.account-control) { padding:4px 8px; background:transparent; border-color:transparent; }
+.header-account :deep(.account-copy) { text-align:left; max-width:120px; }
+.header-account :deep(.account-copy strong) { font-size:12px; }
+.header-account :deep(.account-copy small) { display:block; color:var(--rs-text-secondary); font-size:10px; margin-top:2px; }
+.header-account :deep(.account-avatar) { border-radius:50%; }
+.workspace-shell.sidebar-collapsed { grid-template-columns:76px minmax(0,1fr); }
+.sidebar-collapsed .sidebar-brand { padding-inline:0; }
+
+/* 平板也保留手动收起与展开；不因全局窄屏规则而永久隐藏名称或展开控制。 */
+@media (min-width:761px) and (max-width:1024px) {
+  .workspace-shell:not(.sidebar-collapsed) .sidebar-brand { justify-content:flex-start; padding:0 8px 32px; }
+  .workspace-shell:not(.sidebar-collapsed) .sidebar-brand > span:last-child { display:grid; }
+  .workspace-shell:not(.sidebar-collapsed) .sidebar-nav a { justify-content:flex-start; padding-inline:14px; }
+  .workspace-shell:not(.sidebar-collapsed) .sidebar-nav a span { display:inline; }
+  .workspace-shell:not(.sidebar-collapsed) .nav-section { display:block; }
+}
+@media (max-width:1100px) {
+  .header-workspace-name,.breadcrumb-divider { display:none; }
+  .workspace-search-trigger { padding:8px; }
+  .workspace-search-trigger span,.workspace-search-trigger kbd { display:none; }
+}
+@media (max-width:1000px) {
+  .workspace-content { padding:24px; }
+  .workspace-header { padding-inline:24px; }
+}
+@media (max-width:760px) {
+  .workspace-shell,.workspace-shell.sidebar-collapsed { display:block; }
+  .mobile-nav-trigger { display:inline-grid; }
+  .workspace-sidebar { display:none; }
+  .workspace-header { padding:0 16px; gap:8px; }
+  .workspace-content { padding:22px 16px 32px; }
+  .header-account :deep(.account-control) { padding:4px; background:none; border:0; }
+  .header-account :deep(.account-copy),.header-account :deep(.account-control > svg) { display:none; }
+  .header-actions { gap:8px; }
+  .header-leading { gap:8px; }
+}
+</style>

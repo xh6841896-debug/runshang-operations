@@ -1,0 +1,6 @@
+# Linux 部署脚本在 Windows 检出时也必须保留 LF，避免解释器和初始化参数带入回车。
+*.sh text eol=lf
+# 第三方补丁按原始字节校验，禁止 Git 改换行；补丁上下文空白不是源码格式错误。
+libxml2-patch/*.patch -text -whitespace
+Caddyfile text eol=lf
+*.Dockerfile text eol=lf

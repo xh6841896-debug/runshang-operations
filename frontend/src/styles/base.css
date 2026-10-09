@@ -46,7 +46,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #3973e8;
+  outline: 2px solid var(--rs-primary);
   outline-offset: 2px;
 }
 
@@ -282,7 +282,7 @@ button:disabled {
   width: 100%;
 }
 
-/* 加载态只旋转图标；系统要求减少动效时在下方媒体查询中关闭。 */
+/* 加载态只旋转图标；按项目设计约定默认启用，不依赖操作系统动效偏好。 */
 @keyframes state-spin {
   to { transform: rotate(360deg); }
 }
@@ -300,17 +300,5 @@ button:disabled {
   .page-heading > .status-tag,
   .page-heading > .service-pill {
     display: none;
-  }
-}
-
-/* 尊重操作系统“减少动态效果”偏好，提升前庭障碍用户的可用性。 */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
   }
 }

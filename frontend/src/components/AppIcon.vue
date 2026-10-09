@@ -36,6 +36,26 @@ withDefaults(defineProps<{ name: string; size?: number }>(), { size: 20 });
     <template v-else-if="name === 'inbox'"><path d="M4 5h16l2 10v4H2v-4L4 5Z"/><path d="M2 15h6l2 2h4l2-2h6"/></template>
     <template v-else-if="name === 'refresh'"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M18.5 9A7 7 0 0 0 6.7 6.7L4 10m16 4-2.7 3.3A7 7 0 0 1 5.5 15"/></template>
     <template v-else-if="name === 'chevron'"><path d="m9 18 6-6-6-6"/></template>
+    <!-- 工作台辅助图标使用同一线宽，保持本地资源和可继承颜色。 -->
+    <template v-else-if="name === 'calendar'"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h2M13 14h2M7 18h2"/></template>
+    <template v-else-if="name === 'sun'"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></template>
+    <template v-else-if="name === 'settings'"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 3v6M16 9v6M10 15v6"/></template>
+    <template v-else-if="name === 'file'"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></template>
+    <!-- 业务分类、负责人和地区使用本地线形图标，所有图标只承担视觉提示。 -->
+    <template v-else-if="name === 'user'"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/></template>
+    <template v-else-if="name === 'building'"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/></template>
+    <template v-else-if="name === 'pin'"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></template>
+    <template v-else-if="name === 'phone'"><path d="m6 3 3 4-2 3a15 15 0 0 0 7 7l3-2 4 3-1 3C10 23 1 14 3 4Z"/></template>
+    <template v-else-if="name === 'briefcase'"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12a25 25 0 0 0 18 0M10 12v3h4v-3"/></template>
+    <template v-else-if="name === 'plus'"><path d="M12 5v14M5 12h14"/></template>
+    <template v-else-if="name === 'chart'"><path d="M3 3v18h18M7 16v-4M12 16V7M17 16v-7"/></template>
+    <template v-else-if="name === 'flag'"><path d="M5 22V3c5-4 9 4 14 0v11c-5 4-9-4-14 0"/></template>
+    <template v-else-if="name === 'list'"><path d="M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01"/></template>
+    <template v-else-if="name === 'check-square'"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/></template>
+    <template v-else-if="name === 'home'"><path d="m3 10 9-7 9 7v11H3V10Z"/><path d="M9 21v-8h6v8"/></template>
+    <template v-else-if="name === 'message'"><path d="M21 11a8 8 0 0 1-8 8H6l-4 3V11a9 9 0 0 1 19 0Z"/><path d="M7 10h10M7 14h6"/></template>
+    <template v-else-if="name === 'sparkle'"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/></template>
+    <template v-else-if="name === 'graduation'"><path d="m2 9 10-6 10 6-10 6-10-6ZM6 12v6c4 3 8 3 12 0v-6M22 9v8"/></template>
     <template v-else><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></template>
   </svg>
 </template>

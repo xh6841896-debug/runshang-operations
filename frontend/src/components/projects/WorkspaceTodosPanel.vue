@@ -2,51 +2,61 @@
 import { onMounted, reactive, ref } from "vue";
 import { ApiError, apiRequest } from "../../api/http";
 import { projectApi, type Project } from "../../api/projects";
-import { executionApi, stateLabels, priorityLabels, riskLabels, workTab, type Workspace, type Todo } from "../../api/execution";
+import { executionApi, priorityLabels, riskLabels, workTab, type Workspace, type Todo } from "../../api/execution";
 import PageState from "../PageState.vue";
+import AppIcon from "../AppIcon.vue";
 
-/** 站内待办以服务端实时范围为准；筛选不改变汇总口径，已处理或撤权记录不保留提醒副本。 */
-const data = ref<Workspace>(), busy = ref(false), error = ref("");
-const filters = reactive({ status: "", priority: "", deadline: "", projectId: "", page: 0 });
-const search = ref(""), projects = ref<Project[]>([]), projectBusy = ref(false), projectError = ref(""), projectTotal = ref(0);
-let request = 0;
-async function load() {
-  const current = ++request; busy.value = true; error.value = ""; data.value = undefined;
-  try { const response = await executionApi.workspace(filters); if (request === current) data.value = response; }
-  catch (cause) { if (request === current) error.value = cause instanceof ApiError ? cause.message : "工作台待办读取失败。"; }
-  finally { if (request === current) busy.value = false; }
+/** 待办由服务端按本人职责筛选；项目概览锁定项目范围，阅读状态不冒充业务完成状态。 */
+const props=defineProps<{ projectId?: string }>();
+const data=ref<Workspace>(),busy=ref(false),error=ref("");
+const filters=reactive({status:"",priority:"",deadline:"",projectId:props.projectId || "",page:0});
+const search=ref(""),projects=ref<Project[]>([]),projectBusy=ref(false),projectError=ref(""),projectTotal=ref(0);
+const statusTabs=[{value:"",name:"待处理"},{value:"IN_PROGRESS",name:"进行中"},{value:"BLOCKED",name:"已阻塞"}];
+let request=0;
+async function load(){
+ const current=++request;busy.value=true;error.value="";data.value=undefined;
+ try{const response=await executionApi.workspace(filters);if(request===current)data.value=response;}
+ catch(cause){if(request===current)error.value=cause instanceof ApiError?cause.message:"待办读取失败。";}
+ finally{if(request===current)busy.value=false;}
 }
-async function findProjects() {
-  if (projectBusy.value) return; projectBusy.value = true; projectError.value = "";
-  try { const response = await projectApi.list(search.value, "", 0); projects.value = response.items; projectTotal.value = response.total; }
-  catch (cause) { projects.value = []; projectError.value = cause instanceof ApiError ? cause.message : "项目搜索失败。"; }
-  finally { projectBusy.value = false; }
+async function findProjects(){
+ if(projectBusy.value)return;projectBusy.value=true;projectError.value="";
+ try{const response=await projectApi.list(search.value,"",0);projects.value=response.items;projectTotal.value=response.total;}
+ catch(cause){projects.value=[];projectError.value=cause instanceof ApiError?cause.message:"项目搜索失败。";}
+ finally{projectBusy.value=false;}
 }
-async function mark(item: Todo) { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest("/projects/notices", { method: "POST", body: JSON.stringify({ ...filters, projectId: filters.projectId || null, itemId: item.id, kind: item.kind, read: !item.read }) }); await load(); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "阅读状态更新失败。"; } finally { busy.value = false; } }
-function apply() { filters.page = 0; void load(); }
-function turn(value: number) { filters.page = value; void load(); }
-onMounted(() => { void load(); void findProjects(); });
+async function mark(item:Todo){
+ if(busy.value)return;busy.value=true;error.value="";
+ try{await apiRequest("/projects/notices",{method:"POST",body:JSON.stringify({...filters,projectId:filters.projectId || null,itemId:item.id,kind:item.kind,read:!item.read})});await load();}
+ catch(cause){error.value=cause instanceof ApiError?cause.message:"阅读状态更新失败。";}
+ finally{busy.value=false;}
+}
+function apply(){filters.page=0;void load();}
+function turn(value:number){filters.page=value;void load();}
+function chooseStatus(value:string){filters.status=value;apply();}
+function itemIcon(kind:string){return ({TASK:"check-square",EXECUTION:"briefcase",ISSUE:"alert",MATERIAL:"file",ACTIVITY:"calendar",CONFIRMATION:"shield",CLOSURE:"folder"} as Record<string,string>)[kind] || "check-square";}
+onMounted(()=>{void load();if(!props.projectId)void findProjects();});
 </script>
-
 <template>
-  <section class="content-panel execution-section">
-    <header class="identity-toolbar"><div><h2>我的待办</h2></div><button class="secondary-action" :disabled="busy" @click="load">刷新</button></header>
-    <details class="todo-filters"><summary>筛选待办</summary>
-    <form class="identity-form execution-filters" @submit.prevent="findProjects"><label>查找项目<input v-model="search" placeholder="项目名称或编号" maxlength="160" /></label><button class="secondary-action" :disabled="projectBusy">{{ projectBusy ? '搜索中…' : '搜索项目' }}</button></form>
-    <p v-if="projectError" class="identity-error" role="alert">{{ projectError }}</p><p v-if="projectTotal > 25" class="identity-muted">匹配 {{ projectTotal }} 个项目，显示前25个，请缩小搜索范围。</p>
-    <form class="identity-form execution-filters" @submit.prevent="apply"><label>项目范围<select v-model="filters.projectId"><option value="">全部项目</option><option v-if="filters.projectId && !projects.some(p => p.id === filters.projectId)" :value="filters.projectId">已选择的项目</option><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option></select></label><label>状态<select v-model="filters.status"><option value="">全部未完成状态</option><option value="NOT_STARTED">未开始</option><option value="IN_PROGRESS">进行中</option><option value="BLOCKED">已阻塞</option></select></label><label>期限<select v-model="filters.deadline"><option value="">全部期限</option><option value="OVERDUE">已逾期</option><option value="DUE_SOON">3天内到期</option><option value="UNDATED">未设截止日期</option></select></label><label>优先级<select v-model="filters.priority"><option value="">全部优先级</option><option v-for="(name, key) in priorityLabels" :key="key" :value="key">{{ name }}</option></select></label><button class="primary-action" :disabled="busy">应用筛选</button></form>
-    </details>
-    <div class="todo-content">
-    <PageState v-if="busy" kind="loading" title="正在读取待办" />
-    <PageState v-else-if="error" kind="error" title="工作台加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
-    <template v-else-if="data"><p v-if="!data.todos.items.length" class="project-empty-inline">暂无待办</p><div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>待办 / 项目</th><th>期限 / 状态</th><th>提醒</th><th>操作</th></tr></thead><tbody><tr v-for="item in data.todos.items" :key="`${item.kind}-${item.id}`"><td><strong>{{ item.name }}</strong><small>{{ item.projectName }}</small></td><td>{{ item.dueDate || '未设截止日期' }}<small>{{ stateLabels[item.status] }} · {{ priorityLabels[item.priority] }}优先级</small></td><td><span :class="{ 'execution-risk': item.risk !== 'TODO' }">{{ riskLabels[item.risk] }}</span><small>{{ item.read ? '已读' : '未读' }}</small></td><td><div class="identity-row-actions"><RouterLink class="identity-link" :to="{ path: `/projects/${item.projectId}`, query: { tab: workTab(item.kind) } }">进入处理</RouterLink><button class="identity-link" @click="mark(item)">{{ item.read ? '标为未读' : '标为已读' }}</button></div></td></tr></tbody></table></div><div v-if="data.todos.total > 25" class="identity-actions execution-pagination"><button class="secondary-action" :disabled="filters.page === 0" @click="turn(filters.page - 1)">上一页</button><span>第 {{ filters.page + 1 }} 页 / 共 {{ data.todos.total }} 项</span><button class="secondary-action" :disabled="(filters.page + 1) * 25 >= data.todos.total" @click="turn(filters.page + 1)">下一页</button></div></template>
-    </div>
-  </section>
+ <section class="content-panel execution-section">
+  <header class="todo-panel-heading"><h2><AppIcon name="check-square" :size="17" />我的待办</h2><div><span v-if="data" class="todo-total">{{ data.todos.total }} 项</span><button class="identity-link" :disabled="busy" @click="load">刷新</button></div></header>
+  <nav class="todo-tabs" aria-label="待办分类"><button v-for="item in statusTabs" :key="item.value" :class="{selected:filters.status===item.value}" :aria-pressed="filters.status===item.value" @click="chooseStatus(item.value)">{{ item.name }}</button></nav>
+  <details class="todo-filters"><summary>筛选待办</summary>
+   <form v-if="!projectId" class="identity-form execution-filters" @submit.prevent="findProjects"><label>查找项目<input v-model="search" placeholder="项目名称或编号" maxlength="160" /></label><button class="secondary-action" :disabled="projectBusy">{{ projectBusy?'搜索中…':'搜索项目' }}</button></form>
+   <p v-if="projectError" class="identity-error" role="alert">{{ projectError }}</p><p v-if="projectTotal>25" class="identity-muted">匹配 {{ projectTotal }} 个项目，显示前25个，请缩小搜索范围。</p>
+   <form class="identity-form execution-filters" @submit.prevent="apply"><label v-if="!projectId">项目范围<select v-model="filters.projectId"><option value="">全部项目</option><option v-if="filters.projectId && !projects.some(p=>p.id===filters.projectId)" :value="filters.projectId">已选择的项目</option><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option></select></label><label>状态<select v-model="filters.status"><option value="">全部未完成状态</option><option value="NOT_STARTED">未开始</option><option value="IN_PROGRESS">进行中</option><option value="BLOCKED">已阻塞</option></select></label><label>期限<select v-model="filters.deadline"><option value="">全部期限</option><option value="OVERDUE">已逾期</option><option value="DUE_SOON">3天内到期</option><option value="UNDATED">未设截止日期</option></select></label><label>优先级<select v-model="filters.priority"><option value="">全部优先级</option><option value="LOW">低</option><option value="NORMAL">普通</option><option value="HIGH">高</option></select></label><button class="primary-action" :disabled="busy">应用筛选</button></form>
+  </details>
+  <div class="todo-content">
+   <PageState v-if="busy" kind="loading" title="正在读取待办" />
+   <PageState v-else-if="error" kind="error" title="待办加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
+   <template v-else-if="data"><p v-if="!data.todos.items.length" class="project-empty-inline">暂无待办</p><ul v-else class="todo-list"><li v-for="item in data.todos.items" :key="item.kind+'-'+item.id" class="task-row" :class="{'todo-read':item.read}"><span class="task-kind" aria-hidden="true"><AppIcon :name="itemIcon(item.kind)" :size="17" /></span><div class="task-copy"><RouterLink class="task-title" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind)}}">{{ item.name }}</RouterLink><small>{{ item.projectName }}</small><span v-if="item.risk!=='TODO'" class="task-risk">{{ riskLabels[item.risk] }}</span></div><div class="task-meta"><span class="task-priority" :class="(item.priority || 'NORMAL').toLowerCase()">{{ priorityLabels[item.priority] || '普通' }}优先级</span><time>{{ item.dueDate || '未设截止日期' }}</time><button class="identity-link task-read-action" :disabled="busy" @click="mark(item)">{{ item.read?'标为未读':'标为已读' }}</button></div></li></ul>
+    <div v-if="data.todos.total>25" class="identity-actions execution-pagination"><button class="secondary-action" :disabled="filters.page===0" @click="turn(filters.page-1)">上一页</button><span>第 {{ filters.page+1 }} 页 / 共 {{ data.todos.total }} 项</span><button class="secondary-action" :disabled="(filters.page+1)*25>=data.todos.total" @click="turn(filters.page+1)">下一页</button></div>
+   </template>
+  </div>
+ </section>
 </template>
-
-
 <style scoped>
-/* 待办正文与页头保持同一内边距；表格单元格保留原生布局，操作由内部容器排列。 */
-.todo-filters{margin:16px 24px}.todo-content{padding:0 24px 24px}.project-empty-inline{margin:0;padding:20px 24px}.identity-toolbar h2{font-size:18px}
-@media(max-width:720px){.todo-filters{margin-inline:16px}.todo-content{padding:0 16px 16px}}
+/* 图标、页签和纵向待办行与设计稿对齐；待办随页面自然展开并使用原有分页，避免面板与整页同时出现纵向滚动。 */
+.todo-panel-heading{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--rs-border)}.todo-panel-heading h2{display:flex;align-items:center;gap:9px;font-size:15px;margin:0}.todo-panel-heading h2 svg{color:var(--rs-primary)}.todo-panel-heading>div{display:flex;align-items:center;gap:8px}.todo-total{padding:3px 7px;font-size:11px;color:var(--rs-primary);background:var(--rs-primary-soft);border-radius:4px}.todo-tabs{display:flex;gap:24px;padding:0 22px;border-bottom:1px solid var(--rs-border)}.todo-tabs button{border:0;border-bottom:2px solid transparent;background:none;color:var(--rs-text-secondary);font-size:12px;min-height:46px;padding:10px 2px}.todo-tabs button.selected{color:var(--rs-primary);border-bottom-color:var(--rs-primary);font-weight:600}.todo-filters{margin:8px 16px}.todo-filters>summary{font-size:11px;color:var(--rs-text-secondary)}.todo-content{padding:0 22px 10px}.project-empty-inline{margin:0;padding:20px}.todo-list{list-style:none;padding:0 4px 0 0;margin:0;}.task-row{display:flex;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid var(--rs-border)}.task-row:last-child{border-bottom:0}.task-kind{width:30px;height:30px;border:1px solid #d0e0ec;border-radius:6px;background:#f5f9fc;color:var(--rs-primary);display:grid;place-items:center;flex-shrink:0}.task-copy{flex:1;min-width:0}.task-title{display:block;color:var(--rs-text);font-size:13px;font-weight:500;overflow-wrap:anywhere}.task-title:hover{color:var(--rs-primary);text-decoration:underline}.task-copy small{display:block;font-size:11px;color:var(--rs-text-secondary);margin-top:4px}.task-risk{display:block;font-size:10px;color:var(--rs-danger);margin-top:4px}.task-meta{display:flex;align-items:flex-end;flex-direction:column;gap:5px;flex-shrink:0;font-size:10px;color:var(--rs-text-secondary)}.task-priority{display:inline-block;border-radius:4px;padding:3px 7px;font-size:10px;background:var(--rs-primary-soft);color:var(--rs-primary)}.task-priority.high{color:var(--rs-danger);background:var(--rs-danger-soft)}.task-priority.low{background:#edf1f5;color:var(--rs-text-secondary)}.todo-content .task-read-action{min-height:26px;padding:2px 0;font-size:10px}.todo-read .task-kind{color:var(--rs-text-secondary);background:#f7f9fb}
+@media(max-width:700px){.todo-panel-heading{padding-inline:16px}.todo-tabs{padding-inline:16px}.todo-content{padding-inline:16px}.todo-filters{margin-inline:8px}.task-row{gap:9px}.task-kind{width:26px;height:26px}.task-title{font-size:12px}.task-copy small{font-size:10px}.task-meta{font-size:9px}.task-priority{font-size:9px}.task-meta time{max-width:96px;overflow-wrap:anywhere}}
 </style>

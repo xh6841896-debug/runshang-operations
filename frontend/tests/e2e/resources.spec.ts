@@ -6,6 +6,7 @@ const envelope=(data:unknown)=>({code:"OK",data});
 async function prepare(page:Page){
  await page.route("**/api/v1/auth/me",r=>r.fulfill({json:envelope({id:"admin",username:"admin",displayName:"管理员",roles:["SYSTEM_ADMIN"],permissions:["project:read","project:manage"],passwordChangeRequired:false})}));
  await page.route("**/api/v1/auth/csrf",r=>r.fulfill({json:envelope({headerName:"X-XSRF-TOKEN",token:"resource-csrf"})}));
+ await page.route("**/api/v1/resources/resource-1/history",r=>r.fulfill({json:envelope([])}));
  await page.route("**/api/v1/resource-files/policy",r=>r.fulfill({json:envelope({available:true,maxBytes:1048576,extensions:["png","pdf","docx"]})}));
  await page.route("**/api/v1/resources?*",r=>r.fulfill({json:envelope({items:[{id:"resource-1",kind:"LECTURER",name:"测试讲师",region:"福州",creditCode:null,profile,status:"ACTIVE",revision:0}],total:1})}));
 }
@@ -20,18 +21,21 @@ test("lecturer image upload preserves multipart and refreshes private gallery",a
   return r.fulfill({json:envelope(uploaded?[{id:"file-1",name:"讲师.png",category:"讲师照片",filename:"讲师.png",content_type:"image/png",size_bytes:80,uploaded_at:"2026-09-30T00:00:00Z",description:""}]:[])});
  });
  await page.route("**/api/v1/resources/resource-1/files/file-1/preview",r=>r.fulfill({json:envelope({url:`data:image/png;base64,${png}`})}));
- await page.goto("/resources");await page.getByRole("button",{name:"照片与课件"}).click();const dialog=page.getByRole("dialog");
+ await page.goto("/resources");await page.getByRole("button",{name:"查看测试讲师详情"}).click();await page.getByRole("button",{name:"照片与课件"}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
  await dialog.locator("input[type=file]").setInputFiles({name:"讲师.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
  await expect(dialog.getByAltText("所选图片的本地预览")).toBeVisible();
  await dialog.getByRole("button",{name:"上传资料",exact:true}).click();
  await expect(dialog.getByText("资料已保存。",{exact:true})).toBeVisible();
  await expect(dialog.locator(".resource-gallery img")).toBeVisible();
  await expect(dialog.locator(".local-preview")).toHaveCount(0);
+ // 文件保存后返回原详情，附件列表同步更新，不必关闭抽屉重新打开。
+ await dialog.locator(".el-dialog__headerbtn").click();
+ await expect(page.getByRole("dialog",{name:"讲师详情"}).locator(".resource-attachment-list")).toContainText("讲师.png");
 });
 test("document selection defaults to courseware and retains failure for retry",async({page})=>{
  await prepare(page);
  await page.route("**/api/v1/resources/resource-1/files",r=>r.request().method()==="GET"?r.fulfill({json:envelope([])}):r.fulfill({status:503,json:{code:"FILES_UNAVAILABLE",message:"文件服务暂不可用"}}));
- await page.goto("/resources");await page.getByRole("button",{name:"照片与课件"}).click();const dialog=page.getByRole("dialog");
+ await page.goto("/resources");await page.getByRole("button",{name:"查看测试讲师详情"}).click();await page.getByRole("button",{name:"照片与课件"}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
  await dialog.locator("input[type=file]").setInputFiles({name:"课程资料.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-test")});
  await expect(dialog.getByRole("radio",{name:"课件",exact:true})).toBeChecked();
  await dialog.getByRole("button",{name:"上传资料",exact:true}).click();
@@ -43,6 +47,8 @@ test("venue layout is selected visually and saved with facilities",async({page})
  await page.route("**/api/v1/resources",r=>{saved=r.request().postDataJSON();return r.fulfill({json:envelope("venue-1")});});
  await page.goto("/resources");await page.getByRole("navigation",{name:"资源分类"}).getByRole("button",{name:"场地",exact:true}).click();
  await page.getByRole("button",{name:"新增场地"}).click();const dialog=page.getByRole("dialog");
+ // 场地不再出现空的业务介绍折叠栏，设施填写和原有保存流程继续可用。
+ await expect(dialog.getByText("业务介绍与补充信息（选填）",{exact:true})).toHaveCount(0);
  await dialog.getByLabel("名称",{exact:true}).fill("测试会议室");await dialog.getByLabel("资源类型",{exact:true}).fill("会议室");await dialog.getByLabel("地址",{exact:true}).fill("测试地址");
  await dialog.getByRole("button",{name:/围桌式/}).click();await dialog.getByText("设施与交通保障（选填）",{exact:true}).click();
  await dialog.getByLabel("设施及适用活动",{exact:true}).fill("投影、白板");await dialog.getByRole("button",{name:"保存资源",exact:true}).click();
@@ -60,4 +66,47 @@ test("venue region can be searched to county and saved as a full path",async({pa
  await page.getByText("福建省 / 福州市 / 鼓楼区",{exact:true}).click();
  await dialog.getByRole("button",{name:"保存资源",exact:true}).click();await expect(dialog).toBeHidden();
  expect(saved).toMatchObject({kind:"VENUE",region:"福建省 / 福州市 / 鼓楼区"});
+});
+
+// 详情沿用真实资源字段和独立授权查询，验证新抽屉路径，不使用设计稿的示例附件或虚构使用次数。
+test("resource details slide from the right and preserve keyboard focus and real records",async({page})=>{
+ await prepare(page);
+ await page.route("**/api/v1/resources?*",r=>r.fulfill({json:envelope({items:[{id:"resource-1",kind:"LECTURER",name:"测试讲师",region:"福建省 / 福州市 / 鼓楼区",creditCode:null,profile:{...profile,contact:"李老师",phone:"0591-12345678",organization:"企业服务中心",expertise:"企业管理与数字化课程"},status:"ACTIVE",revision:0}],total:1})}));
+ await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([{id:"real-file",name:"企业管理课程.pdf",category:"课件",content_type:"application/pdf",size_bytes:3200,uploaded_at:"2026-10-01T00:00:00Z"}])}));
+ await page.route("**/api/v1/resources/resource-1/history",r=>r.fulfill({json:envelope([{id:"history-1",projectId:"project-1",projectName:"企业管理培训项目",internalReview:"课程已执行",createdAt:"2026-10-01T00:00:00Z"}])}));
+ await page.goto("/resources?kind=LECTURER");
+ const card=page.locator(".resource-card"), trigger=page.getByRole("button",{name:"查看测试讲师详情"});
+ await expect(card.locator(".resource-card-top svg")).toHaveCount(1);
+ await expect(card.locator(".resource-lines svg")).toHaveCount(3);
+ await expect(card).toContainText("李老师");await expect(card).toContainText("企业服务中心");
+ await test.info().attach("resource-cards", {body:await page.screenshot({path:test.info().outputPath("resources-cards.png"),fullPage:true}),contentType:"image/png"});
+ await trigger.focus();await page.keyboard.press("Enter");
+ const drawer=page.getByRole("dialog",{name:"讲师详情"});
+ await expect(drawer).toBeVisible();await expect(drawer).toContainText("0591-12345678");
+ await expect(drawer).toContainText("企业管理课程.pdf");
+ await expect(drawer.getByRole("link",{name:"企业管理培训项目"})).toHaveAttribute("href","/projects/project-1");
+ // 动效默认开启，等待抽屉完成滑入后验证贴齐右侧，避免把中间动画帧当作溢出。
+ await expect.poll(async()=>{const rect=await drawer.boundingBox();return rect?Math.round(rect.x+rect.width):0;}).toBe(page.viewportSize()?.width);
+ await test.info().attach("resource-drawer", {body:await page.screenshot({path:test.info().outputPath("resources-drawer.png"),fullPage:true}),contentType:"image/png"});
+ await page.keyboard.press("Escape");await expect(drawer).toBeHidden();await expect(trigger).toBeFocused();
+});
+test("failed detail sections can retry without replacing errors with empty results",async({page})=>{
+ await prepare(page);let attempts=0;
+ await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([])}));
+ await page.route("**/api/v1/resources/resource-1/history",r=>{attempts++;return attempts===1?r.fulfill({status:403,json:{code:"FORBIDDEN",message:"当前账号无权读取使用记录"}}):r.fulfill({json:envelope([])});});
+ await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"查看测试讲师详情"}).click();
+ const drawer=page.getByRole("dialog",{name:"讲师详情"}), alert=drawer.getByRole("alert");
+ await expect(alert).toContainText("当前账号无权读取使用记录");await expect(drawer.getByText("暂无可见使用记录",{exact:true})).toHaveCount(0);
+ await alert.getByRole("button",{name:"重试"}).click();await expect(drawer.getByText("暂无可见使用记录",{exact:true})).toBeVisible();expect(attempts).toBe(2);
+});
+test("resource cards and drawer reflow at 320 pixels with long real fields",async({page})=>{
+ await prepare(page);await page.setViewportSize({width:320,height:740});
+ await page.route("**/api/v1/resources?*",r=>r.fulfill({json:envelope({items:[{id:"resource-1",kind:"VENUE",name:"企业数字化发展交流培训多功能会议室".repeat(3),region:"福建省 / 福州市 / 鼓楼区",creditCode:null,profile:{...profile,contact:"培训中心联系人",resourceType:"培训会议室",capacity:60,address:"福州市鼓楼区企业服务中心五楼培训会议室",facilities:"布局：围桌式；投影、白板",logistics:"提供停车与餐饮保障"},status:"ACTIVE",revision:0}],total:1})}));
+ await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([])}));
+ await page.goto("/resources?kind=VENUE");await expect(page.locator(".resource-card")).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ await page.locator(".resource-detail-link").click();const drawer=page.getByRole("dialog",{name:"场地详情"});
+ await expect(drawer.getByText("60 人",{exact:true})).toBeVisible();await expect(drawer.getByText("提供停车与餐饮保障",{exact:true})).toBeVisible();
+ expect(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ await drawer.getByRole("button",{name:"关闭详情",exact:true}).click();await expect(drawer).toBeHidden();
 });

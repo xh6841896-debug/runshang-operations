@@ -30,7 +30,8 @@ export interface ProjectOptions {
   departments: { id: string; name: string }[]; administrator: boolean; employeeId: string; departmentId: string;
 }
 export interface ProjectDetails { name: string; departmentId: string; managerId: string; serviceUnit: string; region: string; targetAudience: string; objective: string; startDate: string | null; endDate: string | null }
-export interface Project extends ProjectDetails { id: string; code: string; typeId: string; departmentName: string; managerName: string; status: string; revision: number; snapshot: TemplateSnapshot; createdAt: string; updatedAt: string }
+/** 进度由后端按任务完成数统一计算；无任务为 null，兼容旧响应时保持空态。 */
+export interface Project extends ProjectDetails { taskTotal?: number; taskCompleted?: number; progress?: number | null; id: string; code: string; typeId: string; departmentName: string; managerName: string; status: string; revision: number; snapshot: TemplateSnapshot; createdAt: string; updatedAt: string }
 export interface ProjectMember { id: string; employeeId: string; displayName: string; departmentName: string; employeeStatus: Status; responsibility: "MANAGER"|"MEMBER"; duties: string; joinedAt: string; leftAt: string | null }
 export interface ProjectDetail extends Project { enabledModules: ProjectModule[]; canManage: boolean; members: ProjectMember[]; executionInitialized: boolean; confirmerId: string | null; confirmerName: string | null; confirmedBy: string | null; confirmedAt: string | null }
 export interface ProjectLog { id: string; action: string; reason: string; occurredAt: string; actorName: string; beforeData: unknown; afterData: unknown; requestId: string }
@@ -48,10 +49,9 @@ export const projectApi = {
   catalog: () => apiRequest<ProjectCatalog>("/projects/catalog"),
   options: (projectId?: string) => apiRequest<ProjectOptions>(`/projects/options${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
   detail: (id: string) => apiRequest<ProjectDetail>(`/projects/${id}`),
-  create: (value: { typeId: string; templateVersionId?: string; details: ProjectDetails; reason?: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
+  create: (value: { code?: string; typeId: string; templateVersionId?: string; details: ProjectDetails; reason?: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
   update: (id: string, details: ProjectDetails, revision: number, reason: string) => apiRequest<void>(`/projects/${id}`, { method: "PUT", ...body({ details, revision, reason }) }),
   member: (id: string, value: { employeeId: string; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members`, { method: "POST", ...body(value) }),
   remove: (id: string, employeeId: string, revision: number, reason: string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason }) }),
   logs: (id: string, page: number) => apiRequest<PageResult<ProjectLog>>(`/projects/${id}/audit?page=${page}`),
 };
-

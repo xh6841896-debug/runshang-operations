@@ -10,6 +10,9 @@ import AttendanceCheckInDialog from "./AttendanceCheckInDialog.vue";
 import WechatBindingDialog from "./WechatBindingDialog.vue";
 import GeneratedMaterialDialog from "./GeneratedMaterialDialog.vue";
 import OperationReason from "../OperationReason.vue";
+import AppIcon from "../AppIcon.vue";
+import PageState from "../PageState.vue";
+import "../../styles/project-module.css";
 /** 当前活动名单单独分页；批量签到只使用用户勾选的标识，换页或切换活动清空选择。 */
 const props = defineProps<{ project: ProjectDetail; attendanceMode?: boolean }>();
 interface Person { id: string; name: string; phone: string; enterprise_id: string | null; enterprise_name: string; position: string; source: string; status: string; revision: number }
@@ -78,7 +81,47 @@ let refreshTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => { void initialize(); if (props.attendanceMode) refreshTimer = setInterval(() => { void refreshAttendance(); }, 5000); });
 onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refreshTimer); });
 </script>
-<template><section><h2>{{ attendanceMode ? '线下签到' : '活动名单' }}</h2><form class="identity-actions" @submit.prevent="page = 0; load()"><label>活动<select v-model="activity" :disabled="busy" @change="changedActivity"><option value="" disabled>请选择活动</option><option v-for="item in activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label>姓名 / 手机号<input v-model="search" maxlength="100" /></label><label>名单状态<select v-model="filter"><option value="">全部</option><option v-for="(label, key) in rosterStates" :key="key" :value="key">{{ label }}</option></select></label><button class="secondary-action" :disabled="busy || !activity">查询</button><button v-if="canEdit && !attendanceMode" type="button" class="primary-action" @click="edit()">录入人员</button><button v-if="canEdit && attendanceMode" type="button" class="secondary-action" @click="nodeOpen = true; nodeName = ''; nodeTime = ''; reason = ''">添加签到节点</button></form><div class="identity-actions"><button v-if="canEdit" class="secondary-action" :disabled="busy || (attendanceMode && !node)" @click="importing = true">Excel 导入</button><button class="secondary-action" :disabled="busy || !activity || (attendanceMode && !node)" @click="exportRows">导出当前筛选</button><button v-if="canArchive" class="secondary-action" :disabled="busy || (attendanceMode && !node)" @click="archiving = true">归档到项目材料</button></div><p v-if="archiveNotice" role="status" class="identity-notice">{{ archiveNotice }}</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><p v-if="busy" role="status">正在处理名单…</p><p v-if="!activity && !busy">请先在活动模块创建场次。</p><template v-if="attendanceMode"><label>签到节点<select v-model="node" :disabled="busy" @change="load"><option value="" disabled>请选择节点</option><option v-for="item in nodes" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><button v-if="node" class="secondary-action" :disabled="busy" @click="checkinOpen = true">签到码</button><p>正式名单：<span v-for="entry in counts.filter(c => c.node_id === node)" :key="entry.status">{{ attendanceStates[entry.status] }} {{ entry.total }} 人；</span></p><button v-if="canEdit" class="primary-action" :disabled="busy || !node || !checked.length" @click="marking = true; markReason = ''; confirmed = false">登记选中 {{ checked.length }} 人</button></template><p v-if="activity && !busy && !rows.length">当前筛选下暂无人员。</p><div v-if="rows.length" class="identity-table-scroll"><table class="identity-table"><thead><tr><th v-if="attendanceMode">选择</th><th>姓名 / 联系方式</th><th>企业 / 职务</th><th>来源 / 状态</th><th v-if="attendanceMode">当前节点记录</th><th v-if="!attendanceMode">操作</th></tr></thead><tbody><tr v-for="person in rows" :key="person.id"><td v-if="attendanceMode"><input v-model="checked" type="checkbox" :value="person.id" :aria-label="`选择${person.name}`" :disabled="!canEdit || person.status !== 'FORMAL'" /></td><td>{{ person.name }}<p>{{ person.phone }}</p></td><td>{{ person.enterprise_name }}<p>{{ person.position }}</p></td><td>{{ person.source }}<p>{{ rosterStates[person.status] }}</p></td><td v-if="attendanceMode">{{ attendanceRecords[person.id] ? attendanceStates[attendanceRecords[person.id]!.status] : '未登记' }}<template v-if="attendanceRecords[person.id]"><p>{{ attendanceRecords[person.id]!.reason }}</p><small>{{ new Date(attendanceRecords[person.id]!.updated_at).toLocaleString('zh-CN') }}</small></template></td><td v-if="!attendanceMode"><div v-if="canEdit" class="identity-actions"><button v-if="person.status === 'PENDING'" class="identity-link" @click="edit(person)">编辑</button><button v-if="['PENDING', 'FORMAL'].includes(person.status)" class="identity-link" @click="bindingPerson = person">微信绑定</button><button class="identity-link" @click="changing = person; nextState = person.status === 'FORMAL' ? 'CANCELLED' : 'FORMAL'; reason = ''">核验 / 变更</button></div></td></tr></tbody></table></div><div class="identity-pagination"><button class="secondary-action" :disabled="busy || page === 0" @click="page--; load()">上一页</button><span>共 {{ total }} 人 · 第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="busy || (page + 1) * 25 >= total" @click="page++; load()">下一页</button></div>
+<template>
+  <section class="project-module" :aria-busy="busy">
+    <!-- 名单与签到共用筛选布局；导出、归档和人工登记仍严格使用当前活动、节点及勾选范围。 -->
+    <header class="project-module-heading">
+      <h2 class="project-module-title"><AppIcon :name="attendanceMode ? 'check-square' : 'users'" :size="20" />{{ attendanceMode ? '线下签到' : '活动名单' }}</h2>
+      <div class="identity-actions">
+        <button v-if="canEdit" class="secondary-action" :disabled="busy || (attendanceMode && !node)" @click="importing = true">Excel 导入</button>
+        <button class="secondary-action" :disabled="busy || !activity || (attendanceMode && !node)" @click="exportRows"><AppIcon name="file" :size="15" />导出当前筛选</button>
+        <button v-if="canArchive" class="secondary-action" :disabled="busy || (attendanceMode && !node)" @click="archiving = true">归档到项目材料</button>
+        <button v-if="canEdit && !attendanceMode" class="primary-action" @click="edit()"><AppIcon name="plus" :size="15" />录入人员</button>
+        <button v-if="canEdit && attendanceMode" class="secondary-action" @click="nodeOpen = true; nodeName = ''; nodeTime = ''; reason = ''">添加签到节点</button>
+      </div>
+    </header>
+    <form class="identity-filters project-module-filters" @submit.prevent="page = 0; load()">
+      <label>活动<select v-model="activity" :disabled="busy" @change="changedActivity"><option value="" disabled>请选择活动</option><option v-for="item in activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <label class="module-search">姓名 / 手机号<input v-model="search" maxlength="100" placeholder="输入姓名或手机号" /></label>
+      <label>名单状态<select v-model="filter"><option value="">全部</option><option v-for="(label, key) in rosterStates" :key="key" :value="key">{{ label }}</option></select></label>
+      <button class="secondary-action" :disabled="busy || !activity"><AppIcon name="search" :size="15" />查询</button>
+    </form>
+    <p v-if="archiveNotice" role="status" class="identity-notice">{{ archiveNotice }}</p>
+    <p v-if="error" role="alert" class="identity-error">{{ error }}</p>
+    <template v-if="attendanceMode && activity">
+      <div class="module-node-toolbar">
+        <label>签到节点<select v-model="node" :disabled="busy" @change="load"><option value="" disabled>请选择节点</option><option v-for="item in nodes" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+        <button v-if="node" class="secondary-action" :disabled="busy" @click="checkinOpen = true">签到码</button>
+        <button v-if="canEdit" class="primary-action" :disabled="busy || !node || !checked.length" @click="marking = true; markReason = ''; confirmed = false">登记选中 {{ checked.length }} 人</button>
+      </div>
+      <div v-if="node && counts.some(entry => entry.node_id === node)" class="module-attendance-summary" aria-label="当前签到节点统计"><strong>正式名单</strong><span v-for="entry in counts.filter(c => c.node_id === node)" :key="entry.status">{{ attendanceStates[entry.status] }}<b>{{ entry.total }}</b>人</span></div>
+    </template>
+    <PageState v-if="busy" kind="loading" title="正在读取名单" />
+    <PageState v-else-if="!activity && !error" kind="empty" title="暂无活动场次" description="请先在活动模块创建场次。" />
+    <PageState v-else-if="activity && !rows.length && !error" kind="empty" title="当前筛选下暂无人员" />
+    <div v-else-if="rows.length" class="identity-table-scroll"><table class="identity-table"><thead><tr><th v-if="attendanceMode">选择</th><th>姓名 / 联系方式</th><th>企业 / 职务</th><th>来源 / 状态</th><th v-if="attendanceMode">当前节点记录</th><th v-if="!attendanceMode">操作</th></tr></thead><tbody><tr v-for="person in rows" :key="person.id">
+      <td v-if="attendanceMode"><input v-model="checked" class="module-person-select" type="checkbox" :value="person.id" :aria-label="'选择' + person.name" :disabled="!canEdit || person.status !== 'FORMAL'" /></td>
+      <td><strong>{{ person.name }}</strong><p>{{ person.phone || '未填写手机号' }}</p></td>
+      <td>{{ person.enterprise_name || '未填写企业' }}<p v-if="person.position">{{ person.position }}</p></td>
+      <td><span class="module-status" :data-state="person.status">{{ rosterStates[person.status] }}</span><p v-if="person.source">{{ person.source }}</p></td>
+      <td v-if="attendanceMode"><span class="module-status" :data-state="attendanceRecords[person.id]?.status">{{ attendanceRecords[person.id] ? attendanceStates[attendanceRecords[person.id]!.status] : '未登记' }}</span><template v-if="attendanceRecords[person.id]"><p v-if="attendanceRecords[person.id]!.reason">{{ attendanceRecords[person.id]!.reason }}</p><small>{{ new Date(attendanceRecords[person.id]!.updated_at).toLocaleString('zh-CN') }}</small></template></td>
+      <td v-if="!attendanceMode"><div v-if="canEdit" class="identity-row-actions"><button v-if="person.status === 'PENDING'" class="identity-link" @click="edit(person)">编辑</button><button v-if="['PENDING', 'FORMAL'].includes(person.status)" class="identity-link" @click="bindingPerson = person">微信绑定</button><button class="identity-link" @click="changing = person; nextState = person.status === 'FORMAL' ? 'CANCELLED' : 'FORMAL'; reason = ''">核验 / 变更</button></div><span v-else class="identity-muted">只读</span></td>
+    </tr></tbody></table></div>
+    <nav v-if="activity" class="identity-pagination" :aria-label="attendanceMode ? '签到名单分页' : '活动名单分页'"><span>共 {{ total }} 人</span><button class="secondary-action" :disabled="busy || page === 0" @click="page--; load()">上一页</button><span>第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="busy || (page + 1) * 25 >= total" @click="page++; load()">下一页</button></nav>
 <GeneratedMaterialDialog v-if="archiving" :project-id="project.id" :activity-id="activity" :activity-name="activities.find(item => item.id === activity)?.name || '活动'" :kind="attendanceMode ? 'ATTENDANCE' : 'ROSTER'" :subject-id="attendanceMode ? node : undefined" :search="search" :status="filter" @close="archiving = false" @saved="archiving = false; archiveNotice = '已归档到项目材料。'" />
 <AttendanceCheckInDialog v-if="checkinOpen && nodes.find(item => item.id === node)" :project-id="project.id" :activity-id="activity" :node="nodes.find(item => item.id === node)!" :can-manage="canEdit" @close="checkinOpen = false" />
 <WechatBindingDialog v-if="bindingPerson" :project-id="project.id" :activity-id="activity" :person="bindingPerson" @close="bindingPerson = undefined" />

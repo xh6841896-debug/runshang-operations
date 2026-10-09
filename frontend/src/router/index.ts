@@ -12,7 +12,7 @@ declare module "vue-router" {
   }
 }
 
-// 业务模块按需加载；当前尚未闭环的模块统一进入 FoundationView 说明页。
+// 业务页面按需加载；审计页面复用已有的身份与项目只读查询接口。
 const routes: RouteRecordRaw[] = [
   { path: "/participant/:token", name: "public-binding", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "确认报名身份" } },
   { path: "/check-in/:token", name: "public-checkin", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "活动签到" } },
@@ -54,12 +54,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import("../views/IdentityView.vue"),
         meta: { title: "组织与权限", permission: "identity:manage" },
       },
-      { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "安全设置" } },
+      { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "账号与密码" } },
       {
         path: "audit",
         name: "audit",
-        component: () => import("../views/FoundationView.vue"),
-        meta: { title: "审计记录", permission: "audit:read", description: "认证日志已写入数据库，业务审计表采用只追加保护。查询页面将在后续闭环。" },
+        component: () => import("../views/AuditView.vue"),
+        meta: { title: "审计记录", permission: "audit:read" },
       },
       {
         path: "states",

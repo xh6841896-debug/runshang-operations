@@ -24,6 +24,11 @@ Thumbs.db
 *.jks
 *.keystore
 secrets/
+# 服务器运行目录即使临时放入仓库，也不提交账号口令、备份密钥和复制的构建包。
+**/server-credentials.json
+**/init-admin-password
+**/backup.key
+deploy/server-trial/artifacts/
 # 数据库和交付包在运行环境或制品存储中维护。
 **/data/
 # 前端行政区划是构建所需的公开静态数据及授权文件，必须随源码交付。

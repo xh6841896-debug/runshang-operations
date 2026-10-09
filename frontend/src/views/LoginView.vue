@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiRequest } from "../api/http";
 import { useAuthStore } from "../stores/auth";
 import { useInterfaceMotion } from "../composables/useInterfaceMotion";
-import WorldExperienceMap from "../components/login/WorldExperienceMap.vue";
+import LoginWorkspaceVisual from "../components/login/LoginWorkspaceVisual.vue";
 import brandLogo from "../assets/brand-logo-transparent.png";
 
 // 员工登录门户只改变呈现方式；拼图答案与认证结论仍完全由服务端管理。
@@ -85,7 +85,7 @@ onMounted(() => { void resetSlide(); });
 
 <template>
   <div class="business-login" :data-motion="motionEnabled ? 'on' : 'off'">
-    <!-- 静态蓝橙底色承接公司品牌，装饰不监听鼠标，也不拦截登录输入。 -->
+    <!-- 浅色背景覆盖窗口，大面板左侧为本地动态视觉，右侧沿用真实登录表单。 -->
     <div class="business-backdrop" aria-hidden="true"></div>
     <Transition name="business-feedback">
       <div v-if="signingIn || entering" class="business-transition" role="status" aria-live="polite">
@@ -106,13 +106,16 @@ onMounted(() => { void resetSlide(); });
 
     <main class="business-stage">
       <section class="business-portal" aria-labelledby="login-title" :aria-busy="signingIn">
+        <!-- 装饰与认证分栏；图形不包含账号信息，也不参与键盘导航。 -->
+        <div class="business-visual-panel"><LoginWorkspaceVisual /></div>
         <div class="business-form-panel">
           <div class="business-form-heading">
-            <h1 id="login-title">欢迎回来</h1>
+            <h1 id="login-title">登录工作空间</h1>
           </div>
           <form class="business-form" @submit.prevent="submit">
             <p v-if="error" id="login-error" role="alert" class="business-error">{{ error }}</p>
             <p v-else-if="route.query.reason === 'expired'" role="status" class="business-notice">登录已过期，请重新登录。</p>
+            <p v-else-if="route.query.reason === 'security-updated'" role="status" class="business-notice">密码已更新，请重新登录。</p>
             <div class="business-field">
               <label for="username">员工账号</label>
               <div class="business-input">
@@ -152,8 +155,6 @@ onMounted(() => { void resetSlide(); });
           </form>
         </div>
       </section>
-      <!-- 表单与装饰地图分层，窄屏背景始终位于输入区域下方。 -->
-      <div class="business-world-map"><WorldExperienceMap /></div>
     </main>
 
     <!-- 原生弹窗保留真实挑战图片、键盘滑块和重试入口；演示原型的固定校验位置不进入正式源码。 -->
@@ -185,89 +186,61 @@ onMounted(() => { void resetSlide(); });
   </div>
 </template>
 
-<!-- 样式内联并保持 scoped，避免 Windows 下外部 style src 被解析到盘符根目录。 -->
+<!-- 登录样式独立隔离，保证全屏铺底、分栏布局与业务页面互不影响。 -->
 <style scoped>
-/* 仅登录门户占据文档时锁定外层滚动；选择器随组件卸载失效，无需用脚本维护或恢复滚动状态。 */
-:global(html:has(.business-login)), :global(body:has(.business-login)) { height: 100dvh; min-height: 0; overflow: hidden; overscroll-behavior: none; }
-/* 公司 Logo 的蓝橙配色只映射到登录门户；认证提示继续使用原有成功、错误语义。 */
-.business-login {
-  --rs-primary: var(--rs-brand-action);
-  --rs-primary-hover: var(--rs-brand-action-hover);
-  --rs-primary-pressed: var(--rs-brand-action-pressed);
-  --rs-primary-soft: var(--rs-brand-blue-soft);
-  --login-canvas: #f7fafb;
-  --login-ease: cubic-bezier(.23, 1, .32, 1);
-  --login-field-surface: #f7fafc;
-  position: fixed;
-  inset: 0;
-  isolation: isolate;
-  display: flex;
-  width: 100%;
-  height: 100dvh;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0 clamp(24px, 2.2vw, 48px);
-  color: var(--rs-text);
-  background: radial-gradient(ellipse at 12% 18%, var(--rs-brand-orange-soft) 0, transparent 43%), radial-gradient(ellipse at 19% 62%, var(--rs-brand-blue-soft) 0, transparent 52%), linear-gradient(110deg, #f2f8fb, var(--login-canvas) 58%, #fdfcf9);
-  font-family: "Segoe UI", var(--rs-font);
-}
-.business-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.business-backdrop::after { position: absolute; inset: 0; content: ""; background: linear-gradient(90deg, transparent 38%, #f7fafb45 64%, #fdfcf988); }
-/* 品牌靠页面左上角定位，不再跟随居中的表单宽度；主区域为它预留顶部空间。 */
-.business-header { position: absolute; top: 28px; left: clamp(24px, 2.2vw, 48px); z-index: 1; display: flex; align-items: center; gap: 16px; max-width: calc(100% - 48px); min-height: 48px; }
-.business-brand { display: flex; align-items: center; gap: 12px; }
-.business-brand-mark { display: block; flex-shrink: 0; width: 48px; height: 44px; object-fit: contain; }
-.business-brand-copy { display: grid; gap: 2px; line-height: 1.3; white-space: nowrap; }
-.business-brand-copy strong { font-size: 19px; font-weight: 700; letter-spacing: 1.5px; }
-.business-brand-copy small { color: var(--rs-text-secondary); font-size: 9px; letter-spacing: 2.3px; }
-.business-brand-divider { width: 1px; height: 25px; margin: 0 6px 0 9px; background: var(--rs-border-strong); }
-.business-brand-product { color: var(--rs-text-secondary); font-size: 13px; letter-spacing: .8px; }
+/* 登录固定覆盖可视窗口；只有最外层在短屏滚动，避免表单与页面出现双滚动条。 */
+:global(html:has(.business-login)), :global(body:has(.business-login)), :global(#app:has(.business-login)) { height:100dvh; min-height:0; margin:0; padding:0; overflow:hidden; }
+.business-login { --login-ease:cubic-bezier(.22,1,.36,1); --login-field-surface:#fff; position:fixed; inset:0; width:100dvw; height:100dvh; isolation:isolate; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; color:var(--rs-text); background:#eff6f4; font-family:var(--rs-font); }
+.business-backdrop { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; background:linear-gradient(130deg,#f6f8f2 0%,#edf6f4 46%,#eaf2f8 100%); }
+.business-backdrop::before { position:absolute; inset:-20%; content:""; background:radial-gradient(ellipse at 12% 15%,#d5eae0c0,transparent 40%),radial-gradient(ellipse at 85% 90%,#d3e6f3c0,transparent 45%); animation:business-ambient-drift 18s ease-in-out infinite !important; }
+.business-backdrop::after { position:absolute; inset:0; content:""; background-image:radial-gradient(#73988a28 .7px,transparent .7px); background-size:9px 9px; opacity:.28; }
+@keyframes business-ambient-drift { 50% { transform:translate(3%,2%) scale(1.04); } }
+.business-header { position:absolute; top:clamp(24px,3.8vw,48px); left:clamp(24px,4vw,64px); z-index:2; max-width:calc(100% - 48px); }
+.business-brand { display:flex; align-items:center; gap:12px; color:#27453f; }
+.business-brand-mark { display:block; width:44px; height:44px; flex-shrink:0; object-fit:contain; }
+.business-brand-copy { display:grid; gap:2px; line-height:1.3; white-space:nowrap; }
+.business-brand-copy strong { font-size:18px; font-weight:650; letter-spacing:1.2px; }
+.business-brand-copy small { color:#7b9690; font-size:9px; letter-spacing:2.4px; }
+.business-brand-divider { width:1px; height:28px; margin:0 4px; background:#b7cdc5; }
+.business-brand-product { color:#67847b; font-size:12px; letter-spacing:.6px; }
+.business-stage { display:grid; width:100%; min-height:100dvh; padding:96px 32px; place-items:center; }
+.business-portal { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); position:relative; width:min(1040px,100%); min-height:586px; overflow:hidden; border:1px solid #ffffffd9; border-radius:22px; background:#fff; box-shadow:0 24px 90px #456e6314,0 4px 18px #456e6309; animation:business-portal-in 520ms var(--login-ease) backwards !important; }
+@keyframes business-portal-in { from { opacity:0; transform:translateY(18px); } to { opacity:1; transform:none; } }
+.business-visual-panel { position:relative; min-height:100%; overflow:hidden; background:linear-gradient(145deg,#eaf4eb,#edf8f4 45%,#e5f1f4); }
+.business-visual-panel::before { position:absolute; content:""; width:76%; aspect-ratio:1; border:1px solid #ffffffb3; border-radius:50%; left:12%; top:17%; box-shadow:0 0 0 56px #ffffff28,0 0 0 112px #ffffff17; }
+.business-form-panel { width:100%; padding:48px clamp(32px,4vw,64px) 42px; align-self:center; }
+.business-form-heading { margin-bottom:30px; }
+.business-form-heading h1 { margin:0; color:#24413b; font-size:28px; line-height:1.4; font-weight:650; letter-spacing:-.7px; }
+.business-form { margin-top:0; }
+.business-field { margin-bottom: 22px; }
+.business-field label, .business-field-label { display: block; margin-bottom: 9px; font-size: 12px; font-weight: 500; }
+.business-input { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border: 1px solid var(--rs-border-strong); border-radius: 7px; background: var(--login-field-surface); transition: border-color 180ms, box-shadow 180ms; }
+.business-input:focus-within { border-color: var(--rs-primary); box-shadow: 0 0 0 3px #1267a710; }
+.business-input input { min-width: 0; width: 100%; height: 48px; padding: 0; border: 0; outline: none; color: var(--rs-text); background: transparent; font-size: 14px; }
+.business-input input:focus-visible { outline: none; }
+.business-input input::placeholder { color: var(--rs-text-faint); }
 .business-login button svg, .business-input > svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.business-login button { transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms var(--login-ease), box-shadow 180ms ease !important; }
+.business-input > svg { flex-shrink: 0; width: 17px; height: 17px; color: var(--rs-text-secondary); }
+.business-login button { transition: background-color 180ms, border-color 180ms, color 180ms, transform 180ms var(--login-ease), box-shadow 180ms; }
 .business-login :focus-visible { outline: 3px solid var(--rs-primary); outline-offset: 3px; }
 .business-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-/* 右侧适度留白让登录框向左收，地图继续占满剩余空间；不恢复整页居中宽度限制。 */
-.business-stage { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, clamp(384px, 25vw, 520px)); grid-template-rows: minmax(0, 1fr); column-gap: clamp(24px, 2.2vw, 48px); align-items: center; justify-items: end; width: 100%; padding: 88px clamp(32px, 5vw, 144px) 24px 0; }
-.business-world-map { position: relative; z-index: 0; grid-column: 1; grid-row: 1; width: 100%; min-width: 0; min-height: 0; pointer-events: none; }
-.business-portal { grid-column: 2; grid-row: 1; position: relative; z-index: 1; width: min(clamp(384px, 25vw, 520px), 100%); max-height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid #fff; border-radius: 24px; background: #ffffffed; box-shadow: 0 24px 80px color-mix(in srgb, var(--rs-primary) 8%, transparent), 0 2px 8px color-mix(in srgb, var(--rs-primary) 3%, transparent), inset 0 0 0 1px #fff; animation: business-portal-in 420ms 60ms var(--login-ease) backwards !important; }
-@keyframes business-portal-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-
-/* 输入焦点使用边框与柔和光圈反馈；禁用主操作仍由服务端票据决定，不依赖动画状态。 */
-.business-form-panel { min-width: 0; width: 100%; padding: 44px; }
-.business-form-heading { text-align: center; }
-.business-form-heading::before { display: block; width: 32px; height: 3px; margin: 0 auto 17px; border-radius: 2px; background: linear-gradient(90deg, var(--rs-brand-blue) 58%, var(--rs-brand-orange) 58%); content: ""; }
-.business-form-heading h1 { margin: 0; font-size: 32px; line-height: 1.4; font-weight: 600; letter-spacing: -.6px; }
-.business-form { margin-top: 32px; }
-.business-field { margin-bottom: 22px; }
-.business-field label, .business-field-label { display: block; margin-bottom: 9px; font-size: 13px; font-weight: 500; }
-.business-input { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border: 1px solid var(--rs-border-strong); border-radius: 10px; background: var(--login-field-surface); transition: border-color 180ms ease, box-shadow 220ms ease, background-color 180ms ease !important; }
-.business-input:focus-within { border-color: var(--rs-primary); background: white; box-shadow: 0 0 0 4px color-mix(in srgb, var(--rs-primary) 12%, transparent), 0 4px 14px color-mix(in srgb, var(--rs-primary) 5%, transparent); }
-.business-input > svg { flex-shrink: 0; width: 18px; height: 18px; color: var(--rs-text-secondary); transition: color 180ms ease, transform 220ms var(--login-ease) !important; }
-.business-input:focus-within > svg { color: var(--rs-primary); transform: scale(1.12); }
-.business-input input { min-width: 0; width: 100%; height: 50px; padding: 0; border: 0; outline: none; color: var(--rs-text); background: transparent; font-size: 14px; }
-/* 外层 focus-within 已完整覆盖输入区域；内层不再叠加全局方形 outline，键盘焦点仍清晰可见。 */
-.business-input input:focus-visible { outline: none; }
-.business-input input::placeholder { color: var(--rs-text-secondary); opacity: 1; }
-.business-icon-button { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border: 0; border-radius: 7px; color: var(--rs-text-secondary); background: transparent; }
+.business-icon-button { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border: 0; border-radius: 5px; color: var(--rs-text-secondary); background: transparent; }
 .business-password-toggle { margin-right: -5px; }
 .business-login .business-password-toggle svg { width: 18px; height: 18px; }
-.business-verification-trigger { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px; border: 1px solid var(--rs-border-strong); border-radius: 10px; color: var(--rs-text-secondary); background: var(--login-field-surface); font-size: 13px; text-align: left; }
+.business-verification-trigger { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid var(--rs-border-strong); border-radius: 7px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 12px; text-align: left; }
 .business-verification-icon { flex-shrink: 0; color: var(--rs-primary); }
-.business-login .business-verification-arrow { flex-shrink: 0; width: 15px; height: 15px; margin-left: auto; transition: transform 220ms var(--login-ease) !important; }
-.business-verification-trigger.verified { border-color: #8cbfb0; color: var(--rs-success); background: var(--rs-success-soft); }
+.business-login .business-verification-arrow { flex-shrink: 0; width: 14px; height: 14px; margin-left: auto; }
+.business-verification-trigger.verified { border-color: #93c2af; color: var(--rs-success); background: var(--rs-success-soft); }
 .business-verification-trigger.verified .business-verification-icon { color: var(--rs-success); }
-.business-form-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 20px; }
+.business-form-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 13px 0 18px; }
 .business-remember { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--rs-text-secondary); font-size: 12px; cursor: pointer; }
 .business-remember input { width: 15px; height: 15px; margin: 0; accent-color: var(--rs-primary); }
 .business-text-button { min-height: 44px; padding: 4px 0; border: 0; color: var(--rs-text-secondary); background: transparent; font-size: 12px; }
-.business-submit { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 18px; border: 0; border-radius: 10px; color: white; background: var(--rs-primary); font-size: 14px; font-weight: 500; letter-spacing: 1px; box-shadow: 0 4px 12px color-mix(in srgb, var(--rs-primary) 12%, transparent); }
-.business-submit:disabled { background: color-mix(in srgb, var(--rs-primary) 55%, #9baeb5); box-shadow: none; }
-.business-login .business-submit svg { width: 17px; height: 17px; transition: transform 220ms var(--login-ease) !important; }
+.business-submit { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 18px; border: 0; border-radius: 7px; color: #fff; background: var(--rs-primary); font-size: 14px; font-weight: 500; }
+.business-submit:disabled { opacity: .55; box-shadow: none; }
+.business-login .business-submit svg { width: 17px; height: 17px; }
 .business-notice, .business-error { margin: 0 0 18px; padding: 10px 12px; border-left: 2px solid var(--rs-primary); color: var(--rs-text); background: var(--rs-primary-soft); font-size: 12px; line-height: 1.7; }
 .business-error { border-color: var(--rs-danger); color: var(--rs-danger); background: var(--rs-danger-soft); }
-
 /* 拼图缩放比例与提交坐标保持一致；原生模态语义、方向键与焦点恢复独立于装饰动效。 */
 .business-puzzle-dialog { width: min(410px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 25px; border: 1px solid var(--rs-border); border-radius: 14px; color: var(--rs-text); background: var(--rs-surface); box-shadow: 0 24px 80px #0003; }
 /* 离场期间仅保留可见性，不保留模态状态或接收点击；不支持离散过渡时自然退化为立即关闭。 */
@@ -317,46 +290,33 @@ onMounted(() => { void resetSlide(); });
   .business-text-button:hover:not(:disabled) { color: var(--rs-primary); }
 }
 
-/* 窄屏将独立表单居中，地图退为低对比背景；保留卡片内部滚动以适应软键盘。 */
-@media (min-width: 1600px) {
-  .business-form-panel { padding: 48px 52px; }
-  .business-form-heading h1 { font-size: 36px; }
-  .business-field label, .business-field-label { font-size: 14px; }
-  .business-input, .business-verification-trigger, .business-submit { min-height: 56px; }
-  .business-input input { height: 54px; font-size: 16px; }
-  .business-verification-trigger, .business-submit { font-size: 15px; }
-  .business-remember, .business-text-button { font-size: 13px; }
+/* 窄屏将装饰压成上方小幅动态视觉；表单保持完整，短窗口只滚动整个登录面板。 */
+@media (max-width:900px) {
+  .business-form-panel { padding:38px 30px; }
+  .business-portal { min-height:560px; grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); }
+  .business-brand-product { font-size:11px; }
 }
-@media (max-width: 1024px) {
-  .business-stage { grid-template-columns: minmax(0, 1fr); justify-items: center; padding-right: 0; }
-  .business-world-map { position: absolute; top: 52%; left: 50%; width: min(1100px, 120vw); opacity: .22; transform: translate(-50%, -50%); }
-  .business-portal { grid-column: 1; width: min(440px, 100%); }
-  .business-form-panel { padding: 40px; }
+@media (max-width:700px) {
+  .business-header { top:22px; left:22px; max-width:calc(100% - 44px); }
+  .business-brand { gap:10px; }.business-brand-mark { width:38px; height:38px; }.business-brand-copy strong { font-size:16px; }
+  .business-brand-product,.business-brand-divider { display:none; }
+  .business-stage { padding:84px 20px; }
+  .business-portal { width:min(440px,100%); min-height:0; grid-template-columns:minmax(0,1fr); border-radius:18px; }
+  .business-visual-panel { min-height:126px; height:126px; }
+  .business-visual-panel :deep(.login-visual-art) { width:250px; height:258px; transform:translateY(-2px); }
+  .business-visual-panel::before { width:260px; top:-90px; left:calc(50% - 130px); }
+  .business-form-panel { padding:27px 26px 29px; }
+  .business-form-heading { margin-bottom:23px; }.business-form-heading h1 { font-size:25px; }
+  .business-field { margin-bottom:18px; }.business-form-options { margin-block:9px 14px; }
+  .business-input input { font-size:16px; }
 }
-@media (max-width: 760px) {
-  .business-login { padding: 0 24px; }
-  .business-header { top: 24px; left: 24px; min-height: 42px; }
-  .business-brand-mark { width: 42px; height: 38px; }
-  .business-brand-copy strong { font-size: 17px; }
-  .business-brand-product { font-size: 12px; }
-  .business-stage { justify-items: center; padding: 96px 0 24px; }
-  .business-portal { max-width: 440px; border-radius: 20px; }
-  .business-form-panel { padding: 36px 30px; }
-  .business-form-heading h1 { font-size: 29px; }
-  .business-input input { font-size: 16px; }
+@media (max-width:360px) {
+  .business-stage { padding-inline:14px; }.business-form-panel { padding-inline:20px; }.business-form-options { gap:8px; }
+  .business-visual-panel { min-height:104px; height:104px; }
 }
-@media (max-width: 380px) {
-  .business-login { padding: 0 16px; }
-  .business-header { left: 16px; max-width: calc(100% - 32px); }
-  .business-brand-divider { margin: 0 2px; }
-  .business-brand { gap: 9px; }
-  .business-form-panel { padding: 32px 22px; }
-  .business-form-options { gap: 6px; }
-  .business-puzzle-dialog { padding: 20px; }
-}
-/* 高度受限时减少上下留白，品牌仍有预留空间；超出的表单内容继续在卡片内滚动。 */
-@media (max-height: 680px) {
-  .business-stage { padding-top: 88px; padding-bottom: 24px; }
-  .business-form-panel { padding-block: 24px; }
+@media (min-width:701px) and (max-height:730px) {
+  .business-header { top:19px; }.business-stage { padding-block:82px; }
+  .business-portal { min-height:0; }.business-form-panel { padding-block:32px; }
+  .business-form-heading { margin-bottom:23px; }.business-field { margin-bottom:18px; }
 }
 </style>

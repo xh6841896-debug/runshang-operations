@@ -21,7 +21,7 @@ public class ProjectRiskService {
         SELECT w.id,w.project_id AS "projectId",w.name,w.kind,w.due_date::text AS "dueDate",
             CASE WHEN w.status='BLOCKED' THEN 'BLOCKED' WHEN w.due_date<%s THEN 'OVERDUE'
                  WHEN w.kind='ISSUE' THEN 'OPEN_ISSUE' ELSE 'DUE_SOON' END AS risk
-        FROM project_work w WHERE w.status NOT IN ('COMPLETED','CANCELLED')
+        FROM project_work w WHERE w.kind<>'MILESTONE' AND w.status NOT IN ('COMPLETED','CANCELLED')
             AND (w.status='BLOCKED' OR w.kind='ISSUE' OR w.due_date<=%s+3)
         UNION ALL
         SELECT i.id,i.project_id,i.name,'INDICATOR',NULL,'INDICATOR_GAP' FROM project_indicator i WHERE i.actual<i.target
@@ -41,7 +41,8 @@ public class ProjectRiskService {
     public Map<String,Object> overview(UUID id,int page) {
         projects.require(id); page(page);
         var risks=jdbc.queryForList("SELECT * FROM ("+RISK+") r WHERE r.\"projectId\"=? ORDER BY r.risk,r.id LIMIT 25 OFFSET ?",id,page*25);
-        var counts=jdbc.queryForList("SELECT kind,count(*) AS total,count(*) FILTER (WHERE status='COMPLETED') AS completed FROM project_work WHERE project_id=? GROUP BY kind",id);
+        // 里程碑已退出项目操作界面；历史记录保留，但不再进入实时计数、风险列表或分页总数。
+        var counts=jdbc.queryForList("SELECT kind,count(*) AS total,count(*) FILTER (WHERE status='COMPLETED') AS completed FROM project_work WHERE project_id=? AND kind<>'MILESTONE' GROUP BY kind",id);
         return Map.of("counts",counts,"risks",Map.of("items",risks,"page",page,"total",count("SELECT count(*) FROM ("+RISK+") r WHERE r.\"projectId\"=?",id)));
     }
     /** 工作台汇总只统计可见项目；待办仅给当前确认人、任务负责人/协作人或项目管理职责成员。 */

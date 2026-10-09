@@ -8,7 +8,7 @@ import PasswordStrength from "../PasswordStrength.vue";
 const props = defineProps<{ kind: EditorKind; record?: IdentityRecord; data: IdentityOverview }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const busy = ref(false), error = ref("");
-const errorBox = ref<HTMLElement>();
+const errorBox = ref<HTMLElement>(), confirmationBox = ref<HTMLElement>();
 const confirming = ref(false);
 const form = reactive({ code: "", name: "", parentId: null as string | null, managerEmployeeId: null as string | null,
   sortOrder: 0, username: "", displayName: "", departmentId: "", roleIds: [] as string[], initialPassword: "",
@@ -20,7 +20,11 @@ const permissionOptions = computed(() => props.data.permissions.filter(permissio
 
 /** 初次提交先展示受影响范围；真实写入只有管理员确认后才发生。 */
 async function save() {
-  if (!confirming.value) { confirming.value = true; return; }
+  if (!confirming.value) {
+    confirming.value = true; await nextTick();
+    // 底部操作常驻后，确认提示仍须滚入正文可视区；只显示影响范围，不提前执行保存。
+    confirmationBox.value?.scrollIntoView({ block: "nearest", behavior: "smooth" }); confirmationBox.value?.focus({ preventScroll: true }); return;
+  }
   busy.value = true; error.value = "";
   const body = props.kind === "departments"
     ? { code: form.code, name: form.name, parentId: form.parentId, managerEmployeeId: form.managerEmployeeId, sortOrder: form.sortOrder }
@@ -66,7 +70,7 @@ async function save() {
           <label>状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
         </div>
       </fieldset>
-      <div v-if="confirming" class="identity-notice" role="status"><strong>确认{{ title }}？</strong><p v-if="kind !== 'departments'">账号或角色调整会使相关员工的旧会话失效。</p><p v-if="form.reason.trim()">操作原因：{{ form.reason }}</p></div>
+      <div v-if="confirming" ref="confirmationBox" class="identity-notice" role="status" tabindex="-1"><strong>确认{{ title }}？</strong><p v-if="kind !== 'departments'">账号或角色调整会使相关员工的旧会话失效。</p><p v-if="form.reason.trim()">操作原因：{{ form.reason }}</p></div>
       <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="confirming ? confirming = false : emit('close')">{{ confirming ? '返回修改' : '取消' }}</button><button class="primary-action" type="submit" :disabled="busy || (kind === 'employees' && !form.roleIds.length)">{{ busy ? '正在保存…' : confirming ? '确认保存' : '检查并保存' }}</button></div>
     </form>
   </el-dialog>

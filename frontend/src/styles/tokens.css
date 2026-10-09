@@ -1,9 +1,9 @@
 /*
- * 全局设计令牌：颜色、圆角、间距和字体只能在此定义语义基线。
+ * 全局设计令牌：颜色、圆角、间距和字体在此定义语义基线。
  * --el-* 将相同品牌值同步给 Element Plus，避免组件库与自有界面风格分裂。
  */
 :root {
-  /* 公司 Logo 的蓝橙品牌色；登录页局部映射使用，深蓝操作色保证白色按钮文字清晰。 */
+  /* 公司 Logo 的蓝橙品牌色由登录页局部使用；业务操作遵循蓝白设计稿。 */
   --rs-brand-blue: #0088c8;
   --rs-brand-orange: #f89808;
   --rs-brand-action: #00749f;
@@ -11,26 +11,26 @@
   --rs-brand-action-pressed: #005572;
   --rs-brand-blue-soft: #e5f4fa;
   --rs-brand-orange-soft: #fff1d7;
-  --rs-primary: #2157d5;
-  --rs-primary-hover: #184bbd;
-  --rs-primary-pressed: #123f9f;
-  --rs-primary-soft: #edf3ff;
+  --rs-primary: #1267a7;
+  --rs-primary-hover: #0d538a;
+  --rs-primary-pressed: #0a4574;
+  --rs-primary-soft: #eaf3fa;
   --rs-secondary: #157565;
   --rs-secondary-soft: #eaf6f3;
-  --rs-canvas: #f4f6fa;
+  --rs-canvas: #f5f7fa;
   --rs-surface: #ffffff;
   --rs-surface-subtle: #f8fafc;
-  --rs-text: #1f2b3d;
-  --rs-text-secondary: #5b6980;
-  --rs-text-faint: #6b7890;
-  --rs-border: #e2e7ef;
+  --rs-text: #172b42;
+  --rs-text-secondary: #56657a;
+  --rs-text-faint: #69788a;
+  --rs-border: #dfe5ed;
   --rs-border-strong: #c9d3e0;
-  --rs-warning: #a65a12;
-  --rs-warning-soft: #fff6e8;
-  --rs-danger: #b64545;
+  --rs-warning: #a65f14;
+  --rs-warning-soft: #fff3e2;
+  --rs-danger: #b14040;
   --rs-danger-soft: #fff0f0;
-  --rs-success: #126453;
-  --rs-success-soft: #eaf6f3;
+  --rs-success: #18745a;
+  --rs-success-soft: #eaf6f0;
   --rs-radius-sm: 6px;
   --rs-radius-md: 10px;
   --rs-radius-lg: 14px;
@@ -40,9 +40,34 @@
   --rs-space-4: 16px;
   --rs-space-6: 24px;
   --rs-space-8: 32px;
-  --rs-font: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --rs-font: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  /* 组件库的选中态和浮层同步业务主题，包含按需加载的地区级联选择器。 */
   --el-color-primary: var(--rs-primary);
+  --el-color-primary-dark-2: var(--rs-primary-hover);
+  --el-color-primary-light-3: #5995c1;
+  --el-color-primary-light-5: #89b3d3;
+  --el-color-primary-light-7: #b8d1e5;
+  --el-color-primary-light-8: #d0e1ed;
+  --el-color-primary-light-9: var(--rs-primary-soft);
+  --el-color-success: var(--rs-success);
+  --el-color-warning: var(--rs-warning);
+  --el-color-danger: var(--rs-danger);
+  --el-text-color-primary: var(--rs-text);
+  --el-text-color-regular: var(--rs-text-secondary);
+  --el-text-color-secondary: var(--rs-text-faint);
+  --el-border-color: var(--rs-border-strong);
+  --el-border-color-light: var(--rs-border);
+  --el-border-color-lighter: var(--rs-border);
+  --el-fill-color-light: var(--rs-surface-subtle);
+  --el-fill-color-blank: var(--rs-surface);
+  --el-bg-color: var(--rs-surface);
+  --el-bg-color-page: var(--rs-canvas);
+  --el-font-family: var(--rs-font);
+  --el-font-size-base: 14px;
   --el-border-radius-base: var(--rs-radius-sm);
+  --el-border-radius-small: var(--rs-radius-sm);
+  --el-box-shadow-light: 0 12px 32px #172b4214;
+  color-scheme: light;
   color: var(--rs-text);
   font-family: var(--rs-font);
   font-synthesis: none;

@@ -34,11 +34,11 @@ import org.testcontainers.utility.DockerImageName;
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker=true)
 class ProjectIntegrationTest {
-    // 项目数据范围验证使用同一加固镜像，并保留既有最小权限测试初始化。
-    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"))
+    // 默认验证加固镜像；本机功能回归可显式覆盖镜像，不能把该覆盖结果当作正式镜像安全门禁。
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"))
             .withInitScript("sql/project_runtime_defaults.sql");
-    // 项目接口在实际 Redis 加固镜像上验证会话与权限，不使用另一套底座。
-    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    // 默认沿用 Redis 加固镜像验证会话与权限；显式本机镜像覆盖仅用于功能回归。
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     static final String PASSWORD="Project-test-password-2026";
     static final String ROOT="/api/v1/projects", TEMPLATES="/api/v1/admin/project-templates";
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
@@ -145,7 +145,9 @@ class ProjectIntegrationTest {
     @Test void creationCapturesCompletePublishedDefinitionAndInitialManager() throws Exception {
         UUID project=create(); JsonNode detail=data(getAs(ROOT+"/"+project,manager));
         assertThat(detail.path("status").asText()).isEqualTo("DRAFT");
-        assertThat(detail.path("code").asText()).startsWith("PRJ-");
+        // 编号改版后沿用上海业务年份规则；历史项目编号不参与本次新建断言。
+        int year=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).getYear();
+        assertThat(detail.path("code").asText()).matches("RS-"+year+"-[0-9]{3,}");
         assertThat(detail.path("snapshot").path("definition").path("materials").get(0).path("required").asBoolean()).isTrue();
         assertThat(detail.path("snapshot").path("definition").path("indicators").get(0).path("calculation").asText()).isEqualTo("按已确认服务记录去重");
         assertThat(detail.path("members").get(0).path("employeeId").asText()).isEqualTo(manager.id().toString());
@@ -351,6 +353,88 @@ class ProjectIntegrationTest {
         write(post(ROOT+"/"+project+"/work"),work,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("WORK_KIND_DISABLED"));
     }
 
+
+    /** 旧客户端省略编号继续可用，空编号与自动生成统一按上海业务年份分配，历史编号不改写。 */
+    @Test void projectNumbersAcceptManualValuesAndRejectDuplicates() throws Exception {
+        String manual="MANUAL_"+UUID.randomUUID().toString().replace("-","");
+        var input=createBody(); input.put("code","  "+manual+"  ");
+        UUID first=created(write(post(ROOT),input,manager));
+        assertThat(data(getAs(ROOT+"/"+first,manager)).path("code").asText()).isEqualTo(manual);
+        write(post(ROOT),input,manager).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROJECT_CODE_EXISTS"));
+        input.put("code","   ");
+        UUID automatic=created(write(post(ROOT),input,manager));
+        int year=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).getYear();
+        assertThat(data(getAs(ROOT+"/"+automatic,manager)).path("code").asText()).matches("RS-"+year+"-[0-9]{3,}");
+        input.put("code","非法编号");
+        write(post(ROOT),input,manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_CODE_INVALID"));
+        assertThat(data(getAs(ROOT+"/"+first,manager)).path("code").asText()).isEqualTo(manual);
+    }
+
+    /** 手工占用下一个标准编号时，自动分配跳过占用值而不是报错或覆盖现有项目。 */
+    @Test void automaticProjectNumberSkipsManuallyReservedNumber() throws Exception {
+        int year=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).getYear();
+        long next=Objects.requireNonNull(jdbc.queryForObject("SELECT coalesce((SELECT last_number FROM project_annual_number WHERE business_year=?),0)+1",Long.class,year));
+        String reserved="RS-"+year+"-"+String.format(Locale.ROOT,"%03d",next);
+        var input=createBody(); input.put("code",reserved);
+        UUID manual=created(write(post(ROOT),input,manager));
+        UUID automatic=create();
+        String actual=data(getAs(ROOT+"/"+automatic,manager)).path("code").asText();
+        assertThat(actual).isEqualTo("RS-"+year+"-"+String.format(Locale.ROOT,"%03d",next+1));
+        assertThat(data(getAs(ROOT+"/"+manual,manager)).path("code").asText()).isEqualTo(reserved);
+    }
+
+    /** 并发请求通过真实认证、事务和唯一约束验证；自动编号不重复，手工重号明确返回冲突。 */
+    @Test void concurrentProjectNumbersRemainUnique() throws Exception {
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var start=new java.util.concurrent.CountDownLatch(1);
+            var attempts=new ArrayList<java.util.concurrent.Future<UUID>>();
+            for (int i=0;i<4;i++) attempts.add(pool.submit(()->{start.await(); return create();}));
+            start.countDown();
+            var ids=new ArrayList<UUID>();
+            for (var attempt:attempts) ids.add(attempt.get(30,java.util.concurrent.TimeUnit.SECONDS));
+            var codes=new HashSet<String>();
+            for (UUID id:ids) codes.add(data(getAs(ROOT+"/"+id,manager)).path("code").asText());
+            assertThat(codes).hasSize(4);
+            var manual=createBody(); manual.put("code","CONCURRENT_"+UUID.randomUUID().toString().replace("-",""));
+            var race=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<Integer> request=()->{race.await(); return write(post(ROOT),manual,manager).andReturn().getResponse().getStatus();};
+            var first=pool.submit(request); var second=pool.submit(request); race.countDown();
+            assertThat(List.of(first.get(30,java.util.concurrent.TimeUnit.SECONDS),second.get(30,java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+    }
+
+    /** 退役里程碑只退出当前操作口径，不删除历史；阶段与任务仍计入风险，分页和关闭检查使用同一业务边界。 */
+    @Test void retiredMilestonesLeaveCurrentRiskAndClosureChecksWithoutDeletingHistory() throws Exception {
+        UUID project=create(), milestone=UUID.randomUUID();
+        // 项目已有的必交材料等风险继续保留，增量只计算本例新增的阶段和任务。
+        int baselineRisks=data(getAs(ROOT+"/"+project+"/execution-overview",manager)).path("risks").path("total").asInt();
+        for (String kind:List.of("MILESTONE","STAGE","TASK")) {
+            UUID id=kind.equals("MILESTONE")?milestone:UUID.randomUUID();
+            jdbc.update("INSERT INTO project_work(id,project_id,kind,name,status,progress,due_date) VALUES (?,?,?,?,'NOT_STARTED',0,'2000-01-01')",
+                    id,project,kind,"历史执行记录"+kind);
+        }
+        JsonNode overview=data(getAs(ROOT+"/"+project+"/execution-overview",manager));
+        assertThat(overview.path("counts").toString()).contains("STAGE","TASK").doesNotContain("MILESTONE");
+        assertThat(overview.path("risks").path("items").toString()).contains("STAGE","TASK").doesNotContain(milestone.toString(),"MILESTONE");
+        assertThat(overview.path("risks").path("total").asInt()).isEqualTo(baselineRisks+2);
+        JsonNode closure=data(getAs(ROOT+"/"+project+"/closure",manager));
+        assertThat(closure.path("risks").toString()).contains("STAGE","TASK").doesNotContain(milestone.toString(),"MILESTONE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_work WHERE id=?",Integer.class,milestone)).isEqualTo(1);
+    }
+
+    /** 完成率与工作概览采用相同全 TASK 分母；执行事项不混入，无任务明确返回 null。 */
+    @Test void projectProgressUsesRealTaskCompletionCounts() throws Exception {
+        UUID project=create();
+        getAs(ROOT+"/"+project,manager).andExpect(jsonPath("$.data.taskTotal").value(0)).andExpect(jsonPath("$.data.progress").isEmpty());
+        for (String state:List.of("COMPLETED","IN_PROGRESS","NOT_STARTED","CANCELLED"))
+            jdbc.update("INSERT INTO project_work(project_id,kind,name,status,progress) VALUES (?,'TASK',?,?,?)",project,"真实任务"+state,state,state.equals("COMPLETED")?100:0);
+        jdbc.update("INSERT INTO project_work(project_id,kind,name,status,progress) VALUES (?,'EXECUTION','排除执行事项','COMPLETED',100)",project);
+        getAs(ROOT+"/"+project,manager).andExpect(jsonPath("$.data.taskTotal").value(4)).andExpect(jsonPath("$.data.taskCompleted").value(1)).andExpect(jsonPath("$.data.progress").value(25));
+        getAs(ROOT+"?search="+details().get("name"),manager).andExpect(jsonPath("$.data.items[0].progress").value(25));
+        getAs(ROOT+"/reports?projectId="+project,manager).andExpect(jsonPath("$.data.summary.tasks").value(4)).andExpect(jsonPath("$.data.summary.completed_tasks").value(1));
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','project_annual_number','DELETE,TRUNCATE')",Boolean.class)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT has_function_privilege('runshang_runtime','next_project_code()','EXECUTE')",Boolean.class)).isTrue();
+    }
     @Test void databaseProtectsReleasedVersionsAndProjectTemplateOrigin() throws Exception {
         UUID project=create();
         assertThatThrownBy(()->jdbc.update("UPDATE project_template_version SET snapshot='{}'::jsonb WHERE id=?",version)).isInstanceOf(org.springframework.dao.DataAccessException.class);

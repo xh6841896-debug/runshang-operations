@@ -1,0 +1,59 @@
+/* 项目业务模块共用排版：标题操作成组，筛选随视口换行，表格只横向滚动；不新增数据或改变模块权限。 */
+.project-module { min-width: 0; }
+.project-module > .project-module-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin: 0 0 22px; }
+.project-module .project-module-title { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; font-size: 16px; font-weight: 650; }
+.project-module-title > .app-icon { color: var(--rs-primary); flex: none; }
+.project-module-heading > .identity-actions { margin: 0; gap: 8px; width: auto; }
+.project-module .project-module-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 16px; margin: 0 0 20px; background: var(--rs-surface-subtle); border: 1px solid var(--rs-border); border-radius: 8px; }
+.project-module-filters > label { flex: 1 1 160px; min-width: 0; max-width: 280px; }
+.project-module-filters > .module-search { flex-basis: 220px; }
+.project-module .project-module-filters > .identity-actions { width: auto; gap: 8px; }
+.project-module > .identity-pagination, .project-module > .execution-pagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; padding-top: 18px; border-top: 1px solid var(--rs-border); font-size: 12px; color: var(--rs-text-secondary); }
+.project-module .module-node-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; }
+.project-module .module-node-toolbar label { display: grid; gap: 6px; flex: 1 1 240px; max-width: 320px; font-size: 12px; }
+.project-module .module-node-toolbar select { width: 100%; height: 40px; padding: 8px 12px; border: 1px solid var(--rs-border-strong); border-radius: 6px; background: white; color: var(--rs-text); }
+.project-module .module-attendance-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; margin-bottom: 16px; border-radius: 8px; background: var(--rs-surface-subtle); font-size: 12px; }
+.project-module .module-attendance-summary > strong { font-weight: 500; color: var(--rs-text-secondary); margin-right: 4px; }
+.project-module .module-attendance-summary > span { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 5px; background: white; color: var(--rs-text-secondary); }
+.project-module .module-attendance-summary b { color: var(--rs-text); font-variant-numeric: tabular-nums; }
+.project-module > .page-state { margin: 16px 0; padding: 38px 16px; min-height: 200px; border-style: dashed; }
+.project-module > .project-preset-row { margin: 0 0 14px; padding: 18px; border: 1px solid var(--rs-border); border-radius: 8px; background: white; }
+.project-module > .project-preset-row h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.project-module > .project-preset-row p { font-size: 12px; color: var(--rs-text-secondary); margin: 6px 0; overflow-wrap: anywhere; }
+.project-module > .project-preset-row > .identity-actions { padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--rs-border); gap: 4px 8px; }
+.project-module .module-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 5px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 11px; line-height: 1.6; font-weight: 500; white-space: nowrap; }
+.project-module .module-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.project-module .module-status:is([data-state="PLANNED"],[data-state="ACTIVE"],[data-state="IN_PROGRESS"],[data-state="FORMAL"],[data-state="FOLLOWING"],[data-state="RECEIVED"]) { color: var(--rs-primary); background: var(--rs-primary-soft); }
+.project-module .module-status:is([data-state="COMPLETED"],[data-state="CLOSED"],[data-state="PRESENT"],[data-state="EXECUTED"]) { color: #21815c; background: #edf8f1; }
+.project-module .module-status:is([data-state="PENDING"],[data-state="BLOCKED"],[data-state="LATE"],[data-state="MISSING"]) { color: #ae751a; background: #fff6e8; }
+.project-module .module-status:is([data-state="CANCELLED"],[data-state="ABSENT"]) { color: #b44b4b; background: #fceeee; }
+.project-module .identity-table td > p { margin: 5px 0 0; font-size: 12px; color: var(--rs-text-secondary); }
+.project-module .identity-table .identity-row-actions, .project-module .identity-table .identity-actions { gap: 4px 6px; }
+.project-module .identity-table-scroll { overflow-x: auto; overflow-y: visible; }
+/* 签到选择在窄屏仍保持可点击尺寸；数据表承担横向滚动，不制造第二条页面纵向滚动条。 */
+.project-module .module-person-select { width: 16px; height: 16px; accent-color: var(--rs-primary); }
+@media(max-width:760px) {
+  .project-module > .project-module-heading { align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+  .project-module-heading > .identity-actions { width: 100%; flex-wrap: wrap; }
+  .project-module .project-module-filters { padding: 12px; gap: 12px; }
+  .project-module-filters > label { flex: 1 1 140px; max-width: none; }
+  .project-module .project-module-filters > .identity-actions { width: 100%; }
+  .project-module .module-node-toolbar label { max-width: none; }
+  .project-module > .project-preset-row { padding: 14px; }
+  .project-module > .project-preset-row h3 { flex-wrap: wrap; }
+  .project-module > .identity-pagination, .project-module > .execution-pagination { justify-content: center; }
+}
+
+/* 活动内的议程、组织单位及线上参与仍在同一正文中展示，使用分隔线明确层级，不嵌套纵向滚动区。 */
+.project-module-subsection { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--rs-border); }
+.project-module-subsection:first-child { margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 24px; }
+.project-module > .page-state.compact { min-height: 120px; padding: 24px 16px; }
+.project-module .module-record-list { list-style: none; padding: 0; margin: 0; }
+.project-module .module-record-list > li { padding: 16px 0; border-bottom: 1px solid var(--rs-border); font-size: 13px; overflow-wrap: anywhere; }
+.project-module .module-record-list > li:first-child { padding-top: 0; }
+.project-module .module-record-list > li p { margin: 7px 0; font-size: 12px; color: var(--rs-text-secondary); }
+.project-module .module-record-list > li strong { font-weight: 600; }
+
+/* 手机端操作按内容宽度换行，避免通用等分按钮把中文标题挤成竖排。 */
+.project-module-heading > .identity-actions > button { flex: 0 0 auto; white-space: nowrap; }
+.project-module-heading .identity-actions .app-icon { flex: none; }

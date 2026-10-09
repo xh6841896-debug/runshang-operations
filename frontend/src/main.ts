@@ -13,6 +13,10 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/shell.css";
 import "./styles/login.css";
+// 账号菜单、搜索和改密共用基础控件，直接访问这些路由时也必须有完整按钮样式。
+import "./styles/identity.css";
+// 业务视觉覆盖最后加载；保留原有类名和组件行为，登录门户继续使用自己的局部样式。
+import "./styles/redesign.css";
 
 const app = createApp(App);
 

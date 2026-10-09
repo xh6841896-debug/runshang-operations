@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppIcon from "../AppIcon.vue";
+import "../../styles/project-module.css";
 // 日常保存不再要求填写操作原因，操作者、时间和前后值仍由服务端审计。
 import { computed, onMounted, ref } from "vue";
 import { ApiError, downloadArchive } from "../../api/http";
@@ -27,9 +29,9 @@ onMounted(load);
 </script>
 
 <template>
-  <section class="execution-section">
+  <section class="execution-section project-module" :aria-busy="busy">
     <!-- 标题与操作同排，导出和新增成组，避免导出按钮独占标题下方。 -->
-    <header class="identity-toolbar"><h2>项目指标</h2><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="exportRows">导出指标</button><button v-if="managing" class="primary-action" @click="open()">新增指标</button></div></header>
+    <header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="chart" :size="20" />项目指标</h2><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="exportRows">导出指标</button><button v-if="managing" class="primary-action" @click="open()">新增指标</button></div></header>
     <p v-if="notice" class="identity-notice" role="status">{{ notice }}</p>
     <PageState v-if="busy" kind="loading" title="正在读取指标" />
     <PageState v-else-if="error" kind="error" title="指标加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>

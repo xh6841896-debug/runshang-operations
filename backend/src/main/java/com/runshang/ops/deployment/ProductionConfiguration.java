@@ -1,6 +1,7 @@
 package com.runshang.ops.deployment;
 
 import com.runshang.ops.identity.config.SecurityProperties;
+import com.runshang.ops.project.files.FileProperties;
 import com.runshang.ops.project.files.FileSafety;
 import java.net.URI;
 import java.util.Arrays;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 @Component
 @Profile("production")
 public final class ProductionConfiguration {
-    public ProductionConfiguration(Environment env,SecurityProperties security,FileSafety files) {
+    public ProductionConfiguration(Environment env,SecurityProperties security,FileProperties fileConfig,FileSafety files) {
         if(Arrays.asList(env.getActiveProfiles()).contains("local")) fail("正式环境不能同时启用 local");
         if(!env.getProperty("server.servlet.session.cookie.secure",Boolean.class,true)) fail("正式Cookie必须启用Secure");
         if(env.getProperty("spring.flyway.enabled",Boolean.class,true)) fail("正式迁移必须在独立任务中完成");
@@ -20,7 +21,8 @@ public final class ProductionConfiguration {
         if(!"runshang_app".equals(env.getProperty("spring.datasource.username"))) fail("正式业务必须使用受限运行账号");
         if(security.trustedProxies()==null || security.trustedProxies().isEmpty()) fail("未指定固定可信代理");
         if(security.allowedOrigins()==null || security.allowedOrigins().size()!=1 || !httpsOrigin(security.allowedOrigins().getFirst())) fail("正式入口必须为单一HTTPS来源");
-        if(!files.available()) fail("文件策略、私有存储审批或扫描配置不完整");
+        // 文件服务可由部署明确关闭；启用后仍须完整审批和扫描配置，关闭不放宽其他正式安全边界。
+        if(fileConfig.enabled() && !files.available()) fail("文件策略、私有存储审批或扫描配置不完整");
     }
     /** 只允许服务根地址，不接受通配、用户信息或带路径的来源，拒绝明显的示例域名。 */
     private static boolean httpsOrigin(String value) {

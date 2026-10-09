@@ -1,6 +1,6 @@
 /* 项目页面复用内部系统色彩与表单尺度；仅表格和页签局部滚动，正文在手机端自然换行。 */
 .project-page { display: grid; gap: 20px; min-width: 0; }
-/* 五个业务分组自然换行，取消项目导航的横向滚动；短动效尊重系统减少动画设置。 */
+/* 五个业务分组自然换行，取消项目导航的横向滚动；短动效跟随项目的默认开启约定。 */
 .project-groups { display:flex; flex-wrap:wrap; gap:8px; padding:16px 24px; border-bottom:1px solid var(--rs-border); }
 .project-groups a { padding:12px 20px; border-radius:8px; text-decoration:none; color:var(--rs-text-secondary); transition:background .18s,color .18s; }
 .project-groups a.selected { color:var(--rs-primary); background:var(--rs-primary-soft); font-weight:600; }
@@ -13,7 +13,8 @@
 .report-ring { width:88px; height:88px; flex-shrink:0; border-radius:50%; background:conic-gradient(var(--rs-primary) var(--progress),var(--rs-primary-soft) 0); display:grid; place-items:center; }
 .report-ring span { width:68px; height:68px; background:white; border-radius:50%; display:grid; place-items:center; font-weight:600; }
 .report-chart small { display:block; margin-top:8px; color:var(--rs-text-secondary); }
-@media(prefers-reduced-motion:no-preference) { .report-charts,.report-hero { animation:report-enter .35s ease-out; } @keyframes report-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } } }
+.report-charts,.report-hero { animation:report-enter .18s ease-out; }
+@keyframes report-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 @media(max-width:767px) { .report-hero {grid-template-columns:repeat(2,minmax(0,1fr));} .report-charts {grid-template-columns:1fr;} .project-groups {padding:12px;gap:4px;} .project-groups a {padding:10px 12px;} }
 .project-page .page-heading { margin-bottom: 0; }
 .project-page .page-heading > button { flex-shrink: 0; }

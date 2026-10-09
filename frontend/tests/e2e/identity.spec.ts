@@ -23,14 +23,14 @@ for (const width of [320, 768, 1024, 1440]) {
     await page.goto("/admin/identity");
     await expect(page.getByRole("heading", { name: "组织与权限", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath(`identity-${width}.png`), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`identity-${width}.png`), fullPage: true, animations: "disabled" });
     await page.getByRole("button", { name: "新建员工", exact: true }).click();
     const dialog = page.getByRole("dialog"); await expect(dialog).toBeVisible();
     await dialog.getByLabel("姓名", { exact: true }).fill("陈新员工");
     await page.keyboard.press("Tab");
     await expect(dialog.getByLabel(/^内部账号/)).toBeFocused();
     expect(await dialog.evaluate(element => element.getBoundingClientRect().width <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath(`identity-editor-${width}.png`), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`identity-editor-${width}.png`), fullPage: true, animations: "disabled" });
     await page.keyboard.press("Escape"); await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "新建员工", exact: true })).toBeFocused();
     expect(errors).toEqual([]);
@@ -112,7 +112,7 @@ test("employee security action keeps confirmation while allowing an empty reason
   await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope({ ...overview, employees: [employee, member] }) }));
   let submitted: unknown;
   await page.route("**/api/v1/admin/identity/employees/employee-member/sessions/revoke", route => { submitted = route.request().postDataJSON(); return route.fulfill({ json: envelope(null) }); });
-  await page.goto("/admin/identity"); await page.locator(".team-card").filter({ hasText: "陈成员" }).getByRole("button", { name: "撤销会话" }).click();
+  await page.goto("/admin/identity"); await page.locator(".employee-row").filter({ hasText: "陈成员" }).getByRole("button", { name: "撤销会话" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("陈成员（internal-member）");
   await expect(dialog.getByRole("button", { name: "确认撤销会话" })).toBeDisabled();
@@ -158,4 +158,51 @@ test("revoked sessions redirect to login on protected API failure", async ({ pag
   await page.getByRole("button", { name: /操作记录/ }).click();
   await expect(page).toHaveURL(/\/login\?reason=expired$/);
   await expect(page.getByRole("status")).toContainText("登录已过期");
+});
+
+
+// 部门筛选按设计稿包含下级；两种名单视图共用同一组筛选结果，不能造成管理对象遗漏。
+test("organization tree includes descendants and employee table and cards preserve filters", async ({ page }, testInfo) => {
+  await prepare(page);
+  const child = { ...department, id: "dept-child", name: "培训服务组", code: "TRAINING", parentId: department.id, sortOrder: 1 };
+  const member = { ...employee, id: "employee-child", username: "training-member", displayName: "陈培训", departmentId: child.id, roleIds: ["role-member"], status: "DISABLED" };
+  await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope({ ...overview, departments: [department, child], employees: [employee, member] }) }));
+  await page.goto("/admin/identity");
+  const tree = page.getByRole("navigation", { name: "部门层级" });
+  await tree.getByRole("button", { name: /^项目运营部/ }).click();
+  await expect(page.locator(".employee-row")).toHaveCount(2);
+  await page.getByRole("combobox", { name: "账号状态", exact: true }).selectOption("DISABLED");
+  await expect(page.locator(".employee-row")).toHaveCount(1);
+  await expect(page.locator(".employee-row")).toContainText("陈培训");
+  await page.getByRole("button", { name: "卡片视图", exact: true }).click();
+  await expect(page.locator(".team-card")).toHaveCount(1);
+  await expect(page.locator(".team-card")).toContainText("停用");
+  await page.getByRole("button", { name: "表格视图", exact: true }).click();
+  await expect(page.locator(".org-employee-table")).toBeVisible();
+  await page.getByRole("button", { name: "清除", exact: true }).click();
+  await expect(page.locator(".employee-row")).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath("organization-table.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("button", { name: /部门架构/ }).click();
+  await expect(page.getByRole("region", { name: "部门层级，可横向滚动" })).toContainText("上级：项目运营部");
+  await page.screenshot({ path: testInfo.outputPath("organization-departments.png"), fullPage: true, animations: "disabled" });
+});
+
+// 权限面板只展示实际返回的授权状态，系统预设保护与自定义编辑入口必须一致。
+test("organization role detail displays actual grants and protects predefined roles", async ({ page }, testInfo) => {
+  await prepare(page);
+  const custom = { ...roles[1], id: "role-custom", code: "OBSERVER", name: "业务观察员", systemRole: false };
+  await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope({ ...overview, roles: [...roles, custom] }) }));
+  await page.goto("/admin/identity");
+  await page.getByRole("button", { name: /角色权限/ }).click();
+  const detail = page.locator(".org-role-detail");
+  await expect(detail.getByRole("heading", { name: "业务观察员", exact: true })).toBeVisible();
+  await expect(detail.locator(".org-permission-row").filter({ hasText: "访问内部工作空间" })).toContainText("已授予");
+  await expect(detail.locator(".org-permission-row").filter({ hasText: "管理员工、角色与授权" })).toContainText("未授予");
+  await expect(detail.getByRole("button", { name: "编辑业务观察员", exact: true })).toBeVisible();
+  await page.locator(".org-role-list").getByRole("button", { name: /^系统管理员/ }).click();
+  await expect(detail.getByRole("heading", { name: "系统管理员", exact: true })).toBeVisible();
+  await expect(detail).toContainText("预设保护");
+  await expect(detail.getByRole("button", { name: /编辑/ })).toHaveCount(0);
+  await expect(detail.locator(".org-permission-row").filter({ hasText: "管理员工、角色与授权" })).toContainText("已授予");
+  await page.screenshot({ path: testInfo.outputPath("organization-role-permissions.png"), fullPage: true, animations: "disabled" });
 });

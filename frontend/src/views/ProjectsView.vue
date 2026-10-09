@@ -1,31 +1,40 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import { onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "../api/http";
 import { projectApi, type PageResult, type Project, type ProjectCatalog } from "../api/projects";
-import { projectStates } from "../api/execution";
+import { projectIcon } from "../api/project-presentation";
 import { useAuthStore } from "../stores/auth";
+import AppIcon from "../components/AppIcon.vue";
 import PageState from "../components/PageState.vue";
 import ProjectCreateWizard from "../components/projects/ProjectCreateWizard.vue";
+import ProjectStatusBadge from "../components/projects/ProjectStatusBadge.vue";
+import ProjectProgress from "../components/projects/ProjectProgress.vue";
+import OwnerBadge from "../components/projects/OwnerBadge.vue";
 import "../styles/identity.css";
 import "../styles/projects.css";
 
-/** 列表由服务端先按范围过滤再分页；前端不缓存全量项目或用隐藏行代替授权。 */
+/** 列表和卡片使用同一服务端授权分页结果；切换排列不改变项目范围或真实任务进度。 */
 const auth = useAuthStore();
-const router = useRouter();
+const router = useRouter(), route = useRoute();
 const result = ref<PageResult<Project>>({ items: [], total: 0, page: 0 });
 const catalog = ref<ProjectCatalog>({ types: [], versions: [] });
-const busy = ref(true), error = ref(""), denied = ref(false), creating = ref(false);
-const search = ref(""), typeId = ref(""), page = ref(0);
+const busy = ref(true), error = ref(""), denied = ref(false), creating = ref(false), view = ref<"list" | "grid">("list");
+// 全局搜索通过路由传入筛选词，后续查询仍由服务端按员工权限分页。
+const search = ref(typeof route.query.search === "string" ? route.query.search : ""), typeId = ref(""), page = ref(0);
+watch(() => route.query.search, value => { search.value = typeof value === "string" ? value : ""; void load(true); });
 // 快速重新查询时只接收最新响应，避免旧筛选结果覆盖当前列表。
 let requestNumber = 0;
 async function load(reset = false) {
   if (reset) page.value = 0;
   const current = ++requestNumber;
   busy.value = true; error.value = ""; denied.value = false;
-  try { const [projects, types] = await Promise.all([projectApi.list(search.value, typeId.value, page.value), projectApi.catalog()]); if (current === requestNumber) { result.value = projects; catalog.value = types; } }
-  catch (cause) { if (current === requestNumber) { denied.value = cause instanceof ApiError && cause.status === 403; error.value = cause instanceof ApiError ? cause.message : "项目加载失败，请重试。"; } }
-  finally { if (current === requestNumber) busy.value = false; }
+  try {
+    const [projects, types] = await Promise.all([projectApi.list(search.value, typeId.value, page.value), projectApi.catalog()]);
+    if (current === requestNumber) { result.value = projects; catalog.value = types; }
+  } catch (cause) {
+    if (current === requestNumber) { denied.value = cause instanceof ApiError && cause.status === 403; error.value = cause instanceof ApiError ? cause.message : "项目加载失败，请重试。"; }
+  } finally { if (current === requestNumber) busy.value = false; }
 }
 function clearFilters() { search.value = ""; typeId.value = ""; void load(true); }
 function turn(delta: number) { page.value += delta; void load(); }
@@ -41,15 +50,55 @@ onMounted(() => load());
 
 <template>
   <div class="project-page">
-    <header class="page-heading"><div><h1>项目管理</h1></div><button v-if="auth.can('project:manage')" class="primary-action" @click="creating = true">新建项目</button></header>
-    <section class="identity-panel"><div class="identity-panel-body">
-      <form class="identity-toolbar" @submit.prevent="load(true)"><div class="identity-filters"><label>搜索项目<input v-model="search" placeholder="项目名称或编号" maxlength="160" /></label><label>项目类型<select v-model="typeId"><option value="">全部类型</option><option v-for="type in catalog.types" :key="type.id" :value="type.id">{{ type.name }}</option></select></label><button class="secondary-action" :disabled="busy">{{ busy ? '查询中…' : '查询' }}</button><button v-if="search || typeId" type="button" class="identity-link" :disabled="busy" @click="clearFilters">清除</button></div><span class="identity-muted">共 {{ result.total }} 个项目</span></form>
-      <PageState v-if="busy" kind="loading" title="正在读取项目" />
-      <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '无项目访问权限' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load()">重试</button></PageState>
-      <PageState v-else-if="!result.items.length" kind="empty" :title="search || typeId ? '没有符合条件的项目' : '暂无可访问项目'"><button v-if="search || typeId" class="secondary-action" @click="clearFilters">清除筛选</button></PageState>
-      <div v-else class="identity-table-scroll"><table class="identity-table project-table"><thead><tr><th>项目</th><th>项目类型</th><th>部门 / 负责人</th><th>周期</th><th>状态</th></tr></thead><tbody><tr v-for="project in result.items" :key="project.id" class="project-open-row" @click="openProject($event, project.id)"><td><RouterLink :to="`/projects/${project.id}`" class="identity-link"><strong>{{ project.name }}</strong></RouterLink><small>{{ project.code }} · {{ project.region || '未设地区' }}</small></td><td>{{ project.snapshot.typeName }}<small v-if="project.snapshot.templateId">{{ project.snapshot.templateName }} · V{{ project.snapshot.version }}</small></td><td>{{ project.departmentName }}<small>{{ project.managerName }}</small></td><td>{{ project.startDate || '待定' }}<small>至 {{ project.endDate || '待定' }}</small></td><td><span class="project-draft-badge">{{ projectStates[project.status] || project.status }}</span></td></tr></tbody></table></div>
-      <nav v-if="!busy && !error && result.total > 0" class="identity-pagination" aria-label="项目分页"><button class="secondary-action" :disabled="page === 0" @click="turn(-1)">上一页</button><span>第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="(page + 1) * 25 >= result.total" @click="turn(1)">下一页</button></nav>
-    </div></section>
+    <header class="page-heading"><h1>项目管理</h1><button v-if="auth.can('project:manage')" class="primary-action project-create-action" @click="creating = true"><AppIcon name="plus" :size="16" />新建项目</button></header>
+    <section class="identity-panel">
+      <div class="identity-panel-body">
+        <form class="identity-toolbar project-list-toolbar" @submit.prevent="load(true)">
+          <div class="identity-filters">
+            <label class="project-search">搜索项目<span><AppIcon name="search" :size="16" /><input v-model="search" placeholder="项目名称或编号" maxlength="160" /></span></label>
+            <label>项目类型<select v-model="typeId"><option value="">全部类型</option><option v-for="type in catalog.types" :key="type.id" :value="type.id">{{ type.name }}</option></select></label>
+            <button class="secondary-action" :disabled="busy">{{ busy ? '查询中…' : '查询' }}</button>
+            <button v-if="search || typeId" type="button" class="identity-link" :disabled="busy" @click="clearFilters">清除</button>
+          </div>
+          <div class="project-toolbar-end"><span class="identity-muted">{{ result.total }} 个项目</span><div class="project-view-group" role="group" aria-label="项目视图"><button type="button" aria-label="列表视图" :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" @click="view = 'list'"><AppIcon name="list" :size="16" /></button><button type="button" aria-label="卡片视图" :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" @click="view = 'grid'"><AppIcon name="grid" :size="16" /></button></div></div>
+        </form>
+        <PageState v-if="busy" kind="loading" title="正在读取项目" />
+        <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '无项目访问权限' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load()">重试</button></PageState>
+        <PageState v-else-if="!result.items.length" kind="empty" :title="search || typeId ? '没有符合条件的项目' : '暂无可访问项目'"><button v-if="search || typeId" class="secondary-action" @click="clearFilters">清除筛选</button></PageState>
+        <div v-else-if="view === 'list'" class="identity-table-scroll">
+          <table class="identity-table project-table redesigned-project-table">
+            <caption class="visually-hidden">项目管理列表</caption>
+            <thead><tr><th scope="col">项目名称</th><th scope="col">状态</th><th scope="col">所属区域</th><th scope="col">负责人</th><th scope="col">完成进度</th><th scope="col">截止日期</th><th scope="col">项目类型</th></tr></thead>
+            <tbody><tr v-for="project in result.items" :key="project.id" class="project-open-row" @click="openProject($event, project.id)">
+              <td><div class="project-name-cell"><span class="project-symbol"><AppIcon :name="projectIcon(project)" :size="17" /></span><div><RouterLink :to="'/projects/' + project.id" class="identity-link"><strong>{{ project.name }}</strong></RouterLink><small>{{ project.code }}</small></div></div></td>
+              <td><ProjectStatusBadge :status="project.status" /></td>
+              <td><span class="project-region"><AppIcon name="pin" :size="14" />{{ project.region || '未设地区' }}</span></td>
+              <td><OwnerBadge :name="project.managerName" /><small class="project-department">{{ project.departmentName }}</small></td>
+              <td><ProjectProgress :value="project.progress" /></td>
+              <td>{{ project.endDate || '待定' }}</td>
+              <td>{{ project.snapshot.typeName }}<small v-if="project.snapshot.templateId">{{ project.snapshot.templateName }} · V{{ project.snapshot.version }}</small></td>
+            </tr></tbody>
+          </table>
+        </div>
+        <div v-else class="project-card-grid">
+          <article v-for="project in result.items" :key="project.id" class="project-preview-card">
+            <div class="project-card-top"><span class="project-symbol"><AppIcon :name="projectIcon(project)" :size="18" /></span><ProjectStatusBadge :status="project.status" /></div>
+            <h2><RouterLink :to="'/projects/' + project.id">{{ project.name }}</RouterLink></h2>
+            <p class="project-card-code">{{ project.code }}</p><p class="project-region"><AppIcon name="pin" :size="14" />{{ project.region || '未设地区' }}</p>
+            <div class="project-card-progress"><ProjectProgress :value="project.progress" /></div>
+            <div class="project-card-footer"><OwnerBadge :name="project.managerName" /><span>{{ project.endDate ? project.endDate + ' 截止' : '截止日期待定' }}</span></div>
+          </article>
+        </div>
+        <nav v-if="!busy && !error && result.total > 0" class="identity-pagination" aria-label="项目分页"><button class="secondary-action" :disabled="page === 0" @click="turn(-1)">上一页</button><span>第 {{ page + 1 }} 页 / 共 {{ Math.ceil(result.total / 25) }} 页</span><button class="secondary-action" :disabled="(page + 1) * 25 >= result.total" @click="turn(1)">下一页</button></nav>
+      </div>
+    </section>
     <ProjectCreateWizard v-if="creating" @close="creating = false" />
   </div>
 </template>
+
+<style scoped>
+/* 图标、颜色状态与头像延续设计稿的扫描层级；列表和卡片在窄屏均保留完整数据。 */
+.project-create-action,.project-toolbar-end,.project-card-top,.project-card-footer{display:flex;align-items:center;gap:10px}.project-list-toolbar{gap:16px}.project-toolbar-end{margin-left:auto;white-space:nowrap}.project-search>span{position:relative;display:block}.project-search .app-icon{position:absolute;left:11px;top:12px;color:var(--rs-text-secondary)}.project-search input{padding-left:35px}.project-view-group{display:flex;gap:3px;padding:3px;border:1px solid var(--rs-border);border-radius:6px;background:var(--rs-surface-subtle)}.project-view-group button{width:32px;height:32px;display:grid;place-items:center;background:transparent;border:0;border-radius:4px;color:var(--rs-text-secondary)}.project-view-group button.active{background:#fff;color:var(--rs-primary);box-shadow:0 1px 3px #172b4210}.redesigned-project-table{min-width:1060px}.project-name-cell{display:flex;align-items:center;gap:11px}.project-symbol{width:34px;height:34px;display:grid;place-items:center;flex:none;color:var(--rs-primary);background:var(--rs-primary-soft);border-radius:7px}.project-name-cell strong{display:block;max-width:260px;overflow-wrap:anywhere;font-size:12px;font-weight:500}.project-region{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--rs-text-secondary)}.project-department{margin-left:31px}.project-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:20px 0}.project-preview-card{padding:20px;border:1px solid var(--rs-border);border-radius:8px;background:#fff;min-width:0;transition:border-color .18s ease,transform .18s ease}.project-preview-card:hover{border-color:#a5c7e3;transform:translateY(-1px)}.project-card-top,.project-card-footer{justify-content:space-between}.project-preview-card h2{font-size:14px;margin:16px 0 7px;line-height:1.6;overflow-wrap:anywhere}.project-preview-card h2 a{color:var(--rs-text)}.project-preview-card h2 a:hover{color:var(--rs-primary)}.project-card-code{font-size:11px;color:var(--rs-text-secondary);margin:0 0 8px}.project-card-progress{margin-top:22px}.project-card-progress :deep(.project-progress-track){flex:1}.project-card-footer{margin-top:20px;font-size:10px;color:var(--rs-text-secondary)}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:1190px){.project-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.project-card-grid{grid-template-columns:1fr;padding:16px 0;gap:14px}.project-toolbar-end{width:100%;justify-content:space-between}.project-list-toolbar .identity-filters{width:100%}.project-search{flex:1;min-width:180px}}
+</style>

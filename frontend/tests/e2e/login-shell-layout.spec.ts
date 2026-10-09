@@ -1,0 +1,96 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// 网络边界只提供隔离的测试身份，验证页面布局与导航；不会登录真实账号或修改业务资料。
+const user = { id:"layout-user", username:"layout-test", displayName:"界面验收", departmentId:"layout-dept", roles:["SYSTEM_ADMIN"], permissions:["workspace:view","project:read","project:manage","template:manage","identity:manage","audit:read"], passwordChangeRequired:false };
+const envelope = (data:unknown) => ({code:"OK", data});
+async function signedIn(page:Page) {
+  await page.route("**/api/v1/auth/me", r => r.fulfill({json:envelope(user)}));
+  await page.route("**/api/v1/auth/csrf", r => r.fulfill({json:envelope({headerName:"X-XSRF-TOKEN",token:"layout-csrf"})}));
+  await page.goto("/account/security");
+  await expect(page.locator(".workspace-shell")).toBeVisible();
+}
+
+for (const viewport of [{width:1440,height:900},{width:768,height:1024},{width:390,height:844},{width:320,height:740}]) {
+  test("login split panel covers viewport at " + viewport.width, async ({page}, info) => {
+    await page.setViewportSize(viewport);
+    await page.route("**/api/v1/auth/me", r=>r.fulfill({status:401,json:{code:"AUTHENTICATION_REQUIRED",message:"请先登录"}}));
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto("/login");
+    const portal=page.locator(".business-portal"), background=page.locator(".business-backdrop");
+    await expect(portal).toBeVisible();
+    // 等待真实入场动画结束再测中心，防止把动画中的位移误判为布局偏移。
+    await page.waitForTimeout(550);
+    const box=await portal.boundingBox(), backdrop=await background.boundingBox();
+    expect(Math.abs(box!.x+box!.width/2-viewport.width/2)).toBeLessThan(2);
+    // 内容适配时面板垂直居中，短屏只允许唯一外层容器滚动，避免表单二次滚动。
+    const fits=await page.locator(".business-login").evaluate(el=>el.scrollHeight<=el.clientHeight);
+    if(fits)expect(Math.abs(box!.y+box!.height/2-viewport.height/2)).toBeLessThan(2);
+    expect(await portal.evaluate(el=>getComputedStyle(el).overflowY)).not.toBe("auto");
+    await page.getByRole("button",{name:"登录工作空间",exact:true}).scrollIntoViewIfNeeded();
+    const submitBox=await page.getByRole("button",{name:"登录工作空间",exact:true}).boundingBox();
+    expect(submitBox!.y+submitBox!.height).toBeLessThanOrEqual(viewport.height);
+    expect(backdrop).toMatchObject({x:0,y:0,width:viewport.width,height:viewport.height});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await expect(page.locator(".visual-workspace")).toHaveCSS("animation-iteration-count","infinite");
+    const visualBox=await page.locator(".business-visual-panel").boundingBox(),formBox=await page.locator(".business-form-panel").boundingBox();
+    if(viewport.width>700)expect(formBox!.x).toBeGreaterThanOrEqual(visualBox!.x+visualBox!.width-1);
+    else expect(formBox!.y).toBeGreaterThanOrEqual(visualBox!.y+visualBox!.height-1);
+    await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath("login-split-"+viewport.width+".png"),fullPage:true});
+  });
+}
+
+test("desktop and tablet navigation can collapse while account stays in header", async ({page}, info) => {
+  for (const width of [1440,1024,768]) {
+    await page.setViewportSize({width,height:900});
+    await signedIn(page);
+    await expect(page.locator(".workspace-sidebar .account-control")).toHaveCount(0);
+    await expect(page.locator(".header-account .account-control")).toBeVisible();
+    const sidebar=page.locator(".workspace-sidebar");
+    expect((await sidebar.boundingBox())!.width).toBe(216);
+    await page.getByRole("button",{name:"收起导航",exact:true}).click();
+    await expect(page.locator(".workspace-shell")).toHaveClass(/sidebar-collapsed/);
+    await expect.poll(async()=>(await sidebar.boundingBox())!.width).toBe(76);
+    await page.getByRole("button",{name:"展开导航",exact:true}).click();
+    await expect.poll(async()=>(await sidebar.boundingBox())!.width).toBe(216);
+    await expect(page.locator(".sidebar-nav a").first().locator("span")).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  await page.screenshot({path:info.outputPath("header-account-tablet.png"),fullPage:true});
+});
+
+test("mobile account menu opens below header and is absent from drawer", async ({page}, info) => {
+  await page.setViewportSize({width:390,height:844});await signedIn(page);
+  const trigger=page.getByRole("button",{name:"账号菜单",exact:true});
+  await trigger.click();await expect(page.getByRole("link",{name:"组织与权限",exact:true})).toBeVisible();
+  const menu=await page.locator(".account-popover").boundingBox(), account=await trigger.boundingBox();
+  expect(menu!.y).toBeGreaterThan(account!.y+account!.height);
+  await expect(page.locator(".sidebar-nav").getByText("组织与权限",{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath("mobile-header-account-menu.png"),fullPage:true});
+  await trigger.click();await page.getByRole("button",{name:"打开导航",exact:true}).click();
+  await expect(page.getByRole("navigation",{name:"移动端导航"})).toBeVisible();
+  await expect(page.locator(".mobile-drawer .account-control")).toHaveCount(0);
+  await page.getByRole("button",{name:"关闭导航",exact:true}).click();
+  await expect(page.getByRole("navigation",{name:"移动端导航"})).toBeHidden();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+
+// 短屏和软键盘占据高度时，只滚动外层登录页即可触达提交按钮，不产生卡片内外两套滚动条。
+test("short login windows have one scroll surface and reachable submit", async ({page}) => {
+  await page.route("**/api/v1/auth/me", r=>r.fulfill({status:401,json:{code:"AUTHENTICATION_REQUIRED",message:"请先登录"}}));
+  for (const viewport of [{width:1440,height:500},{width:390,height:560}]) {
+    await page.setViewportSize(viewport);await page.goto("/login");
+    const submit=page.getByRole("button",{name:"登录工作空间",exact:true});
+    await submit.scrollIntoViewIfNeeded();
+    const box=await submit.boundingBox();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y+box!.height).toBeLessThanOrEqual(viewport.height);
+    expect(await page.locator(".business-login").evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    const nestedScrollers=await page.locator(".business-login").evaluate(root=>Array.from(root.querySelectorAll("*")).filter(el=>{
+      const style=getComputedStyle(el);
+      return ["auto","scroll"].includes(style.overflowY) && el.scrollHeight>el.clientHeight+1;
+    }).map(el=>el.className));
+    expect(nestedScrollers).toEqual([]);
+  }
+});

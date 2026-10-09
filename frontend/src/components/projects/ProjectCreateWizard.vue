@@ -6,10 +6,12 @@ import { projectApi, type ProjectCatalog, type ProjectOptions, type ProjectDetai
 import PageState from "../PageState.vue";
 import ProjectDetailsFields from "./ProjectDetailsFields.vue";
 
-/** 名称和类型即可创建；组织与负责人默认本人，补充资料按需展开，不依赖模板发布。 */
+/** 名称和类型即可创建；组织与负责人默认本人，业务资料直接填写，不依赖模板发布。 */
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
-const typeId = ref("");
+const typeId = ref(""), code = ref("");
+// 空编号由数据库按业务年份原子分配，预览占位不冒充已经占用的正式编号。
+const codeExample = "RS-" + new Date().toLocaleDateString("en", { timeZone: "Asia/Shanghai", year: "numeric" }) + "-001";
 const busy = ref(false), loading = ref(true), error = ref(""), loadError = ref("");
 const errorBox = ref<HTMLElement>();
 const catalog = ref<ProjectCatalog>({ types: [], versions: [] }), options = ref<ProjectOptions>();
@@ -27,7 +29,7 @@ async function submit() {
   if (busy.value || !typeId.value || !options.value) return;
   busy.value = true; error.value = "";
   try {
-    const id = await projectApi.create({ typeId: typeId.value, details: { ...form.value, startDate: form.value.startDate || null, endDate: form.value.endDate || null } });
+    const id = await projectApi.create({ code: code.value.trim(), typeId: typeId.value, details: { ...form.value, startDate: form.value.startDate || null, endDate: form.value.endDate || null } });
     emit("close"); await router.push({ name: "project-detail", params: { id }, query: { created: "1" } });
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : "请求未完成，请先核对项目列表后再重试。";
@@ -46,6 +48,7 @@ onMounted(load);
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ error }}</p>
       <fieldset class="create-choice-group"><legend>项目类型</legend><div class="project-choices"><button v-for="type in catalog.types" :key="type.id" type="button" class="project-choice" :class="{selected:typeId===type.id}" :aria-pressed="typeId===type.id" @click="chooseType(type.id)">{{ type.name }}</button></div></fieldset>
       <PageState v-if="!catalog.types.length" kind="empty" title="暂无可用项目类型" />
+      <label for="new-project-code">项目编号<input id="new-project-code" aria-describedby="project-number-hint" v-model="code" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" :placeholder="codeExample + '（留空自动生成）'" /></label><small id="project-number-hint">留空自动生成，或填写自定义编号。</small>
       <ProjectDetailsFields v-if="options" v-model="form" :options="options" />
       <div class="project-wizard-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !typeId || !form.name.trim()">{{ busy?'创建中…':'创建项目' }}</button></div>
     </form>

@@ -19,7 +19,12 @@ async function prepare(page: Page, readOnly = false) {
   await page.route("**/api/v1/auth/csrf", r => r.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", parameterName: "_csrf", token: "project-test-csrf" }) }));
   await page.route("**/api/v1/projects**", r => {
     const path = new URL(r.request().url()).pathname;
+    // 概览使用真实结构的待办和阶段分页，避免通用项目列表桩掩盖组件数据契约问题。
+    if (path.endsWith("/notices")) return r.fulfill({json:envelope({counts:[],todos:{items:[],total:0,page:0}})});
+    if (path.endsWith("/work")) return r.fulfill({json:envelope({items:[],total:0,page:0})});
     if (path.endsWith("/reports")) return r.fulfill({json:envelope({summary:{},groups:[]})});
+    // 风险看板使用正式结构，切回概览时仍须能读取计数和分页，避免错误夹具掩盖页面异常。
+    if (path.endsWith("/execution-overview")) return r.fulfill({json:envelope({counts:[],risks:{items:[],total:0,page:0}})});
     if (path.endsWith("/confirmation")) return r.fulfill({json:envelope({canConfirm:false,confirmers:[]})});
     if (path.endsWith("/catalog")) return r.fulfill({ json: envelope({ types: [type], versions: [version] }) });
     if (path.endsWith("/options")) return r.fulfill({ json: envelope(options) });
@@ -220,7 +225,14 @@ for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts 
 
 test("project details group common tabs and reject disabled optional routes", async ({ page }) => {
   await prepare(page, true); await page.goto("/projects/project-1");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组" }); await expect(navigation.getByRole("link")).toHaveCount(4);
+  const navigation = page.getByRole("navigation", { name: "项目工作分组" });
+  await expect(navigation.locator(".project-group-strip").getByRole("button")).toHaveCount(4);
+  await expect(navigation.getByRole("button", { name: "项目概览", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(navigation.getByRole("link")).toHaveCount(3);
+  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveCount(0);
+  await navigation.getByRole("button", { name: "项目协作", exact: true }).click();
+  await expect(navigation.getByRole("link")).toHaveCount(4);
+  await expect(navigation.getByRole("link", { name: "成员", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("button", { name: "编辑项目" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=members"); await expect(page.getByRole("button", { name: "添加内部成员" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=attendance"); await expect(page.getByRole("heading", { name: "此项目未启用该模块" })).toBeVisible();
@@ -239,11 +251,14 @@ test("cross department member authorization submits chosen employee with confirm
 
 test("project list supports loading retry empty state and backend scope denial", async ({ page }) => {
   await prepare(page); let attempts = 0;
+  // 明确观察加载状态后才释放首次响应，避免慢机器在页面导航期间错过固定的250毫秒窗口。
+  let releaseLoading!: () => void;
+  const loadingGate = new Promise<void>(resolve => { releaseLoading = resolve; });
   await page.route("**/api/v1/projects?*", async r => {
-    attempts++; if (attempts === 1) { await new Promise(resolve => setTimeout(resolve, 250)); return r.fulfill({ status: 503, json: envelope(null, "UNAVAILABLE", "服务暂时不可用") }); }
+    attempts++; if (attempts === 1) { await loadingGate; return r.fulfill({ status: 503, json: envelope(null, "UNAVAILABLE", "服务暂时不可用") }); }
     return r.fulfill({ json: envelope({ items: [], total: 0, page: 0 }) });
   });
-  await page.goto("/projects"); await expect(page.getByRole("heading", { name: "正在读取项目" })).toBeVisible();
+  await page.goto("/projects"); await expect(page.getByRole("heading", { name: "正在读取项目" })).toBeVisible(); releaseLoading();
   await expect(page.getByRole("heading", { name: "项目加载失败" })).toBeVisible(); await page.getByRole("button", { name: "重试", exact: true }).click();
   await expect(page.getByRole("heading", { name: "暂无可访问项目" })).toBeVisible();
   await page.route("**/api/v1/projects/project-1", r => r.fulfill({ status: 404, json: envelope(null, "PROJECT_NOT_FOUND", "项目不存在或无权访问") }));
@@ -255,4 +270,154 @@ test("project audit shows business changes without raw credentials or database f
   const dialog = page.getByRole("dialog"); await expect(dialog.getByText(project.name, { exact: true })).toBeVisible();
   await expect(dialog.getByText("委托或服务单位", { exact: true })).toBeVisible();
   await expect(dialog).not.toContainText("template_snapshot"); await expect(dialog).not.toContainText("password_hash");
+});
+
+
+/** 真实界面使用服务端完成率；排列切换保留区域、状态、图标和详情入口，无任务不显示虚构百分比。 */
+test("project list and cards retain task progress region and owner", async ({ page }) => {
+  await prepare(page);
+  await page.route("**/api/v1/projects?*", r => r.fulfill({ json: envelope({ items: [{ ...project, taskTotal: 5, taskCompleted: 2, progress: 40 }, { ...project, id: "empty-project", name: "尚无任务项目", taskTotal: 0, taskCompleted: 0, progress: null, status: "ACTIVE" }], total: 2, page: 0 }) }));
+  await page.goto("/projects");
+  const list=page.getByRole("table", { name: "项目管理列表" });
+  await expect(list.getByRole("columnheader", { name: "所属区域", exact: true })).toBeVisible();
+  // 两个项目位于同一区域，分别核对两行，避免同名文本产生严格模式歧义。
+  await expect(list.getByText("宁德", { exact: true })).toHaveCount(2);
+  await expect(list.getByRole("row").nth(1).getByText("宁德", { exact: true })).toBeVisible();
+  await expect(list.getByRole("row").nth(2).getByText("宁德", { exact: true })).toBeVisible();
+  await expect(list.getByRole("progressbar", { name: "任务完成率" })).toHaveAttribute("aria-valuenow","40");
+  await expect(list.getByText("暂无任务", { exact: true })).toBeVisible();
+  await expect(list.locator(".project-symbol svg")).toHaveCount(2);
+  await expect(list.locator(".owner-badge")).toHaveCount(2);
+  await page.getByRole("button", { name: "卡片视图", exact: true }).click();
+  await expect(page.getByRole("button", { name: "卡片视图", exact: true })).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".project-preview-card")).toHaveCount(2);
+  await expect(page.getByRole("progressbar", { name: "任务完成率" })).toHaveAttribute("aria-valuenow","40");
+  await expect(page.getByText("暂无任务", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "列表视图", exact: true }).click();
+  await expect(list).toBeVisible();
+});
+
+/** 重号不清空创建表单，允许手动更正或清空后交由数据库分配。 */
+test("manual project number survives duplicate conflict and can return to automatic allocation", async ({ page }) => {
+  await prepare(page); const submissions: Record<string,unknown>[]=[];
+  await page.route("**/api/v1/projects", r => {
+    submissions.push(r.request().postDataJSON());
+    return submissions.length===1 ? r.fulfill({ status: 409, json: envelope(null,"PROJECT_CODE_EXISTS","项目编号已存在，请修改编号或留空自动生成") }) : r.fulfill({ json: envelope(project.id) });
+  });
+  const dialog=await wizard(page);
+  await expect(dialog.getByText("补充资料（选填）", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByLabel("委托或服务单位", { exact: true })).toBeVisible();
+  await dialog.getByLabel("项目名称", { exact: true }).fill("保留编号填写");
+  await dialog.getByLabel("项目编号", { exact: true }).fill("CUSTOM-001");
+  await dialog.getByRole("button", { name: "创建项目", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("项目编号已存在");
+  await expect(dialog.getByLabel("项目编号", { exact: true })).toHaveValue("CUSTOM-001");
+  await expect(dialog.getByLabel("项目名称", { exact: true })).toHaveValue("保留编号填写");
+  await dialog.getByLabel("项目编号", { exact: true }).fill("");
+  await dialog.getByRole("button", { name: "创建项目", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(submissions[0]).toMatchObject({ code: "CUSTOM-001" });
+  expect(submissions[1]).toMatchObject({ code: "" });
+});
+
+
+// 所有启用模块仍使用原有tab地址；隔离数据让低屏导航检查不依赖真实业务记录或后台写入。
+const allModules = ["activities", "lecturers", "roster", "attendance", "enterpriseService", "evaluation"];
+const stageRow = { id: "stage-1", kind: "STAGE", name: "保留阶段计划", description: "", ownerName: owner.displayName, status: "NOT_STARTED", priority: "NORMAL", progress: 0, result: "", revision: 0, canExecute: false };
+async function prepareAllModules(page: Page) {
+  await prepare(page);
+  await page.route("**/api/v1/projects/project-1**", route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    if (path.endsWith("/project-1")) return route.fulfill({ json: envelope({ ...project, status: "ACTIVE", executionInitialized: true, enabledModules: allModules, snapshot: { ...snapshot, source: "TYPE" } }) });
+    if (["/activities", "/enterprise-services", "/communications", "/resource-usages"].some(suffix => path.endsWith(suffix))) return route.fulfill({ json: envelope([]) });
+    if (path.endsWith("/work-options")) return route.fulfill({ json: envelope({ stages: [], executions: [], activities: [], materials: [] }) });
+    if (path.endsWith("/work")) {
+      const items = url.searchParams.get("kind") === "TASK" ? Array.from({ length: 25 }, (_, index) => ({ ...stageRow, id: "task-nav-" + index, kind: "TASK", name: "导航可达性任务 " + (index + 1) })) : [stageRow];
+      return route.fulfill({ json: envelope({ items, total: items.length, page: 0 }) });
+    }
+    if (path.endsWith("/materials") || path.endsWith("/indicators")) return route.fulfill({ json: envelope({ items: [], total: 0, page: 0 }) });
+    if (path.endsWith("/closure")) return route.fulfill({ json: envelope({ canConfirm: false, confirmers: [], risks: [] }) });
+    return route.fallback();
+  });
+}
+
+test("project compact groups keep every module reachable on a short screen", async ({ page }, testInfo) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await prepareAllModules(page);
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
+  await page.goto("/projects/project-1?tab=tasks");
+  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
+  await expect(page.getByText("导航可达性任务 25", { exact: true })).toBeVisible();
+  // 先离开页面顶部，再从常驻导航切组，不能要求用户滚到长任务列表底部寻找入口。
+  await page.evaluate(() => window.scrollBy(0, 700));
+  const expected = [
+    { group: "项目概览", first: "overview", names: ["概览", "指标", "阶段"] },
+    { group: "日常执行", first: "tasks", names: ["任务", "执行事项", "问题", "企业服务"] },
+    { group: "活动安排", first: "activities", names: ["活动", "讲师", "名单", "签到", "评价"] },
+    { group: "材料归档", first: "materials", names: ["材料"] },
+    { group: "项目协作", first: "members", names: ["成员", "资源快照", "沟通", "日志"] },
+  ];
+  await expect(navigation.locator(".project-group-strip button")).toHaveCount(5);
+  for (const entry of expected) {
+    await navigation.getByRole("button", { name: entry.group, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp("tab=" + entry.first + "(?:&|$)"));
+    await expect(navigation.getByRole("button", { name: entry.group, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(navigation.getByRole("link")).toHaveCount(entry.names.length);
+    for (const name of entry.names) await expect(navigation.getByRole("link", { name, exact: true })).toHaveCount(1);
+    const box = (await navigation.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(130);
+    expect(box.y).toBeGreaterThanOrEqual(63);
+    expect(box.y + box.height).toBeLessThanOrEqual(481);
+  }
+  await expect(navigation.getByRole("link", { name: "日志", exact: true })).toBeVisible();
+  await navigation.getByRole("link", { name: "日志", exact: true }).click();
+  await expect(page).toHaveURL(/tab=audit$/);
+  await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
+  // 切换后的业务标题也必须进入视口，不能仅验证导航仍可点击而留下空白内容区。
+  await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeInViewport();
+  expect(errors).toEqual([]);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: testInfo.outputPath("compact-project-navigation.png") });
+});
+
+test("project compact groups follow direct links and keep the current module", async ({ page }) => {
+  await prepareAllModules(page);
+  await page.goto("/projects/project-1?tab=attendance");
+  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
+  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const current = navigation.getByRole("link", { name: "签到", exact: true });
+  await expect(current).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "线下签到", exact: true })).toBeVisible();
+  const before = await page.evaluate(() => window.history.length);
+  await navigation.getByRole("button", { name: "活动安排", exact: true }).click();
+  await current.click();
+  await expect(page).toHaveURL(/tab=attendance$/);
+  expect(await page.evaluate(() => window.history.length)).toBe(before);
+  await navigation.getByRole("button", { name: "日常执行", exact: true }).click();
+  await expect(page).toHaveURL(/tab=tasks$/);
+  await page.goBack();
+  await expect(current).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+// 历史模板项目仍保留阶段和原始数据，只停止请求、呈现独立里程碑页面及里程碑预设。
+for (const initialized of [false, true]) test("historical project hides milestones while retaining " + (initialized ? "active stages" : "stage presets"), async ({ page }) => {
+  await prepare(page);
+  const requestedKinds: string[] = [];
+  await page.route("**/api/v1/projects/project-1", route => route.fulfill({ json: envelope({ ...project, status: initialized ? "ACTIVE" : "DRAFT", executionInitialized: initialized, snapshot: { ...snapshot, source: "TEMPLATE", definition: { ...definition, milestones: [{ name: "旧里程碑", stageCode: "PREP", description: "历史预设" }] } } }) }));
+  await page.route("**/api/v1/projects/project-1/work?*", route => {
+    requestedKinds.push(new URL(route.request().url()).searchParams.get("kind") || "");
+    return route.fulfill({ json: envelope({ items: [stageRow], total: 1, page: 0 }) });
+  });
+  await page.goto("/projects/project-1?tab=stages");
+  if (initialized) {
+    await expect(page.getByText("保留阶段计划", { exact: true })).toBeVisible();
+    expect(requestedKinds).toContain("STAGE");
+  } else {
+    await expect(page.getByRole("heading", { name: "阶段预设", exact: true })).toBeVisible();
+    await expect(page.getByText("PREP · 项目准备", { exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("heading", { name: /里程碑/ })).toHaveCount(0);
+  await expect(page.getByText("旧里程碑", { exact: true })).toHaveCount(0);
+  expect(requestedKinds).not.toContain("MILESTONE");
 });

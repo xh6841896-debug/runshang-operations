@@ -85,3 +85,76 @@ for (const attendance of [false, true]) test(`${attendance ? "签到表" : "名�
   await expect(page.getByRole("status").filter({ hasText: "已归档到项目材料。" })).toBeVisible();
   expect(archived).toEqual({ kind: attendance ? "ATTENDANCE" : "ROSTER", activityId: "activity-done", subjectId: attendance ? "node-afternoon" : null, search: "张三", status: "FORMAL", name: attendance ? "培训下午签到归档" : "培训正式名单归档", materialId: null, revision: null });
 });
+
+// 名单与签到的视觉重排必须保留筛选和节点操作，并在窄屏把横向滚动限制在数据表内。
+for (const attendance of [false, true]) test(attendance ? "签到模块统一布局保留节点和人员选择" : "名单模块统一布局保留筛选和分页", async ({ page }, testInfo) => {
+  await prepare(page);
+  await page.goto("/projects/" + projectId + "?tab=" + (attendance ? "attendance" : "roster"));
+  const module = page.locator(".project-module").filter({ has: page.getByRole("heading", { name: attendance ? "线下签到" : "活动名单", exact: true }) });
+  await expect(module.locator(".project-module-title .app-icon")).toHaveCount(1);
+  await expect(module.getByRole("cell", { name: "张三 未填写手机号", exact: true })).toBeVisible();
+  await expect(module.locator(".project-module-heading").getByRole("button", { name: "导出当前筛选", exact: true })).toBeVisible();
+  await expect(module.locator(".project-module-filters").getByRole("combobox", { name: "活动", exact: true })).toHaveValue("activity-first");
+  await expect(module.getByRole("navigation", { name: attendance ? "签到名单分页" : "活动名单分页", exact: true })).toBeVisible();
+  if (attendance) {
+    await expect(module.getByRole("combobox", { name: "签到节点", exact: true })).toHaveValue("node-morning");
+    await module.getByRole("checkbox", { name: "选择张三", exact: true }).check();
+    await expect(module.getByRole("button", { name: "登记选中 1 人", exact: true })).toBeEnabled();
+  }
+  // 多个操作换行排列，手机端按钮不得被等分挤成多行中文。
+  for (const button of await module.locator(".project-module-heading button").all()) {
+    await expect(button).toHaveCSS("white-space", "nowrap");
+    expect((await button.boundingBox())!.height).toBeLessThanOrEqual(48);
+  }
+  const bounds = await module.locator(".project-module-filters").evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, width: window.innerWidth, pageWidth: document.documentElement.scrollWidth };
+  });
+  expect(bounds.left).toBeGreaterThanOrEqual(0);
+  expect(bounds.right).toBeLessThanOrEqual(bounds.width + 1);
+  expect(bounds.pageWidth).toBeLessThanOrEqual(bounds.width + 1);
+  await module.screenshot({ path: testInfo.outputPath(attendance ? "attendance-module.png" : "roster-module.png") });
+});
+
+test("没有活动时使用统一空态并避免无意义分页", async ({ page }) => {
+  await prepare(page);
+  await page.route("**/api/v1/projects/" + projectId + "/activities", route => route.fulfill({ json: envelope([]) }));
+  await page.goto("/projects/" + projectId + "?tab=roster");
+  const module = page.locator(".project-module");
+  await expect(module.getByRole("heading", { name: "暂无活动场次", exact: true })).toBeVisible();
+  await expect(module.getByRole("button", { name: "导出当前筛选", exact: true })).toBeDisabled();
+  await expect(module.locator(".identity-pagination")).toHaveCount(0);
+});
+
+
+test("活动议程和组织单位沿用模块标题空态与真实安排", async ({ page }, testInfo) => {
+  await prepare(page);
+  await page.route("**/api/v1/projects/" + projectId + "/activities/activity-first", route => route.fulfill({ json: envelope({
+    agenda: [{ id: "agenda-1", name: "企业实务课程", kind: "COURSE", sort_order: 1, starts_at: "2026-10-08T01:00:00Z", ends_at: "2026-10-08T02:00:00Z", lecturer_id: null, description: "业务实践", revision: 0, confirmed_at: null, cancelled: false, cancellation_reason: "" }],
+    materials: [], resources: []
+  }) }));
+  await page.route("**/api/v1/projects/" + projectId + "/activities/activity-first/partners", route => route.fulfill({ json: envelope([]) }));
+  await page.goto("/projects/" + projectId + "?tab=activities");
+  await page.getByRole("row").filter({ hasText: "筹备会议" }).getByRole("button", { name: "议程与讲师", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "组织单位", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "尚未关联组织单位", exact: true })).toBeVisible();
+  const agenda = page.locator(".project-module-subsection").filter({ has: page.getByRole("heading", { name: "筹备会议 · 议程", exact: true }) }).first();
+  await expect(agenda.locator(".module-record-list").getByText("1 · 企业实务课程", { exact: true })).toBeVisible();
+  await expect(agenda.getByRole("button", { name: "编辑议程", exact: true })).toBeVisible();
+  await agenda.screenshot({ path: testInfo.outputPath("activity-agenda-module.png") });
+});
+
+test("线上签到记录保留原始参与时长和人工匹配操作", async ({ page }, testInfo) => {
+  await prepare(page);
+  await page.route("**/api/v1/projects/" + projectId + "/activities", route => route.fulfill({ json: envelope(activities.map(item => ({ ...item, delivery_mode: "ONLINE" }))) }));
+  await page.route("**/api/v1/projects/" + projectId + "/activities/activity-first/online?*", route => route.fulfill({ json: envelope({
+    items: [{ id: "online-1", name: "李四", phone: "", enterprise_name: "测试企业", meeting_account: "参会账号", entered_at: "2026-10-08T01:00:00Z", left_at: "2026-10-08T02:00:00Z", minutes: 60, matched_name: null, revision: 0 }],
+    total: 1, page: 0, matchedFormal: 0
+  }) }));
+  await page.goto("/projects/" + projectId + "?tab=attendance");
+  const online = page.locator(".project-module-subsection").filter({ has: page.getByRole("heading", { name: "线上参与记录", exact: true }) });
+  await expect(online.getByRole("cell", { name: "60 分钟", exact: true })).toBeVisible();
+  await expect(online.getByRole("cell", { name: "未匹配", exact: true })).toBeVisible();
+  await expect(online.getByRole("button", { name: "人工匹配 / 修正", exact: true })).toBeVisible();
+  await online.screenshot({ path: testInfo.outputPath("online-participation-module.png") });
+});

@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 import com.runshang.ops.project.TemplateDefinition.Module;
 
-/** 写接口采用白名单字段；操作原因选填，状态、项目编号、发布版与审计操作者仍不能由客户端覆盖。 */
+/** 写接口采用白名单字段；操作原因选填，状态、发布版与审计操作者仍不能由客户端覆盖；编号仅在新建时允许输入。 */
 public final class ProjectRequests {
     private ProjectRequests() {}
     public record TypeInput(@Pattern(regexp="(?:[A-Z][A-Z0-9_-]{0,63})?") String code,
@@ -28,7 +28,8 @@ public final class ProjectRequests {
             @Size(max=500) String targetAudience, @Size(max=3000) String objective,
             LocalDate startDate, LocalDate endDate) {}
     public record CreateInput(@NotNull UUID typeId, UUID templateVersionId,
-            @NotNull @Valid Details details, @Size(max=1000) String reason) {}
+            @NotNull @Valid Details details, @Size(max=1000) String reason,
+            @Size(max=64) String code) {}
     public record UpdateInput(@NotNull @Valid Details details, @NotNull @PositiveOrZero Long revision,
             @Size(max=1000) String reason) {}
     public record MemberInput(@NotNull UUID employeeId, @NotNull @Pattern(regexp="MANAGER|MEMBER") String responsibility,

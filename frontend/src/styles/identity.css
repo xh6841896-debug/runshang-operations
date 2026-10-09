@@ -86,7 +86,8 @@
   .identity-toolbar, .identity-filters { align-items: stretch; }
   .identity-filters, .identity-filters label, .identity-actions { width: 100%; }
   .identity-filters label { flex: 1 1 140px; }
-  .identity-actions > button { flex: 1; }
+  /* 手机操作按文字宽度换行，避免多个动作平分窄列后挤成竖排。 */
+  .identity-actions > button { flex: 0 1 auto; min-width: max-content; }
   .identity-pagination { gap: 8px; }
   .identity-pagination .secondary-action { padding: 6px 10px; }
 }

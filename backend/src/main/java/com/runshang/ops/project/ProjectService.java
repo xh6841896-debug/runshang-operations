@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runshang.ops.common.exception.ApiException;
 import com.runshang.ops.identity.management.ProjectDirectory;
 import java.util.*;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,15 +23,20 @@ public class ProjectService {
     private final ProjectDirectory directory;
     private final ProjectAudit audit;
     private final ObjectMapper mapper;
+    // 同一查询汇总各项目 TASK，列表和详情共用真实口径，不逐项请求，也不以执行状态猜测百分比。
     private static final String VIEW = """
             SELECT p.id,p.code,p.name,p.type_id AS "typeId",p.department_id AS "departmentId",d.name AS "departmentName",
                 p.manager_id AS "managerId",e.display_name AS "managerName",p.service_unit AS "serviceUnit",p.region,
                 p.target_audience AS "targetAudience",p.objective,p.start_date::text AS "startDate",p.end_date::text AS "endDate",
+                task_counts.total AS "taskTotal",task_counts.completed AS "taskCompleted",
+                round(100.0 * task_counts.completed / nullif(task_counts.total,0))::integer AS progress,
                 p.status,p.revision,p.confirmer_id AS "confirmerId",c.display_name AS "confirmerName",p.confirmed_by AS "confirmedBy",p.confirmed_at AS "confirmedAt",
                 p.execution_initialized AS "executionInitialized",p.template_snapshot::text AS snapshot,p.created_at AS "createdAt",p.updated_at AS "updatedAt",
                 coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules')::text AS "enabledModules"
             FROM project_record p JOIN iam_department d ON d.id=p.department_id JOIN iam_employee e ON e.id=p.manager_id
                 LEFT JOIN iam_employee c ON c.id=p.confirmer_id
+                LEFT JOIN LATERAL (SELECT count(*) AS total,count(*) FILTER (WHERE w.status='COMPLETED') AS completed
+                    FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK') task_counts ON true
             """;
     static final String SCOPE = """
             (? OR p.manager_id=? OR (? AND p.department_id=?) OR EXISTS
@@ -93,6 +99,7 @@ public class ProjectService {
         directory.lockForProjectWrite();
         var d=normalize(input.details(),directory.actor().departmentId(),directory.actor().employeeId());
         validateDetails(d);
+        String code=creationCode(input.code());
         if (!directory.admin() && (!directory.actor().employeeId().equals(d.managerId()) || !directory.actor().departmentId().equals(d.departmentId())))
             throw new ApiException("PROJECT_CREATE_SCOPE","项目经理只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
         String snapshot;
@@ -114,12 +121,15 @@ public class ProjectService {
             snapshot=(String)versions.getFirst().get("snapshot");
         }
         UUID id=UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO project_record(id,type_id,template_version_id,template_snapshot,name,department_id,manager_id,
+        try { jdbc.update("""
+                INSERT INTO project_record(id,code,type_id,template_version_id,template_snapshot,name,department_id,manager_id,
                     service_unit,region,target_audience,objective,start_date,end_date,created_by)
-                VALUES (?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?)
-                """,id,input.typeId(),input.templateVersionId(),snapshot,d.name().trim(),d.departmentId(),d.managerId(),
+                VALUES (?,coalesce(?,next_project_code()),?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?)
+                """,id,code,input.typeId(),input.templateVersionId(),snapshot,d.name().trim(),d.departmentId(),d.managerId(),
                 d.serviceUnit().trim(),d.region().trim(),d.targetAudience().trim(),d.objective().trim(),d.startDate(),d.endDate(),directory.actor().employeeId());
+        } catch (DuplicateKeyException conflict) {
+            throw new ApiException("PROJECT_CODE_EXISTS","项目编号已存在，请修改编号或留空自动生成",HttpStatus.CONFLICT);
+        }
         jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,'MANAGER','项目负责人')",id,d.managerId());
         // 创建即生成独立清单，旧快照未配置分类时保留待分类，不猜测正式材料规则。
         jdbc.update("""
@@ -218,6 +228,16 @@ public class ProjectService {
         // 执行中仍可维护成员；终态及待确认状态保持冻结，撤回后可更换失效确认人。
         if (!Set.of("DRAFT","ACTIVE").contains(project.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前状态不允许维护项目资料或成员");
         return project;
+    }
+    /** 编号只在创建时写入；同年度事务串行分配，手工重复不会泄漏已有项目内容。 */
+    private String creationCode(String requested) {
+        String code=optional(requested);
+        if (!code.isEmpty() && !code.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}"))
+            fail("PROJECT_CODE_INVALID","项目编号限 1 至 64 位字母、数字、短横线或下划线，首位须为字母或数字");
+        jdbc.execute("SELECT pg_advisory_xact_lock(712091028,extract(year FROM timezone('Asia/Shanghai',now()))::integer)");
+        if (!code.isEmpty() && Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM project_record WHERE code=?)",Boolean.class,code)))
+            throw new ApiException("PROJECT_CODE_EXISTS","项目编号已存在，请修改编号或留空自动生成",HttpStatus.CONFLICT);
+        return code.isEmpty()?null:code;
     }
     private void validateDetails(Details d) {
         directory.requireEmployee(d.managerId(),true);
