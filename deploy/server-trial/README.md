@@ -1,74 +1,114 @@
 # 公网 IP 试用部署
 
-此目录配合当前界面改版源码使用，适用于 Ubuntu + Docker Compose、全新空数据库、暂时没有域名的试用环境。文件服务和微信入口保持关闭。本机正在运行的系统不受此目录影响。
+本目录用于 Ubuntu + Docker Compose 的独立服务器试用环境。正式配置启用私有文件存储、AES256 加密、版本控制、ClamAV 扫描和审计；应用与路径式 S3 共用一个公网 IP 的 HTTPS 443 入口。微信入口保持关闭，服务器数据库与本机数据库分别保存业务数据，不自动同步。
 
-**状态：部署准备草案，尚不能直接执行整套部署。** 当前 `postgres.Dockerfile` 构建已确认失败：`CVE-2026-6732.patch` 与 libxml2 2.13.9 的源码上下文不匹配，两个补丁块无法应用，最终 PostgreSQL 镜像未生成。必须修正并通过构建期测试后，才能继续使用本套部署命令。应用构建、配置检查及部分镜像核验已完成；全套服务启动、外网 HTTPS 登录和加密备份恢复仍待目标环境验收。当前界面与业务源码可以独立获取、构建，不依赖这套未完成的镜像草案。
+## 本轮状态与来源
 
-## 获取当前源码
+2026-10-09 的目标服务器为 Linux amd64、4 核、8 GiB 内存、Ubuntu 26.04，已安装 Docker Compose 2.40.3。已完成配置检查、发布镜像扫描及 PostgreSQL/Redis/SeaweedFS 的 zlib 修复镜像复扫。六个长期服务均已运行，数据库、缓存、存储、扫描器和后端健康，迁移任务退出码为 0；网关已取得公网 IP 公信证书，服务器本机、网关及后端网络命名空间均通过严格 TLS 校验。完整备份及 V28 隔离数据库恢复核验已通过。**公网 443 直连仍超时，需管理员核查云安全组及实例防火墙；已通过的远程存储及首次登录验收走 SSH 隧道，不能表述为外网 HTTPS 直连通过。用户尚未更换临时密码，也未操作改密后的业务流程，部署整体仍有待验收事项。**
 
-请检出 `codex/ui-redesign-4916cb8` 分支。主分支 `main` 目前仍是改版前源码。
+本轮存储验收通过私有桶、AES256、版本控制、应用最小权限、60 秒签名下载及匿名下载拒绝检查，探针已清理。首次登录只读验收通过真实滑块、`server-admin` 的 `SYSTEM_ADMIN` 角色、Secure/HttpOnly Cookie、强制改密、八位密码门槛、四项业务 API 拒绝及三条前端路由重定向；桌面/手机共四个页面布局无横向溢出，未修改临时密码或业务数据。维护工作区证据为 `.tools/server-deploy/106.55.4.200/storage-acceptance.json`（`throughSshTunnel=true`）和 `first-login-result.json`（`transport=ssh-socks`），并附不含密码的页面截图。
+
+同一维护目录的 `gateway-result.json` 保留 13 项服务器回环验收：严格 TLS 与安全响应头、HTTP 跳转、私有/运维路径 404、未登录 API 401 且不回退 SPA、伪造代理头不能降低 Cookie 安全性，以及运行 JAR 哈希匹配。该记录的传输方式为 `SERVER_PUBLIC_IP_LOOPBACK`，不能代替公网直连检查；2026-10-09 22:35 的维护机直连 443 仍超时，数据库、缓存、后端和扫描等数据端口亦未对外开放。
+
+本轮应用源码基于私有仓库 `codex/ui-redesign-4916cb8` 分支的 `1f5147d59089c9ab9a2f12c22b410d4cfc96198c`，本目录维护对应的服务器部署配置与安全修复。下载源码后，应核对所处分支、部署提交及发布清单；应用镜像与配置可以分别更新，Git 提交不能代替服务器运行版本和验收记录。
 
 ```bash
 git clone --branch codex/ui-redesign-4916cb8 https://github.com/xh6841896-debug/runshang-operations.git
 cd runshang-operations
 ```
 
-仓库为私有仓库，使用自己的 GitHub 授权访问；不要在命令或 URL 中填入访问令牌。服务器密码、初始账号密码、私钥、本地数据库及构建产物均未上传。
+仓库访问使用自己的 GitHub 授权，不在命令或 URL 中填写令牌。运行密码、初始管理员密码、存储密钥、私钥、数据库及备份不进入源码仓库。
 
-## 构建上下文
+## 发布制品与资源
 
-需要 Java 21、Maven 3.9+、Node.js 24、`frontend/package.json` 指定的 pnpm，以及 Docker Compose。先按根目录 README 完成测试，生成后端 JAR 和前端生产包。以下命令在源码根目录执行，不操作已有数据库：
+应用在维护机完成发布检查与构建，服务器仅离线导入验收过的 Linux amd64 镜像，不执行本目录旧 Dockerfile 草案的整套构建。旧 `postgres.Dockerfile` 补丁上下文不匹配的构建失败，已由复用已验证底座、追加本轮 zlib 修复镜像的方案绕开，不能将那个失败产物当作发布镜像。
+
+本轮最终运行的六个镜像如下；迁移任务复用同一个后端镜像。
+
+| 配置 | 本轮镜像 |
+| --- | --- |
+| `POSTGRES_IMAGE` | `runshang/postgres:17.11-hardened-20261009` |
+| `REDIS_IMAGE` | `runshang/redis:8.10.2-hardened-20261009` |
+| `BACKEND_IMAGE` | `runshang/backend:staging-20261009-redesign-1942` |
+| `WEB_IMAGE` | `runshang/web:staging-20261009-redesign-1942` |
+| `CLAMAV_IMAGE` | `dhi.io/clamav:1.5-debian13`，以发布清单中的镜像层摘要核对 |
+| `STORAGE_IMAGE` | `runshang/seaweedfs:4.48-hardened-20261009` |
+
+发布 JAR 的 SHA-256 为 `a384c45af21e0f47d7a3934faab1684a8e5e52e229020608c02c58e5bcf260e3`。两份离线包分别包含基础镜像及本轮修复镜像；导入后必须选择上表修复标签，而不是基础包中的旧 PostgreSQL、Redis、SeaweedFS 标签。离线导入可能不保留原仓库摘要；不同 Docker 镜像存储后端显示的镜像 ID 也可能分别指向清单或配置对象。因此应按交付清单核对归档 SHA-256、`RootFS.Layers`、运行配置、架构及 JAR 哈希，不能因摘要引用不可用而自动换成外网镜像。本轮服务器已经按这些内容核验。
+
+ClamAV 预留 4 GiB，业务后端 1536 MiB，数据库及对象存储各 1 GiB，另有缓存、网关和系统开销。容器限制不是内存预留之和，仍须观察同时运行和病毒库更新的峰值；完整栈不适合 2 GiB 主机。8 GiB 仅是本轮低负载试用的配置，不能代替并发与容量验证。
+
+## 首次部署顺序
+
+以下操作仅用于独立新环境。已有数据库或业务卷时先备份，禁止清空卷、重复初始化管理员或执行 `docker compose down -v`。
+
+1. 在 `/opt/runshang-trial` 放置本轮 `compose.yml`、`Caddyfile`、`backup.sh`、`postgres-init/`、`.env.example`、`runshang-public-ip-loopback.service`，并把 `deploy/clamav/clamd.conf` 复制为运行目录的 `clamd.conf`。运行目录权限设为 `700`。使用维护机交付的镜像包与清单核对 SHA-256 后导入：
 
 ```bash
-mvn -B -ntp -f backend/pom.xml package
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend build
-
-# 镜像只读取本次生成的制品，不包含配置、数据库或密钥。
-mkdir -p deploy/server-trial/artifacts
-cp backend/target/project-operations-0.1.0-SNAPSHOT.jar deploy/server-trial/artifacts/app.jar
-cp -R frontend/dist deploy/server-trial/artifacts/dist
-
-docker build -f deploy/server-trial/backend.Dockerfile -t runshang/server-backend:current deploy/server-trial
-docker build -f deploy/server-trial/web.Dockerfile -t runshang/server-web:current deploy/server-trial
-docker build -f deploy/server-trial/redis.Dockerfile -t runshang/server-redis:current deploy/server-trial
-docker build -f deploy/server-trial/postgres.Dockerfile -t runshang/server-postgres:current deploy/server-trial
+# 先按交付清单核对这两份镜像包，再导入；Compose 配置禁止自动拉取其他镜像。
+docker load -i /path/to/validated-images-20261009.tar.gz
+docker load -i /path/to/security-patches-20261009.tar.gz
 ```
 
-首次执行前确保 `artifacts/dist` 不存在，重复构建应替换整个旧前端产物目录，避免嵌套复制或残留旧资源。数据库镜像包含上游安全补丁及构建期测试，首次构建需要访问官方 Alpine、GNOME 软件源。Dockerfile 中的镜像和系统包版本需要按实际部署时间重新核验；镜像构建失败时应停止，不能悄悄使用旧镜像。后端测试使用的安全测试镜像准备方法见已有工程验证脚本。
+2. 将示例复制为 `.env`，填写上表六个镜像标签及独立随机数据库/缓存密码。`APP_MFA_ENCRYPTION_KEY` 使用随机 32 字节的 Base64 值；SeaweedFS 的 `STORAGE_KEK` 使用随机 32 字节的十六进制值，即 64 个十六进制字符，不能混用 Base64 格式。本轮 `APP_HOST=106.55.4.200`、`APP_FILES_ENDPOINT=https://106.55.4.200`、`APP_FILES_BUCKET=runshang-server-private`。按应用的 `materials/`、`resources/` 前缀为 S3 应用身份仅授予读写权限；另设只用于初始化和维护的存储管理员身份，保存在 `s3.json`。`.env`、`s3.json` 均须权限 `600`；`s3.json` 的属主设为 `1000:1000`，与存储容器的运行身份一致。私有桶核验前保持 `APP_FILES_STORAGE_APPROVED=false`，不把凭据写进命令参数或日志。
 
-## 配置与启动顺序
+存储容器显式使用 `1000:1000`，以匹配已验证镜像内 `/data` 的归属。其 `cap_drop: [ALL]` 保持不变；遇到配置读取或数据卷写入权限错误时，应核对上述属主与运行身份，不能通过放宽文件读取权限或增加绕过文件权限的能力修复。
 
-将本目录配置和初始化脚本复制到服务器独立目录 `/opt/runshang-trial`，或使用该目录作为构建与运行目录。不要复制本地试用数据库。首次初始化使用此 Compose 自己创建的空数据卷，已有卷不得删除或清空。
+3. 云安全组及宿主防火墙允许 TCP 80、443；SSH 仅按运维来源开放。不要开放 5432、6379、8080、3310 或 SeaweedFS 管理/S3 内部端口。Caddy 为 IP 显式使用 Let’s Encrypt `shortlived` 证书，保留 `caddy_data` 卷，并持续允许证书验证和续期。HTTPS 与私有存储路由见 [Caddyfile](Caddyfile)。
 
-1. 在运行目录复制 `.env.example` 为 `.env`，设置服务器公网 IP `APP_HOST`。填入本次成功构建并检查过的四个镜像标签，分别对应 `POSTGRES_IMAGE`、`REDIS_IMAGE`、`BACKEND_IMAGE`、`WEB_IMAGE`。所有占位密码必须替换为各不相同的随机值；`APP_MFA_ENCRYPTION_KEY` 使用随机 32 字节的 Base64 值。设置 `.env` 权限为 `600`。
-2. 云安全组放行 TCP 80、443；SSH 按运维需要配置。80 用于证书签发/续期及 HTTPS 跳转。不要开放 5432、6379、8080 或存储控制台端口。IP 证书为短期证书，必须保留 `caddy_data` 卷并持续允许自动续期。
-3. 在运行目录静态检查并启动数据库、缓存和迁移。使用 `config --quiet`，不要输出含密码的完整配置。
+4. 腾讯云的公网 IP 经 NAT 映射，本轮服务器自身无法通过公网回环访问 EIP。已安装的 `runshang-public-ip-loopback.service` 只把本实例 `106.55.4.200/32` 绑定到 `lo`，供容器沿用同一 TLS 主机名访问 HTTPS 存储，不修改物理网卡、默认路由、sysctl 或云安全组。新服务器或 EIP 变更时必须先核对本实例地址并调整该文件，不能照搬绑定别人的 IP。安装命令为：
 
 ```bash
+sudo install -m 644 runshang-public-ip-loopback.service /etc/systemd/system/runshang-public-ip-loopback.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now runshang-public-ip-loopback.service
+```
+
+5. 静态检查后先启动数据库、缓存、存储和扫描器；网关在后端启动前单独启动以申请证书。下列命令均在运行目录执行，配置检查不输出含密码的展开内容：
+
+```bash
+cd /opt/runshang-trial
 docker compose --env-file .env -f compose.yml config --quiet
-docker compose --env-file .env -f compose.yml up -d postgres redis
+docker compose --env-file .env -f compose.yml up -d --no-build postgres redis storage clamav
+docker compose --env-file .env -f compose.yml up -d --no-deps --no-build web
 docker compose --env-file .env -f compose.yml run --rm migrate
 ```
 
-4. 首个管理员仅通过离线命令创建，已有员工时会拒绝重复初始化。用权限 `600` 的临时文件 `init-admin-password` 保存自行设定的临时密码，以标准输入传入；命令结束后安全移走该文件，不能提交到 Git。
+6. 使用受限维护凭据与 S3 管理工具，在 HTTPS 根地址创建 `runshang-server-private` 私有桶，启用默认 AES256 加密和版本控制。应用必须显式采用路径式访问；Caddy 仅将该桶的路径原样转发到 `storage:8333`，保留 Host 与查询参数。验证匿名下载被拒绝、应用不能列桶/删除/越过业务前缀/修改 ACL、真实加密版本可读，以及 60 秒签名下载有效。验证探针只创建并清理自己的独立对象。服务器与后端网络均须严格验证公信 TLS，不能改用 HTTP 或跳过证书校验。通过后才能设置 `APP_FILES_STORAGE_APPROVED=true`。
+
+7. 首个管理员由离线命令创建。使用权限 `600` 的临时文件保存临时密码，以标准输入传入；已有员工时初始化会拒绝执行，不能借此重置账号。完成后移走临时文件，不将其放入源码或镜像。
 
 ```bash
+# 首次登录必须自行更换临时密码；命令及日志不包含密码内容。
 docker compose --env-file .env -f compose.yml run --rm -T \
   --entrypoint java migrate \
   -Dloader.main=com.runshang.ops.deployment.ProductionInitialAdmin \
   -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher \
   server-admin < init-admin-password
-docker compose --env-file .env -f compose.yml up -d
-docker compose --env-file .env -f compose.yml ps
+docker compose --env-file .env -f compose.yml up -d --no-build --wait --wait-timeout 300
+docker compose --env-file .env -f compose.yml ps --all
 ```
 
-5. 访问 `https://你的公网IP/login`。首次登录修改临时密码，再配置部门、员工和项目类型。检查登录、业务权限、审计、服务健康及外网证书。若外网无法访问，先检查云安全组和证书签发记录，不能改用公网 HTTP 登录绕过检查。
+8. 从外网访问 `https://106.55.4.200/login`，验证公信证书、真实滑块登录、Secure/HttpOnly Cookie、管理员角色、首次强制改密，以及未改密时直接调用业务 API 仍返回 `PASSWORD_CHANGE_REQUIRED`。先做只读验收并保留临时密码状态，再由账号持有人修改密码、配置部门员工及项目类型。检查未知 API/私有路径拒绝响应、扫描失败关闭文件入口、上传下载和审计；不要用公网 HTTP 登录绕过入口检查。经 SSH 隧道通过的检查必须标明传输方式，不能冒充外网直连通过。
 
-## 备份与后续更新
+## 完整备份与恢复核验
 
-`backup.sh` 仅用于 `/opt/runshang-trial`。在该目录另外生成随机 `backup.key` 并设置权限 `600`，将密钥单独离线保存，再运行 `sudo bash backup.sh backup`。用 `sudo bash backup.sh verify /opt/runshang-trial/backups/实际文件.dump.enc` 验证隔离库真实恢复后，才可认定备份可用。当前尚未完成目标服务器的恢复演练。
+在运行目录独立生成 `backup.key`，权限 `600`，另行离线保管。完整包包含数据库、私有存储、网关证书卷、运行配置和解密密钥及本轮回环 systemd 配置；备份密钥不能与备份包一起公开或仅存放同一服务器。
 
-更新前先完成备份和恢复验证，再构建新镜像并修改 `.env` 中标签，执行迁移、启动、业务验收。保留旧镜像及备份；数据库迁移只向前执行，不修改已经执行的迁移文件，不使用 `docker compose down -v`。本地与服务器数据库各自保存业务修改，不会自动同步。
+```bash
+cd /opt/runshang-trial
+sudo bash backup.sh backup-full
+sudo bash backup.sh verify-full /opt/runshang-trial/backups/实际生成的runshang_full_时间_随机值.tar.enc
+```
 
-Spring MVC 两项扫描告警的当前产物影响判定见 [SECURITY-ACCEPTANCE.md](SECURITY-ACCEPTANCE.md)。新构建必须重新检查实际产物和依赖，不能照搬旧 JAR 的哈希或扫描结论。
+`backup-full` 在暂停网关、业务后端和存储写入后导出数据库及冷存储/网关卷，恢复原本运行的容器，再加密发布带 SHA-256 清单的完整包。`verify-full` 校验外层及包内清单、安全展开配置和卷、核对存储凭据，并把数据库真实还原到独立随机测试库核验迁移与核心表，随后删除测试库；不会覆盖业务数据库或业务卷。
+
+本轮已实际执行 `backup-full` 和 `verify-full`：加密包为 `runshang_full_20261009T143333_67be3528.tar.enc`，522272 字节，SHA-256 为 `b47a6572582a8e34474690547015dfde6c79c7d1836032c98aacd14956fa4132`。真实隔离库恢复后通过 V28 迁移及核心表核验并清理；三份卷归档、密钥配置及回环 systemd 文件的包内清单核验通过，没有覆盖业务卷。备份结束后六个长期服务恢复，五个有健康检查的服务健康；迁移容器 ID 与完成时间未变化，没有被意外再次启动。证据为维护工作区的 `backup-result.json`，加密包已另存维护机的 `backups/`，`backup.key` 单独保存在受限运行目录。
+
+该核验不等同于完整异机恢复、恢复后的 HTTPS/S3 实际运行或持续可用性测试。回环 systemd 文件已经归档，但核验脚本不会自动安装它或改变异机 IP；重建服务器时须核对实例地址、导入发布镜像、按正确归属恢复卷与配置，再自行安装必要的宿主配置，逐项做 HTTPS/扫描/文件下载验收。`backup`/`verify` 只涉及数据库，不能作为已启用私有文件系统的完整备份。
+
+## 后续更新与证据
+
+更新前先取得并核验完整备份，导入新镜像并核对清单，只修改本次批准的镜像标签，然后独立执行迁移、启动和验收。保留旧镜像、发布配置及备份；数据库迁移只向前执行，禁止修改历史迁移文件或删卷回退。后续部署配置与安全修复应提交至该分支并核验远端提交；推送源码不会自动更新正在运行的服务器。
+
+应用 Spring MVC 两项告警的精确产物影响判定见 [SECURITY-ACCEPTANCE.md](SECURITY-ACCEPTANCE.md)。本轮扫描保留原始告警：三份修复镜像中的 zlib HIGH 已消除，后端及 ClamAV 其余高危告警分别依据精确调用路径、组件清单和供应商签名证据限定影响，不能概括为“全部库已修复”或“扫描零告警”。原始报告、镜像清单、调用路径检查及备份验收记录在本轮受限维护工作区归档。

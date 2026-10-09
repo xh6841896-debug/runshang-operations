@@ -1,4 +1,4 @@
-# IP 线上试用沿用生产权限边界；只发布 HTTPS 网关与 ACME 入口，不发布业务或数据服务端口。
+# IP 线上试用沿用生产权限边界；应用与私有 S3 共用 HTTPS 网关，不发布业务或数据服务端口。
 name: runshang-server-trial
 x-logging: &logging
   driver: json-file
@@ -26,7 +26,7 @@ services:
   redis:
     image: ${REDIS_IMAGE:?set REDIS_IMAGE}
     pull_policy: never
-    user: "999:1000"
+    # 使用已验证镜像自带的运行身份，避免覆盖为与其数据目录权限不一致的 UID。
     restart: unless-stopped
     command: [redis-server, --appendonly, "yes", --requirepass, "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
     environment: {REDISCLI_AUTH: "${REDIS_PASSWORD}"}
@@ -39,6 +39,65 @@ services:
     cap_drop: [ALL]
     networks: [data]
     mem_limit: 384m
+    logging: *logging
+  clamav:
+    # 扫描器只接受容器内网请求；预留签名库更新双引擎的内存，超时和扫描失败继续拒绝文件。
+    image: ${CLAMAV_IMAGE:?set CLAMAV_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    volumes:
+      - clamav_data:/var/lib/clamav
+      - ./clamd.conf:/etc/clamav/clamd.conf:ro
+    environment:
+      FRESHCLAM_CHECKS: "12"
+    healthcheck:
+      test: [CMD, clamdscan, --ping=1]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    networks: [data, outbound]
+    mem_limit: 4g
+    logging: *logging
+  storage:
+    # SeaweedFS 管理接口全部留在内网；外部访问只能经过网关上的私有桶路径与 S3 签名校验。
+    image: ${STORAGE_IMAGE:?set STORAGE_IMAGE}
+    pull_policy: never
+    # 镜像 /data 属于 1000:1000；使用相同非 root 身份，私有 s3.json 也须由该身份以 600 权限读取。
+    user: "1000:1000"
+    entrypoint: [weed]
+    command:
+      - mini
+      - -dir=/data
+      - -ip=storage
+      - -ip.bind=0.0.0.0
+      - -webdav=false
+      - -admin.ui=false
+      - -s3.iam=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -s3.config=/run/secrets/s3.json
+      - -s3.autoCreateBucket=false
+      - -s3.allowDeleteBucketNotEmpty=false
+      - -volume.max=64
+      - -master.volumeSizeLimitMB=128
+    environment:
+      # 加密主密钥仅在受限运行目录与独立备份保管，丢失后不能恢复已经加密的业务文件。
+      WEED_S3_SSE_KEK: ${STORAGE_KEK:?set STORAGE_KEK}
+    volumes:
+      - storage_data:/data
+      - ./s3.json:/run/secrets/s3.json:ro
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [data]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
     logging: *logging
   migrate:
     # 一次性迁移任务独占结构账号，持续运行的业务容器不持有迁移密码。
@@ -73,12 +132,27 @@ services:
       APP_SESSION_COOKIE_SECURE: "true"
       APP_MFA_ENCRYPTION_KEY: ${APP_MFA_ENCRYPTION_KEY:?set APP_MFA_ENCRYPTION_KEY}
       APP_REGISTRATION_PUBLIC_BASE_URL: https://${APP_HOST}
-      # 文件与微信保持显式关闭，接口仍按不可用返回，不能降级到不安全存储。
-      APP_FILES_ENABLED: "false"
+      # 文件服务必须同时具备私有桶审批、HTTPS 存储和扫描配置，启动时仍由正式策略校验。
+      APP_FILES_ENABLED: "true"
+      APP_FILES_STORAGE_APPROVED: ${APP_FILES_STORAGE_APPROVED:?set APP_FILES_STORAGE_APPROVED}
+      APP_FILES_ENDPOINT: ${APP_FILES_ENDPOINT:?set APP_FILES_ENDPOINT}
+      APP_FILES_REGION: ${APP_FILES_REGION:?set APP_FILES_REGION}
+      APP_FILES_BUCKET: ${APP_FILES_BUCKET:?set APP_FILES_BUCKET}
+      APP_FILES_ACCESS_KEY: ${APP_FILES_ACCESS_KEY:?set APP_FILES_ACCESS_KEY}
+      APP_FILES_SECRET_KEY: ${APP_FILES_SECRET_KEY:?set APP_FILES_SECRET_KEY}
+      APP_FILES_PATH_STYLE_ACCESS: "true"
+      APP_FILES_MAX_BYTES: ${APP_FILES_MAX_BYTES:?set APP_FILES_MAX_BYTES}
+      APP_FILES_ALLOWED_EXTENSIONS: ${APP_FILES_ALLOWED_EXTENSIONS:?set APP_FILES_ALLOWED_EXTENSIONS}
+      APP_FILES_SCAN_HOST: clamav
+      APP_FILES_SCAN_TIMEOUT_MILLIS: "30000"
+      APP_FILES_DOWNLOAD_SECONDS: "60"
+      # 未接入公众号时保持独立关闭，不影响文件与常规业务功能。
       APP_WECHAT_ENABLED: "false"
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+      clamav: {condition: service_healthy}
+      storage: {condition: service_healthy}
     healthcheck:
       test: [CMD, java, -Dloader.main=com.runshang.ops.deployment.DeploymentHealthCheck, -cp, /app/app.jar, org.springframework.boot.loader.launch.PropertiesLauncher]
       interval: 15s
@@ -98,14 +172,16 @@ services:
     image: ${WEB_IMAGE:?set WEB_IMAGE}
     pull_policy: never
     restart: unless-stopped
-    environment: {APP_HOST: "${APP_HOST}", APP_BACKEND_IP: "${APP_BACKEND_IP}"}
+    environment: {APP_HOST: "${APP_HOST}", APP_BACKEND_IP: "${APP_BACKEND_IP}", APP_FILES_BUCKET: "${APP_FILES_BUCKET}"}
     ports: ["80:80", "443:443"]
-    volumes: [caddy_data:/data, caddy_config:/config]
+    # 显式覆盖镜像内的域名配置，服务器 IP 的短期证书与私有桶路由由本文件统一维护。
+    volumes: [caddy_data:/data, caddy_config:/config, ./Caddyfile:/etc/caddy/Caddyfile:ro]
     depends_on: {backend: {condition: service_healthy}}
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     networks:
       edge: {ipv4_address: "${APP_PROXY_IP}"}
+      data: {}
       outbound: {}
     mem_limit: 256m
     logging: *logging
@@ -119,5 +195,7 @@ networks:
 volumes:
   postgres_data:
   redis_data:
+  clamav_data:
+  storage_data:
   caddy_data:
   caddy_config:

@@ -116,7 +116,7 @@ CI 镜像认证在仓库 **Settings → Secrets and variables → Actions** 配�
 
 ## 部署
 
-当前界面改版位于 `codex/ui-redesign-4916cb8` 分支，改动及本地验证记录见 [本地 UI 改版运行说明](docs/本地UI改版运行.md)。暂时没有域名、使用空数据库的服务器试用准备见 [公网 IP 试用部署说明](deploy/server-trial/README.md)；目标服务器整体验收尚未完成。
+当前界面改版位于 `codex/ui-redesign-4916cb8` 分支，改动及本地验证记录见 [本地 UI 改版运行说明](docs/本地UI改版运行.md)。暂时没有域名、使用独立数据库的服务器试用部署见 [公网 IP 试用部署说明](deploy/server-trial/README.md)；服务及私有存储已部署，公网 HTTPS 直连和首次改密后的业务流程仍待验收。
 
 正式配置模板位于 `deploy/production/.env.example`。使用独立运行与迁移身份，后端及数据服务不发布宿主机端口；HTTPS 入口由 Caddy 提供。
 

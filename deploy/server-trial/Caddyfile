@@ -31,6 +31,12 @@ https://{$APP_HOST} {
     respond @operations 404
     @private path /.git* /.env* /*.map
     respond @private 404
+    # 路径式 S3 与应用共用公网 HTTPS；不剥离桶路径、不改写 Host 或查询参数，保证签名有效。
+    # 私有桶与对象访问仍由 S3 鉴权，未签名请求不得进入 SPA 或取得业务文件。
+    @storage path /{$APP_FILES_BUCKET} /{$APP_FILES_BUCKET}/*
+    handle @storage {
+        reverse_proxy storage:8333
+    }
     @api path /api /api/*
     handle @api {
         reverse_proxy {$APP_BACKEND_IP}:8080 {

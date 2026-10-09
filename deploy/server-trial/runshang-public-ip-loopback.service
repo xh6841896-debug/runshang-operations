@@ -1,0 +1,16 @@
+# 腾讯云公网 IP 经 NAT 映射；仅绑定本实例 EIP 到回环，供容器通过同一有效 HTTPS 地址访问私有 S3。
+# 不修改物理网卡、默认路由或云安全组；公网访问仍须由腾讯云放行 TCP 443。
+[Unit]
+Description=Runshang public IP loopback for private S3 HTTPS
+Wants=network-online.target
+After=network-online.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ip address replace 106.55.4.200/32 dev lo scope host
+ExecStop=/usr/sbin/ip address del 106.55.4.200/32 dev lo
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

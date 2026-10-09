@@ -26,8 +26,12 @@ Thumbs.db
 secrets/
 # 服务器运行目录即使临时放入仓库，也不提交账号口令、备份密钥和复制的构建包。
 **/server-credentials.json
+**/server-login.json
+**/s3.json
+**/id_ed25519
 **/init-admin-password
 **/backup.key
+**/backups/
 deploy/server-trial/artifacts/
 # 数据库和交付包在运行环境或制品存储中维护。
 **/data/
