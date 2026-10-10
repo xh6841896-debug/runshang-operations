@@ -1,4 +1,5 @@
 import { apiRequest } from "./http";
+import { requestPage } from "./pagination";
 
 /** 类型直接创建项目；项目冻结配置只读，旧模板字段保留历史项目和旧客户端兼容。 */
 export type Status = "ACTIVE" | "DISABLED";
@@ -46,7 +47,8 @@ export const templateApi = {
   versions: (id: string) => apiRequest<TemplateVersion[]>(`/admin/project-templates/templates/${id}/versions`),
 };
 export const projectApi = {
-  list: (search: string, typeId: string, page: number) => apiRequest<PageResult<Project>>(`/projects?${new URLSearchParams({ search, ...(typeId ? { typeId } : {}), page: String(page) })}`),
+  // 显示页大小由适配器转换，服务端权限和既有固定分页契约保持一致。
+  list: (search: string, typeId: string, page: number, pageSize = 25) => requestPage<Project>(`/projects?${new URLSearchParams({ search, ...(typeId ? { typeId } : {}) })}`, page, pageSize),
   catalog: () => apiRequest<ProjectCatalog>("/projects/catalog"),
   options: (projectId?: string) => apiRequest<ProjectOptions>(`/projects/options${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
   detail: (id: string) => apiRequest<ProjectDetail>(`/projects/${id}`),
@@ -56,5 +58,5 @@ export const projectApi = {
   // 批量授权在服务端同一事务内复核全部员工与项目修订号，避免部分成功后覆盖成员权限。
   members: (id: string, value: { employeeIds: string[]; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members/batch`, { method: "POST", ...body(value) }),
   remove: (id: string, employeeId: string, revision: number, reason: string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason }) }),
-  logs: (id: string, page: number) => apiRequest<PageResult<ProjectLog>>(`/projects/${id}/audit?page=${page}`),
+  logs: (id: string, page: number, pageSize = 25) => requestPage<ProjectLog>(`/projects/${id}/audit`, page, pageSize),
 };

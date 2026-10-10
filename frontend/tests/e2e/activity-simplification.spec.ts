@@ -158,3 +158,22 @@ test("线上签到记录保留原始参与时长和人工匹配操作", async ({
   await expect(online.getByRole("button", { name: "人工匹配 / 修正", exact: true })).toBeVisible();
   await online.screenshot({ path: testInfo.outputPath("online-participation-module.png") });
 });
+
+// 复现20场活动全挤在一页的问题：上一页、下一页和每页条数都必须改变真实显示范围。
+test("20个活动默认分两页，修改每页条数后回到首页", async ({ page }) => {
+  await prepare(page);
+  const rows = Array.from({ length: 20 }, (_, index) => ({ ...activities[0], id: `activity-${index}`, name: `分页活动${index + 1}` }));
+  await page.route(`**/api/v1/projects/${projectId}/activities`, route => route.fulfill({ json: envelope(rows) }));
+  await page.goto(`/projects/${projectId}?tab=activities`);
+  const module = page.locator(".project-module").filter({ has: page.getByRole("heading", { name: "活动场次", exact: true }) });
+  await expect(module.locator("tbody tr")).toHaveCount(10);
+  await expect(module.getByRole("button", { name: "上一页", exact: true })).toBeDisabled();
+  await module.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(module.locator("tbody tr").first()).toContainText("分页活动11");
+  await expect(module.getByRole("button", { name: "下一页", exact: true })).toBeDisabled();
+  await module.getByRole("button", { name: "上一页", exact: true }).click();
+  await expect(module.locator("tbody tr").first()).toContainText("分页活动1");
+  await module.getByRole("combobox", { name: "每页显示条数", exact: true }).selectOption("20");
+  await expect(module.locator("tbody tr")).toHaveCount(20);
+  await expect(module.getByRole("button", { name: "下一页", exact: true })).toBeDisabled();
+});

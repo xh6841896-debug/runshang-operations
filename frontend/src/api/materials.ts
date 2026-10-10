@@ -1,4 +1,5 @@
 import { apiRequest } from "./http";
+import { requestPage } from "./pagination";
 import type { PageResult } from "./projects";
 
 /** 材料状态由服务端文件流程或豁免产生，编辑清单不接受手工完成状态。 */
@@ -14,7 +15,8 @@ export const materialStates: Record<string, string> = { MISSING: "未收集", UP
 export const materialApi = {
   categories: () => apiRequest<MaterialCategory[]>("/material-categories"),
   category: (id: string | undefined, value: Omit<MaterialCategory, "id"> & { reason: string }) => apiRequest<string>(`/material-categories${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(value) }),
-  list: (project: string, page: number) => apiRequest<PageResult<MaterialItem>>(`/projects/${project}/materials?page=${page}`),
+  // 材料清单只读取当前显示页所需的服务端页。
+  list: (project: string, page: number, pageSize = 25) => requestPage<MaterialItem>(`/projects/${project}/materials`, page, pageSize),
   save: (project: string, id: string | undefined, value: MaterialInput) => apiRequest<string>(`/projects/${project}/materials${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(value) }),
   exemption: (project: string, item: MaterialItem, enabled: boolean, reason: string) => apiRequest<void>(`/projects/${project}/materials/${item.id}/exemption?enabled=${enabled}`, { method: "POST", body: JSON.stringify({ revision: item.revision, reason }) }),
 };

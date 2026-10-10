@@ -346,6 +346,8 @@ test("project compact groups keep every module reachable on a short screen", asy
   await prepareAllModules(page);
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
   await page.goto("/projects/project-1?tab=tasks");
+  // 长列表导航场景显式选择25条，默认10条分页由分页回归单独核对。
+  await page.getByRole("combobox", { name: "每页显示条数", exact: true }).selectOption("25");
   const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
   await expect(page.getByText("导航可达性任务 25", { exact: true })).toBeVisible();
   // 先离开页面顶部，再从常驻导航切组，不能要求用户滚到长任务列表底部寻找入口。

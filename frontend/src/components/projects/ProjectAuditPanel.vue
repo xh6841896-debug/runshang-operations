@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PaginationControl from "../PaginationControl.vue";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
 import { onMounted, ref } from "vue";
@@ -10,11 +11,11 @@ import { rosterStates, attendanceStates } from "../../api/activities";
 
 /** 日志接口独立核验项目范围；变更详情以业务名称展示，不暴露数据库字段或凭据。 */
 const props = defineProps<{ projectId: string }>();
-const page = ref(0), busy = ref(true), error = ref("");
+const pageSize = ref(10), page = ref(0), busy = ref(true), error = ref("");
 const result = ref<PageResult<ProjectLog>>({ items: [], total: 0, page: 0 }), selected = ref<ProjectLog>();
 const labels: Record<string,string> = { PUBLIC_REGISTRATION: "企业扫码报名", WECHAT_BIND: "本人绑定微信", WECHAT_CHECKIN: "本人扫码签到", WECHAT_LINK_ENABLE: "生成个人确认链接", WECHAT_LINK_ROTATE: "重置微信绑定", CHECKIN_ENABLE: "开启扫码签到", CHECKIN_DISABLE: "停止扫码签到", CHECKIN_ROTATE: "重生成签到码", REGISTRATION_ENABLE: "开启报名", REGISTRATION_DISABLE: "停止报名", REGISTRATION_ROTATE: "重生成报名码", PROJECT_CREATE: "创建项目", PROJECT_UPDATE: "修改项目", PROJECT_MEMBER_SAVE: "调整项目成员", PROJECT_MEMBER_REMOVE: "移出项目成员", PROJECT_SUBMIT: "提交立项", PROJECT_CONFIRM: "确认立项", PROJECT_RETURN: "退回立项", PROJECT_WITHDRAW: "撤回立项", PROJECT_CANCEL: "取消项目", PROJECT_REOPEN: "重新开启项目", WORK_CREATE: "新增执行计划", WORK_UPDATE: "修改执行计划", WORK_PROGRESS: "更新执行进度", WORK_LOG_APPEND: "追加过程日志", INDICATOR_SAVE: "维护项目指标" };
-async function load() { busy.value = true; error.value = ""; try { result.value = await projectApi.logs(props.projectId, page.value); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "项目日志加载失败。"; } finally { busy.value = false; } }
-function turn(delta: number) { page.value += delta; void load(); }
+async function load() { busy.value = true; error.value = ""; try { result.value = await projectApi.logs(props.projectId, page.value, pageSize.value); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "项目日志加载失败。"; } finally { busy.value = false; } }
+function turn(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
 function summary(value: unknown): Array<{ name: string; detail: string }> {
   if (!value || typeof value !== "object") return [{ name: "记录", detail: "无" }];
   if (Array.isArray(value)) return value.map((item: { displayName: string; responsibility: string; duties: string; leftAt: string | null }) => ({ name: item.displayName, detail: `${item.responsibility === 'MANAGER' ? '管理职责' : '普通成员'} · ${item.leftAt ? '已退出' : '有效'} · ${item.duties}` }));
@@ -31,7 +32,7 @@ onMounted(load);
     <PageState v-if="busy" kind="loading" title="正在读取日志" />
     <PageState v-else-if="error" kind="error" title="日志加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
     <PageState v-else-if="!result.items.length" kind="empty" title="暂无项目操作记录" />
-    <template v-else><div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>时间</th><th>操作</th><th>操作人</th><th>原因</th><th>详情</th></tr></thead><tbody><tr v-for="log in result.items" :key="log.id"><td>{{ new Date(log.occurredAt).toLocaleString('zh-CN') }}</td><td>{{ labels[log.action] || log.action }}</td><td>{{ log.actorName }}</td><td>{{ log.reason }}</td><td><button class="identity-link" @click="selected = log">查看变更</button></td></tr></tbody></table></div><nav class="identity-pagination" aria-label="日志分页"><button class="secondary-action" :disabled="!page" @click="turn(-1)">上一页</button><span>第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="(page + 1) * 25 >= result.total" @click="turn(1)">下一页</button></nav></template>
+    <template v-else><div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>时间</th><th>操作</th><th>操作人</th><th>原因</th><th>详情</th></tr></thead><tbody><tr v-for="log in result.items" :key="log.id"><td>{{ new Date(log.occurredAt).toLocaleString('zh-CN') }}</td><td>{{ labels[log.action] || log.action }}</td><td>{{ log.actorName }}</td><td>{{ log.reason }}</td><td><button class="identity-link" @click="selected = log">查看变更</button></td></tr></tbody></table></div><PaginationControl aria-label="日志分页" :page="page" :page-size="pageSize" :total="result.total" :busy="busy" @change="turn" /></template>
     <el-dialog :model-value="!!selected" title="项目变更详情" width="min(800px, calc(100vw - 32px))" @close="selected = undefined"><template v-if="selected"><p class="identity-muted">{{ selected.reason }}</p><div class="project-change-grid"><section v-for="side in (['beforeData', 'afterData'] as const)" :key="side"><h3>{{ side === 'beforeData' ? '变更前' : '变更后' }}</h3><dl class="project-summary-fields"><div v-for="(row, index) in summary(selected[side])" :key="index"><dt>{{ row.name }}</dt><dd>{{ row.detail }}</dd></div></dl></section></div></template></el-dialog>
   </section>
 </template>

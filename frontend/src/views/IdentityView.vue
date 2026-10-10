@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PaginationControl from "../components/PaginationControl.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useTransientMessage } from "../composables/useTransientMessage";
 import { useRouter } from "vue-router";
@@ -19,6 +20,9 @@ const router = useRouter(), auth = useAuthStore();
 const data = ref<IdentityOverview>({ departments: [], employees: [], roles: [], permissions: [] });
 const loading = ref(true), error = ref(""), forbidden = ref(false), notice = useTransientMessage();
 const tab = ref<EditorKind | "audit">("employees"), search = ref(""), departmentFilter = ref(""), statusFilter = ref(""), page = ref(1);
+// 员工已由组织接口按权限提供，显示分页只切片当前筛选结果。
+const pageSize = ref(10);
+function paginate(next: number, size: number) { page.value = next + 1; pageSize.value = size; }
 const employeeView = ref<"table" | "cards">("table"), selectedRoleId = ref("");
 const editor = ref<{ kind: EditorKind; record?: IdentityRecord }>();
 const action = ref<{ employee: Employee; action: "password" | "sessions/revoke" | "mfa/reset" }>();
@@ -45,8 +49,8 @@ const filteredEmployees = computed(() => {
     && (!statusFilter.value || row.status === statusFilter.value)
     && (row.username + " " + row.displayName).toLowerCase().includes(keyword));
 });
-watch(filteredEmployees, rows => { page.value = Math.min(page.value, Math.max(1, Math.ceil(rows.length / 20))); });
-const employeeRows = computed(() => filteredEmployees.value.slice((page.value - 1) * 20, page.value * 20));
+watch(filteredEmployees, rows => { page.value = Math.min(page.value, Math.max(1, Math.ceil(rows.length / pageSize.value))); });
+const employeeRows = computed(() => filteredEmployees.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 const departmentRows = computed(() => {
   const ordered: { department: Department; depth: number }[] = [];
   function append(parent: string | null, depth: number) {
@@ -130,7 +134,7 @@ onMounted(load);
             <dl class="org-card-meta"><div><dt>所属部门</dt><dd>{{ departmentName(employee.departmentId) }}</dd></div><div><dt>分配角色</dt><dd>{{ roleNames(employee.roleIds) }}</dd></div></dl><small v-if="employee.passwordChangeRequired" class="org-password-pending">待修改临时密码</small>
             <footer><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销会话</button></footer>
           </article></div>
-          <div v-if="filteredEmployees.length" class="identity-pagination"><span>共 {{ filteredEmployees.length }} 人</span><button class="secondary-action" :disabled="page === 1" @click="page--">上一页</button><span>第 {{ page }} 页</span><button class="secondary-action" :disabled="page * 20 >= filteredEmployees.length" @click="page++">下一页</button></div>
+          <PaginationControl v-if="filteredEmployees.length" :page="page-1" :page-size="pageSize" :total="filteredEmployees.length" :busy="loading" @change="paginate" />
         </section>
         <section v-else class="org-roster">
           <div class="org-section-heading"><h2>部门明细</h2><button class="primary-action" @click="editor = { kind: 'departments' }"><AppIcon name="plus" :size="17" />新建部门</button></div>

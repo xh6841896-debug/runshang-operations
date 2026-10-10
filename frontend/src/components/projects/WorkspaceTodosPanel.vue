@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PaginationControl from "../PaginationControl.vue";
 import { onMounted, reactive, ref } from "vue";
 import { ApiError, apiRequest } from "../../api/http";
 import { projectApi, type Project } from "../../api/projects";
@@ -8,6 +9,7 @@ import AppIcon from "../AppIcon.vue";
 
 /** 待办由服务端按本人职责筛选；项目概览锁定项目范围，阅读状态不冒充业务完成状态。 */
 const props=defineProps<{ projectId?: string }>();
+const pageSize=ref(10);
 const data=ref<Workspace>(),busy=ref(false),error=ref("");
 const filters=reactive({status:"",priority:"",deadline:"",projectId:props.projectId || "",page:0});
 const search=ref(""),projects=ref<Project[]>([]),projectBusy=ref(false),projectError=ref(""),projectTotal=ref(0);
@@ -15,7 +17,7 @@ const statusTabs=[{value:"",name:"待处理"},{value:"IN_PROGRESS",name:"进行�
 let request=0;
 async function load(){
  const current=++request;busy.value=true;error.value="";data.value=undefined;
- try{const response=await executionApi.workspace(filters);if(request===current)data.value=response;}
+ try{const response=await executionApi.workspace(filters, pageSize.value);if(request===current)data.value=response;}
  catch(cause){if(request===current)error.value=cause instanceof ApiError?cause.message:"待办读取失败。";}
  finally{if(request===current)busy.value=false;}
 }
@@ -32,7 +34,8 @@ async function mark(item:Todo){
  finally{busy.value=false;}
 }
 function apply(){filters.page=0;void load();}
-function turn(value:number){filters.page=value;void load();}
+// 条数变化回到首页，待办筛选仍由服务端按当前账号核验。
+function changePageSize(value:number,size:number){filters.page=value;pageSize.value=size;void load();}
 function chooseStatus(value:string){filters.status=value;apply();}
 function itemIcon(kind:string){return ({TASK:"check-square",EXECUTION:"briefcase",ISSUE:"alert",MATERIAL:"file",ACTIVITY:"calendar",CONFIRMATION:"shield",CLOSURE:"folder"} as Record<string,string>)[kind] || "check-square";}
 onMounted(()=>{void load();if(!props.projectId)void findProjects();});
@@ -50,7 +53,7 @@ onMounted(()=>{void load();if(!props.projectId)void findProjects();});
    <PageState v-if="busy" kind="loading" title="正在读取待办" />
    <PageState v-else-if="error" kind="error" title="待办加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
    <template v-else-if="data"><p v-if="!data.todos.items.length" class="project-empty-inline">暂无待办</p><ul v-else class="todo-list"><li v-for="item in data.todos.items" :key="item.kind+'-'+item.id" class="task-row" :class="{'todo-read':item.read}"><span class="task-kind" aria-hidden="true"><AppIcon :name="itemIcon(item.kind)" :size="17" /></span><div class="task-copy"><RouterLink class="task-title" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind)}}">{{ item.name }}</RouterLink><small>{{ item.projectName }}</small><span v-if="item.risk!=='TODO'" class="task-risk">{{ riskLabels[item.risk] }}</span></div><div class="task-meta"><span class="task-priority" :class="(item.priority || 'NORMAL').toLowerCase()">{{ priorityLabels[item.priority] || '普通' }}优先级</span><time>{{ item.dueDate || '未设截止日期' }}</time><button class="identity-link task-read-action" :disabled="busy" @click="mark(item)">{{ item.read?'标为未读':'标为已读' }}</button></div></li></ul>
-    <div v-if="data.todos.total>25" class="identity-actions execution-pagination"><button class="secondary-action" :disabled="filters.page===0" @click="turn(filters.page-1)">上一页</button><span>第 {{ filters.page+1 }} 页 / 共 {{ data.todos.total }} 项</span><button class="secondary-action" :disabled="(filters.page+1)*25>=data.todos.total" @click="turn(filters.page+1)">下一页</button></div>
+    <PaginationControl :page="filters.page" :page-size="pageSize" :total="data.todos.total" :busy="busy" @change="changePageSize" />
    </template>
   </div>
  </section>

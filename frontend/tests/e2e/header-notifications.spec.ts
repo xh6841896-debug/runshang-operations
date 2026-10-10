@@ -16,12 +16,22 @@ test("搜索框隐藏快捷键标记，铃铛在当前页展开可操作的消�
   const search = page.getByRole("button", { name: "搜索工作空间", exact: true });
   await expect(search).toBeVisible(); await expect(search.locator("kbd")).toHaveCount(0);
   const bell = page.getByRole("button", { name: "消息通知", exact: true });
+  // 复现滚到正文下方再展开消息：下拉层不能改变页面位置或留下抽屉的滚动锁。
+  await page.locator(".workspace-content").evaluate(element => { (element as HTMLElement).style.minHeight = "2000px"; });
+  await page.evaluate(() => window.scrollTo(0, 700));
+  const before = await page.evaluate(() => scrollY);
   await bell.click();
   const drawer = page.getByRole("dialog", { name: "消息通知", exact: true });
   await expect(drawer.getByRole("link", { name: "请确认项目立项" })).toHaveAttribute("href", "/projects/project-1?tab=overview");
   await expect(page).toHaveURL(/\/resources$/);
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe("hidden");
+  expect(await drawer.evaluate(element => element.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
   await drawer.getByRole("button", { name: "标为已读", exact: true }).click();
   await expect(drawer.getByRole("button", { name: "标为未读", exact: true })).toBeVisible();
   expect(read).toBe(true);
   await page.keyboard.press("Escape"); await expect(drawer).toBeHidden(); await expect(bell).toBeFocused();
+  await bell.click(); await expect(drawer).toBeVisible();
+  await page.mouse.click(10, page.viewportSize()!.height - 10); await expect(drawer).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBe(before);
 });

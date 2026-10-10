@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PaginationControl from "../PaginationControl.vue";
+
 import { useTransientMessage } from "../../composables/useTransientMessage";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
@@ -15,14 +17,14 @@ import WorkLogDialog from "./WorkLogDialog.vue";
 
 /** 各类执行列表复用统一计划交互，详情和操作权限均以本次服务端返回为准。 */
 const props = defineProps<{ project: ProjectDetail; kind: WorkKind }>();
-const data = ref<PageResult<WorkRecord>>(), busy = ref(false), error = ref(""), page = ref(0), notice = useTransientMessage();
+const data = ref<PageResult<WorkRecord>>(), busy = ref(false), error = ref(""), page = ref(0), pageSize = ref(10), notice = useTransientMessage();
 const selected = ref<WorkRecord>(), source = ref<WorkRecord>(), dialog = ref<"edit" | "progress" | "logs">(), editorKind = ref<WorkKind>(props.kind);
 const completing = ref("");
 const managing = computed(() => props.project.canManage && props.project.status === "ACTIVE");
 let request = 0;
 async function load() {
   const current = ++request; busy.value = true; error.value = ""; data.value = undefined;
-  try { const response = await executionApi.work(props.project.id, props.kind, page.value); if (request === current) data.value = response; }
+  try { const response = await executionApi.work(props.project.id, props.kind, page.value, pageSize.value); if (request === current) data.value = response; }
   catch (cause) { if (request === current) error.value = cause instanceof ApiError ? cause.message : "执行记录读取失败。"; }
   finally { if (request === current) busy.value = false; }
 }
@@ -36,8 +38,9 @@ async function complete(row: WorkRecord) {
   catch (cause) { error.value = cause instanceof ApiError ? cause.message : "任务更新失败，请刷新后重试。"; }
   finally { completing.value = ""; }
 }
-function turn(value: number) { page.value = value; void load(); }
 watch(() => [props.project.id, props.kind, props.project.status], () => { page.value = 0; dialog.value = undefined; void load(); }, { immediate: true });
+// 换页与调整条数共用加载入口，修改条数时由控件归零页码。
+function changePageSize(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
 </script>
 
 <template>
@@ -54,7 +57,7 @@ watch(() => [props.project.id, props.kind, props.project.status], () => { page.v
         <td><span class="module-status" :data-state="row.status">{{ stateLabels[row.status] }}</span><ProjectProgress :value="row.progress" :label="kindLabels[kind] + '进度'" /><small v-if="row.overdue" class="execution-risk">已逾期</small><small v-else-if="row.dueSoon" class="execution-risk">3天内到期</small></td>
         <td><div class="identity-row-actions"><button v-if="managing" class="identity-link" @click="open('edit', row)">编辑计划</button><button v-if="row.canExecute && (!['COMPLETED','CANCELLED'].includes(row.status) || managing)" class="identity-link" @click="open('progress', row)">{{ ['COMPLETED','CANCELLED'].includes(row.status) ? '重新开启' : '更新进度' }}</button><button v-if="kind === 'TASK' && row.canExecute && !['COMPLETED','CANCELLED'].includes(row.status)" class="identity-link" :disabled="!!completing" @click="complete(row)">{{ completing === row.id ? '保存中…' : '标记完成' }}</button><button class="identity-link" @click="open('logs', row)">过程日志</button><button v-if="managing && kind === 'EXECUTION'" class="identity-link" @click="followup(row)">生成后续任务</button></div></td>
       </tr></tbody></table></div>
-      <div class="identity-actions execution-pagination"><button class="secondary-action" :disabled="page === 0" @click="turn(page - 1)">上一页</button><span>第 {{ page + 1 }} 页 / 共 {{ data.total }} 条</span><button class="secondary-action" :disabled="(page + 1) * 25 >= data.total" @click="turn(page + 1)">下一页</button></div>
+      <PaginationControl :page="page" :page-size="pageSize" :total="data.total" :busy="busy" @change="changePageSize" />
     </template>
     <WorkEditorDialog v-if="dialog === 'edit'" :project="project" :kind="editorKind" :work="selected" :source-execution="source" @close="dialog = undefined" @saved="saved" />
     <WorkProgressDialog v-if="dialog === 'progress' && selected" :project-id="project.id" :work="selected" :can-manage="managing" @close="dialog = undefined" @saved="saved" />

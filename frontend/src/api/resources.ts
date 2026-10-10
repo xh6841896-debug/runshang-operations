@@ -1,4 +1,5 @@
 import { apiRequest } from "./http";
+import { requestPage } from "./pagination";
 import type { PageResult } from "./projects";
 /** 共享资源字段固定，历史业务使用快照，联系人不创建登录账号。 */
 export type ResourceKind = "ENTERPRISE" | "LECTURER" | "PARTNER" | "VENUE";
@@ -13,7 +14,8 @@ export function resourceCategory(resource: Resource): string {
 /** 项目内选择仅返回名称和地区，不因负责人资格开放资源主档联系人、附件或写权限。 */
 export type ResourceOption = Pick<Resource, "id" | "kind" | "name" | "region" | "status">;
 export const resourceApi = {
-  list: (kind: ResourceKind, search = "", page = 0) => apiRequest<PageResult<Resource>>(`/resources?${new URLSearchParams({ kind, search, page: String(page) })}`),
-  projectOptions: (projectId: string, kind: ResourceKind, search = "", page = 0) => apiRequest<PageResult<ResourceOption>>(`/projects/${projectId}/resource-options?${new URLSearchParams({ kind, search, page: String(page) })}`),
+  // 分页转换不改变共享主档筛选和项目资源选项的权限范围。
+  list: (kind: ResourceKind, search = "", page = 0, pageSize = 25) => requestPage<Resource>(`/resources?${new URLSearchParams({ kind, search })}`, page, pageSize),
+  projectOptions: (projectId: string, kind: ResourceKind, search = "", page = 0, pageSize = 25) => requestPage<ResourceOption>(`/projects/${projectId}/resource-options?${new URLSearchParams({ kind, search })}`, page, pageSize),
 };
 export const emptyProfile = (): ResourceProfile => ({ contact: "", phone: "", address: "", industry: "", businessStatus: "", expertise: "", organization: "", resourceType: "", capacity: 0, facilities: "", logistics: "", notes: "" });

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PaginationControl from "../components/PaginationControl.vue";
+
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { apiRequest, ApiError } from "../api/http";
@@ -20,7 +22,7 @@ const auth = useAuthStore(), admin = computed(() => !!auth.user?.roles.includes(
 // 搜索跳转仅设置筛选条件，不绕过资源接口授权或改变当前资源资料。
 const route = useRoute();
 const initialKind = () => typeof route.query.kind === "string" && route.query.kind in resourceLabels ? route.query.kind as ResourceKind : "ENTERPRISE";
-const kind = ref<ResourceKind>(initialKind()), search = ref(typeof route.query.search === "string" ? route.query.search : ""), page = ref(0), total = ref(0), rows = ref<Resource[]>([]), busy = ref(false), error = ref(""), editing = ref(false), id = ref<string>();
+const kind = ref<ResourceKind>(initialKind()), search = ref(typeof route.query.search === "string" ? route.query.search : ""), page = ref(0), pageSize = ref(10), total = ref(0), rows = ref<Resource[]>([]), busy = ref(false), error = ref(""), editing = ref(false), id = ref<string>();
 const importing = ref(false), attachAfterSave = ref(false);
 const layouts = ["课桌式", "剧院式", "围桌式"];
 const layout = computed({get:()=>form.value.profile.facilities.match(/^布局：([^；]+)；/)?.[1] || "",set:(value:string)=>{form.value.profile.facilities=`布局：${value}；${form.value.profile.facilities.replace(/^布局：[^；]+；/, "")}`;}});
@@ -54,7 +56,7 @@ let requestNumber = 0;
 watch(() => [route.query.search, route.query.kind], () => { kind.value = initialKind(); search.value = typeof route.query.search === "string" ? route.query.search : ""; page.value = 0; void load(); });
 async function load() {
   const current = ++requestNumber; busy.value = true; error.value = ""; rows.value = []; total.value = 0;
-  try { const result = await resourceApi.list(kind.value, search.value, page.value); if (current === requestNumber) { rows.value = result.items; total.value = result.total; if (detailResource.value) detailResource.value = result.items.find(item => item.id === detailResource.value?.id) || detailResource.value; } }
+  try { const result = await resourceApi.list(kind.value, search.value, page.value, pageSize.value); if (current === requestNumber) { rows.value = result.items; total.value = result.total; if (detailResource.value) detailResource.value = result.items.find(item => item.id === detailResource.value?.id) || detailResource.value; } }
   catch (cause) { if (current === requestNumber) error.value = cause instanceof ApiError ? cause.message : "资源读取失败。"; }
   finally { if (current === requestNumber) busy.value = false; }
 }
@@ -62,6 +64,8 @@ function edit(item?: Resource) { id.value = item?.id; form.value = item ? { ...i
 async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { const savedId = await apiRequest<string>(`/resources${id.value ? `/${id.value}` : ""}`, { method: id.value ? "PUT" : "POST", body: JSON.stringify({...form.value,reason:form.value.reason.trim()}) }); editing.value = false; const savedResource = { ...form.value, id: savedId }; await load(); if(attachAfterSave.value) fileResource.value=savedResource; } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "资源保存失败。"; } finally { busy.value = false; } }
 function changeKind(value: ResourceKind) { kind.value = value; page.value = 0; void load(); }
 onMounted(load);
+// 换页与调整条数共用加载入口，修改条数时由控件归零页码。
+function changePageSize(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
 </script>
 <template>
   <div class="page-wrap identity-page resource-page">
@@ -86,7 +90,7 @@ onMounted(load);
             <div class="resource-card-footer"><span class="resource-status" :class="{ disabled: item.status !== 'ACTIVE' }">{{ resourceStatus(item) }}</span><button class="identity-link resource-detail-link" :aria-label="'查看' + item.name + '详情'" @click="showDetails(item, $event)">查看详情<AppIcon name="arrow" :size="15" /></button></div>
           </article>
         </div>
-        <div v-if="!busy && !error && total" class="identity-pagination"><button class="secondary-action" :disabled="busy || page === 0" @click="page--; load()">上一页</button><span>共 {{ total }} 条 · 第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="busy || (page + 1) * 25 >= total" @click="page++; load()">下一页</button></div>
+        <PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="changePageSize" />
       </div>
     </section>
     <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="admin" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" />

@@ -1,4 +1,5 @@
 import { apiRequest } from "./http";
+import { readPage, requestPage } from "./pagination";
 import type { PageResult } from "./projects";
 
 /** 通用执行契约与中文状态集中维护；前端权限仅决定入口，后端仍复核实时授权。 */
@@ -37,16 +38,34 @@ export const executionApi = {
   // 添加确认人仅授予当前项目的普通成员身份；确认资格仍由后端按冻结角色和在职状态复核。
   confirmer: (id: string, employeeId: string, revision: number) => apiRequest<void>(`${root(id)}/confirmers`, { method: "POST", ...payload({ employeeId, revision, reason: "" }) }),
   transition: (id: string, value: { revision: number; action: TransitionAction; confirmerId?: string; reason: string }) => apiRequest<void>(`${root(id)}/transition`, { method: "POST", ...payload(value) }),
-  work: (id: string, kind: WorkKind, page: number) => apiRequest<PageResult<WorkRecord>>(`${root(id)}/work?kind=${kind}&page=${page}`),
+  work: (id: string, kind: WorkKind, page: number, pageSize = 25) => requestPage<WorkRecord>(`${root(id)}/work?kind=${kind}`, page, pageSize),
   options: (id: string) => apiRequest<{ stages: { id: string; name: string }[]; executions: { id: string; name: string }[]; activities: { id: string; name: string }[]; materials: { id: string; name: string }[] }>(`${root(id)}/work-options`),
   saveWork: (id: string, workId: string | undefined, value: WorkInput) => apiRequest<string>(`${root(id)}/work${workId ? `/${workId}` : ""}`, { method: workId ? "PUT" : "POST", ...payload(value) }),
   progress: (id: string, workId: string, value: { revision: number; status: WorkState; progress: number; result: string; reason: string }) => apiRequest<void>(`${root(id)}/work/${workId}/progress`, { method: "POST", ...payload(value) }),
-  logs: (id: string, workId: string, page: number) => apiRequest<PageResult<WorkLog>>(`${root(id)}/work/${workId}/logs?page=${page}`),
+  logs: (id: string, workId: string, page: number, pageSize = 25) => requestPage<WorkLog>(`${root(id)}/work/${workId}/logs`, page, pageSize),
   log: (id: string, workId: string, content: string) => apiRequest<void>(`${root(id)}/work/${workId}/logs`, { method: "POST", ...payload({ content }) }),
-  indicators: (id: string, page: number) => apiRequest<PageResult<IndicatorRecord>>(`${root(id)}/indicators?page=${page}`),
+  indicators: (id: string, page: number, pageSize = 25) => requestPage<IndicatorRecord>(`${root(id)}/indicators`, page, pageSize),
   indicator: (id: string, indicatorId: string | undefined, value: IndicatorInput) => apiRequest<string>(`${root(id)}/indicators${indicatorId ? `/${indicatorId}` : ""}`, { method: indicatorId ? "PUT" : "POST", ...payload(value) }),
-  overview: (id: string, page: number) => apiRequest<ExecutionOverview>(`${root(id)}/execution-overview?page=${page}`),
-  workspace: (filters: { status: string; priority: string; deadline: string; projectId: string; page: number }) => apiRequest<Workspace>(`/projects/notices?${new URLSearchParams({ status: filters.status, priority: filters.priority, deadline: filters.deadline, ...(filters.projectId ? { projectId: filters.projectId } : {}), page: String(filters.page) })}`),
+  // 风险汇总保留真实统计，只对风险明细转换显示页。
+  overview: async (id: string, page: number, pageSize = 25): Promise<ExecutionOverview> => {
+    let summary!: ExecutionOverview;
+    const risks = await readPage(async index => {
+      const result = await apiRequest<ExecutionOverview>(`${root(id)}/execution-overview?page=${index}`);
+      summary = result;
+      return result.risks;
+    }, page, pageSize);
+    return { ...summary, risks };
+  },
+  // 工作台与消息中心共享待办范围，各服务端页仍保留相同的用户和项目筛选。
+  workspace: async (filters: { status: string; priority: string; deadline: string; projectId: string; page: number }, pageSize = 25): Promise<Workspace> => {
+    let counts: Workspace["counts"] = [];
+    const todos = await readPage(async page => {
+      const result = await apiRequest<Workspace>(`/projects/notices?${new URLSearchParams({ status: filters.status, priority: filters.priority, deadline: filters.deadline, ...(filters.projectId ? { projectId: filters.projectId } : {}), page: String(page) })}`);
+      counts = result.counts;
+      return result.todos;
+    }, filters.page, pageSize);
+    return { counts, todos };
+  },
 };
 export const workTab = (kind: Risk["kind"]) => ({ STAGE: "stages", MILESTONE: "stages", TASK: "tasks", EXECUTION: "executions", ISSUE: "issues", INDICATOR: "indicators", CONFIRMATION: "overview", MATERIAL: "materials", ACTIVITY: "activities", ENTERPRISE_SERVICE: "enterpriseService", CLOSURE: "overview" })[kind];
 

@@ -1,4 +1,5 @@
 import { apiRequest } from "./http";
+import { readArrayPage } from "./pagination";
 
 /** 身份管理接口视图只包含管理必需数据，密码、TOTP 密钥和恢复码不会出现在列表中。 */
 export type IdentityStatus = "ACTIVE" | "DISABLED";
@@ -29,5 +30,7 @@ export const identityApi = {
   }),
   batch: (employees: unknown[]) => apiRequest<string[]>("/admin/identity/employees/batch", { method: "POST", body: JSON.stringify({ employees }) }),
   action: (id: string, action: string, body: unknown) => apiRequest<void>(`/admin/identity/employees/${id}/${action}`, { method: "POST", body: JSON.stringify(body) }),
+  // 仅转换显示范围，不扩大审计接口授权或伪造总数。
+  logPage: (page: number, pageSize: number) => readArrayPage(index => apiRequest<IdentityLog[]>(`/admin/identity/audit?page=${index}`), page, pageSize, 50),
   logs: (page: number) => apiRequest<IdentityLog[]>(`/admin/identity/audit?page=${page}`),
 };

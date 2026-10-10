@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PaginationControl from "../PaginationControl.vue";
+import { requestPage } from "../../api/pagination";
 import { useTransientMessage } from "../../composables/useTransientMessage";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { apiRequest, ApiError, downloadArchive } from "../../api/http";
@@ -22,7 +24,7 @@ const archiving = ref(false), archiveNotice = useTransientMessage(), duplicateWa
 const importing = ref(false), checkinOpen = ref(false), bindingPerson = ref<Person>();
 // 节点记录和名单使用相同筛选及分页，切换节点后重新读取，防止误把上一节点状态当作当前状态。
 const attendanceRecords = ref<Record<string, { status: string; reason: string; updated_at: string }>>({});
-const activities = ref<Activity[]>([]), activity = ref(""), rows = ref<Person[]>([]), page = ref(0), total = ref(0), search = ref(""), filter = ref(""), busy = ref(false), error = ref("");
+const activities = ref<Activity[]>([]), activity = ref(""), rows = ref<Person[]>([]), page = ref(0), pageSize = ref(10), total = ref(0), search = ref(""), filter = ref(""), busy = ref(false), error = ref("");
 const nodes = ref<Node[]>([]), counts = ref<{ node_id: string; status: string; total: number }[]>([]), node = ref(""), checked = ref<string[]>([]), markStatus = ref("PRESENT"), markReason = ref(""), confirmed = ref(false), marking = ref(false);
 const editing = ref(false), target = ref<string>(), form = ref(empty()), changing = ref<Person>(), nextState = ref("FORMAL"), reason = ref(""), nodeOpen = ref(false), nodeName = ref(""), nodeTime = ref("");
 const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE" && activities.value.find(a => a.id === activity.value)?.status === "PLANNED");
@@ -40,13 +42,13 @@ async function load() {
   busy.value = true; error.value = "";
   const query = new URLSearchParams({ search: search.value, status: filter.value, page: String(page.value) });
   try {
-    const data = await apiRequest<PageResult<Person>>(`${requestRoot}/roster?${query}`);
+    const data = await requestPage<Person>(`${requestRoot}/roster?${query}`, page.value, pageSize.value);
     if (disposed || sequence !== loadSequence) return;
     if (props.attendanceMode) {
       const attendance = await apiRequest<{ nodes: Node[]; counts: typeof counts.value }>(`${requestRoot}/attendance`);
       if (disposed || sequence !== loadSequence) return;
       const selectedNode = attendance.nodes.some(item => item.id === node.value) ? node.value : attendance.nodes[0]?.id || "";
-      const records = selectedNode ? await apiRequest<{ roster_id: string; status: string; reason: string; updated_at: string }[]>(`${requestRoot}/attendance/${selectedNode}/records?${query}`) : [];
+      const records = selectedNode ? await attendancePage(requestRoot, selectedNode, query) : [];
       if (disposed || sequence !== loadSequence) return;
       nodes.value = attendance.nodes; counts.value = attendance.counts; node.value = selectedNode;
       attendanceRecords.value = Object.fromEntries(records.map(record => [record.roster_id, record]));
@@ -63,7 +65,17 @@ async function exportRows() { busy.value = true; error.value = ""; try { await d
 function changedActivity() { archiving.value = false; archiveNotice.value = ""; editing.value = false; changing.value = undefined; bindingPerson.value = undefined; importing.value = false; checkinOpen.value = false; marking.value = false; nodeOpen.value = false; page.value = 0; node.value = ""; nodes.value = []; counts.value = []; void load(); }
 // 后台签到仅在页面可见、无编辑弹窗且筛选不变时每五秒刷新；不会清空勾选或覆盖输入。
 let refreshing = false, disposed = false;
-function refreshScope() { return JSON.stringify([activity.value, node.value, page.value, search.value, filter.value]); }
+// 稀疏签到明细跟随名单显示页读取相同的服务端页，保留尚未登记人员的位置。
+async function attendancePage(requestRoot: string, selectedNode: string, filters: URLSearchParams) {
+  const first = Math.floor(page.value * pageSize.value / 25), last = Math.floor(((page.value + 1) * pageSize.value - 1) / 25);
+  const records = await Promise.all(Array.from({ length: last - first + 1 }, (_, index) => {
+    const query = new URLSearchParams(filters); query.set("page", String(first + index));
+    return apiRequest<{ roster_id: string; status: string; reason: string; updated_at: string }[]>(`${requestRoot}/attendance/${selectedNode}/records?${query}`);
+  }));
+  return records.flat();
+}
+function paginate(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
+function refreshScope() { return JSON.stringify([activity.value, node.value, page.value, pageSize.value, search.value, filter.value]); }
 async function refreshAttendance() {
   if (!props.attendanceMode || !activity.value || !node.value || document.visibilityState !== "visible" || busy.value || refreshing || editing.value || changing.value || marking.value || nodeOpen.value || importing.value || checkinOpen.value || bindingPerson.value || archiving.value) return;
   const scope = refreshScope(), requestRoot = root.value, requestNode = node.value;
@@ -71,7 +83,7 @@ async function refreshAttendance() {
   try {
     const [summary, records] = await Promise.all([
       apiRequest<{ nodes: Node[]; counts: typeof counts.value }>(`${requestRoot}/attendance`),
-      apiRequest<{ roster_id: string; status: string; reason: string; updated_at: string }[]>(`${requestRoot}/attendance/${requestNode}/records?${new URLSearchParams({ search: search.value, status: filter.value, page: String(page.value) })}`),
+      attendancePage(requestRoot, requestNode, new URLSearchParams({ search: search.value, status: filter.value })),
     ]);
     if (disposed || scope !== refreshScope() || busy.value) return;
     counts.value = summary.counts; attendanceRecords.value = Object.fromEntries(records.map(record => [record.roster_id, record]));
@@ -122,7 +134,7 @@ onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refresh
       <td v-if="attendanceMode"><span class="module-status" :data-state="attendanceRecords[person.id]?.status">{{ attendanceRecords[person.id] ? attendanceStates[attendanceRecords[person.id]!.status] : '未登记' }}</span><template v-if="attendanceRecords[person.id]"><p v-if="attendanceRecords[person.id]!.reason">{{ attendanceRecords[person.id]!.reason }}</p><small>{{ new Date(attendanceRecords[person.id]!.updated_at).toLocaleString('zh-CN') }}</small></template></td>
       <td v-if="!attendanceMode"><div v-if="canEdit" class="identity-row-actions"><button v-if="person.status === 'PENDING'" class="identity-link" @click="edit(person)">编辑</button><button v-if="['PENDING', 'FORMAL'].includes(person.status)" class="identity-link" @click="bindingPerson = person">微信绑定</button><button class="identity-link" @click="changing = person; nextState = person.status === 'FORMAL' ? 'CANCELLED' : 'FORMAL'; reason = ''">核验 / 变更</button></div><span v-else class="identity-muted">只读</span></td>
     </tr></tbody></table></div>
-    <nav v-if="activity" class="identity-pagination" :aria-label="attendanceMode ? '签到名单分页' : '活动名单分页'"><span>共 {{ total }} 人</span><button class="secondary-action" :disabled="busy || page === 0" @click="page--; load()">上一页</button><span>第 {{ page + 1 }} 页</span><button class="secondary-action" :disabled="busy || (page + 1) * 25 >= total" @click="page++; load()">下一页</button></nav>
+    <PaginationControl :aria-label="attendanceMode ? '签到名单分页' : '活动名单分页'" v-if="activity" :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="paginate" />
 <GeneratedMaterialDialog v-if="archiving" :project-id="project.id" :activity-id="activity" :activity-name="activities.find(item => item.id === activity)?.name || '活动'" :kind="attendanceMode ? 'ATTENDANCE' : 'ROSTER'" :subject-id="attendanceMode ? node : undefined" :search="search" :status="filter" @close="archiving = false" @saved="archiving = false; archiveNotice = '已归档到项目材料。'" />
 <AttendanceCheckInDialog v-if="checkinOpen && nodes.find(item => item.id === node)" :project-id="project.id" :activity-id="activity" :node="nodes.find(item => item.id === node)!" :can-manage="canEdit" @close="checkinOpen = false" />
 <WechatBindingDialog v-if="bindingPerson" :project-id="project.id" :activity-id="activity" :person="bindingPerson" @close="bindingPerson = undefined" />

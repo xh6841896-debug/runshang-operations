@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PaginationControl from "../components/PaginationControl.vue";
 import { computed, onMounted, ref } from "vue";
 import { useAuthStore } from "../stores/auth";
 import { identityApi, type IdentityLog } from "../api/identity";
@@ -21,7 +22,8 @@ const actionOptions=computed(()=>[...new Set(logs.value.map(item=>item.action))]
 const invalidDates=computed(()=>!!from.value && !!to.value && from.value>to.value);
 const filtered=computed(()=>logs.value.filter(item=>!invalidDates.value && (!query.value || [item.actorName,item.resourceId,item.reason,label(item.action)].some(value=>(value || "").toLowerCase().includes(query.value.toLowerCase()))) && (!action.value || item.action===action.value) && (!from.value || localDay(item.occurredAt)>=from.value) && (!to.value || localDay(item.occurredAt)<=to.value)));
 const actors=computed(()=>new Set(filtered.value.map(item=>item.actorName || "系统")).size);
-const pageSize=computed(()=>scope.value==="identity" ? 50 : 25);
+// 两类审计统一显示页大小；身份审计未提供总数时仅用预读结果判断下一页。
+const pageSize=ref(10),hasNext=ref(false),total=ref<number>();
 let request=0;
 function localDay(raw:string){const d=new Date(raw);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
 // 成员与模块调整保存的是数组快照；逐项保留原始前后值，不能把有效列表误判为无快照。
@@ -32,12 +34,13 @@ async function findProjects(){projectBusy.value=true;projectError.value="";try{c
 async function load(next=page.value){
   const current=++request;busy.value=true;error.value="";logs.value=[];selected.value=undefined;
   try{let result:IdentityLog[]=[];
-    if(scope.value==="identity" && canIdentity.value){result=await identityApi.logs(next);}
-    else if(projectId.value){const data=await projectApi.logs(projectId.value,next);result=data.items.map(item=>({...item,resourceType:"project",resourceId:projectId.value,beforeData:JSON.stringify(item.beforeData),afterData:JSON.stringify(item.afterData)}));}
+    if(scope.value==="identity" && canIdentity.value){const data=await identityApi.logPage(next,pageSize.value);result=data.items;hasNext.value=data.hasNext;total.value=undefined;}
+    else if(projectId.value){const data=await projectApi.logs(projectId.value,next,pageSize.value);total.value=data.total;result=data.items.map(item=>({...item,resourceType:"project",resourceId:projectId.value,beforeData:JSON.stringify(item.beforeData),afterData:JSON.stringify(item.afterData)}));}
     if(current===request){logs.value=result;page.value=next;}
   }catch(cause){if(current===request)error.value=cause instanceof ApiError ? cause.message : "审计记录读取失败。";}
   finally{if(current===request)busy.value=false;}
 }
+function paginate(next:number,size:number){pageSize.value=size;void load(next);}
 function choose(value:"identity"|"project"){scope.value=value;page.value=0;query.value="";action.value="";void load(0);}
 function clear(){query.value="";action.value="";from.value="";to.value="";}
 onMounted(()=>{void load(0);if(auth.can("project:read"))void findProjects();});
@@ -50,7 +53,7 @@ onMounted(()=>{void load(0);if(auth.can("project:read"))void findProjects();});
       <form class="audit-filter" @submit.prevent><label class="audit-query">搜索本页<input v-model="query" type="search" placeholder="操作者、对象或原因" maxlength="160" /></label><label>操作类型<select v-model="action"><option value="">全部操作</option><option v-for="value in actionOptions" :key="value" :value="value">{{ label(value) }}</option></select></label><label>开始日期<input v-model="from" type="date" /></label><label>结束日期<input v-model="to" type="date" /></label><button class="identity-link" type="button" @click="clear">清除</button><button class="secondary-action" type="button" :disabled="busy" @click="load()">刷新</button></form>
       <p v-if="invalidDates" class="identity-error" role="alert">开始日期不能晚于结束日期。</p><PageState v-if="busy" kind="loading" title="正在读取审计记录" compact /><PageState v-else-if="error" kind="error" title="未能读取审计记录" :description="error" compact><button class="secondary-action" @click="load()">重试</button></PageState><PageState v-else-if="scope==='project' && !projectId" kind="empty" title="选择项目查看日志" compact /><PageState v-else-if="!filtered.length" kind="empty" :title="logs.length ? '没有符合筛选条件的记录' : '暂无记录'" compact />
       <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>操作时间</th><th>操作类型</th><th>操作者</th><th>操作对象</th><th>原因</th><th>详情</th></tr></thead><tbody><tr v-for="entry in filtered" :key="entry.id"><td>{{ new Date(entry.occurredAt).toLocaleString('zh-CN',{hour12:false}) }}</td><td><span class="audit-action-tag">{{ label(entry.action) }}</span></td><td>{{ entry.actorName || '系统' }}</td><td>{{ entry.resourceType==='project' ? projects.find(p=>p.id===entry.resourceId)?.name || '项目' : entry.resourceType }}<small>{{ entry.resourceId }}</small></td><td>{{ entry.reason || '—' }}</td><td><button class="identity-link" @click="selected=entry">查看 →</button></td></tr></tbody></table></div>
-      <nav v-if="!busy && !error && (scope==='identity' || projectId)" class="identity-pagination" aria-label="审计分页"><button class="secondary-action" :disabled="page===0" @click="load(page-1)">上一页</button><span>第 {{ page+1 }} 页 · 本页 {{ logs.length }} 条</span><button class="secondary-action" :disabled="logs.length<pageSize" @click="load(page+1)">下一页</button></nav>
+      <PaginationControl aria-label="审计分页" v-if="!busy && !error && (scope==='identity' || projectId)" :page="page" :page-size="pageSize" :total="total" :has-next="hasNext" :busy="busy" @change="paginate" />
     </div></section>
     <el-dialog v-if="selected" :model-value="true" title="操作详情" width="min(800px, calc(100vw - 24px))" @close="selected=undefined"><dl class="audit-detail-meta"><div><dt>操作</dt><dd>{{ label(selected.action) }}</dd></div><div><dt>操作者</dt><dd>{{ selected.actorName || '系统' }}</dd></div><div><dt>时间</dt><dd>{{ new Date(selected.occurredAt).toLocaleString('zh-CN',{hour12:false}) }}</dd></div><div><dt>原因</dt><dd>{{ selected.reason || '—' }}</dd></div></dl><div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>字段</th><th>变更前</th><th>变更后</th></tr></thead><tbody><tr v-for="field in comparison" :key="field.key" :class="{'audit-changed':field.changed}"><th>{{ field.name }}</th><td>{{ field.before }}</td><td>{{ field.after }}</td></tr><tr v-if="!comparison.length"><td colspan="3">无字段快照</td></tr></tbody></table></div><p class="audit-request">请求编号：{{ selected.requestId }}</p></el-dialog>
   </div>

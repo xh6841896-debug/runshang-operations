@@ -11,12 +11,12 @@ describe("项目资源选择的授权边界", () => {
   it("项目内搜索使用当前项目范围，最小目录结果可以正常选中", async () => {
     const wrapper = mount(ResourcePicker, { props: { projectId: "project-a", kind: "ENTERPRISE", label: "目标企业", modelValue: null } });
     await wrapper.get("input").setValue("甲"); await wrapper.findAll("button").find(button => button.text() === "搜索")!.trigger("click"); await flushPromises();
-    expect(resourceApi.projectOptions).toHaveBeenCalledWith("project-a", "ENTERPRISE", "甲", 0); expect(resourceApi.list).not.toHaveBeenCalled();
+    expect(resourceApi.projectOptions).toHaveBeenCalledWith("project-a", "ENTERPRISE", "甲", 0, 10); expect(resourceApi.list).not.toHaveBeenCalled();
     await wrapper.get("select").setValue("enterprise-a"); expect(wrapper.emitted("update:modelValue")).toEqual([["enterprise-a"]]); wrapper.unmount();
   });
   it("共享主档管理未提供项目范围时继续使用原来的授权接口", async () => {
     const wrapper = mount(ResourcePicker, { props: { kind: "ENTERPRISE", label: "目标企业", modelValue: null } });
     await wrapper.findAll("button").find(button => button.text() === "搜索")!.trigger("click"); await flushPromises();
-    expect(resourceApi.list).toHaveBeenCalledWith("ENTERPRISE", "", 0); expect(resourceApi.projectOptions).not.toHaveBeenCalled(); wrapper.unmount();
+    expect(resourceApi.list).toHaveBeenCalledWith("ENTERPRISE", "", 0, 10); expect(resourceApi.projectOptions).not.toHaveBeenCalled(); wrapper.unmount();
   });
 });

@@ -23,10 +23,10 @@ describe("项目概览的数据范围", () => {
     const wrapper = mount(WorkspaceTodosPanel, { props: { projectId: "project-a" }, global: { stubs } });
     await flushPromises();
     expect(projectApi.list).not.toHaveBeenCalled();
-    expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "project-a", status: "" }));
+    expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "project-a", status: "" }), 10);
     await wrapper.findAll("button").find(button => button.text() === "已阻塞")!.trigger("click");
     await flushPromises();
-    expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "project-a", status: "BLOCKED", page: 0 }));
+    expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "project-a", status: "BLOCKED", page: 0 }), 10);
     wrapper.unmount();
   });
   it("标为已读只提交阅读状态，不提交任务完成状态", async () => {

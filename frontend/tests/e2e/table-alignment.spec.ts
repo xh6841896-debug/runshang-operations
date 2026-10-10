@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 // 用真实浏览器几何验证复合单元格与列起点；接口夹具仅限测试页面，不触碰服务器业务数据。
 const envelope = (data: unknown) => ({ code: "OK", data });
 const definition = { modules: [], stages: [], milestones: [], tasks: [], indicators: [], materials: [], executionTypes: [], confirmationRole: "SYSTEM_ADMIN" };
-const project = { id: "project-alignment", code: "RS-2026-001", name: "欧盟CBAM碳关税合规辅导", departmentId: "dept-1", departmentName: "互联会展部", managerId: "employee-1", managerName: "陈建洪", status: "ACTIVE", revision: 0, region: "福建省 / 福州市 / 鼓楼区", startDate: "2026-10-10T09:00", endDate: "2026-10-10T17:30", progress: 35, canManage: true, executionInitialized: true, enabledModules: [], members: [], snapshot: { source: "TYPE", typeId: "type-1", typeCode: "SERVICE", typeName: "助力万企成长", templateName: "", version: 1, definition } };
+const project = { id: "project-alignment", code: "RS-2026-001", name: "欧盟CBAM碳关税企业合规应对专题辅导", departmentId: "dept-1", departmentName: "互联会展部", managerId: "employee-1", managerName: "陈建洪", status: "ACTIVE", revision: 0, region: "福建省 / 福州市 / 鼓楼区", startDate: "2026-10-10T09:00", endDate: "2026-10-10T17:30", progress: 35, canManage: true, executionInitialized: true, enabledModules: [], members: [], snapshot: { source: "TYPE", typeId: "type-1", typeCode: "SERVICE", typeName: "助力万企成长", templateName: "", version: 1, definition } };
 async function prepare(page: Page) {
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ id: "employee-1", username: "alignment-admin", displayName: "陈建洪", roles: ["SYSTEM_ADMIN"], permissions: ["workspace:view", "project:read", "project:manage", "identity:manage"], passwordChangeRequired: false }) }));
   await page.route("**/api/v1/auth/csrf", route => route.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", token: "alignment-csrf" }) }));
@@ -47,6 +47,9 @@ test("项目主副文本共用起点且图标头像居中整个资料组", async
   const table = page.getByRole("table", { name: "项目管理列表", exact: true });
   await expect(table.getByRole("link", { name: project.name, exact: true })).toBeVisible();
   await expectColumnStarts(table);
+  // 验证可见标题文字而非仅验证 th/td 内边距，防止图标槽让正文文字看起来歪斜。
+  const headingPairs = [[".project-name-heading", ".project-name-link"], [".project-region-heading", ".project-region>span"], [".project-owner-heading", ".owner-badge>span:last-child"]];
+  for (const [heading, content] of headingPairs) expect(Math.abs((await table.locator(heading!).boundingBox())!.x - (await table.locator("tbody tr").first().locator(content!).boundingBox())!.x)).toBeLessThanOrEqual(1);
   for (const row of await table.locator("tbody tr").all()) {
     const copy = row.locator(".project-name-copy"), link = copy.locator("a"), code = copy.locator("small");
     expect(Math.abs((await link.boundingBox())!.x - (await code.boundingBox())!.x)).toBeLessThanOrEqual(1);
@@ -57,8 +60,11 @@ test("项目主副文本共用起点且图标头像居中整个资料组", async
     expect(Math.abs(await center(copy) - await center(owner))).toBeLessThanOrEqual(1);
   }
   const first = table.locator("tbody tr").first();
-  // 单行名称主副两行与负责人两行等高；长名称只要求整组居中，避免强行截断项目全名。
-  expect(Math.abs((await first.locator(".project-name-link").boundingBox())!.y - (await first.locator(".owner-badge > span:last-child").boundingBox())!.y)).toBeLessThanOrEqual(1);
+  // 长标题限制两行以稳定行高；完整名称仍保留在链接标题和可访问名称中。
+  for (const link of await table.locator(".project-name-link").all()) {
+    expect((await link.boundingBox())!.height).toBeLessThanOrEqual(48);
+    expect(await link.getAttribute("title")).toBe(await link.textContent());
+  }
   await expect(first.locator(".project-date-cell")).toHaveCSS("white-space", "nowrap");
   await expectLocalScroll(page, table);
   await page.screenshot({ path: info.outputPath("project-table-aligned.png"), fullPage: true });

@@ -9,8 +9,9 @@ vi.mock("../src/api/execution", () => ({ executionApi: { workspace: mocks.worksp
 vi.mock("../src/api/http", async original => ({ ...await original<typeof import("../src/api/http")>(), apiRequest: mocks.request }));
 vi.mock("vue-router", () => ({ useRoute: () => reactive(mocks.route) }));
 const page = { counts: [], todos: { total: 1, page: 0, items: [{ id: "confirmation", projectId: "p1", projectName: "项目甲", name: "确认项目立项", kind: "CONFIRMATION", risk: "CONFIRMATION", read: false }] } };
-const drawer = { props: ["modelValue"], emits: ["update:modelValue"], template: `<div v-if="modelValue" role="dialog"><button aria-label="关闭" @click="$emit('update:modelValue', false)">关闭</button><slot /></div>` };
-function create() { return mount(WorkspaceNotifications, { global: { stubs: { ElDrawer: drawer, RouterLink: { props: ["to"], template: '<a :href="to.path"><slot /></a>' } } } }); }
+// 模拟下拉 reference 插槽与 visible 事件；真实定位和正文滚动由浏览器回归验证。
+const popover = { props: ["visible"], emits: ["update:visible"], template: `<div><div @click="$emit('update:visible', !visible)"><slot name="reference" /></div><div v-if="visible"><button aria-label="关闭" @click="$emit('update:visible', false)">关闭</button><slot /></div></div>` };
+function create() { return mount(WorkspaceNotifications, { global: { stubs: { ElPopover: popover, RouterLink: { props: ["to"], template: '<a :href="to.path"><slot /></a>' } } } }); }
 beforeEach(() => { vi.resetAllMocks(); mocks.route.fullPath = "/projects"; mocks.workspace.mockResolvedValue(page); });
 it("点击铃铛打开消息并可标为已读，不跳转工作台", async () => {
   const wrapper = create();
