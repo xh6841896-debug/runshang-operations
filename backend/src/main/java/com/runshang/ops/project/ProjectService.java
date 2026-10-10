@@ -27,7 +27,7 @@ public class ProjectService {
     private static final String VIEW = """
             SELECT p.id,p.code,p.name,p.type_id AS "typeId",p.department_id AS "departmentId",d.name AS "departmentName",
                 p.manager_id AS "managerId",e.display_name AS "managerName",p.service_unit AS "serviceUnit",p.region,
-                p.target_audience AS "targetAudience",p.objective,p.start_date::text AS "startDate",p.end_date::text AS "endDate",
+                p.target_audience AS "targetAudience",p.objective,to_char(p.start_date,'YYYY-MM-DD"T"HH24:MI') AS "startDate",to_char(p.end_date,'YYYY-MM-DD"T"HH24:MI') AS "endDate",
                 task_counts.total AS "taskTotal",task_counts.completed AS "taskCompleted",
                 round(100.0 * task_counts.completed / nullif(task_counts.total,0))::integer AS progress,
                 p.status,p.revision,p.confirmer_id AS "confirmerId",c.display_name AS "confirmerName",p.confirmed_by AS "confirmedBy",p.confirmed_at AS "confirmedAt",
@@ -79,7 +79,7 @@ public class ProjectService {
         return Map.of("types",types,"versions",versions);
     }
 
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     @Transactional(readOnly=true)
     public Map<String,Object> options(UUID project) {
         if (project!=null) requireManage(require(project));
@@ -94,14 +94,14 @@ public class ProjectService {
         return project;
     }
 
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public UUID create(CreateInput input) {
         directory.lockForProjectWrite();
         var d=normalize(input.details(),directory.actor().departmentId(),directory.actor().employeeId());
         validateDetails(d);
         String code=creationCode(input.code());
         if (!directory.admin() && (!directory.actor().employeeId().equals(d.managerId()) || !directory.actor().departmentId().equals(d.departmentId())))
-            throw new ApiException("PROJECT_CREATE_SCOPE","项目经理只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
+            throw new ApiException("PROJECT_CREATE_SCOPE","项目主管和部门总监只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
         String snapshot;
         if (input.templateVersionId()==null) {
             var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS role FROM project_type WHERE id=? AND status='ACTIVE'",input.typeId());
@@ -143,7 +143,7 @@ public class ProjectService {
         return id;
     }
 
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public void update(UUID id, UpdateInput input) {
         var before=lockProject(id,input.revision());
         if (!"DRAFT".equals(before.get("status"))) fail("PROJECT_NOT_DRAFT","基本资料仅在草稿状态维护，避免改变已确认的立项依据");
@@ -162,7 +162,7 @@ public class ProjectService {
         audit.record("PROJECT_UPDATE","project",id,id,input.reason(),before,require(id));
     }
 
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public void saveMember(UUID id, MemberInput input) {
         var project=lockProject(id,input.revision());
         directory.requireEmployee(input.employeeId(),"MANAGER".equals(input.responsibility()));
@@ -176,7 +176,23 @@ public class ProjectService {
         audit.record("PROJECT_MEMBER_SAVE","project",id,id,input.reason(),before,members(id));
     }
 
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    /** 批量授权在单一项目行锁与版本内完成；已有成员保持原职责，避免一次勾选意外降权。 */
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
+    public void saveMembers(UUID id, MembersInput input) {
+        lockProject(id,input.revision());
+        var employeeIds=new LinkedHashSet<>(input.employeeIds());
+        employeeIds.forEach(employee -> directory.requireEmployee(employee,"MANAGER".equals(input.responsibility())));
+        var before=members(id);
+        var active=before.stream().filter(member -> member.get("leftAt")==null).map(member -> (UUID)member.get("employeeId")).collect(java.util.stream.Collectors.toSet());
+        employeeIds.removeAll(active);
+        if (active.size()+employeeIds.size()>200) fail("PROJECT_TEAM_LIMIT","一个项目最多配置 200 名有效成员");
+        if (employeeIds.isEmpty()) return;
+        employeeIds.forEach(employee -> replaceMembership(id,employee,input.responsibility(),optional(input.duties())));
+        touch(id);
+        audit.record("PROJECT_MEMBER_BATCH_ADD","project",id,id,input.reason(),before,members(id));
+    }
+
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public void removeMember(UUID id, UUID employeeId, RevisionInput input) {
         var project=lockProject(id,input.revision());
         if (project.get("managerId").equals(employeeId)) fail("PROJECT_OWNER_REQUIRED","请先转交项目负责人，再移出该员工");

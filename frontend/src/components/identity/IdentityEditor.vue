@@ -50,7 +50,7 @@ async function save() {
           <label>部门名称<input v-model="form.name" required maxlength="128" autofocus /></label>
           <label>部门编码<input v-model="form.code" required pattern="[A-Za-z0-9_-]{1,64}" maxlength="64" /><small>字母、数字、下划线或短横线</small></label>
           <label>上级部门<select v-model="form.parentId"><option :value="null">无（顶级部门）</option><option v-for="department in data.departments.filter(item => item.id !== record?.id && item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
-          <label>部门负责人<select v-model="form.managerEmployeeId"><option :value="null">暂不指定</option><option v-for="employee in managerOptions" :key="employee.id" :value="employee.id">{{ employee.displayName }}（{{ employee.username }}）</option></select></label>
+          <label>部门总监<select v-model="form.managerEmployeeId"><option :value="null">暂不指定</option><option v-for="employee in managerOptions" :key="employee.id" :value="employee.id">{{ employee.displayName }}（{{ employee.username }}）</option></select></label>
           <label>排序<input v-model.number="form.sortOrder" type="number" min="0" step="1" required /></label>
         </div>
         <div v-if="kind === 'employees'" class="identity-fields">

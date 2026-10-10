@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import { onMounted, ref } from "vue";
 import { ApiError } from "../../api/http";
 import { participantApi, type BindingCard } from "../../api/participants";
@@ -6,7 +7,7 @@ import { participantApi, type BindingCard } from "../../api/participants";
 /** 员工点击后为指定人员生成个人确认链接；重置须再次确认，不能复用旧链接抢绑。 */
 const props = defineProps<{ projectId: string; activityId: string; person: { id: string; name: string } }>();
 const emit = defineEmits<{ close: [] }>();
-const info = ref<BindingCard>(), busy = ref(true), resetting = ref(false), error = ref(""), notice = ref("");
+const info = ref<BindingCard>(), busy = ref(true), resetting = ref(false), error = ref(""), notice = useTransientMessage();
 const linkInput = ref<HTMLInputElement>();
 async function manage(action: "ENABLE" | "ROTATE") {
   busy.value = true; error.value = ""; notice.value = "";

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import AccountMenu from "../components/workspace/AccountMenu.vue";
 import WorkspaceSearch from "../components/workspace/WorkspaceSearch.vue";
+import WorkspaceNotifications from "../components/workspace/WorkspaceNotifications.vue";
 import brandLogo from "../assets/brand-logo-transparent.png";
 import { useAuthStore } from "../stores/auth";
 import { useInterfaceMotion } from "../composables/useInterfaceMotion";
@@ -50,7 +51,7 @@ async function signOut() {
       <nav class="sidebar-nav"><span class="nav-section">工作空间</span><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" :aria-label="item.label" :title="item.label" :aria-current="isActive(item.to) ? 'page' : undefined"><AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span></RouterLink></nav>
       <div class="sidebar-bottom"><button class="sidebar-collapse" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed=!sidebarCollapsed"><AppIcon name="chevron" :size="16" /><span>{{ sidebarCollapsed ? '展开导航' : '收起导航' }}</span></button></div>
     </aside>
-    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><span class="header-workspace-name">润商工作空间</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索项目、资源…</span><kbd>/</kbd></button><RouterLink v-if="auth.can('project:read')" class="icon-control header-notices" to="/#project-updates" aria-label="查看项目动态"><AppIcon name="bell" :size="20" /></RouterLink><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
+    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><span class="header-workspace-name">润商工作空间</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索项目、资源…</span></button><WorkspaceNotifications v-if="auth.can('project:read')" /><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
       <main id="mainContent" class="workspace-content" tabindex="-1"><RouterView v-slot="{ Component, route: pageRoute }"><Transition name="workspace-route" mode="out-in"><component :is="Component" :key="pageRoute.path" /></Transition></RouterView></main>
     </div>
     <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer"><div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><strong>润商网络</strong><button class="icon-control" aria-label="关闭导航" @click="drawerOpen=false"><AppIcon name="chevron" :size="18" /></button></div><nav class="drawer-nav" aria-label="移动端导航"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" @click="drawerOpen=false"><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink></nav></el-drawer>
@@ -79,9 +80,7 @@ async function signOut() {
 .workspace-content { padding:30px 32px 36px; }
 .workspace-search-trigger { display:flex; gap:9px; align-items:center; background:#f8fafc; border:1px solid var(--rs-border); border-radius:7px; color:var(--rs-text-secondary); padding:8px 12px; cursor:pointer; font-size:12px; transition:border-color .18s,background .18s; }
 .workspace-search-trigger:hover { border-color:var(--rs-primary); background:#eef5fb; }
-.workspace-search-trigger kbd { font:11px inherit; border:1px solid var(--rs-border); border-radius:3px; padding:0 4px; margin-left:24px; background:white; }
 .header-actions { flex-shrink:0; }
-.header-notices { text-decoration:none; color:var(--rs-text); }
 .header-account :deep(.account-control) { padding:4px 8px; background:transparent; border-color:transparent; }
 .header-account :deep(.account-copy) { text-align:left; max-width:120px; }
 .header-account :deep(.account-copy strong) { font-size:12px; }
@@ -101,7 +100,7 @@ async function signOut() {
 @media (max-width:1100px) {
   .header-workspace-name,.breadcrumb-divider { display:none; }
   .workspace-search-trigger { padding:8px; }
-  .workspace-search-trigger span,.workspace-search-trigger kbd { display:none; }
+  .workspace-search-trigger span { display:none; }
 }
 @media (max-width:1000px) {
   .workspace-content { padding:24px; }

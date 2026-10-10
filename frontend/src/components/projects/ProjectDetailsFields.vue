@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ProjectDetails, ProjectOptions } from "../../api/projects";
 import RegionPicker from "../RegionPicker.vue";
-/** 资料直接展示；部门与负责人沿用认证默认值，字段可编辑性与服务端授权保持一致。 */
+/** 项目周期精确到分钟；部门与负责人沿用认证默认值，管理资格由后端员工目录和实时授权判断。 */
 const form = defineModel<ProjectDetails>({ required: true });
 defineProps<{ options: ProjectOptions; editing?: boolean; initiation?: boolean }>();
 </script>
@@ -13,8 +13,8 @@ defineProps<{ options: ProjectOptions; editing?: boolean; initiation?: boolean }
     <label>项目负责人<select v-model="form.managerId" required :disabled="!editing && !options.administrator"><option value="">请选择负责人</option><option v-for="employee in options.employees.filter(item => item.canManage)" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ options.departments.find(d => d.id === employee.departmentId)?.name }}</option></select><small v-if="editing">转交后，原负责人保留普通成员身份，管理职责撤销。</small></label>
     <label>委托或服务单位<input v-model="form.serviceUnit" maxlength="200" /></label>
     <label>所属区域<RegionPicker v-model="form.region" /></label>
-    <label>计划开始日期<input v-model="form.startDate" type="date" /></label>
-    <label>计划结束日期<input v-model="form.endDate" type="date" :min="form.startDate || undefined" /></label>
+    <label>计划开始时间<input v-model="form.startDate" type="datetime-local" step="60" /></label>
+    <label>计划结束时间<input v-model="form.endDate" type="datetime-local" step="60" :min="form.startDate || undefined" /></label>
     <label class="full-width">服务对象<input v-model="form.targetAudience" maxlength="500" /></label>
     <label class="full-width">项目目标<textarea v-model="form.objective" maxlength="3000" rows="3" /></label>
   </div>

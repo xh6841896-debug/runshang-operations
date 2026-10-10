@@ -1,0 +1,68 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { projectApi, type ProjectDetail, type ProjectOptions } from "../src/api/projects";
+import { executionApi } from "../src/api/execution";
+import { projectDateTime } from "../src/api/project-presentation";
+import ProjectMemberDialog from "../src/components/projects/ProjectMemberDialog.vue";
+import ProjectLifecyclePanel from "../src/components/projects/ProjectLifecyclePanel.vue";
+import ProjectCreateWizard from "../src/components/projects/ProjectCreateWizard.vue";
+
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
+vi.mock("../src/api/projects", async original => ({ ...await original<typeof import("../src/api/projects")>(), projectApi: { options: vi.fn(), member: vi.fn(), members: vi.fn(), remove: vi.fn(), detail: vi.fn(), catalog: vi.fn(), create: vi.fn() } }));
+vi.mock("../src/api/execution", async original => ({ ...await original<typeof import("../src/api/execution")>(), executionApi: { confirmation: vi.fn(), confirmer: vi.fn(), transition: vi.fn() } }));
+const project = { id: "project-a", revision: 7, canManage: true, status: "DRAFT", members: [{ employeeId: "owner", leftAt: null }], snapshot: { definition: { confirmationRole: "DEPARTMENT_MANAGER" } } } as ProjectDetail;
+const options = { administrator: true, employeeId: "owner", departmentId: "one", employees: [{ id: "owner", displayName: "负责人", departmentId: "one", canManage: true }, { id: "a", displayName: "甲员工", departmentId: "one", canManage: true }, { id: "b", displayName: "乙员工", departmentId: "two", canManage: false }], departments: [{ id: "one", name: "运营部" }, { id: "two", name: "设计部" }] } as ProjectOptions;
+const candidate = { id: "director", displayName: "部门总监甲", departmentId: "one", departmentName: "运营部" };
+const stubs = { ElDialog: { template: '<div data-dialog><slot /></div>' }, RegionPicker: true };
+const button = (wrapper: ReturnType<typeof mount>, text: string) => wrapper.findAll("button").find(item => item.text() === text)!;
+
+/** 真实控件交互验证批量授权、立项选人和分钟时间契约；所有请求隔离真实业务数据。 */
+describe("项目成员与立项交互", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(projectApi.options).mockResolvedValue(options);
+    vi.mocked(projectApi.members).mockResolvedValue(undefined);
+    vi.mocked(executionApi.confirmation).mockReset().mockResolvedValueOnce({ confirmers: [], eligibleEmployees: [candidate], canConfirm: false }).mockResolvedValue({ confirmers: [candidate], eligibleEmployees: [candidate], canConfirm: false });
+    vi.mocked(executionApi.confirmer).mockResolvedValue(undefined);
+    vi.mocked(executionApi.transition).mockResolvedValue(undefined);
+    vi.mocked(projectApi.detail).mockResolvedValue({ ...project, revision: 8 });
+    vi.mocked(projectApi.catalog).mockResolvedValue({ types: [{ id: "type-a", code: "A", name: "培训", description: "" }], versions: [] });
+    vi.mocked(projectApi.create).mockResolvedValue("project-a");
+  });
+  it("跨搜索保留全选结果，只提交一次批量请求且不覆盖原有成员", async () => {
+    const wrapper = mount(ProjectMemberDialog, { props: { project }, global: { stubs } }); await flushPromises();
+    expect(wrapper.findAll(".member-picker-option")).toHaveLength(2);
+    await wrapper.get('input[type="search"]').setValue("运营部"); await wrapper.get(".member-picker-summary input").setValue(true);
+    await wrapper.get('input[type="search"]').setValue("设计部"); await wrapper.get(".member-picker-summary input").setValue(true);
+    expect(wrapper.text()).toContain("已选 2 人"); expect(wrapper.get('select option[value="MANAGER"]').attributes("disabled")).toBeDefined();
+    await wrapper.findAll("label").find(label => label.text() === "已核对员工身份及授权影响")!.get("input").setValue(true);
+    await wrapper.get("form").trigger("submit"); await flushPromises();
+    expect(projectApi.members).toHaveBeenCalledExactlyOnceWith("project-a", { employeeIds: ["a", "b"], responsibility: "MEMBER", duties: "", reason: "", revision: 7 });
+    expect(projectApi.member).not.toHaveBeenCalled(); expect(wrapper.emitted("saved")).toHaveLength(1); wrapper.unmount();
+  });
+  it("未选择员工时不提交空授权", async () => {
+    const wrapper = mount(ProjectMemberDialog, { props: { project }, global: { stubs } }); await flushPromises(); await wrapper.get("form").trigger("submit");
+    expect(projectApi.members).not.toHaveBeenCalled(); wrapper.unmount();
+  });
+  it("弹窗内添加确认人后自动选中，并使用最新修订号提交立项", async () => {
+    const wrapper = mount(ProjectLifecyclePanel, { props: { project }, global: { stubs } }); await flushPromises();
+    await button(wrapper, "提交立项").trigger("click"); await button(wrapper, "添加确认人").trigger("click"); await wrapper.get(".confirmation-picker select").setValue("director");
+    await button(wrapper, "添加并选中").trigger("click"); await flushPromises();
+    expect(executionApi.confirmer).toHaveBeenCalledWith("project-a", "director", 7);
+    expect(wrapper.get("[data-dialog] select").element).toHaveProperty("value", "director"); expect(wrapper.emitted("changed")).toBeUndefined();
+    await wrapper.get("form").trigger("submit"); await flushPromises();
+    expect(executionApi.transition).toHaveBeenCalledWith("project-a", { revision: 8, action: "SUBMIT", confirmerId: "director", reason: "" });
+    expect(wrapper.emitted("changed")).toHaveLength(1); wrapper.unmount();
+  });
+  it("创建项目提交所选开始和结束时分", async () => {
+    const wrapper = mount(ProjectCreateWizard, { global: { stubs } }); await flushPromises(); await wrapper.get(".project-choice").trigger("click");
+    await wrapper.findAll("label").find(label => label.text() === "项目名称")!.get("input").setValue("培训项目");
+    const dates = wrapper.findAll('input[type="datetime-local"]'); expect(dates).toHaveLength(2); expect(dates[0]!.attributes("step")).toBe("60");
+    await dates[0]!.setValue("2026-10-11T09:35"); await dates[1]!.setValue("2026-10-11T17:45"); await wrapper.get("form").trigger("submit"); await flushPromises();
+    expect(projectApi.create).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ startDate: "2026-10-11T09:35", endDate: "2026-10-11T17:45" }) })); wrapper.unmount();
+  });
+  it("显示本地时分并兼容旧日期和未计划值", () => {
+    expect(projectDateTime("2026-10-11T09:35:00")).toBe("2026-10-11 09:35"); expect(projectDateTime("2026-10-11")).toBe("2026-10-11"); expect(projectDateTime(null)).toBe("待定");
+  });
+});

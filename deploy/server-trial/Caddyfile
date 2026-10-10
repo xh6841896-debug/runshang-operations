@@ -18,7 +18,8 @@ https://{$APP_HOST} {
         X-Content-Type-Options nosniff
         X-Frame-Options DENY
         Referrer-Policy no-referrer
-        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        # 天气只允许本站请求浏览器定位，仍须用户授权；摄像头和麦克风保持禁用。
+        Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
         -Server
     }
     request_body {

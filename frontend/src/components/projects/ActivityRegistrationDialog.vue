@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import { computed, onMounted, ref } from "vue";
 import { ApiError } from "../../api/http";
 import { registrationApi, type RegistrationLink } from "../../api/registration";
@@ -7,7 +8,7 @@ import type { Activity } from "../../api/activities";
 /** 报名码只显示服务端授权的活动入口；二维码和链接不含参会人资料。 */
 const props = defineProps<{ projectId: string; activity: Activity; canManage: boolean }>();
 const emit = defineEmits<{ close: [] }>();
-const info = ref<RegistrationLink>(), busy = ref(true), error = ref(""), notice = ref(""), rotating = ref(false);
+const info = ref<RegistrationLink>(), busy = ref(true), error = ref(""), notice = useTransientMessage(), rotating = ref(false);
 const linkInput = ref<HTMLInputElement>();
 const state = computed(() => !info.value?.enabled ? "未开启" : info.value.accepting ? "报名中" : "已停止报名");
 async function load() {

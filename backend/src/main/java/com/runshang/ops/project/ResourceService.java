@@ -49,6 +49,17 @@ public class ResourceService {
         rows.forEach(this::decode);
         return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),directory.admin(),pattern,pattern)),"page",page);
     }
+    /** 项目选用只公开启用资源名称和区域；总监的项目管理资格不开放全局主档、联系人或附件。 */
+    @PreAuthorize("hasAuthority('project:read')")
+    @Transactional(readOnly=true)
+    public Map<String,Object> projectOptions(UUID project,Kind kind,String search,int page) {
+        projects.requireManage(projects.require(project));
+        if (page<0 || page>100000 || search.length()>160) fail("INVALID_FILTER","查询条件超出范围");
+        String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        String where=" WHERE kind=? AND status='ACTIVE' AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
+        var rows=jdbc.queryForList("SELECT id,kind,name,region,status FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),pattern,pattern,page*25);
+        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),pattern,pattern)),"page",page);
+    }
     @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
     public UUID save(UUID id,Input input) {
         directory.lockForWrite(); Map<String,Object> before=id==null?null:require(id);
@@ -99,14 +110,19 @@ public class ResourceService {
         audit.record("ENTERPRISE_MERGE","business_resource",source,null,input.reason(),from,Map.of("targetId",input.targetId(),"migratedUsages",migrated,"sourceRetained",true));
     }
     /** 此内部方法由已授权的项目写服务调用；快照只在第一次使用时复制，资源更新不反写历史。 */
+    @PreAuthorize("hasAuthority('project:read')")
     void use(UUID project,UUID resource,Kind expected,String subjectKind,UUID subject) {
         if (resource==null) return;
+        projects.requireManage(projects.require(project));
         var existing=jdbc.queryForList("SELECT id FROM project_resource_usage WHERE project_id=? AND source_resource_id=? AND subject_kind=? AND subject_id=?",project,resource,subjectKind,subject);
         if (!existing.isEmpty()) return;
         var row=require(resource);
         if (!expected.name().equals(row.get("kind")) || !"ACTIVE".equals(row.get("status"))) fail("RESOURCE_UNAVAILABLE","所选资源类型不符或已停用，请重新选择");
         jdbc.update("INSERT INTO project_resource_usage(project_id,resource_id,source_resource_id,subject_kind,subject_id,snapshot) VALUES (?,?,?,?,?,?::jsonb)",project,resource,resource,subjectKind,subject,json(row));
     }
+    /** 项目写入校验先复核项目管理范围，不能凭 assigned-manage 枚举任意主档内容。 */
+    @PreAuthorize("hasAuthority('project:read')")
+    Map<String,Object> requireForProject(UUID project,UUID resource) { projects.requireManage(projects.require(project)); return require(resource); }
     Map<String,Object> require(UUID id) { var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource WHERE id=?",id); if (rows.isEmpty()) throw new ApiException("RESOURCE_NOT_FOUND","资源不存在",HttpStatus.NOT_FOUND); var row=rows.getFirst(); decode(row); return row; }
     private void decode(Map<String,Object> row) { try { row.put("profile",mapper.readTree((String)row.get("profile"))); } catch (JsonProcessingException e) { throw new IllegalStateException("资源快照格式异常",e); } }
     private String json(Object value) { try { return mapper.writeValueAsString(value); } catch (JsonProcessingException e) { throw new IllegalStateException("资源序列化失败",e); } }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
 import OwnerBadge from "./OwnerBadge.vue";
@@ -14,7 +15,7 @@ import WorkLogDialog from "./WorkLogDialog.vue";
 
 /** 各类执行列表复用统一计划交互，详情和操作权限均以本次服务端返回为准。 */
 const props = defineProps<{ project: ProjectDetail; kind: WorkKind }>();
-const data = ref<PageResult<WorkRecord>>(), busy = ref(false), error = ref(""), page = ref(0), notice = ref("");
+const data = ref<PageResult<WorkRecord>>(), busy = ref(false), error = ref(""), page = ref(0), notice = useTransientMessage();
 const selected = ref<WorkRecord>(), source = ref<WorkRecord>(), dialog = ref<"edit" | "progress" | "logs">(), editorKind = ref<WorkKind>(props.kind);
 const completing = ref("");
 const managing = computed(() => props.project.canManage && props.project.status === "ACTIVE");

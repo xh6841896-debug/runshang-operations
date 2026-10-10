@@ -68,14 +68,16 @@ public class ProjectRiskService {
                 (SELECT 1 FROM project_membership m JOIN iam_employee_role er ON er.employee_id=m.employee_id
                  JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE'
                  WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL
-                   AND r.code=p.template_snapshot->'definition'->>'confirmationRole')
+                   AND (r.code=p.template_snapshot->'definition'->>'confirmationRole'
+                     OR (p.template_snapshot->'definition'->>'confirmationRole'='COMPANY_LEADER' AND r.code='CHAIRMAN')))
             UNION ALL
             SELECT p.id,p.id,p.name,'项目待关闭确认','CLOSURE','NOT_STARTED','HIGH',NULL,'CLOSURE'
             FROM project_record p WHERE p.status='PENDING_CLOSE' AND p.close_confirmer_id=? AND EXISTS
                 (SELECT 1 FROM project_membership m JOIN iam_employee_role er ON er.employee_id=m.employee_id
                  JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE'
                  WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL
-                   AND r.code=p.template_snapshot->'definition'->>'confirmationRole')
+                   AND (r.code=p.template_snapshot->'definition'->>'confirmationRole'
+                     OR (p.template_snapshot->'definition'->>'confirmationRole'='COMPANY_LEADER' AND r.code='CHAIRMAN')))
             UNION ALL
             SELECT m.id,p.id,p.name,m.name,'MATERIAL','NOT_STARTED','NORMAL',m.due_date::text,'MATERIAL_MISSING'
             FROM project_material m JOIN project_record p ON p.id=m.project_id

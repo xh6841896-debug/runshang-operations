@@ -59,7 +59,7 @@ public class ActivityRegistrationService {
         String url=enabled && configured?base+"/registration/"+row.get("token"):"";
         return new LinkView(enabled,accepting,url,url.isBlank()?"":links.qr(url),configured,count);
     }
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public LinkView manage(UUID project,UUID activity,ManageInput input) {
         access.write(project,"activities"); access.read(project,"roster"); access.activeActivity(project,activity);
         var previous=jdbc.queryForList("SELECT enabled FROM activity_registration_link WHERE project_id=? AND activity_id=?",project,activity);

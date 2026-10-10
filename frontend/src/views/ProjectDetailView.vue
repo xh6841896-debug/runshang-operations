@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../composables/useTransientMessage";
+import { projectDateTime } from "../api/project-presentation";
 import { computed, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "../api/http";
@@ -31,7 +33,7 @@ import "../styles/execution.css";
 
 /** 项目按自身冻结配置展示；创建后提供可跳过的行动入口，草稿仍须正式立项后开始执行。 */
 const route = useRoute(), router = useRouter();
-const project = ref<ProjectDetail>(), busy = ref(true), error = ref(""), denied = ref(false), editing = ref(false), notice = ref("");
+const project = ref<ProjectDetail>(), busy = ref(true), error = ref(""), denied = ref(false), editing = ref(false), notice = useTransientMessage();
 const common = [{ id: "overview", name: "概览" }, { id: "stages", name: "阶段" }, { id: "tasks", name: "任务" }, { id: "indicators", name: "指标" }, { id: "executions", name: "执行事项" }, { id: "issues", name: "问题" }, { id: "materials", name: "材料" }, { id: "resources", name: "资源快照" }, { id: "communications", name: "沟通" }, { id: "members", name: "成员" }, { id: "audit", name: "日志" }];
 const tabs = computed(() => [...common, ...(project.value?.enabledModules || []).map(module => ({ id: module, name: moduleLabels[module] }))]);
 const tab = computed(() => String(route.query.tab || "overview"));
@@ -73,7 +75,7 @@ async function load() {
   finally { if (current === requestNumber) busy.value = false; }
 }
 async function changed() { editing.value = false; addingMember.value = false; addingTask.value = false; notice.value = "项目变更已保存。"; await load(); }
-watch(() => route.params.id, () => { editing.value = false; guideOpen.value = route.query.created === "1"; addingMember.value = false; addingTask.value = false; notice.value = ""; panelMinimum.value=0; void load(); }, { immediate: true });
+watch(() => route.params.id, () => { editing.value = false; guideOpen.value = route.query.created === "1"; addingMember.value = false; addingTask.value = false; notice.value = route.query.created === "1" ? "项目已创建。" : ""; panelMinimum.value=0; void load(); }, { immediate: true });
 </script>
 
 <template>
@@ -84,9 +86,9 @@ watch(() => route.params.id, () => { editing.value = false; guideOpen.value = ro
       <header class="project-detail-summary">
         <div class="detail-summary-top"><RouterLink to="/projects" class="project-back">← 返回项目列表</RouterLink><ProjectStatusBadge :status="project.status" /></div>
         <h1>{{ project.name }}</h1><p class="detail-code">{{ project.code }} · {{ project.snapshot.typeName }}</p>
-        <div class="detail-summary-bottom"><div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ project.startDate || '待定' }} 至 {{ project.endDate || '待定' }}</span></div><div class="identity-actions"><button v-if="project.canManage && project.status === 'DRAFT'" class="primary-action" @click="editing = true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="secondary-action" @click="modulesOpen = true">调整模块</button><button class="secondary-action" @click="load">刷新</button></div></div>
+        <div class="detail-summary-bottom"><div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</span></div><div class="identity-actions"><button v-if="project.canManage && project.status === 'DRAFT'" class="primary-action" @click="editing = true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="secondary-action" @click="modulesOpen = true">调整模块</button><button class="secondary-action" @click="load">刷新</button></div></div>
       </header>
-      <p v-if="notice || route.query.created === '1'" role="status" class="identity-notice">{{ notice || '项目已创建。' }}</p>
+      <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
       <section v-if="guideOpen && project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="identity-panel identity-panel-body project-next-actions" aria-label="项目下一步">
         <div class="identity-toolbar"><h2>下一步</h2><button class="identity-link" @click="guideOpen = false">收起</button></div>
         <div class="identity-actions"><button class="secondary-action" @click="addingMember = true">添加成员</button><a v-if="project.status === 'DRAFT'" class="primary-action" href="#project-initiation">提交立项</a><template v-else><button class="primary-action" @click="addingTask = true">分配任务</button><RouterLink v-if="project.enabledModules.includes('activities')" class="secondary-action" :to="{path: route.path, query: {tab: 'activities'}}">新建活动</RouterLink><RouterLink class="secondary-action" :to="{path: route.path, query: {tab: 'materials'}}">上传材料</RouterLink></template></div>

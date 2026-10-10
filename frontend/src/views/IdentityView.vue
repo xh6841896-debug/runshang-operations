@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useTransientMessage } from "../composables/useTransientMessage";
 import { useRouter } from "vue-router";
 import { ApiError } from "../api/http";
 import { identityApi, type Department, type EditorKind, type Employee, type IdentityOverview, type IdentityRecord } from "../api/identity";
@@ -16,7 +17,7 @@ import "../styles/identity.css";
 /** 组织工作区按部门树、员工名单和角色明细展示真实资料；本地筛选不改变服务端授权边界。 */
 const router = useRouter(), auth = useAuthStore();
 const data = ref<IdentityOverview>({ departments: [], employees: [], roles: [], permissions: [] });
-const loading = ref(true), error = ref(""), forbidden = ref(false), notice = ref("");
+const loading = ref(true), error = ref(""), forbidden = ref(false), notice = useTransientMessage();
 const tab = ref<EditorKind | "audit">("employees"), search = ref(""), departmentFilter = ref(""), statusFilter = ref(""), page = ref(1);
 const employeeView = ref<"table" | "cards">("table"), selectedRoleId = ref("");
 const editor = ref<{ kind: EditorKind; record?: IdentityRecord }>();

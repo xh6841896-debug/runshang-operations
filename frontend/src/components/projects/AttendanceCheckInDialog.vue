@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import { onMounted, ref } from "vue";
 import { ApiError } from "../../api/http";
 import { participantApi, type CheckInLink } from "../../api/participants";
@@ -6,7 +7,7 @@ import { participantApi, type CheckInLink } from "../../api/participants";
 /** 每个签到节点一个入口；开始结束时间由员工明确选择，换码与停用不会改动已有签到。 */
 const props = defineProps<{ projectId: string; activityId: string; node: { id: string; name: string; occurs_at: string }; canManage: boolean }>();
 const emit = defineEmits<{ close: [] }>();
-const info = ref<CheckInLink>(), busy = ref(true), error = ref(""), notice = ref(""), rotating = ref(false);
+const info = ref<CheckInLink>(), busy = ref(true), error = ref(""), notice = useTransientMessage(), rotating = ref(false);
 const starts = ref(""), ends = ref(""), linkInput = ref<HTMLInputElement>();
 function local(value: string) { const d = new Date(value); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
 async function load() {

@@ -33,7 +33,9 @@ export interface Workspace { counts: { status: string; total: number }[]; todos:
 const payload = (value: unknown): RequestInit => ({ body: JSON.stringify(value) });
 const root = (id: string) => `/projects/${id}`;
 export const executionApi = {
-  confirmation: (id: string) => apiRequest<{ confirmers: { id: string; displayName: string }[]; canConfirm: boolean }>(`${root(id)}/confirmation`),
+  confirmation: (id: string) => apiRequest<{ confirmers: { id: string; displayName: string }[]; eligibleEmployees?: { id: string; displayName: string; departmentId: string; departmentName: string }[]; canConfirm: boolean }>(`${root(id)}/confirmation`),
+  // 添加确认人仅授予当前项目的普通成员身份；确认资格仍由后端按冻结角色和在职状态复核。
+  confirmer: (id: string, employeeId: string, revision: number) => apiRequest<void>(`${root(id)}/confirmers`, { method: "POST", ...payload({ employeeId, revision, reason: "" }) }),
   transition: (id: string, value: { revision: number; action: TransitionAction; confirmerId?: string; reason: string }) => apiRequest<void>(`${root(id)}/transition`, { method: "POST", ...payload(value) }),
   work: (id: string, kind: WorkKind, page: number) => apiRequest<PageResult<WorkRecord>>(`${root(id)}/work?kind=${kind}&page=${page}`),
   options: (id: string) => apiRequest<{ stages: { id: string; name: string }[]; executions: { id: string; name: string }[]; activities: { id: string; name: string }[]; materials: { id: string; name: string }[] }>(`${root(id)}/work-options`),

@@ -26,7 +26,19 @@ public class ProjectLifecycleService {
     @Transactional(readOnly=true)
     public Map<String,Object> options(UUID id) {
         var p=projects.require(id);
-        return Map.of("confirmers",confirmers(p),"canConfirm",canConfirm(p));
+        // 额外目录只给可维护该项目的员工，普通成员不能枚举跨部门确认候选人。
+        boolean editable=projects.canManage(p) && Set.of("DRAFT","ACTIVE").contains(p.get("status"));
+        return Map.of("confirmers",confirmers(p),"canConfirm",canConfirm(p),"eligibleEmployees",editable?eligibleEmployees(p):List.of());
+    }
+    /** 在同一身份锁内验证冻结确认角色并添加普通成员；不会把确认资格变成项目管理权限。 */
+    public void addConfirmer(UUID id,ProjectRequests.ConfirmerInput input) {
+        directory.lockForProjectWrite();
+        jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",id);
+        var p=projects.require(id); projects.requireManage(p); revision(p,input.revision());
+        if (!Set.of("DRAFT","ACTIVE").contains(p.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前状态不允许维护项目成员");
+        if (eligibleEmployees(p).stream().noneMatch(employee -> input.employeeId().equals(employee.get("id"))))
+            fail("INVALID_CONFIRMER","请选择启用部门中符合项目确认角色的在职员工");
+        projects.saveMembers(id,new ProjectRequests.MembersInput(List.of(input.employeeId()),"MEMBER","立项及关闭确认",input.revision(),input.reason()));
     }
     public void transition(UUID id,ExecutionRequests.Transition input) {
         directory.lockForProjectWrite();
@@ -79,9 +91,20 @@ public class ProjectLifecycleService {
             JOIN iam_department d ON d.id=e.department_id AND d.status='ACTIVE'
             JOIN project_membership m ON m.employee_id=e.id AND m.project_id=? AND m.left_at IS NULL
             WHERE e.status='ACTIVE' AND EXISTS (SELECT 1 FROM iam_employee_role er
-                JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE' WHERE er.employee_id=e.id AND r.code=?)
+                JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE' WHERE er.employee_id=e.id AND (r.code=? OR (?='COMPANY_LEADER' AND r.code='CHAIRMAN')))
             ORDER BY e.display_name,e.id
-            """,p.get("id"),role);
+            """,p.get("id"),role,role);
+    }
+    private List<Map<String,Object>> eligibleEmployees(Map<String,Object> p) {
+        String role=((JsonNode)p.get("snapshot")).path("definition").path("confirmationRole").asText();
+        return jdbc.queryForList("""
+            SELECT e.id,e.display_name AS "displayName",e.department_id AS "departmentId",d.name AS "departmentName"
+            FROM iam_employee e JOIN iam_department d ON d.id=e.department_id AND d.status='ACTIVE'
+            WHERE e.status='ACTIVE' AND EXISTS (SELECT 1 FROM iam_employee_role er
+                JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE'
+                WHERE er.employee_id=e.id AND (r.code=? OR (?='COMPANY_LEADER' AND r.code='CHAIRMAN')))
+            ORDER BY e.display_name,e.id
+            """,role,role);
     }
     private void validateComplete(Map<String,Object> p) {
         // 目标、服务信息和周期为选填；提交仍检查负责人在职及管理资格，不以补齐描述代替授权。

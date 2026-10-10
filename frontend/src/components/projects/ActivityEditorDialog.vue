@@ -4,7 +4,7 @@ import { apiRequest, ApiError } from "../../api/http";
 import { activityTypeName, activityDelivery, deliveryModes, localDateTime, type Activity } from "../../api/activities";
 import ResourcePicker from "./ResourcePicker.vue";
 import RegionPicker from "../RegionPicker.vue";
-/** 活动先填写名称与时间；场地只提供一个入口，历史保障与场地补充资料随编辑保留。 */
+/** 活动开始、结束和报名截止均精确到分钟；场地只提供一个入口，历史保障与场地补充资料随编辑保留。 */
 const props = defineProps<{ projectId: string; item?: Activity; copy?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const item = props.item;
@@ -30,15 +30,15 @@ async function save() {
       <div class="identity-fields">
         <label>活动类型<input v-model="form.kind" list="activity-kind-options" maxlength="100" /><datalist id="activity-kind-options"><option value="集中培训" /><option value="上门辅导" /><option value="交流研讨" /><option value="项目会议" /></datalist></label>
         <label>举办方式<select v-model="form.deliveryMode"><option v-for="(label, value) in deliveryModes" :key="value" :value="value">{{ label }}</option></select></label>
-        <label>开始时间<input v-model="form.startsAt" type="datetime-local" required /></label>
-        <label>结束时间<input v-model="form.endsAt" type="datetime-local" required /></label>
+        <label>开始时间<input v-model="form.startsAt" type="datetime-local" step="60" required /></label>
+        <label>结束时间<input v-model="form.endsAt" type="datetime-local" step="60" required /></label>
       </div>
       <label v-if="['ONLINE','HYBRID'].includes(form.deliveryMode)">会议 / 直播链接（选填）<input v-model="form.meetingUrl" type="url" maxlength="1000" placeholder="https://" /></label>
       <details :open="!!item"><summary>更多选项</summary><div class="identity-form">
         <label>地区（选填）<RegionPicker v-model="form.region" /></label>
-        <div class="identity-fields"><label>人数上限（选填）<input v-model.number="form.capacity" type="number" min="0" max="100000" placeholder="不限" /></label><label>名单收集截止（选填）<input v-model="form.rosterDeadline" type="datetime-local" /></label></div>
+        <div class="identity-fields"><label>人数上限（选填）<input v-model.number="form.capacity" type="number" min="0" max="100000" placeholder="不限" /></label><label>名单收集截止（选填）<input v-model="form.rosterDeadline" type="datetime-local" step="60" /></label></div>
         <label>地点（选填）<select v-model="venueMode"><option value="text">直接填写</option><option value="resource">选择已有场地</option></select></label>
-        <ResourcePicker v-if="venueMode === 'resource'" v-model="form.venueId" kind="VENUE" label="地点" />
+        <ResourcePicker :project-id="projectId" v-if="venueMode === 'resource'" v-model="form.venueId" kind="VENUE" label="地点" />
         <label v-else>地点名称 / 地址<input v-model="form.venueDetails" maxlength="2000" /></label>
         <details v-if="item?.logistics || (item?.venue_id && item?.venue_details)"><summary>历史资料</summary><p v-if="item.venue_id && item.venue_details">{{ item.venue_details }}</p><p v-if="item.logistics">{{ item.logistics }}</p></details>
       </div></details>

@@ -8,3 +8,8 @@ export function projectIcon(project: Pick<Project, "snapshot">): string {
   if (/服务|咨询|service|trade/.test(type)) return "building";
   return "layers";
 }
+
+/** 项目周期不做浏览器时区换算，按服务端业务本地时间显示到分，兼容旧日期记录。 */
+export function projectDateTime(value: string | null | undefined): string {
+  return value ? value.slice(0, 16).replace("T", " ") : "待定";
+}

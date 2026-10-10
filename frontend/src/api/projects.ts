@@ -4,7 +4,7 @@ import { apiRequest } from "./http";
 export type Status = "ACTIVE" | "DISABLED";
 export type ProjectModule = "activities" | "lecturers" | "roster" | "attendance" | "evaluation" | "enterpriseService";
 export const moduleLabels: Record<ProjectModule, string> = { activities: "活动", lecturers: "讲师", roster: "名单", attendance: "签到", evaluation: "评价", enterpriseService: "企业服务" };
-export const confirmationLabels = { SYSTEM_ADMIN: "系统管理员", COMPANY_LEADER: "公司领导", DEPARTMENT_MANAGER: "部门负责人" };
+export const confirmationLabels = { SYSTEM_ADMIN: "系统管理员", COMPANY_LEADER: "董事长 / 总经理", DEPARTMENT_MANAGER: "部门总监" };
 export interface StagePreset { code: string; name: string; description: string }
 export interface PlanPreset { name: string; stageCode: string; description: string }
 export interface IndicatorPreset { name: string; unit: string; target: number; calculation: string }
@@ -29,6 +29,7 @@ export interface ProjectOptions {
   employees: { id: string; displayName: string; departmentId: string; canManage: boolean }[];
   departments: { id: string; name: string }[]; administrator: boolean; employeeId: string; departmentId: string;
 }
+/** 项目周期以业务本地时间保存到分钟；历史纯日期仍可读取，避免编辑时丢失计划时分。 */
 export interface ProjectDetails { name: string; departmentId: string; managerId: string; serviceUnit: string; region: string; targetAudience: string; objective: string; startDate: string | null; endDate: string | null }
 /** 进度由后端按任务完成数统一计算；无任务为 null，兼容旧响应时保持空态。 */
 export interface Project extends ProjectDetails { taskTotal?: number; taskCompleted?: number; progress?: number | null; id: string; code: string; typeId: string; departmentName: string; managerName: string; status: string; revision: number; snapshot: TemplateSnapshot; createdAt: string; updatedAt: string }
@@ -52,6 +53,8 @@ export const projectApi = {
   create: (value: { code?: string; typeId: string; templateVersionId?: string; details: ProjectDetails; reason?: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
   update: (id: string, details: ProjectDetails, revision: number, reason: string) => apiRequest<void>(`/projects/${id}`, { method: "PUT", ...body({ details, revision, reason }) }),
   member: (id: string, value: { employeeId: string; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members`, { method: "POST", ...body(value) }),
+  // 批量授权在服务端同一事务内复核全部员工与项目修订号，避免部分成功后覆盖成员权限。
+  members: (id: string, value: { employeeIds: string[]; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members/batch`, { method: "POST", ...body(value) }),
   remove: (id: string, employeeId: string, revision: number, reason: string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason }) }),
   logs: (id: string, page: number) => apiRequest<PageResult<ProjectLog>>(`/projects/${id}/audit?page=${page}`),
 };

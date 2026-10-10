@@ -2,7 +2,8 @@ package com.runshang.ops.project;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.time.LocalDate;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import com.runshang.ops.project.TemplateDefinition.Module;
 
@@ -26,7 +27,8 @@ public final class ProjectRequests {
     public record Details(@NotBlank @Size(max=160) String name, UUID departmentId, UUID managerId,
             @Size(max=200) String serviceUnit, @Size(max=100) String region,
             @Size(max=500) String targetAudience, @Size(max=3000) String objective,
-            LocalDate startDate, LocalDate endDate) {}
+            @JsonDeserialize(using=ProjectLocalDateTimeDeserializer.class) LocalDateTime startDate,
+            @JsonDeserialize(using=ProjectLocalDateTimeDeserializer.class) LocalDateTime endDate) {}
     public record CreateInput(@NotNull UUID typeId, UUID templateVersionId,
             @NotNull @Valid Details details, @Size(max=1000) String reason,
             @Size(max=64) String code) {}
@@ -34,5 +36,12 @@ public final class ProjectRequests {
             @Size(max=1000) String reason) {}
     public record MemberInput(@NotNull UUID employeeId, @NotNull @Pattern(regexp="MANAGER|MEMBER") String responsibility,
             @Size(max=500) String duties, @NotNull @PositiveOrZero Long revision,
+            @Size(max=1000) String reason) {}
+    /** 批量添加采用同一版本号与职责；全部员工通过校验后才写入，避免部分授权成功。 */
+    public record MembersInput(@NotNull @Size(min=1,max=200) java.util.List<@NotNull UUID> employeeIds,
+            @NotNull @Pattern(regexp="MANAGER|MEMBER") String responsibility, @Size(max=500) String duties,
+            @NotNull @PositiveOrZero Long revision, @Size(max=1000) String reason) {}
+    /** 确认人资格由项目冻结角色及实时员工目录决定，不能通过客户端指定角色绕过。 */
+    public record ConfirmerInput(@NotNull UUID employeeId,@NotNull @PositiveOrZero Long revision,
             @Size(max=1000) String reason) {}
 }

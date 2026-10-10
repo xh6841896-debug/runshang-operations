@@ -15,12 +15,13 @@ public class ProjectDirectory {
     private static final String CAN_MANAGE = """
             EXISTS (SELECT 1 FROM iam_employee_role er JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE'
                 JOIN iam_role_permission rp ON rp.role_id=r.id JOIN iam_permission p ON p.id=rp.permission_id
-                WHERE er.employee_id=e.id AND p.code='project:manage')
+                WHERE er.employee_id=e.id AND p.code IN ('project:manage','project:assigned-manage'))
             """;
     public ProjectDirectory(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     public UserPrincipal actor() { return (UserPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal(); }
     public boolean admin() { return actor().roles().contains("SYSTEM_ADMIN"); }
-    public boolean canManage() { return actor().getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("project:manage")); }
+    // 项目专属管理权限还须在项目服务与负责人、显式成员职责相交，不扩展全局资源管理权限。
+    public boolean canManage() { return actor().getAuthorities().stream().anyMatch(a -> Set.of("project:manage","project:assigned-manage").contains(a.getAuthority())); }
 
     /** 与组织写事务共用短事务锁，等待后重新检查安全版本，防止撤权或停用与项目授权写入竞争。 */
     public void lockForWrite() {

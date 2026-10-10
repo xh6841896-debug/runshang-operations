@@ -190,7 +190,7 @@ public class ProjectExecutionService {
         if (input.materialId()!=null && count("SELECT count(*) FROM project_material WHERE project_id=? AND id=?",project,input.materialId())!=1)
             fail("INVALID_WORK_RELATION","关联材料必须属于当前项目");
         if (input.enterpriseId()!=null) {
-            var enterprise=resources.require(input.enterpriseId());
+            var enterprise=resources.requireForProject((UUID)p.get("id"),input.enterpriseId());
             // 已停用或合并来源仍可保留历史关联；新关联必须选择启用企业，且不能用讲师等资源冒充。
             boolean retained=before!=null && input.enterpriseId().equals(before.get("enterpriseId"));
             if (!"ENTERPRISE".equals(enterprise.get("kind")) || (!retained && !"ACTIVE".equals(enterprise.get("status"))))

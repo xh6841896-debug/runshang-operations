@@ -16,7 +16,8 @@
 .project-module .module-attendance-summary > strong { font-weight: 500; color: var(--rs-text-secondary); margin-right: 4px; }
 .project-module .module-attendance-summary > span { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 5px; background: white; color: var(--rs-text-secondary); }
 .project-module .module-attendance-summary b { color: var(--rs-text); font-variant-numeric: tabular-nums; }
-.project-module > .page-state { margin: 16px 0; padding: 38px 16px; min-height: 200px; border-style: dashed; }
+/* 空态显式限定边框宽度与颜色，避免仅设 border-style 时使用浏览器默认的深色粗线。 */
+.project-module > .page-state { margin: 16px 0; padding: 38px 16px; min-height: 200px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface-subtle); }
 .project-module > .project-preset-row { margin: 0 0 14px; padding: 18px; border: 1px solid var(--rs-border); border-radius: 8px; background: white; }
 .project-module > .project-preset-row h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .project-module > .project-preset-row p { font-size: 12px; color: var(--rs-text-secondary); margin: 6px 0; overflow-wrap: anywhere; }
@@ -28,6 +29,9 @@
 .project-module .module-status:is([data-state="PENDING"],[data-state="BLOCKED"],[data-state="LATE"],[data-state="MISSING"]) { color: #ae751a; background: #fff6e8; }
 .project-module .module-status:is([data-state="CANCELLED"],[data-state="ABSENT"]) { color: #b44b4b; background: #fceeee; }
 .project-module .identity-table td > p { margin: 5px 0 0; font-size: 12px; color: var(--rs-text-secondary); }
+/* 执行列表的负责人附属信息跟姓名对齐，图标占位不改变同一资料组的文字起点。 */
+.project-module .identity-table td:has(> .owner-badge) > small { margin-left: 33px; }
+.project-module .identity-table td > .project-progress { margin-top: 6px; }
 .project-module .identity-table .identity-row-actions, .project-module .identity-table .identity-actions { gap: 4px 6px; }
 .project-module .identity-table-scroll { overflow-x: auto; overflow-y: visible; }
 /* 签到选择在窄屏仍保持可点击尺寸；数据表承担横向滚动，不制造第二条页面纵向滚动条。 */

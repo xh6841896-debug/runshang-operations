@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { projectDateTime } from "../../api/project-presentation";
 import { confirmationLabels, moduleLabels, type ProjectDetail } from "../../api/projects";
 import AppIcon from "../AppIcon.vue";
 import OwnerBadge from "./OwnerBadge.vue";
@@ -27,7 +28,7 @@ defineProps<{ project: ProjectDetail }>();
           <div><dt>所属区域</dt><dd>{{ project.region || '未填写' }}</dd></div>
           <div><dt>委托或服务单位</dt><dd>{{ project.serviceUnit || '未填写' }}</dd></div>
           <div><dt>服务对象</dt><dd>{{ project.targetAudience || '未填写' }}</dd></div>
-          <div class="definition-full"><dt>项目周期</dt><dd>{{ project.startDate || '待定' }} 至 {{ project.endDate || '待定' }}</dd></div>
+          <div class="definition-full"><dt>项目周期</dt><dd>{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</dd></div>
           <div v-if="project.snapshot.templateId"><dt>历史模板</dt><dd>{{ project.snapshot.templateName }} · V{{ project.snapshot.version }}</dd></div>
           <div><dt>立项确认角色</dt><dd>{{ confirmationLabels[project.snapshot.definition.confirmationRole] }}</dd></div>
           <div><dt>指定立项确认人</dt><dd>{{ project.confirmerName || '尚未指定' }}</dd></div>

@@ -15,7 +15,7 @@ const scope=ref<"identity"|"project">(canIdentity.value ? "identity" : "project"
 const logs=ref<IdentityLog[]>([]),selected=ref<IdentityLog>(),page=ref(0),busy=ref(false),error=ref(""),projectBusy=ref(false),projectError=ref("");
 const query=ref(""),action=ref(""),from=ref(""),to=ref("");
 const labels: Record<string,string>={DEPARTMENT_CREATE:"新建部门",DEPARTMENT_UPDATE:"调整部门",EMPLOYEE_CREATE:"创建员工",EMPLOYEE_UPDATE:"调整员工",ROLE_CREATE:"创建角色",ROLE_UPDATE:"调整角色",PASSWORD_RESET:"重置密码",PASSWORD_CHANGE:"修改密码",SESSIONS_REVOKE:"撤销会话",MFA_RESET:"重置验证器"};
-const fieldLabels:Record<string,string>={name:"名称",code:"编码",displayName:"姓名",username:"账号",departmentId:"部门标识",roleIds:"角色",permissionIds:"权限",status:"状态",description:"说明",passwordChangeRequired:"需要修改临时密码",passwordChanged:"密码已变更",revision:"修订号",importantRole:"重要角色",systemRole:"系统角色",managerEmployeeId:"部门负责人",parentId:"上级部门",sortOrder:"排序"};
+const fieldLabels:Record<string,string>={name:"名称",code:"编码",displayName:"姓名",username:"账号",departmentId:"部门标识",roleIds:"角色",permissionIds:"权限",status:"状态",description:"说明",passwordChangeRequired:"需要修改临时密码",passwordChanged:"密码已变更",revision:"修订号",importantRole:"重要角色",systemRole:"系统角色",managerEmployeeId:"部门总监",parentId:"上级部门",sortOrder:"排序"};
 function label(value:string){return labels[value] || updateLabel(value);}
 const actionOptions=computed(()=>[...new Set(logs.value.map(item=>item.action))]);
 const invalidDates=computed(()=>!!from.value && !!to.value && from.value>to.value);

@@ -34,7 +34,7 @@ public class WechatCheckInService {
         try { if (enabled) url=links.base()+"/check-in/"+row.get("token"); } catch (ApiException exception) { /* 地址失效时仍允许停止签到。 */ }
         return new Link(enabled,wechat.configured(),url,url.isBlank()?"":links.qr(url),time(row,"starts_at"),time(row,"ends_at"));
     }
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public Link manage(UUID project,UUID activity,UUID node,Manage input) {
         access.write(project,"attendance"); access.read(project,"roster"); access.activeActivity(project,activity); requireNode(project,activity,node);
         if (input.action().equals("DISABLE")) jdbc.update("UPDATE activity_checkin_link SET enabled=false WHERE project_id=? AND activity_id=? AND node_id=?",project,activity,node);

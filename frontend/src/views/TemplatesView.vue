@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { useTransientMessage } from "../composables/useTransientMessage";
 import { ApiError } from "../api/http";
 import { templateApi, moduleLabels, confirmationLabels, type TemplateOverview, type ProjectType } from "../api/projects";
 import PageState from "../components/PageState.vue";
@@ -9,7 +10,7 @@ import "../styles/projects.css";
 
 /** 管理员直接维护项目类型默认模块；新建项目不再要求创建模板、保存草稿或发布版本。 */
 const data = ref<TemplateOverview>({ types: [], templates: [] });
-const busy = ref(true), error = ref(""), denied = ref(false), notice = ref("");
+const busy = ref(true), error = ref(""), denied = ref(false), notice = useTransientMessage();
 const editing = ref(false), selected = ref<ProjectType>();
 async function load() {
   busy.value = true; error.value = ""; denied.value = false;

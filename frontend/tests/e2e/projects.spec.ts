@@ -46,7 +46,7 @@ test("task business links can be selected saved and reopened", async ({ page }, 
   await prepare(page); let saved: Record<string, unknown> | undefined;
   await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, status: "ACTIVE", executionInitialized: true, enabledModules: ["activities"] }) }));
   await page.route("**/api/v1/projects/project-1/work-options", r => r.fulfill({ json: envelope({ stages: [], executions: [], activities: [{ id: "activity-1", name: "测试培训" }], materials: [{ id: "material-1", name: "活动总结" }] }) }));
-  await page.route("**/api/v1/resources?**", r => r.fulfill({ json: envelope({ items: [{ id: "enterprise-1", name: "关联测试企业", region: "测试地区", status: "ACTIVE" }], page: 0, total: 1 }) }));
+  await page.route("**/api/v1/projects/project-1/resource-options?**", r => r.fulfill({ json: envelope({ items: [{ id: "enterprise-1", name: "关联测试企业", region: "测试地区", status: "ACTIVE" }], page: 0, total: 1 }) }));
   await page.route("**/api/v1/projects/project-1/work**", r => {
     if (new URL(r.request().url()).pathname.endsWith("work-options")) return r.fallback();
     if (r.request().method() === "POST") { saved = r.request().postDataJSON(); expect(r.request().headers()["x-xsrf-token"]).toBe("project-test-csrf"); return r.fulfill({ json: envelope("task-1") }); }
@@ -134,7 +134,7 @@ test("creation only requires name and type and sends CSRF without a template", a
   expect(sent[0]?.data).not.toHaveProperty("templateVersionId");
   await expect(page.getByRole("region", { name: "项目下一步" })).toBeVisible();
   await page.getByRole("region", { name: "项目下一步" }).getByRole("button", { name: "添加成员" }).click();
-  await expect(page.getByRole("dialog").getByRole("combobox", { name: "内部员工" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("group", { name: "选择内部员工" })).toBeVisible();
 });
 
 test("disabled type conflict preserves draft input and allows a fresh selection", async ({ page }) => {
@@ -234,19 +234,19 @@ test("project details group common tabs and reject disabled optional routes", as
   await expect(navigation.getByRole("link")).toHaveCount(4);
   await expect(navigation.getByRole("link", { name: "成员", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("button", { name: "编辑项目" })).toHaveCount(0);
-  await page.goto("/projects/project-1?tab=members"); await expect(page.getByRole("button", { name: "添加内部成员" })).toHaveCount(0);
+  await page.goto("/projects/project-1?tab=members"); await expect(page.getByRole("button", { name: "批量添加成员" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=attendance"); await expect(page.getByRole("heading", { name: "此项目未启用该模块" })).toBeVisible();
 });
 
 test("cross department member authorization submits chosen employee with confirmation", async ({ page }) => {
   await prepare(page); let submitted: unknown;
-  await page.route("**/api/v1/projects/project-1/members", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
-  await page.goto("/projects/project-1?tab=members"); await page.getByRole("button", { name: "添加内部成员" }).click();
-  const dialog = page.getByRole("dialog"); await dialog.getByRole("combobox", { name: "内部员工" }).selectOption(colleague.id);
+  await page.route("**/api/v1/projects/project-1/members/batch", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
+  await page.goto("/projects/project-1?tab=members"); await page.getByRole("button", { name: "批量添加成员" }).click();
+  const dialog = page.getByRole("dialog"); await dialog.getByRole("checkbox", { name: new RegExp(colleague.displayName) }).check();
   await expect(dialog.getByRole("option", { name: /授权管理者/ })).toHaveJSProperty("disabled", true);
   await expect(dialog.getByLabel("职责说明")).toHaveCount(0); await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
-  await dialog.getByRole("checkbox", { name: /已核对员工身份/ }).check(); await dialog.getByRole("button", { name: "确认授权" }).click();
-  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ employeeId: colleague.id, responsibility: "MEMBER", duties: "", revision: 0 });
+  await dialog.getByRole("checkbox", { name: /已核对员工身份/ }).check(); await dialog.getByRole("button", { name: "添加所选 1 人" }).click();
+  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ employeeIds: [colleague.id], responsibility: "MEMBER", duties: "", revision: 0 });
 });
 
 test("project list supports loading retry empty state and backend scope denial", async ({ page }) => {
@@ -420,4 +420,32 @@ for (const initialized of [false, true]) test("historical project hides mileston
   await expect(page.getByRole("heading", { name: /里程碑/ })).toHaveCount(0);
   await expect(page.getByText("旧里程碑", { exact: true })).toHaveCount(0);
   expect(requestedKinds).not.toContain("MILESTONE");
+});
+
+
+/** 立项弹窗直接添加具备冻结确认角色的员工，浏览器回归验证新版本号与选人不会在刷新时丢失。 */
+test("initiation adds eligible confirmer and submits with refreshed revision", async ({ page }) => {
+  await prepare(page); let added = false, submitted: Record<string, unknown> | undefined;
+  const director = { id: "director-1", displayName: "测试部门总监", departmentId: "dept-1", departmentName: "项目运营部" };
+  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, revision: added ? 1 : 0 }) }));
+  await page.route("**/api/v1/projects/project-1/confirmation", r => r.fulfill({ json: envelope({ confirmers: added ? [director] : [], canConfirm: false, eligibleEmployees: [director] }) }));
+  await page.route("**/api/v1/projects/project-1/confirmers", r => { expect(r.request().postDataJSON()).toMatchObject({ employeeId: director.id, revision: 0 }); added = true; return r.fulfill({ json: envelope(null) }); });
+  await page.route("**/api/v1/projects/project-1/transition", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
+  await page.goto("/projects/project-1"); await page.getByRole("button", { name: "提交立项", exact: true }).click();
+  const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "添加确认人", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "选择部门总监" }).selectOption(director.id);
+  await dialog.getByRole("button", { name: "添加并选中", exact: true }).click();
+  await expect(dialog.getByRole("combobox", { name: "指定立项确认人" })).toHaveValue(director.id);
+  await dialog.getByRole("button", { name: "提交立项", exact: true }).click();
+  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ action: "SUBMIT", revision: 1, confirmerId: director.id });
+});
+
+/** 项目周期到分钟直接提交并回显，不经过 UTC 时区转换，也不截断为日期。 */
+test("project creation preserves planned start and end minutes", async ({ page }) => {
+  await prepare(page); let sent: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/projects", r => { sent = r.request().postDataJSON(); return r.fulfill({ json: envelope(project.id) }); });
+  const dialog = await wizard(page); await dialog.getByLabel("项目名称", { exact: true }).fill("分钟计划项目");
+  await dialog.getByLabel("计划开始时间", { exact: true }).fill("2026-10-11T09:35"); await dialog.getByLabel("计划结束时间", { exact: true }).fill("2026-10-11T17:45");
+  await dialog.getByRole("button", { name: "创建项目", exact: true }).click(); await expect(page).toHaveURL(/projects\/project-1/);
+  expect(sent).toMatchObject({ details: { startDate: "2026-10-11T09:35", endDate: "2026-10-11T17:45" } });
 });

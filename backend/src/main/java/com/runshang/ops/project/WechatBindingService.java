@@ -36,7 +36,7 @@ public class WechatBindingService {
             +String.join(",",Collections.nCopies(ids.size(),"?"))+") ORDER BY r.created_at,r.id",args.toArray()).stream()
             .map(row->new Card((UUID)row.get("roster_id"),(String)row.get("name"),base+"/participant/"+row.get("token"),row.get("open_id")!=null)).toList();
     }
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public Card manage(UUID project,UUID activity,UUID roster,Manage input) {
         access.write(project,"roster"); access.activeActivity(project,activity);
         var persons=jdbc.queryForList("SELECT status FROM activity_roster WHERE project_id=? AND activity_id=? AND id=?",project,activity,roster);

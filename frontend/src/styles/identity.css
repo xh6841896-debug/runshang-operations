@@ -21,12 +21,15 @@
 .identity-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--rs-border); border-radius: var(--rs-radius-sm); }
 .identity-table { width: 100%; border-collapse: collapse; min-width: 700px; font-size: 14px; text-align: left; }
 .identity-table th { background: var(--rs-surface-subtle); color: var(--rs-text-secondary); font-weight: 600; white-space: nowrap; }
-.identity-table th, .identity-table td { padding: 16px; border-bottom: 1px solid var(--rs-border); vertical-align: middle; }
+/* 表头和正文按同一列起点排版；多行资料整体居中，避免浏览器表头默认居中产生偏移。 */
+.identity-table th, .identity-table td { padding: 16px; border-bottom: 1px solid var(--rs-border); vertical-align: middle; text-align: start; line-height: 1.65; }
 .identity-table tr:last-child td { border-bottom: 0; }
 .identity-table td small { display: block; margin-top: 4px; color: var(--rs-text-secondary); overflow-wrap: anywhere; max-width: 360px; }
 .identity-table td strong { font-weight: 600; }
 .identity-table tbody tr:hover { background: var(--rs-surface-subtle); }
 .identity-row-actions { display: flex; align-items:center; flex-wrap: wrap; gap: 8px 12px; min-width: 160px; }
+/* 表格操作与列标题共用起点，保留按钮点击高度，取消行内链接额外的左右缩进。 */
+.identity-table td > .identity-link, .identity-table .identity-row-actions > .identity-link { padding-inline: 0; }
 .identity-link { display: inline-flex; align-items: center; padding: 4px 8px; border: 0; border-radius: 8px; color: var(--rs-primary); background: transparent; white-space: nowrap; min-height: 44px; text-decoration: none; }
 .identity-status { display: inline-flex; border-radius: 4px; padding: 2px 8px; background: var(--rs-success-soft); color: var(--rs-success); }
 .identity-status.disabled { color: var(--rs-text-secondary); background: var(--rs-surface-subtle); }

@@ -41,7 +41,8 @@
 .project-preset-list li { padding: 16px 0; border-bottom: 1px solid var(--rs-border); overflow-wrap: anywhere; }
 .project-preset-list strong { font-size: 14px; font-weight: 600; }
 .project-preset-list p { font-size: 13px; color: var(--rs-text-secondary); margin: 6px 0 0; white-space: pre-wrap; }
-.project-empty-inline { margin: 12px 0; padding: 20px; border: 1px dashed var(--rs-border-strong); color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 13px; line-height: 1.7; }
+/* 行内空内容同样使用浅色实线，装饰边框不影响按钮原有的键盘焦点提示。 */
+.project-empty-inline { margin: 12px 0; padding: 20px; border: 1px solid var(--rs-border); border-radius: 8px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 13px; line-height: 1.7; }
 .project-module-strip { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-module-strip > span { padding: 4px 8px; background: var(--rs-primary-soft); color: var(--rs-primary); border-radius: 4px; font-size: 12px; }
 .project-draft-badge { display: inline-flex; padding: 4px 12px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); border: 1px solid var(--rs-border); border-radius: 4px; font-size: 12px; white-space: nowrap; }

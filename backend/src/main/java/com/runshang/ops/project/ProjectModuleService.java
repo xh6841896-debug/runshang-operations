@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** 项目模块配置与来源模板分离；存在业务数据的模块不能关闭，防止用隐藏菜单规避关闭检查。 */
 @Service
 @Transactional
-@PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+@PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
 public class ProjectModuleService {
     public record Input(@NotNull @Size(max=6) Set<@NotNull Module> modules,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper;

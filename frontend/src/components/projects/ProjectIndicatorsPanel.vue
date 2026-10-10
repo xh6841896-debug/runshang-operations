@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
 // 日常保存不再要求填写操作原因，操作者、时间和前后值仍由服务端审计。
@@ -10,7 +11,7 @@ import PageState from "../PageState.vue";
 
 /** 指标使用显式人工统计口径和填报依据，不把未接入的业务自动统计伪装为完成值。 */
 const props = defineProps<{ project: ProjectDetail }>();
-const data = ref<PageResult<IndicatorRecord>>(), page = ref(0), busy = ref(false), error = ref(""), notice = ref("");
+const data = ref<PageResult<IndicatorRecord>>(), page = ref(0), busy = ref(false), error = ref(""), notice = useTransientMessage();
 const dialog = ref(false), selected = ref<IndicatorRecord>(), saving = ref(false), saveError = ref("");
 const empty = (): IndicatorInput => ({ revision: 0, name: "", unit: "", target: 0, actual: 0, calculation: "", explanation: "", reason: "" });
 const form = ref<IndicatorInput>(empty());

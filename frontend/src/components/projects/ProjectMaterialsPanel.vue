@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
 import OwnerBadge from "./OwnerBadge.vue";
@@ -18,7 +19,7 @@ import { useAuthStore } from "../../stores/auth";
 const props = defineProps<{ project: ProjectDetail }>();
 const auth = useAuthStore();
 const rows = ref<MaterialItem[]>([]), categories = ref<MaterialCategory[]>([]), works = ref<{ id: string; name: string }[]>([]);
-const page = ref(0), total = ref(0), busy = ref(false), error = ref(""), notice = ref("");
+const page = ref(0), total = ref(0), busy = ref(false), error = ref(""), notice = useTransientMessage();
 const editing = ref(false), target = ref<string>(), exempting = ref<MaterialItem>(), reason = ref(""), categoryOpen = ref(false);
 const activities = ref<{ id: string; name: string }[]>([]), services = ref<{ id: string; name: string }[]>([]);
 const files = ref<MaterialItem>(), supplementOpen = ref(false);

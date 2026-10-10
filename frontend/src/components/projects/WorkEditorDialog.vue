@@ -51,7 +51,7 @@ onMounted(load);
             <label>开始日期<input v-model="form.startDate" type="date" /></label>
             <label>优先级<select v-model="form.priority"><option v-for="(name, key) in priorityLabels" :key="key" :value="key">{{ name }}</option></select></label>
           </div>
-          <ResourcePicker v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业（选填）" />
+          <ResourcePicker :project-id="project.id" v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业（选填）" />
           <fieldset class="execution-collaborators"><legend>协作人</legend><label v-for="member in members" :key="member.employeeId" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="member.employeeId" />{{ member.displayName }}</label><label v-for="id in missingCollaborators" :key="id" class="project-check"><input v-model="form.collaborators" type="checkbox" :value="id" />{{ project.members.find(m => m.employeeId === id)?.displayName || '原协作人' }}（已退出或停用，请取消选择）</label></fieldset>
           <label v-if="kind === 'EXECUTION' && (fields.includes('location') || form.location)">地点<input v-model="form.location" maxlength="500" /><small v-if="!fields.includes('location')">所选类型不支持地点，请清空已有地点或选择其他类型。</small></label>
           <label v-if="kind === 'EXECUTION' && (fields.includes('participants') || form.participants)">参与情况<textarea v-model="form.participants" maxlength="1000" rows="2" /></label>

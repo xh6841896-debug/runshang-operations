@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import { onMounted, ref } from "vue";
 import { apiRequest, ApiError } from "../../api/http";
 import { materialApi, type MaterialItem, type MaterialCategory } from "../../api/materials";
@@ -11,7 +12,7 @@ interface Review { id: string; versionId: string; action: string; recipient: str
 interface MaterialRecord { revision: number; final_version_id: string | null; supplementary: boolean; status: string; category_id: string | null; directory_name: string; name: string; description: string; required: boolean; work_id: string | null; activity_id: string | null; service_id: string | null; owner_id: string | null; due_date: string | null }
 interface Files { uploadEnabled: boolean; material: MaterialRecord; versions: Version[]; reviews: Review[] }
 const fileInput = ref<HTMLInputElement>();
-const data = ref<Files>(), busy = ref(false), error = ref(""), notice = ref(""), selected = ref<File>(), reason = ref("");
+const data = ref<Files>(), busy = ref(false), error = ref(""), notice = useTransientMessage(), selected = ref<File>(), reason = ref("");
 const categories = ref<MaterialCategory[]>([]), category = ref<string | null>(null), directoryName = ref("项目材料");
 const versionId = ref(""), action = ref("SUBMITTED"), recipient = ref(""), feedback = ref(""), resolution = ref(""), occurredOn = ref("");
 const reviewLabels: Record<string, string> = { SUBMITTED: "已送审", FEEDBACK: "收到反馈", VOID: "已作废" };

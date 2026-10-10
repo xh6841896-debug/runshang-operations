@@ -1,0 +1,51 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const baseUser = { id: "workspace-preference-a", username: "workspace-test", displayName: "设置验收", departmentId: "workspace-dept", roles: ["PROJECT_MEMBER"], permissions: ["workspace:view", "project:read"], passwordChangeRequired: false };
+const envelope = (data: unknown) => ({ code: "OK", data });
+async function prepare(page: Page, account: () => typeof baseUser = () => baseUser) {
+  // 全部业务请求使用隔离夹具，定位和天气也由浏览器模拟，不读取或修改真实账号资料。
+  await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: { code: "TEST_ROUTE_MISSING" } }));
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope(account()) }));
+  await page.route("**/api/v1/auth/csrf", route => route.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", token: "workspace-csrf" }) }));
+  await page.route("**/api/v1/projects?**", route => route.fulfill({ json: envelope({ items: [], page: 0, total: 0 }) }));
+  await page.route("**/api/v1/projects/notices?**", route => route.fulfill({ json: envelope({ counts: [], todos: { items: [], page: 0, total: 0 } }) }));
+  await page.route("**/api/v1/projects/reports", route => route.fulfill({ json: envelope({ summary: {} }) }));
+}
+async function settings(page: Page) {
+  await page.getByRole("button", { name: "账号菜单", exact: true }).click();
+  await page.getByRole("button", { name: "工作台设置", exact: true }).click();
+  return page.getByRole("dialog", { name: "工作台设置", exact: true });
+}
+
+/** 账号菜单设置实际驱动工作台，路由往返及整页刷新均不重置三个显示偏好。 */
+test("account settings survive navigation reload and stay isolated by employee", async ({ page, context }) => {
+  let account = baseUser; await prepare(page, () => account);
+  await context.grantPermissions(["geolocation"]); await context.setGeolocation({ latitude: 26.075653, longitude: 119.3063 });
+  await page.route("https://api.open-meteo.com/v1/forecast?**", route => route.fulfill({ json: { current: { temperature_2m: 25, weather_code: 2 } } }));
+  await page.goto("/"); await expect(page.getByRole("heading", { name: "日程日历", exact: true })).toBeVisible();
+  await expect(page.locator(".dashboard-heading").getByRole("button", { name: "工作台设置" })).toHaveCount(0);
+  const dialog = await settings(page); await dialog.getByRole("checkbox", { name: "天气", exact: true }).uncheck(); await dialog.getByRole("checkbox", { name: "日程日历", exact: true }).uncheck(); await dialog.getByRole("checkbox", { name: "项目动态", exact: true }).uncheck(); await dialog.getByRole("button", { name: "完成", exact: true }).click();
+  await expect(page.locator(".weather-widget")).toHaveCount(0); await expect(page.locator(".dashboard-secondary")).toHaveCount(0);
+  await page.goto("/account/security"); const securityDialog = await settings(page); await expect(securityDialog.getByRole("checkbox", { name: "天气", exact: true })).not.toBeChecked(); await securityDialog.getByRole("button", { name: "完成", exact: true }).click();
+  await page.goto("/"); await page.reload(); await expect(page.locator(".dashboard-secondary")).toHaveCount(0);
+  const saved = await page.evaluate(id => JSON.parse(localStorage.getItem("runshang.workspace-widgets.v1:" + id)!), baseUser.id); expect(saved).toEqual({ weather: false, calendar: false, updates: false });
+  account = { ...baseUser, id: "workspace-preference-b" }; await page.reload(); await expect(page.getByRole("heading", { name: "日程日历", exact: true })).toBeVisible();
+  account = baseUser; await page.reload(); await expect(page.locator(".dashboard-secondary")).toHaveCount(0);
+});
+
+/** 真实浏览器授权定位后仅请求对应网格天气，无城市选择框或固定城市回退。 */
+test("weather automatically requests current geolocation without a city selector", async ({ page, context }) => {
+  await prepare(page); await context.grantPermissions(["geolocation"]); await context.setGeolocation({ latitude: 26.075653, longitude: 119.3063 });
+  let query: URLSearchParams | undefined;
+  await page.route("https://api.open-meteo.com/v1/forecast?**", route => { query = new URL(route.request().url()).searchParams; return route.fulfill({ json: { current: { temperature_2m: 24.6, weather_code: 2 } } }); });
+  await page.goto("/"); await expect(page.locator(".weather-widget")).toContainText("25°"); expect(query?.get("latitude")).toBe("26.08"); expect(query?.get("longitude")).toBe("119.31");
+  await expect(page.locator(".weather-widget select")).toHaveCount(0); await expect(page.locator(".weather-widget")).toContainText("当前位置");
+});
+
+test("denied geolocation shows retry and never requests a fallback city", async ({ page }) => {
+  await prepare(page); let weatherRequests = 0;
+  await page.addInitScript(() => Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition(_success: unknown, failure: (error: { code: number }) => void) { failure({ code: 1 }); } } }));
+  await page.route("https://api.open-meteo.com/v1/forecast?**", route => { weatherRequests++; return route.abort(); });
+  await page.goto("/"); await expect(page.locator(".weather-widget")).toContainText("定位未获授权"); await page.getByRole("button", { name: "重新定位", exact: true }).click();
+  await expect(page.locator(".weather-widget")).toContainText("定位未获授权"); expect(weatherRequests).toBe(0);
+});

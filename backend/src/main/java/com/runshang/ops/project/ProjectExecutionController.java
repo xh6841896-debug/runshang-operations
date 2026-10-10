@@ -20,6 +20,7 @@ public class ProjectExecutionController {
     }
     private ApiResponse<Object> result(Object data) { return ApiResponse.success(data,RequestIdFilter.current(request)); }
     @GetMapping("/{id}/confirmation") public ApiResponse<Object> confirmation(@PathVariable UUID id) { return result(lifecycle.options(id)); }
+    @PostMapping("/{id}/confirmers") public ApiResponse<Object> confirmer(@PathVariable UUID id,@Valid @RequestBody ProjectRequests.ConfirmerInput input) { lifecycle.addConfirmer(id,input); return result(null); }
     @PostMapping("/{id}/transition") public ApiResponse<Object> transition(@PathVariable UUID id,@Valid @RequestBody ExecutionRequests.Transition input) { lifecycle.transition(id,input); return result(null); }
     @GetMapping("/{id}/work") public ApiResponse<Object> work(@PathVariable UUID id,@RequestParam ExecutionRequests.Kind kind,@RequestParam(defaultValue="0") int page) { return result(execution.list(id,kind,page)); }
     @GetMapping("/{id}/work-options") public ApiResponse<Object> options(@PathVariable UUID id) { return result(execution.options(id)); }

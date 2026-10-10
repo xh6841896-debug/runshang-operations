@@ -8,7 +8,7 @@ import ProjectDetailsFields from "./ProjectDetailsFields.vue";
 const props = defineProps<{ project: ProjectDetail }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const p = props.project;
-const form = ref<ProjectDetails>({ name: p.name, departmentId: p.departmentId, managerId: p.managerId, serviceUnit: p.serviceUnit, region: p.region, targetAudience: p.targetAudience, objective: p.objective, startDate: p.startDate, endDate: p.endDate });
+const form = ref<ProjectDetails>({ name: p.name, departmentId: p.departmentId, managerId: p.managerId, serviceUnit: p.serviceUnit, region: p.region, targetAudience: p.targetAudience, objective: p.objective, startDate: p.startDate?.length === 10 ? p.startDate + "T00:00" : p.startDate?.slice(0, 16) || null, endDate: p.endDate?.length === 10 ? p.endDate + "T00:00" : p.endDate?.slice(0, 16) || null });
 const options = ref<ProjectOptions>(), busy = ref(false), error = ref(""), reason = ref(""), confirmed = ref(false);
 const transferring = computed(() => form.value.managerId !== p.managerId);
 async function load() { error.value = ""; busy.value = true; try { options.value = await projectApi.options(p.id); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "负责人目录加载失败。"; } finally { busy.value = false; } }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ApiError, apiRequest } from "../../api/http";
-import { resourceLabels, type Resource } from "../../api/resources";
+import { resourceCategory, resourceLabels, type Resource } from "../../api/resources";
 import AppIcon from "../AppIcon.vue";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
 import VenueSketch from "./VenueSketch.vue";
@@ -15,14 +15,15 @@ const open = ref(true), files = ref<ResourceFile[]>([]), history = ref<ResourceH
 const filesBusy = ref(false), historyBusy = ref(false), filesError = ref(""), historyError = ref(""), downloadBusy = ref("");
 const profile = computed(() => props.resource.profile);
 const icon = computed(() => ({ ENTERPRISE: "building", LECTURER: "user", PARTNER: "briefcase", VENUE: "pin" })[props.resource.kind]);
-const category = computed(() => profile.value.resourceType || profile.value.industry || resourceLabels[props.resource.kind]);
+const category = computed(() => resourceCategory(props.resource));
 const introduction = computed(() => props.resource.kind === "ENTERPRISE" ? profile.value.businessStatus || profile.value.industry : props.resource.kind === "VENUE" ? profile.value.facilities.replace(/^布局：[^；]+；/, "") : profile.value.expertise);
 const venueLayout = computed(() => profile.value.facilities.match(/^布局：([^；]+)；/)?.[1] || "");
 const fields = computed(() => {
   const p = profile.value, r = props.resource;
   // 明确二元组结构，确保模板解构后的标签始终为字符串。
-  const items: [string, string][] = [["所在地区", r.region], ["资源类型", p.resourceType], ["联系人", p.contact], ["联系电话", p.phone], ["地址", p.address]];
-  if (r.kind === "ENTERPRISE") items.push(["统一社会信用代码", r.creditCode || ""], ["行业", p.industry]);
+  const items: [string, string][] = [["所在地区", r.region], [r.kind === "ENTERPRISE" ? "行业 / 资源类型" : "资源类型", r.kind === "ENTERPRISE" ? p.industry || p.resourceType : p.resourceType], ["联系人", p.contact], ["联系电话", p.phone], ["地址", p.address]];
+  // 表单不再要求信用代码与讲师机构；已有资料仍可查看，企业分类不重复展示行业与类型。
+  if (r.kind === "ENTERPRISE") items.push(["统一社会信用代码", r.creditCode || ""]);
   if (r.kind === "LECTURER") items.push(["所属机构", p.organization]);
   if (r.kind === "VENUE") items.push(["容量", p.capacity + " 人"], ["场地布局", venueLayout.value]);
   return items.filter(([, value]) => value?.trim());

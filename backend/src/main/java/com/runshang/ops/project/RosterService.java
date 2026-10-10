@@ -33,7 +33,7 @@ public class RosterService {
         String phone=input.phone().replace(" ","").replace("-","");
         if (!phone.isBlank() && !input.duplicateAcknowledged() && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND phone=? AND (?::uuid IS NULL OR id<>?)",project,activity,phone,id,id)>0) fail("ROSTER_DUPLICATE","本活动已有相同手机号，请核对后选择修改、取消或明确保留重复记录");
         String enterprise=input.enterpriseName().trim();
-        if (input.enterpriseId()!=null) enterprise=(String)resources.require(input.enterpriseId()).get("name");
+        if (input.enterpriseId()!=null) enterprise=(String)resources.requireForProject(project,input.enterpriseId()).get("name");
         if (id==null) { if (count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=?",project,activity)>=100000) fail("ROSTER_LIMIT","单活动名单达到上限"); id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_roster(id,project_id,activity_id,name,phone,enterprise_id,enterprise_name,position,source) VALUES (?,?,?,?,?,?,?,?,?)",id,project,activity,input.name().trim(),phone,input.enterpriseId(),enterprise,input.position().trim(),input.source().trim()); }
         else jdbc.update("UPDATE activity_roster SET name=?,phone=?,enterprise_id=?,enterprise_name=?,position=?,source=?,revision=revision+1 WHERE id=?",input.name().trim(),phone,input.enterpriseId(),enterprise,input.position().trim(),input.source().trim(),id);
         resources.use(project,input.enterpriseId(),ResourceService.Kind.ENTERPRISE,"ROSTER_ENTERPRISE",id);

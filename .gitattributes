@@ -3,4 +3,6 @@
 *.sh text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+# Linux 服务配置不能带 CR，否则扫描器等原生配置解析器会拒绝参数。
+*.conf text eol=lf
 *.png binary

@@ -52,10 +52,11 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
     await expect(dialog.getByRole("checkbox")).toHaveCount(32);
     expect(await body.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(250);
     await expect(dialog).toHaveCSS("overflow-y","hidden");
-    await expect(page.locator(".el-overlay-dialog")).toHaveCSS("overflow-y","hidden");
+    // 账号菜单也持有未展开的设置弹窗；滚动断言只针对当前可见的员工弹窗遮罩。
+    await expect(page.locator(".el-overlay-dialog:visible")).toHaveCSS("overflow-y","hidden");
     // 外层壳没有可滚动高度，只有正文负责长内容，选项组也不能再套竖向滚动。
     expect(await dialog.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
-    expect(await page.locator(".el-overlay-dialog").evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+    expect(await page.locator(".el-overlay-dialog:visible").evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
     expect(await body.evaluate(root=>Array.from(root.querySelectorAll("*")).filter(el=>{
       const style=getComputedStyle(el);
       return ["auto","scroll"].includes(style.overflowY) && el.scrollHeight>el.clientHeight+1;
@@ -158,7 +159,8 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
     await page.route("**/api/v1/projects/interaction-project/closure",r=>r.fulfill({json:envelope({canConfirm:false,confirmers:[],risks:[]})}));
     await page.route("**/api/v1/projects/interaction-project/activities",r=>r.fulfill({json:envelope([{id:"interaction-activity",name:"回归活动",kind:"TRAINING",status:"PLANNED",delivery_mode:"OFFLINE"}])}));
     await page.route("**/api/v1/projects/interaction-project/activities/interaction-activity/roster?**",r=>r.fulfill({json:envelope({items:[],total:0,page:0})}));
-    await page.route("**/api/v1/resources?**",r=>r.fulfill({json:envelope({items:[{id:"interaction-enterprise",name:"回归企业",kind:"ENTERPRISE",region:"测试地区",status:"ACTIVE"}],total:1,page:0})}));
+    // 项目名单选用资源走项目授权的最小目录，不再模拟全局资源主档接口。
+    await page.route("**/api/v1/projects/interaction-project/resource-options?**",r=>r.fulfill({json:envelope({items:[{id:"interaction-enterprise",name:"回归企业",kind:"ENTERPRISE",region:"测试地区",status:"ACTIVE"}],total:1,page:0})}));
     let submitted:Record<string,unknown>|undefined, csrfHeader:string|undefined;
     await page.route("**/api/v1/projects/interaction-project/activities/interaction-activity/roster",r=>{
       submitted=r.request().postDataJSON() as Record<string,unknown>;csrfHeader=r.request().headers()["x-xsrf-token"];

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { apiRequest, ApiError } from "../../api/http";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
@@ -6,7 +7,7 @@ import PrivateResourceImage from "./PrivateResourceImage.vue";
 const props = defineProps<{ resourceId?: string; projectId?: string; usageId?: string; canEdit: boolean; resourceKind?: string }>();
 const emit = defineEmits<{ close: []; updated: [] }>();
 interface ResourceFile { id:string; name:string; category:string; filename:string; content_type:string; size_bytes:number; uploaded_at:string; description:string }
-const rows=ref<ResourceFile[]>([]), busy=ref(false), uploading=ref(false), error=ref(""), notice=ref("");
+const rows=ref<ResourceFile[]>([]), busy=ref(false), uploading=ref(false), error=ref(""), notice=useTransientMessage();
 const file=ref<File>(), name=ref(""), category=ref(props.resourceKind==='LECTURER'?'讲师照片':'资源照片'), reason=ref(""), localPreview=ref(""), fileKey=ref(0);
 const policy=ref<{available:boolean;maxBytes:number;extensions:string[]}>();
 const root=props.resourceId?`/resources/${props.resourceId}/files`:`/projects/${props.projectId}/resource-usages/${props.usageId}/files`;

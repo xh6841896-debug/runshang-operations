@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
 import { onMounted, ref } from "vue";
 import { ApiError } from "../../api/http";
 import { executionApi, type WorkLog, type WorkRecord } from "../../api/execution";
@@ -8,7 +9,7 @@ import PageState from "../PageState.vue";
 /** 过程记录按页读取并只允许追加，历史记录不提供编辑或删除入口。 */
 const props = defineProps<{ projectId: string; work: WorkRecord }>();
 const emit = defineEmits<{ close: [] }>();
-const data = ref<PageResult<WorkLog>>(), page = ref(0), busy = ref(false), saving = ref(false), error = ref(""), content = ref(""), notice = ref("");
+const data = ref<PageResult<WorkLog>>(), page = ref(0), busy = ref(false), saving = ref(false), error = ref(""), content = ref(""), notice = useTransientMessage();
 async function load() { busy.value = true; error.value = ""; data.value = undefined; try { data.value = await executionApi.logs(props.projectId, props.work.id, page.value); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "过程日志加载失败。"; } finally { busy.value = false; } }
 async function save() {
   if (saving.value) return; saving.value = true; error.value = "";

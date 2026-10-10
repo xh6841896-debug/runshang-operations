@@ -76,6 +76,52 @@ class ProjectExecutionIntegrationTest {
         write(post(ROOT+"/"+p+"/work"),work("TASK",manager.id()),leader).andExpect(status().isForbidden());
         assertThat(data(getAs(ROOT+"/workspace",leader)).path("todos").path("total").asInt()).isZero();
     }
+
+    /** 添加确认人直接校验冻结角色；董事长可确认原领导角色项目，并收到真实立项与关闭待办。 */
+    @Test void eligibleConfirmersCanBeAddedDirectlyAndChairmanSharesLeadershipConfirmation() throws Exception {
+        var typeInput=typeBody("ACTIVE"); typeInput.put("confirmationRole","COMPANY_LEADER");
+        UUID leadershipType=created(write(post(TEMPLATES+"/types"),typeInput,admin));
+        UUID p=created(write(post(ROOT),Map.of("typeId",leadershipType,"details",details()),manager));
+        User chairman=user("CHAIRMAN",department(null)),generalManager=user("COMPANY_LEADER",department),ordinary=user("PROJECT_MEMBER",department);
+        var initial=data(getAs(ROOT+"/"+p+"/confirmation",manager));
+        assertThat(initial.path("confirmers")).isEmpty();
+        assertThat(initial.path("eligibleEmployees").toString()).contains(chairman.id().toString(),generalManager.id().toString()).doesNotContain(ordinary.id().toString());
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",ordinary.id(),"revision",0),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CONFIRMER"));
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",chairman.id(),"revision",0),manager).andExpect(status().isOk());
+        add(p,ordinary);
+        assertThat(data(getAs(ROOT+"/"+p+"/confirmation",ordinary)).path("eligibleEmployees")).isEmpty();
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",generalManager.id(),"revision",rev(p)),ordinary).andExpect(status().isForbidden());
+        transition(p,"SUBMIT",chairman.id(),manager).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/workspace",chairman)).path("todos").path("items").toString()).contains("CONFIRMATION");
+        transition(p,"CONFIRM",null,chairman).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,chairman).andExpect(jsonPath("$.data.canManage").value(false));
+        write(post(ROOT+"/"+p+"/closure"),Map.of("action","SUBMIT","confirmerId",chairman.id(),"revision",rev(p),"acknowledged",true),manager).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/workspace",chairman)).path("todos").path("items").toString()).contains("CLOSURE");
+        write(post(ROOT+"/"+p+"/closure"),Map.of("action","CONFIRM","revision",rev(p),"acknowledged",true),chairman).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.status").value("CLOSED"));
+    }
+
+    /** 总监只能在自己可管理的项目选用启用资源，目录不泄露联系人；真实活动及任务关联也须可保存。 */
+    @Test void directorCanSelectAndUseProjectResourcesWithoutOpeningGlobalDirectory() throws Exception {
+        User director=user("DEPARTMENT_MANAGER",department),colleague=user("DEPARTMENT_MANAGER",department),outsider=user("DEPARTMENT_MANAGER",department(null));
+        var d=details(); d.put("managerId",director.id()); var create=createBody(); create.put("details",d);
+        UUID p=created(write(post(ROOT),create,admin));
+        write(put(ROOT+"/"+p+"/modules"),Map.of("modules",List.of("activities"),"revision",0),director).andExpect(status().isOk());
+        write(post(ROOT+"/"+p+"/transition"),Map.of("action","SUBMIT","revision",1,"confirmerId",director.id()),director).andExpect(status().isOk());
+        write(post(ROOT+"/"+p+"/transition"),Map.of("action","CONFIRM","revision",2),director).andExpect(status().isOk());
+        UUID venue=resource("VENUE","ACTIVE"),enterprise=resource("ENTERPRISE","ACTIVE");
+        var choices=data(getAs(ROOT+"/"+p+"/resource-options?kind=VENUE",director));
+        assertThat(choices.path("items").toString()).contains(venue.toString()).doesNotContain("profile","creditCode","coverId");
+        getAs(ROOT+"/"+p+"/resource-options?kind=VENUE",colleague).andExpect(status().isForbidden());
+        getAs(ROOT+"/"+p+"/resource-options?kind=VENUE",outsider).andExpect(status().isNotFound());
+        getAs("/api/v1/resources?kind=VENUE",director).andExpect(status().isForbidden());
+        var activityInput=new HashMap<String,Object>(Map.of("name","总监场地关联测试","kind","TRAINING","startsAt","2026-10-20T09:35:00+08:00","endsAt","2026-10-20T12:45:00+08:00","venueId",venue,"revision",0));
+        UUID a=created(write(post(ROOT+"/"+p+"/activities"),activityInput,director));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_resource_usage WHERE project_id=? AND source_resource_id=? AND subject_id=?",Long.class,p,venue,a)).isEqualTo(1);
+        var taskInput=work("TASK",director.id()); taskInput.put("enterpriseId",enterprise);
+        UUID task=created(write(post(ROOT+"/"+p+"/work"),taskInput,director));
+        assertThat(jdbc.queryForObject("SELECT enterprise_id FROM project_work WHERE id=?",UUID.class,task)).isEqualTo(enterprise);
+    }
     @Test void rejectReturnWithdrawCancelReopenAndDuplicateSubmissionKeepOnePlanCopy() throws Exception {
         UUID p=create(); complete(p); User leader=user("DEPARTMENT_MANAGER",department); add(p,leader);
         transition(p,"SUBMIT",leader.id(),manager).andExpect(status().isOk());

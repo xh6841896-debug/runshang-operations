@@ -9,7 +9,7 @@ import PasswordStrength from "../components/PasswordStrength.vue";
 const auth = useAuthStore(), router = useRouter();
 const currentPassword = ref(""), newPassword = ref(""), confirmation = ref(""), error = ref(""), busy = ref(false);
 const visible = ref({ current: false, next: false, confirmation: false });
-const roleLabels: Record<string, string> = { SYSTEM_ADMIN: "系统管理员", COMPANY_LEADER: "公司领导", DEPARTMENT_MANAGER: "部门负责人", PROJECT_MANAGER: "项目经理", PROJECT_MEMBER: "项目成员" };
+const roleLabels: Record<string, string> = { SYSTEM_ADMIN: "系统管理员", COMPANY_LEADER: "总经理", CHAIRMAN: "董事长", DEPARTMENT_MANAGER: "部门总监", PROJECT_MANAGER: "项目主管", PROJECT_MEMBER: "项目成员" };
 // 个人资料与负责人头像统一取姓名首字，避免截取“管理员”的末尾两字。
 const initials = computed(() => Array.from((auth.user?.displayName || auth.user?.username || "员").trim())[0] || "员");
 const passwordBytes = computed(() => new TextEncoder().encode(newPassword.value).length);

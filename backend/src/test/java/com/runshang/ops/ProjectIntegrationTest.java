@@ -236,7 +236,7 @@ class ProjectIntegrationTest {
 
     @Test void sameDepartmentOrdinaryUsersAndUnassignedLeadersCannotDiscoverProjects() throws Exception {
         UUID project=create(); String name=data(getAs(ROOT+"/"+project,manager)).path("name").asText();
-        for (String role:List.of("PROJECT_MEMBER","COMPANY_LEADER","PROJECT_MANAGER")) {
+        for (String role:List.of("PROJECT_MEMBER","COMPANY_LEADER","CHAIRMAN","PROJECT_MANAGER")) {
             User other=user(role,department);
             getAs(ROOT+"/"+project,other).andExpect(status().isNotFound());
             getAs(ROOT+"/"+project+"/audit",other).andExpect(status().isNotFound());
@@ -252,6 +252,60 @@ class ProjectIntegrationTest {
         UUID parent=department(null); jdbc.update("UPDATE iam_department SET parent_id=? WHERE id=?",parent,department);
         User parentManager=user("DEPARTMENT_MANAGER",parent);
         getAs(ROOT+"/"+project,parentManager).andExpect(status().isNotFound());
+    }
+
+    /** 总监可被选为负责人，但部门查看权不会变成任意项目编辑权，也不获得全局共享资源管理权。 */
+    @Test void directorsCanOwnAndManageAssignedProjectsWithoutGlobalResourceAuthority() throws Exception {
+        User director=user("DEPARTMENT_MANAGER",department),member=user("PROJECT_MEMBER",department);
+        var options=data(getAs(ROOT+"/options",admin)).path("employees");
+        assertThat(options.findValues("id").stream().map(JsonNode::asText)).contains(director.id().toString());
+        for (JsonNode row:options) if (row.path("id").asText().equals(director.id().toString())) assertThat(row.path("canManage").asBoolean()).isTrue();
+        var d=details(); d.put("managerId",director.id()); var body=createBody(); body.put("details",d);
+        UUID p=created(write(post(ROOT),body,admin));
+        getAs(ROOT+"/"+p,director).andExpect(jsonPath("$.data.canManage").value(true));
+        write(post(ROOT+"/"+p+"/members/batch"),Map.of("employeeIds",List.of(member.id()),"responsibility","MEMBER","revision",0),director).andExpect(status().isOk());
+        getAs("/api/v1/resources?kind=ENTERPRISE",director).andExpect(status().isForbidden());
+        d.put("managerId",director.id()); body.put("details",d);
+        write(post(ROOT),body,director).andExpect(status().isOk());
+        d.put("managerId",manager.id()); body.put("details",d);
+        write(post(ROOT),body,director).andExpect(status().isForbidden());
+    }
+
+    /** 批量采用全有或全无语义，版本只递增一次，重复勾选不会重建或降级现有负责人关系。 */
+    @Test void batchMembersAreAtomicAndDoNotDowngradeExistingManagement() throws Exception {
+        UUID p=create(); User first=user("PROJECT_MEMBER",department),second=user("PROJECT_MEMBER",department),disabled=user("PROJECT_MEMBER",department);
+        jdbc.update("UPDATE iam_employee SET status='DISABLED' WHERE id=?",disabled.id());
+        write(post(ROOT+"/"+p+"/members/batch"),Map.of("employeeIds",List.of(first.id(),disabled.id()),"responsibility","MEMBER","revision",0),manager).andExpect(status().isBadRequest());
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.revision").value(0)).andExpect(jsonPath("$.data.members.length()").value(1));
+        write(post(ROOT+"/"+p+"/members/batch"),Map.of("employeeIds",List.of(first.id(),second.id(),first.id(),manager.id()),"responsibility","MEMBER","revision",0),manager).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT responsibility FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",String.class,p,manager.id())).isEqualTo("MANAGER");
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.revision").value(1)).andExpect(jsonPath("$.data.members.length()").value(3));
+        write(post(ROOT+"/"+p+"/members/batch"),Map.of("employeeIds",List.of(disabled.id()),"responsibility","MEMBER","revision",0),manager).andExpect(status().isConflict());
+        write(post(ROOT+"/"+p+"/members/batch"),Map.of("employeeIds",List.of(first.id()),"responsibility","MEMBER","revision",1),first).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action='PROJECT_MEMBER_BATCH_ADD'",Long.class,p)).isEqualTo(1);
+    }
+
+    /** 日期兼容不影响新请求的分钟精度，同一天结束早于开始也必须拒绝。 */
+    @Test void projectPeriodRoundTripsMinutesAndValidatesWithinSameDay() throws Exception {
+        UUID p=create(); var d=details(); d.put("startDate","2026-10-10T09:35"); d.put("endDate","2026-10-10T17:45");
+        write(put(ROOT+"/"+p),Map.of("details",d,"revision",0),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.startDate").value("2026-10-10T09:35")).andExpect(jsonPath("$.data.endDate").value("2026-10-10T17:45"));
+        d.put("endDate","2026-10-10T09:30");
+        write(put(ROOT+"/"+p),Map.of("details",d,"revision",1),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_DATE_RANGE"));
+        d.put("startDate","2026-10-10"); d.put("endDate","2026-10-11");
+        write(put(ROOT+"/"+p),Map.of("details",d,"revision",1),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.startDate").value("2026-10-10T00:00"));
+    }
+
+    /** 董事长与总经理保留相同权限集合，不继承管理员的身份管理能力。 */
+    @Test void renamedLeadershipRolesHaveSamePermissionsAndRemainDistinctSelections() {
+        assertThat(jdbc.queryForObject("SELECT name FROM iam_role WHERE code='COMPANY_LEADER'",String.class)).isEqualTo("总经理");
+        assertThat(jdbc.queryForObject("SELECT name FROM iam_role WHERE code='CHAIRMAN'",String.class)).isEqualTo("董事长");
+        assertThat(jdbc.queryForObject("SELECT name FROM iam_role WHERE code='DEPARTMENT_MANAGER'",String.class)).isEqualTo("部门总监");
+        assertThat(jdbc.queryForObject("SELECT name FROM iam_role WHERE code='PROJECT_MANAGER'",String.class)).isEqualTo("项目主管");
+        var leader=jdbc.queryForList("SELECT p.code FROM iam_role_permission rp JOIN iam_role r ON r.id=rp.role_id JOIN iam_permission p ON p.id=rp.permission_id WHERE r.code='COMPANY_LEADER' ORDER BY p.code",String.class);
+        var chairman=jdbc.queryForList("SELECT p.code FROM iam_role_permission rp JOIN iam_role r ON r.id=rp.role_id JOIN iam_permission p ON p.id=rp.permission_id WHERE r.code='CHAIRMAN' ORDER BY p.code",String.class);
+        assertThat(chairman).containsExactlyElementsOf(leader).doesNotContain("identity:manage","project:manage","project:assigned-manage");
     }
 
     @Test void crossDepartmentMembershipGrantsOnlyReadAndRevocationAppliesImmediately() throws Exception {
