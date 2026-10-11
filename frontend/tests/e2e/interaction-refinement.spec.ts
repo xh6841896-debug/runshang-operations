@@ -48,7 +48,9 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
     const save=dialog.getByRole("button",{name:"检查并保存",exact:true});
     await expect(dialog).toBeVisible();
     await expect(page.locator("body")).toHaveClass(/el-popup-parent--hidden/);
-    await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).overflowY)).toBe("hidden");
+    // 仅由 body 锁住背景滚动；根节点再加锁会改变 sticky 导航的滚动参照并导致错位。
+    await expect(page.locator("body")).toHaveCSS("overflow-y","hidden");
+    await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.documentElement).overflowY)).not.toBe("hidden");
     await expect(dialog.getByRole("checkbox")).toHaveCount(32);
     expect(await body.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(250);
     await expect(dialog).toHaveCSS("overflow-y","hidden");
