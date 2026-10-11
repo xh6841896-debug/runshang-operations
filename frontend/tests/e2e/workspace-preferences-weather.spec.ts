@@ -10,6 +10,7 @@ async function prepare(page: Page, account: () => typeof baseUser = () => baseUs
   await page.route("**/api/v1/projects?**", route => route.fulfill({ json: envelope({ items: [], page: 0, total: 0 }) }));
   await page.route("**/api/v1/projects/notices?**", route => route.fulfill({ json: envelope({ counts: [], todos: { items: [], page: 0, total: 0 } }) }));
   await page.route("**/api/v1/projects/reports", route => route.fulfill({ json: envelope({ summary: {} }) }));
+  await page.route("https://api.bigdatacloud.net/data/reverse-geocode-client?**", route => route.fulfill({json:{city:"福州市",locality:"鼓楼区"}}));
 }
 async function settings(page: Page) {
   await page.getByRole("button", { name: "账号菜单", exact: true }).click();
@@ -39,7 +40,7 @@ test("weather automatically requests current geolocation without a city selector
   let query: URLSearchParams | undefined;
   await page.route("https://api.open-meteo.com/v1/forecast?**", route => { query = new URL(route.request().url()).searchParams; return route.fulfill({ json: { current: { temperature_2m: 24.6, weather_code: 2 } } }); });
   await page.goto("/"); await expect(page.locator(".weather-widget")).toContainText("25°"); expect(query?.get("latitude")).toBe("26.08"); expect(query?.get("longitude")).toBe("119.31");
-  await expect(page.locator(".weather-widget select")).toHaveCount(0); await expect(page.locator(".weather-widget")).toContainText("当前位置");
+  await expect(page.locator(".weather-widget select")).toHaveCount(0); await expect(page.locator(".weather-widget")).toContainText("福州"); await expect(page.locator(".weather-widget")).not.toContainText("当前位置"); await expect(page.locator(".weather-widget")).not.toContainText("Open-Meteo");
 });
 
 test("denied geolocation shows retry and never requests a fallback city", async ({ page }) => {

@@ -382,6 +382,25 @@ test("project compact groups keep every module reachable on a short screen", asy
   await page.screenshot({ path: testInfo.outputPath("compact-project-navigation.png") });
 });
 
+/** 复核截图中的实际新建执行事项，并覆盖共用弹窗的任务和问题，长页面开窗不能移动常驻导航。 */
+test("new work dialogs at a scrolled position preserve the sticky shell",async({page})=>{
+  await prepareAllModules(page); await page.setViewportSize({width:1440,height:900});
+  for(const [tab,name] of [["tasks","新增任务"],["executions","新增执行事项"],["issues","新增问题"]]) {
+    await page.goto("/projects/project-1?tab="+tab);
+    const trigger=page.getByRole("button",{name,exact:true}); await expect(trigger).toBeVisible();
+    // 保持业务按钮真实存在，仅增加其前方留白以稳定得到页面底部的已滚动场景。
+    await page.locator(".project-module").first().evaluate(el=>{(el as HTMLElement).style.marginTop="1800px";});
+    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight)); await trigger.click();
+    const dialog=page.getByRole("dialog",{name,exact:true}); await expect(dialog).toBeVisible();
+    const scroll=await page.evaluate(()=>scrollY); expect(scroll).toBeGreaterThan(1000);
+    // 页面到底时浏览器可产生不足一个像素的取整差异，不能把该差异误判为导航位移。
+    expect(Math.abs((await page.locator(".workspace-sidebar").boundingBox())!.y)).toBeLessThan(1); expect(Math.abs((await page.locator(".workspace-header").boundingBox())!.y)).toBeLessThan(1);
+    await dialog.getByRole("button",{name:"取消",exact:true}).click(); await expect(dialog).toBeHidden();
+    await expect(page.locator("body")).not.toHaveClass(/el-popup-parent--hidden/);
+    expect(await page.evaluate(()=>scrollY)).toBe(scroll);
+  }
+});
+
 test("project compact groups follow direct links and keep the current module", async ({ page }) => {
   await prepareAllModules(page);
   await page.goto("/projects/project-1?tab=attendance");

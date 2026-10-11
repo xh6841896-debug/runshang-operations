@@ -4,6 +4,7 @@ import com.runshang.ops.common.api.ApiResponse;
 import com.runshang.ops.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ElementKind;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -61,12 +62,12 @@ public class GlobalExceptionHandler {
 
     /** 已知业务异常保留其预先定义的错误码与状态。 */
     @ExceptionHandler(ApiException.class)
-    ResponseEntity<ApiResponse<Void>> handleApiException(ApiException exception, HttpServletRequest request) {
+    ResponseEntity<ApiResponse<Map<String, String>>> handleApiException(ApiException exception, HttpServletRequest request) {
         return ResponseEntity.status(exception.status())
                 .body(ApiResponse.failure(
                         exception.code(),
                         exception.getMessage(),
-                        null,
+                        exception.fields().isEmpty() ? null : exception.fields(),
                         RequestIdFilter.current(request)
                 ));
     }
@@ -88,16 +89,22 @@ public class GlobalExceptionHandler {
         ));
     }
 
-    /** 路径、查询参数等非请求体校验失败时返回通用提示。 */
+    /** 上传元数据等方法参数也返回字段名，供表单就地提示；不返回参数值或方法内部路径。 */
     @ExceptionHandler(ConstraintViolationException.class)
-    ResponseEntity<ApiResponse<Void>> handleConstraint(
+    ResponseEntity<ApiResponse<Map<String, String>>> handleConstraint(
             ConstraintViolationException exception,
             HttpServletRequest request
     ) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        exception.getConstraintViolations().forEach(violation -> {
+            for (var node : violation.getPropertyPath()) {
+                if (node.getKind() == ElementKind.PARAMETER) fields.putIfAbsent(node.getName(), violation.getMessage());
+            }
+        });
         return ResponseEntity.badRequest().body(ApiResponse.failure(
                 "VALIDATION_FAILED",
-                "请求参数不符合要求",
-                null,
+                fields.isEmpty() ? "请求参数不符合要求" : "请检查输入内容",
+                fields.isEmpty() ? null : fields,
                 RequestIdFilter.current(request)
         ));
     }

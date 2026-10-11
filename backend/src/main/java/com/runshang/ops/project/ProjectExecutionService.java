@@ -72,7 +72,7 @@ public class ProjectExecutionService {
             fail("WORK_KIND_DISABLED","当前项目不使用里程碑，请直接创建任务");
         Map<String,Object> before=id==null?null:require(project,id);
         if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind"))) fail("WORK_KIND_IMMUTABLE","不能变更记录类别"); }
-        if (input.startDate()!=null && input.dueDate()!=null && input.dueDate().isBefore(input.startDate())) fail("WORK_DATE_RANGE","截止日期不能早于开始日期");
+        if (input.startDate()!=null && input.dueDate()!=null && input.dueDate().isBefore(input.startDate())) throw new ApiException("WORK_DATE_RANGE","截止日期不能早于开始日期",HttpStatus.BAD_REQUEST,Map.of("dueDate","截止日期不能早于开始日期"));
         if (input.ownerId()!=null) member(project,input.ownerId());
         for (UUID employee:input.collaborators()) member(project,employee);
         if (input.stageId()!=null) relation(project,input.stageId(),"STAGE",id);

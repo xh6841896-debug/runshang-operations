@@ -20,7 +20,7 @@ const { motionEnabled } = useInterfaceMotion();
 const primaryItems = [
   {to:"/",label:"工作台",icon:"grid",permission:""},
   {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
-  {to:"/resources",label:"共享资源",icon:"users",permission:"project:manage"},
+  {to:"/resources",label:"共享资源",icon:"users",permission:"resource:read"},
   {to:"/templates",label:"项目类型",icon:"layers",permission:"template:manage"},
 ];
 const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));

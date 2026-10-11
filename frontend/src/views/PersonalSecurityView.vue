@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useFormFeedback } from "../composables/useFormFeedback";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
-import { ApiError, apiRequest } from "../api/http";
+import { apiRequest } from "../api/http";
 import { useAuthStore } from "../stores/auth";
 import PasswordStrength from "../components/PasswordStrength.vue";
+
+// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
+const formFeedback = useFormFeedback();
 
 // 本人账号页只读取当前会话资料；密码只在本次请求中提交，不写日志或浏览器存储。
 const auth = useAuthStore(), router = useRouter();
@@ -21,8 +25,9 @@ const matches = computed(() => !!confirmation.value && confirmation.value === ne
 async function submit() {
   if (busy.value) return;
   error.value = "";
-  if (!lengthValid.value || !bytesValid.value) { error.value = "新密码至少 8 个字符，UTF-8 编码不超过 72 字节。"; return; }
-  if (!matches.value) { error.value = "两次输入的新密码不一致。"; return; }
+  if (!lengthValid.value) { formFeedback.errors.value = { newPassword: "新密码至少需要 8 个字符。" }; return; }
+  if (!bytesValid.value) { formFeedback.errors.value = { newPassword: "新密码过长，请缩短后重试。" }; return; }
+  if (!matches.value) { formFeedback.errors.value = { confirmation: "两次输入的新密码不一致。" }; return; }
   busy.value = true;
   try {
     await apiRequest("/auth/password", { method: "POST", body: JSON.stringify({ currentPassword: currentPassword.value, newPassword: newPassword.value }) });
@@ -30,11 +35,12 @@ async function submit() {
     auth.clearSession();
     clearInputs();
     await router.replace({ name: "login", query: { reason: "security-updated" } });
-  } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "操作失败，请重试。"; }
+  } catch (cause) { error.value = formFeedback.message(cause, "操作失败，请重试。"); }
   finally { busy.value = false; }
 }
 function clearInputs() {
   currentPassword.value = ""; newPassword.value = ""; confirmation.value = ""; error.value = "";
+  formFeedback.errors.value = {};
   visible.value = { current: false, next: false, confirmation: false };
 }
 </script>
@@ -49,19 +55,19 @@ function clearInputs() {
     <div class="account-layout">
       <section class="account-panel" aria-labelledby="password-heading">
         <header class="account-panel-head"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><h2 id="password-heading">修改密码</h2></header>
-        <form class="account-form" :aria-busy="busy" @submit.prevent="submit">
+        <form v-field-errors="formFeedback" class="account-form" :aria-busy="busy" @submit.prevent="submit">
           <p v-if="auth.user?.passwordChangeRequired" role="status" class="account-warning">请先更换临时密码。</p>
           <p v-if="error" id="password-error" role="alert" class="account-error">{{ error }}</p>
           <div class="account-field">
-            <label for="current-password">当前密码</label><div class="account-input"><input id="current-password" v-model="currentPassword" :type="visible.current ? 'text' : 'password'" required autocomplete="current-password" maxlength="256" :disabled="busy" :aria-describedby="error ? 'password-error' : undefined" /><button type="button" :disabled="busy" :aria-label="visible.current ? '隐藏当前密码' : '显示当前密码'" :aria-pressed="visible.current" @click="visible.current = !visible.current"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible.current" d="m3 3 18 18"/></svg></button></div>
+            <label for="current-password">当前密码</label><div class="account-input"><input name="currentPassword" id="current-password" v-model="currentPassword" :type="visible.current ? 'text' : 'password'" required autocomplete="current-password" maxlength="256" :disabled="busy" :aria-describedby="error ? 'password-error' : undefined" /><button type="button" :disabled="busy" :aria-label="visible.current ? '隐藏当前密码' : '显示当前密码'" :aria-pressed="visible.current" @click="visible.current = !visible.current"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible.current" d="m3 3 18 18"/></svg></button></div>
           </div>
           <div class="account-field">
-            <label for="new-password">新密码</label><div class="account-input"><input id="new-password" v-model="newPassword" :type="visible.next ? 'text' : 'password'" required autocomplete="new-password" minlength="8" maxlength="72" :disabled="busy" aria-describedby="password-rule password-byte-count" :aria-invalid="newPassword ? !lengthValid || !bytesValid : undefined" /><button type="button" :disabled="busy" :aria-label="visible.next ? '隐藏新密码' : '显示新密码'" :aria-pressed="visible.next" @click="visible.next = !visible.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible.next" d="m3 3 18 18"/></svg></button></div>
-            <div class="account-field-meta"><small id="password-rule">至少 8 个字符，UTF-8 不超过 72 字节</small><small v-if="newPassword" id="password-byte-count" :class="{ 'account-invalid': !bytesValid }">{{ passwordBytes }} / 72 字节</small><span v-else id="password-byte-count"></span></div>
+            <label for="new-password">新密码</label><div class="account-input"><input name="newPassword" id="new-password" v-model="newPassword" :type="visible.next ? 'text' : 'password'" required autocomplete="new-password" minlength="8" maxlength="72" :disabled="busy" aria-describedby="password-rule" :aria-invalid="newPassword ? !lengthValid || !bytesValid : undefined" /><button type="button" :disabled="busy" :aria-label="visible.next ? '隐藏新密码' : '显示新密码'" :aria-pressed="visible.next" @click="visible.next = !visible.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible.next" d="m3 3 18 18"/></svg></button></div>
+            <div class="account-field-meta"><small id="password-rule">至少 8 个字符</small></div>
             <PasswordStrength :password="newPassword" />
           </div>
           <div class="account-field">
-            <label for="confirm-password">确认新密码</label><div class="account-input"><input id="confirm-password" v-model="confirmation" :type="visible.confirmation ? 'text' : 'password'" required autocomplete="new-password" minlength="8" maxlength="72" :disabled="busy" :aria-invalid="confirmation ? !matches : undefined" aria-describedby="password-match" /><button type="button" :disabled="busy" :aria-label="visible.confirmation ? '隐藏确认密码' : '显示确认密码'" :aria-pressed="visible.confirmation" @click="visible.confirmation = !visible.confirmation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible.confirmation" d="m3 3 18 18"/></svg></button></div>
+            <label for="confirm-password">确认新密码</label><div class="account-input"><input name="confirmation" id="confirm-password" v-model="confirmation" :type="visible.confirmation ? 'text' : 'password'" required autocomplete="new-password" minlength="8" maxlength="72" :disabled="busy" :aria-invalid="confirmation ? !matches : undefined" aria-describedby="password-match" /><button type="button" :disabled="busy" :aria-label="visible.confirmation ? '隐藏确认密码' : '显示确认密码'" :aria-pressed="visible.confirmation" @click="visible.confirmation = !visible.confirmation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible.confirmation" d="m3 3 18 18"/></svg></button></div>
             <small id="password-match" class="account-match" :class="{ 'account-invalid': confirmation && !matches }">{{ confirmation ? matches ? '两次密码一致' : '两次输入的密码不一致' : '' }}</small>
           </div>
           <div class="account-form-actions"><button type="submit" class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存并重新登录' }}</button><button type="button" class="secondary-action" :disabled="busy" @click="clearInputs">清空输入</button></div>

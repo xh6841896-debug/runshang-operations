@@ -249,7 +249,7 @@ public class ProjectService {
     private String creationCode(String requested) {
         String code=optional(requested);
         if (!code.isEmpty() && !code.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}"))
-            fail("PROJECT_CODE_INVALID","项目编号限 1 至 64 位字母、数字、短横线或下划线，首位须为字母或数字");
+            throw new ApiException("PROJECT_CODE_INVALID","项目编号限 1 至 64 位字母、数字、短横线或下划线，首位须为字母或数字",HttpStatus.BAD_REQUEST,Map.of("code","项目编号限 1 至 64 位字母、数字、短横线或下划线，首位须为字母或数字"));
         jdbc.execute("SELECT pg_advisory_xact_lock(712091028,extract(year FROM timezone('Asia/Shanghai',now()))::integer)");
         if (!code.isEmpty() && Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM project_record WHERE code=?)",Boolean.class,code)))
             throw new ApiException("PROJECT_CODE_EXISTS","项目编号已存在，请修改编号或留空自动生成",HttpStatus.CONFLICT);
@@ -259,7 +259,7 @@ public class ProjectService {
         directory.requireEmployee(d.managerId(),true);
         if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM iam_department WHERE id=? AND status='ACTIVE'",Long.class,d.departmentId()))!=1)
             fail("PROJECT_DEPARTMENT_DISABLED","请选择启用的项目所属部门");
-        if (d.startDate()!=null && d.endDate()!=null && d.endDate().isBefore(d.startDate())) fail("PROJECT_DATE_RANGE","结束日期不能早于开始日期");
+        if (d.startDate()!=null && d.endDate()!=null && d.endDate().isBefore(d.startDate())) throw new ApiException("PROJECT_DATE_RANGE","结束日期不能早于开始日期",HttpStatus.BAD_REQUEST,Map.of("details.endDate","结束日期不能早于开始日期"));
     }
     /** 选填字段允许旧客户端传空串或新客户端省略；组织默认值来自认证上下文或项目原值。 */
     private Details normalize(Details d,UUID department,UUID manager) {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { useFormFeedback } from "../composables/useFormFeedback";
 import PaginationControl from "../components/PaginationControl.vue";
 
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { apiRequest, ApiError } from "../api/http";
+import { apiRequest } from "../api/http";
 import { resourceApi, resourceLabels, resourceCategory, emptyProfile, type Resource, type ResourceKind } from "../api/resources";
 import { useAuthStore } from "../stores/auth";
 import PageState from "../components/PageState.vue";
@@ -17,8 +18,12 @@ import EnterpriseMergeDialog from "../components/projects/EnterpriseMergeDialog.
 import "../styles/identity.css";
 import "../styles/projects.css";
 
-/** 管理者只搜索启用主档，管理员处理企业待复核队列；统一省市区县选择，历史地区文本仍可保留，普通编辑由服务端自动留痕。 */
+// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
+const formFeedback = useFormFeedback();
+
+/** 共享主档按独立权限协作维护；企业合并与导入仍由管理员操作，服务端保留审计和项目使用范围。 */
 const auth = useAuthStore(), admin = computed(() => !!auth.user?.roles.includes("SYSTEM_ADMIN"));
+const canEdit = computed(() => auth.can("resource:manage"));
 // 搜索跳转仅设置筛选条件，不绕过资源接口授权或改变当前资源资料。
 const route = useRoute();
 const initialKind = () => typeof route.query.kind === "string" && route.query.kind in resourceLabels ? route.query.kind as ResourceKind : "ENTERPRISE";
@@ -57,11 +62,11 @@ watch(() => [route.query.search, route.query.kind], () => { kind.value = initial
 async function load() {
   const current = ++requestNumber; busy.value = true; error.value = ""; rows.value = []; total.value = 0;
   try { const result = await resourceApi.list(kind.value, search.value, page.value, pageSize.value); if (current === requestNumber) { rows.value = result.items; total.value = result.total; if (detailResource.value) detailResource.value = result.items.find(item => item.id === detailResource.value?.id) || detailResource.value; } }
-  catch (cause) { if (current === requestNumber) error.value = cause instanceof ApiError ? cause.message : "资源读取失败。"; }
+  catch (cause) { if (current === requestNumber) error.value = formFeedback.message(cause, "资源读取失败。"); }
   finally { if (current === requestNumber) busy.value = false; }
 }
 function edit(item?: Resource) { id.value = item?.id; form.value = item ? { ...item, creditCode: item.creditCode || "", profile: { ...item.profile }, status: item.status === "DISABLED" ? "DISABLED" : "ACTIVE", duplicateReviewed: false, reason: "" } : empty(); attachAfterSave.value=false; editing.value = true; error.value = ""; }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { const savedId = await apiRequest<string>(`/resources${id.value ? `/${id.value}` : ""}`, { method: id.value ? "PUT" : "POST", body: JSON.stringify({...form.value,reason:form.value.reason.trim()}) }); editing.value = false; const savedResource = { ...form.value, id: savedId }; await load(); if(attachAfterSave.value) fileResource.value=savedResource; } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "资源保存失败。"; } finally { busy.value = false; } }
+async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { const savedId = await apiRequest<string>(`/resources${id.value ? `/${id.value}` : ""}`, { method: id.value ? "PUT" : "POST", body: JSON.stringify({...form.value,reason:form.value.reason.trim()}) }); editing.value = false; const savedResource = { ...form.value, id: savedId }; await load(); if(attachAfterSave.value) fileResource.value=savedResource; } catch (cause) { error.value = formFeedback.message(cause, "资源保存失败。"); } finally { busy.value = false; } }
 function changeKind(value: ResourceKind) { kind.value = value; page.value = 0; void load(); }
 onMounted(load);
 // 换页与调整条数共用加载入口，修改条数时由控件归零页码。
@@ -69,12 +74,12 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
 </script>
 <template>
   <div class="page-wrap identity-page resource-page">
-    <header class="page-heading"><div><h1>共享资源</h1></div><div class="resource-heading-actions"><button v-if="admin && kind === 'ENTERPRISE'" class="secondary-action" :disabled="busy" @click="importing = true"><AppIcon name="file" :size="16" />Excel 导入企业</button><button v-if="admin" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />新增{{ resourceLabels[kind] }}</button></div></header>
+    <header class="page-heading"><div><h1>共享资源</h1></div><div class="resource-heading-actions"><button v-if="admin && canEdit && kind === 'ENTERPRISE'" class="secondary-action" :disabled="busy" @click="importing = true"><AppIcon name="file" :size="16" />Excel 导入企业</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />新增{{ resourceLabels[kind] }}</button></div></header>
     <section class="identity-panel resource-library">
       <nav class="identity-tabs" aria-label="资源分类"><button v-for="(label, value) in resourceLabels" :key="value" :class="{ selected: kind === value }" :aria-pressed="kind === value" :disabled="editing" @click="changeKind(value)">{{ label }}</button></nav>
       <div class="identity-panel-body">
-        <form class="resource-toolbar" @submit.prevent="page = 0; load()">
-          <label class="resource-search-field"><span class="resource-visually-hidden">搜索资源</span><AppIcon name="search" :size="16" /><input v-model="search" type="search" placeholder="搜索名称、地区…" maxlength="160" /></label>
+        <form v-field-errors="formFeedback" class="resource-toolbar" @submit.prevent="page = 0; load()">
+          <label class="resource-search-field"><span class="resource-visually-hidden">搜索资源</span><AppIcon name="search" :size="16" /><input name="search" v-model="search" type="search" placeholder="搜索名称、地区…" maxlength="160" /></label>
           <button class="secondary-action" :disabled="busy">{{ busy ? '搜索中…' : '搜索' }}</button>
           <button v-if="search" type="button" class="identity-link" :disabled="busy" @click="search = ''; page = 0; load()">清除</button>
           <span v-if="!busy && !error" class="resource-count">{{ total }} 个{{ resourceLabels[kind] }}资源</span>
@@ -93,12 +98,12 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
         <PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="changePageSize" />
       </div>
     </section>
-    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="admin" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" />
-    <ExcelImportDialog v-if="importing && admin" kind="ENTERPRISE" @close="importing = false" @saved="load" />
+    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" />
+    <ExcelImportDialog v-if="importing && admin && canEdit" kind="ENTERPRISE" @close="importing = false" @saved="load" />
     <EnterpriseMergeDialog v-if="merging" :source="merging" @close="merging = undefined" @saved="merging = undefined; load()" />
-    <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :can-edit="admin" @updated="load(); detailRefreshKey++" @close="fileResource = undefined" />
+    <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :can-edit="canEdit" @updated="load(); detailRefreshKey++" @close="fileResource = undefined" />
     <!-- 场地只展示自身可填写的分组，取消没有场地字段的业务介绍折叠栏。 -->
-    <el-dialog v-if="editing" :model-value="true" :title="`维护${resourceLabels[kind]}`" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form class="identity-form" @submit.prevent="save"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><div class="identity-fields"><label>名称<input v-model="form.name" required maxlength="160" /></label><label>地区<RegionPicker v-model="form.region" /></label><fieldset v-if="kind === 'LECTURER'"><legend>讲师类型 *</legend><div class="resource-type-options"><label v-for="type in ['个人','机构']" :key="type"><input v-model="form.profile.resourceType" type="radio" :value="type" required />{{ type }}</label></div></fieldset><label v-else-if="kind === 'ENTERPRISE'">行业 / 资源类型<input v-model="enterpriseCategory" maxlength="100" /></label><label v-else>资源类型<input v-model="form.profile.resourceType" :required="kind === 'VENUE'" maxlength="30" :placeholder="kind === 'VENUE' ? '例如：培训教室、会议室' : ''" /></label><label>联系人<input v-model="form.profile.contact" maxlength="100" /></label><label>联系电话<input v-model="form.profile.phone" maxlength="40" /></label><label>地址<input v-model="form.profile.address" :required="kind === 'VENUE'" maxlength="500" /></label><label v-if="kind === 'VENUE'">容量<input v-model.number="form.profile.capacity" type="number" min="0" max="100000" /></label></div><details v-if="kind !== 'VENUE'" class="resource-extra"><summary>业务介绍与补充信息（选填）</summary><label v-if="kind === 'ENTERPRISE'">经营及外贸状态<textarea v-model="form.profile.businessStatus" maxlength="1000" /></label><label v-if="['LECTURER','PARTNER'].includes(kind)">擅长领域 / 服务能力<textarea v-model="form.profile.expertise" maxlength="1000" /></label></details><template v-if="kind === 'VENUE'"><fieldset class="full-width"><legend>场地布局</legend><div class="layout-options"><button v-for="option in layouts" :key="option" type="button" :class="{selected:layout===option}" :aria-pressed="layout===option" @click="layout=option"><VenueSketch :layout="option" /><strong>{{ option }}</strong></button></div></fieldset><details class="resource-extra"><summary>设施与交通保障（选填）</summary><label>设施及适用活动<textarea v-model="facilities" :maxlength="1000 - (layout ? layout.length + 4 : 0)" /></label><label>交通、停车、餐饮保障<textarea v-model="form.profile.logistics" maxlength="1000" /></label></details></template><details class="resource-extra"><summary>备注与资源状态</summary><label>内部备注<textarea v-model="form.profile.notes" maxlength="2000" /></label><label>状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label></details><label v-if="kind === 'ENTERPRISE'" class="project-check"><input v-model="form.duplicateReviewed" type="checkbox" />已核对相似名称和地区，确认保留此企业</label><div class="identity-form-actions"><button class="secondary-action" :disabled="busy" @click="attachAfterSave=true">保存并添加图片 / 资料</button><button class="primary-action" :disabled="busy" @click="attachAfterSave=false">保存资源</button></div></form></el-dialog>
+    <el-dialog v-if="editing" :model-value="true" :title="`维护${resourceLabels[kind]}`" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><div class="identity-fields"><label>名称<input name="name" v-model="form.name" required maxlength="160" /></label><label>地区<RegionPicker name="region" v-model="form.region" /></label><fieldset v-if="kind === 'LECTURER'"><legend>讲师类型 *</legend><div class="resource-type-options"><label v-for="type in ['个人','机构']" :key="type"><input name="profile.resourceType" v-model="form.profile.resourceType" type="radio" :value="type" required />{{ type }}</label></div></fieldset><label v-else-if="kind === 'ENTERPRISE'">行业 / 资源类型<input name="profile.industry" v-model="enterpriseCategory" maxlength="100" /></label><label v-else>资源类型<input name="profile.resourceType" v-model="form.profile.resourceType" :required="kind === 'VENUE'" maxlength="30" :placeholder="kind === 'VENUE' ? '例如：培训教室、会议室' : ''" /></label><label>联系人<input name="profile.contact" v-model="form.profile.contact" maxlength="100" /></label><label>联系电话<input name="profile.phone" v-model="form.profile.phone" maxlength="40" /></label><label>地址<input name="profile.address" v-model="form.profile.address" :required="kind === 'VENUE'" maxlength="500" /></label><label v-if="kind === 'VENUE'">容量<input name="profile.capacity" v-model.number="form.profile.capacity" type="number" min="0" max="100000" /></label></div><details v-if="kind !== 'VENUE'" class="resource-extra"><summary>业务介绍与补充信息（选填）</summary><label v-if="kind === 'ENTERPRISE'">经营及外贸状态<textarea name="profile.businessStatus" v-model="form.profile.businessStatus" maxlength="1000" /></label><label v-if="['LECTURER','PARTNER'].includes(kind)">擅长领域 / 服务能力<textarea name="profile.expertise" v-model="form.profile.expertise" maxlength="1000" /></label></details><template v-if="kind === 'VENUE'"><fieldset class="full-width"><legend>场地布局</legend><div class="layout-options"><button v-for="option in layouts" :key="option" type="button" :class="{selected:layout===option}" :aria-pressed="layout===option" @click="layout=option"><VenueSketch :layout="option" /><strong>{{ option }}</strong></button></div></fieldset><details class="resource-extra"><summary>设施与交通保障（选填）</summary><label>设施及适用活动<textarea name="profile.facilities" v-model="facilities" :maxlength="1000 - (layout ? layout.length + 4 : 0)" /></label><label>交通、停车、餐饮保障<textarea name="profile.logistics" v-model="form.profile.logistics" maxlength="1000" /></label></details></template><details class="resource-extra"><summary>备注与资源状态</summary><label>内部备注<textarea name="profile.notes" v-model="form.profile.notes" maxlength="2000" /></label><label>状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label></details><label v-if="kind === 'ENTERPRISE'" class="project-check"><input name="duplicateReviewed" v-model="form.duplicateReviewed" type="checkbox" />已核对相似名称和地区，确认保留此企业</label><div class="identity-form-actions"><button class="secondary-action" :disabled="busy" @click="attachAfterSave=true">保存并添加图片 / 资料</button><button class="primary-action" :disabled="busy" @click="attachAfterSave=false">保存资源</button></div></form></el-dialog>
 
   </div>
 </template>

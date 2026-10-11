@@ -5,7 +5,7 @@ import AppIcon from "./AppIcon.vue";
 import { formatRegionPath, regionOptions, regionPathForValue, type RegionOption } from "../utils/regions";
 
 /** 地区共用选择器：搜索完整地名或逐级点选，业务值仍为中文路径；历史文字仅回显，绝不自动覆盖。 */
-const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean; placeholder?: string }>(), {
+const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean; placeholder?: string; name?: string }>(), {
   disabled: false, placeholder: "请选择地区",
 });
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
@@ -74,7 +74,7 @@ function search(event: Event) { if (!visible.value) visible.value = true; query.
     <template #reference>
       <div class="region-picker" :class="{ 'is-open': visible, 'is-disabled': disabled }">
         <AppIcon name="pin" :size="17" />
-        <input ref="input" type="text" role="combobox" aria-haspopup="dialog" autocomplete="off"
+        <input ref="input" :name="name" type="text" role="combobox" aria-haspopup="dialog" autocomplete="off"
           :aria-expanded="visible" :aria-controls="popupId" :value="visible ? query : modelValue" :disabled="disabled" :placeholder="placeholder"
           @input="search" @keydown.down.prevent="focusOptions" @keydown.esc="escape" />
         <button v-if="modelValue && !disabled" type="button" class="region-clear" aria-label="清空地区" @click.stop="commit([])">×</button>

@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, nextTick, reactive, ref } from "vue";
 import { identityApi, type EditorKind, type IdentityOverview, type IdentityRecord, type IdentityStatus } from "../../api/identity";
-import { ApiError } from "../../api/http";
 import PasswordStrength from "../PasswordStrength.vue";
+
+// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
+const formFeedback = useFormFeedback();
 
 /** 三类管理表单共用提交与冲突提示；授权确认保留，日常原因移除，密码强度只在当前表单计算。 */
 const props = defineProps<{ kind: EditorKind; record?: IdentityRecord; data: IdentityOverview }>();
@@ -16,7 +19,8 @@ const form = reactive({ code: "", name: "", parentId: null as string | null, man
 if (props.record) Object.assign(form, JSON.parse(JSON.stringify(props.record)));
 const title = computed(() => `${props.record ? "编辑" : "新建"}${{ departments: "部门", employees: "员工", roles: "角色" }[props.kind]}`);
 const managerOptions = computed(() => props.data.employees.filter(employee => employee.departmentId === props.record?.id && employee.status === "ACTIVE"));
-const permissionOptions = computed(() => props.data.permissions.filter(permission => !["identity:manage", "template:manage"].includes(permission.code)));
+// 系统管理员可直接调整自身预设权限；其他角色仍遵循服务端的组织与模板管理安全边界。
+const permissionOptions = computed(() => props.record && "code" in props.record && props.record.code === "SYSTEM_ADMIN" ? props.data.permissions : props.data.permissions.filter(permission => !["identity:manage", "template:manage"].includes(permission.code)));
 
 /** 初次提交先展示受影响范围；真实写入只有管理员确认后才发生。 */
 async function save() {
@@ -35,39 +39,39 @@ async function save() {
     await identityApi.save(props.kind, props.record?.id, { ...body, status: form.status, revision: form.revision, reason: form.reason });
     form.initialPassword = ""; emit("saved");
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : "暂时无法保存，请检查连接后重试。";
-    confirming.value = false; await nextTick(); errorBox.value?.focus();
+    error.value = formFeedback.message(cause, "暂时无法保存，请检查连接后重试。");
+    confirming.value = false; await nextTick(); if (error.value && !Object.keys(formFeedback.errors.value).length) errorBox.value?.focus();
   } finally { busy.value = false; }
 }
 </script>
 
 <template>
   <el-dialog :model-value="true" :title="title" width="min(620px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <form class="identity-form" :aria-busy="busy" @submit.prevent="save">
+    <form v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
       <p v-if="error" ref="errorBox" class="identity-error" role="alert" tabindex="-1">{{ error }}</p>
       <fieldset :disabled="busy || confirming">
         <div v-if="kind === 'departments'" class="identity-fields">
-          <label>部门名称<input v-model="form.name" required maxlength="128" autofocus /></label>
-          <label>部门编码<input v-model="form.code" required pattern="[A-Za-z0-9_-]{1,64}" maxlength="64" /><small>字母、数字、下划线或短横线</small></label>
-          <label>上级部门<select v-model="form.parentId"><option :value="null">无（顶级部门）</option><option v-for="department in data.departments.filter(item => item.id !== record?.id && item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
-          <label>部门总监<select v-model="form.managerEmployeeId"><option :value="null">暂不指定</option><option v-for="employee in managerOptions" :key="employee.id" :value="employee.id">{{ employee.displayName }}（{{ employee.username }}）</option></select></label>
-          <label>排序<input v-model.number="form.sortOrder" type="number" min="0" step="1" required /></label>
+          <label>部门名称<input name="name" v-model="form.name" required maxlength="128" autofocus /></label>
+          <label>部门编码<input name="code" v-model="form.code" required pattern="[A-Za-z0-9_-]{1,64}" maxlength="64" /><small>字母、数字、下划线或短横线</small></label>
+          <label>上级部门<select name="parentId" v-model="form.parentId"><option :value="null">无（顶级部门）</option><option v-for="department in data.departments.filter(item => item.id !== record?.id && item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
+          <label>部门总监<select name="managerEmployeeId" v-model="form.managerEmployeeId"><option :value="null">暂不指定</option><option v-for="employee in managerOptions" :key="employee.id" :value="employee.id">{{ employee.displayName }}（{{ employee.username }}）</option></select></label>
+          <label>排序<input name="sortOrder" v-model.number="form.sortOrder" type="number" min="0" step="1" required /></label>
         </div>
         <div v-if="kind === 'employees'" class="identity-fields">
-          <label>姓名<input v-model="form.displayName" required maxlength="128" autofocus /></label>
-          <label>内部账号<input v-model="form.username" required pattern="[A-Za-z0-9_.@+\-]{1,128}" maxlength="128" autocomplete="off" /></label>
-          <label>所属部门<select v-model="form.departmentId" required><option value="" disabled>请选择部门</option><option v-for="department in data.departments.filter(item => item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
-          <label v-if="!record">临时密码<input v-model="form.initialPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" /><small>至少 8 个字符；员工首次登录须自行修改。</small><PasswordStrength :password="form.initialPassword" /></label>
-          <fieldset class="identity-checks full-width"><legend>分配角色（至少一项）</legend><label v-for="role in data.roles.filter(item => item.status === 'ACTIVE')" :key="role.id"><input v-model="form.roleIds" type="checkbox" :value="role.id" />{{ role.name }}</label></fieldset>
+          <label>姓名<input name="displayName" v-model="form.displayName" required maxlength="128" autofocus /></label>
+          <label>内部账号<input name="username" v-model="form.username" required pattern="[A-Za-z0-9_.@+\-]{1,128}" maxlength="128" autocomplete="off" /></label>
+          <label>所属部门<select name="departmentId" v-model="form.departmentId" required><option value="" disabled>请选择部门</option><option v-for="department in data.departments.filter(item => item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
+          <label v-if="!record">临时密码<input name="initialPassword" v-model="form.initialPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" /><small>至少 8 个字符；员工首次登录须自行修改。</small><PasswordStrength :password="form.initialPassword" /></label>
+          <fieldset class="identity-checks full-width"><legend>分配角色（至少一项）</legend><label v-for="role in data.roles.filter(item => item.status === 'ACTIVE')" :key="role.id"><input name="roleIds" v-model="form.roleIds" type="checkbox" :value="role.id" />{{ role.name }}</label></fieldset>
         </div>
         <div v-if="kind === 'roles'" class="identity-fields">
-          <label>角色名称<input v-model="form.name" required maxlength="128" autofocus /></label>
-          <label>角色编码<input v-model="form.code" required pattern="[A-Z][A-Z0-9_]{0,63}" maxlength="64" /><small>大写字母开头，支持数字和下划线。</small></label>
-          <label class="full-width">职责说明<textarea v-model="form.description" maxlength="512" rows="2"></textarea></label>
-          <fieldset class="identity-checks full-width"><legend>菜单与操作权限</legend><label v-for="permission in permissionOptions" :key="permission.id"><input v-model="form.permissionIds" type="checkbox" :value="permission.id" />{{ permission.description }}</label></fieldset>
+          <label>角色名称<input name="name" v-model="form.name" required maxlength="128" autofocus /></label>
+          <label>角色编码<input name="code" v-model="form.code" :disabled="record && 'systemRole' in record && record.systemRole" required pattern="[A-Z][A-Z0-9_]{0,63}" maxlength="64" /><small>大写字母开头，支持数字和下划线。</small></label>
+          <label class="full-width">职责说明<textarea name="description" v-model="form.description" maxlength="512" rows="2"></textarea></label>
+          <fieldset class="identity-checks full-width"><legend>菜单与操作权限</legend><label v-for="permission in permissionOptions" :key="permission.id"><input name="permissionIds" v-model="form.permissionIds" type="checkbox" :value="permission.id" />{{ permission.description }}</label></fieldset>
         </div>
         <div class="identity-fields">
-          <label>状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
+          <label>状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
         </div>
       </fieldset>
       <div v-if="confirming" ref="confirmationBox" class="identity-notice" role="status" tabindex="-1"><strong>确认{{ title }}？</strong><p v-if="kind !== 'departments'">账号或角色调整会使相关员工的旧会话失效。</p><p v-if="form.reason.trim()">操作原因：{{ form.reason }}</p></div>

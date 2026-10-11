@@ -187,8 +187,8 @@ test("organization tree includes descendants and employee table and cards preser
   await page.screenshot({ path: testInfo.outputPath("organization-departments.png"), fullPage: true, animations: "disabled" });
 });
 
-// 权限面板只展示实际返回的授权状态，系统预设保护与自定义编辑入口必须一致。
-test("organization role detail displays actual grants and protects predefined roles", async ({ page }, testInfo) => {
+// 权限面板展示真实授权；预设角色可编辑权限，稳定编码保持只读以免改变服务端角色身份。
+test("organization role detail displays actual grants and allows predefined role permission editing", async ({ page }, testInfo) => {
   await prepare(page);
   const custom = { ...roles[1], id: "role-custom", code: "OBSERVER", name: "业务观察员", systemRole: false };
   await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope({ ...overview, roles: [...roles, custom] }) }));
@@ -201,8 +201,12 @@ test("organization role detail displays actual grants and protects predefined ro
   await expect(detail.getByRole("button", { name: "编辑业务观察员", exact: true })).toBeVisible();
   await page.locator(".org-role-list").getByRole("button", { name: /^系统管理员/ }).click();
   await expect(detail.getByRole("heading", { name: "系统管理员", exact: true })).toBeVisible();
-  await expect(detail).toContainText("预设保护");
-  await expect(detail.getByRole("button", { name: /编辑/ })).toHaveCount(0);
+  await expect(detail).not.toContainText("预设保护");
+  await expect(detail.getByRole("button", { name: "编辑系统管理员" })).toBeVisible();
   await expect(detail.locator(".org-permission-row").filter({ hasText: "管理员工、角色与授权" })).toContainText("已授予");
   await page.screenshot({ path: testInfo.outputPath("organization-role-permissions.png"), fullPage: true, animations: "disabled" });
+  await detail.getByRole("button", { name: "编辑系统管理员" }).click();
+  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { name: "管理员工、角色与授权" })).toBeChecked();
+  await expect(dialog.getByLabel(/^角色编码/)).toBeDisabled();
 });

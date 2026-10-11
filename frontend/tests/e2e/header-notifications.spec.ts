@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 test("搜索框隐藏快捷键标记，铃铛在当前页展开可操作的消息", async ({ page }) => {
   const envelope = (data: unknown) => ({ code: "OK", data });
   await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: { code: "MOCK_UNDEFINED", message: "测试接口未声明" } }));
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ id: "header-user", username: "header-user", displayName: "测试员工", roles: ["PROJECT_MANAGER"], permissions: ["workspace:view", "project:read", "project:manage"], passwordChangeRequired: false }) }));
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ id: "header-user", username: "header-user", displayName: "测试员工", roles: ["PROJECT_MANAGER"], permissions: ["workspace:view", "project:read", "project:manage", "resource:read", "resource:manage"], passwordChangeRequired: false }) }));
   await page.route("**/api/v1/auth/csrf", route => route.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", token: "header-csrf" }) }));
   await page.route("**/api/v1/resources?*", route => route.fulfill({ json: envelope({ items: [], total: 0, page: 0 }) }));
   let read = false;

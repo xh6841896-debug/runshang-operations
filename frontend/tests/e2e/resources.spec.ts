@@ -3,13 +3,37 @@ import { test, expect, type Page } from "@playwright/test";
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1kAAAAASUVORK5CYII=";
 const profile={contact:"",phone:"",address:"",industry:"",businessStatus:"",expertise:"",organization:"",resourceType:"个人",capacity:0,facilities:"",logistics:"",notes:""};
 const envelope=(data:unknown)=>({code:"OK",data});
-async function prepare(page:Page){
- await page.route("**/api/v1/auth/me",r=>r.fulfill({json:envelope({id:"admin",username:"admin",displayName:"管理员",roles:["SYSTEM_ADMIN"],permissions:["project:read","project:manage"],passwordChangeRequired:false})}));
+async function prepare(page:Page, roles=["SYSTEM_ADMIN"], permissions=["workspace:view","project:read","project:manage","resource:read","resource:manage"]){
+ await page.route("**/api/v1/auth/me",r=>r.fulfill({json:envelope({id:"admin",username:"admin",displayName:"管理员",roles,permissions,passwordChangeRequired:false})}));
  await page.route("**/api/v1/auth/csrf",r=>r.fulfill({json:envelope({headerName:"X-XSRF-TOKEN",token:"resource-csrf"})}));
  await page.route("**/api/v1/resources/resource-1/history",r=>r.fulfill({json:envelope([])}));
  await page.route("**/api/v1/resource-files/policy",r=>r.fulfill({json:envelope({available:true,maxBytes:1048576,extensions:["png","pdf","docx"]})}));
  await page.route("**/api/v1/resources?*",r=>r.fulfill({json:envelope({items:[{id:"resource-1",kind:"LECTURER",name:"测试讲师",region:"福州",creditCode:null,profile,status:"ACTIVE",revision:0}],total:1})}));
 }
+// 前端入口按原子权限控制；成员可协作维护，管理员角色也不能绕过被撤销的资源写权限。
+test("project member can edit resources and add files without enterprise merge",async({page})=>{
+ await prepare(page,["PROJECT_MEMBER"],["workspace:view","project:read","resource:read","resource:manage"]);
+ await page.route("**/api/v1/resources?*",r=>r.fulfill({json:envelope({items:[{id:"resource-1",kind:"ENTERPRISE",name:"测试企业",region:"福州",creditCode:null,profile,status:"ACTIVE",revision:0}],total:1})}));
+ await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([])}));
+ await page.goto("/resources");
+ await expect(page.getByRole("button",{name:"新增企业"})).toBeVisible();
+ await page.getByRole("button",{name:"查看测试企业详情"}).click();
+ await expect(page.getByRole("button",{name:"编辑资料"})).toBeVisible();
+ await expect(page.getByRole("button",{name:"合并企业"})).toHaveCount(0);
+ await page.getByRole("button",{name:"图片与资料"}).click();
+ await expect(page.getByRole("dialog",{name:"资源图片与资料"}).locator('input[type="file"]')).toBeVisible();
+});
+test("resource read permission does not expose write actions even for system administrator",async({page})=>{
+ await prepare(page,["SYSTEM_ADMIN"],["workspace:view","project:read","resource:read"]);
+ await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([])}));
+ await page.goto("/resources");
+ await expect(page.getByRole("button",{name:"新增企业"})).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"Excel 导入企业"})).toHaveCount(0);
+ await page.getByRole("button",{name:"查看测试讲师详情"}).click();
+ await expect(page.getByRole("button",{name:"编辑资料"})).toHaveCount(0);
+ await page.getByRole("button",{name:"照片与课件"}).click();
+ await expect(page.getByRole("dialog",{name:"讲师照片与课件"}).locator('input[type="file"]')).toHaveCount(0);
+});
 test("lecturer image upload preserves multipart and refreshes private gallery",async({page})=>{
  await prepare(page);let uploaded=false;
  await page.route("**/api/v1/resources/resource-1/files",r=>{

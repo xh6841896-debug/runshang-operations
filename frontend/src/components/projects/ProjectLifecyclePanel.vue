@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, ref } from "vue";
-import { ApiError } from "../../api/http";
 import { confirmationLabels, projectApi, type ProjectDetail } from "../../api/projects";
 import OperationReason from "../OperationReason.vue";
 import { actionLabels, executionApi, type TransitionAction } from "../../api/execution";
+
+// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
+const formFeedback = useFormFeedback();
 
 /** 日常立项不填写原因，异常取消、退回和重开使用短原因选项；候选确认人仍须满足实时授权。 */
 const props = defineProps<{ project: ProjectDetail }>();
@@ -21,7 +24,7 @@ async function load() {
     options.value = await executionApi.confirmation(props.project.id);
     if (candidate.value && options.value.confirmers.some(person => person.id === candidate.value)) { confirmer.value = candidate.value; candidate.value = ""; addingConfirmer.value = false; }
   }
-  catch (cause) { error.value = cause instanceof ApiError ? cause.message : "立项确认信息读取失败。"; }
+  catch (cause) { error.value = formFeedback.message(cause, "立项确认信息读取失败。"); }
   finally { busy.value = false; }
 }
 function open(value: TransitionAction) { action.value = value; reason.value = ""; confirmer.value = options.value?.confirmers.length === 1 ? options.value.confirmers[0]!.id : ""; error.value = ""; }
@@ -37,14 +40,14 @@ async function addConfirmer() {
     const project = await projectApi.detail(props.project.id); revision.value = project.revision;
     options.value = await executionApi.confirmation(props.project.id);
     confirmer.value = employeeId; candidate.value = ""; addingConfirmer.value = false;
-  } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "确认人添加失败，请刷新确认信息后重试。"; }
+  } catch (cause) { error.value = formFeedback.message(cause, "确认人添加失败，请刷新确认信息后重试。"); }
   finally { busy.value = false; }
 }
 async function save() {
   if (!action.value || busy.value || revision.value === undefined) return;
   busy.value = true; error.value = "";
   try { await executionApi.transition(props.project.id, { revision: revision.value, action: action.value, reason: reason.value, ...(action.value === "SUBMIT" ? { confirmerId: confirmer.value } : {}) }); action.value = undefined; emit("changed"); }
-  catch (cause) { error.value = cause instanceof ApiError ? cause.message : "状态更新失败，请刷新核对后重试。"; }
+  catch (cause) { error.value = formFeedback.message(cause, "状态更新失败，请刷新核对后重试。"); }
   finally { busy.value = false; }
 }
 onMounted(load);
@@ -66,13 +69,13 @@ onMounted(load);
       <p v-if="['CANCELLED','CLOSED','PENDING_CLOSE'].includes(project.status)" class="identity-muted">当前项目执行数据只读。</p>
     </div>
     <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="close">
-      <form class="identity-form" @submit.prevent="save">
+      <form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save">
         <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="membershipChanged" type="button" class="identity-link" :disabled="busy" @click="load">刷新确认信息</button></p>
         <template v-if="action === 'SUBMIT'">
           <p v-if="project.snapshot.templateId && !project.executionInitialized">提交后将生成预设计划。</p>
-          <label>指定立项确认人<select v-model="confirmer" required :disabled="busy"><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label>
+          <label>指定立项确认人<select name="confirmerId" v-model="confirmer" required :disabled="busy"><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label>
           <button v-if="!addingConfirmer" type="button" class="identity-link" :disabled="busy" @click="addingConfirmer = true">添加确认人</button>
-          <fieldset v-if="addingConfirmer" class="confirmation-picker" :disabled="busy"><legend>添加确认人</legend><label>选择{{ confirmationRoleName }}<select v-model="candidate"><option value="">请选择员工</option><option v-for="employee in eligible" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ employee.departmentName }}</option></select></label><p v-if="!eligible.length" class="identity-muted">暂无其他符合{{ confirmationRoleName }}角色的在职员工。</p><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="addingConfirmer = false">取消添加</button><button type="button" class="primary-action" :disabled="busy || !candidate" @click="addConfirmer">{{ busy ? '添加中…' : '添加并选中' }}</button></div></fieldset>
+          <fieldset v-if="addingConfirmer" class="confirmation-picker" :disabled="busy"><legend>添加确认人</legend><label>选择{{ confirmationRoleName }}<select name="candidate" v-model="candidate"><option value="">请选择员工</option><option v-for="employee in eligible" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ employee.departmentName }}</option></select></label><p v-if="!eligible.length" class="identity-muted">暂无其他符合{{ confirmationRoleName }}角色的在职员工。</p><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="addingConfirmer = false">取消添加</button><button type="button" class="primary-action" :disabled="busy || !candidate" @click="addConfirmer">{{ busy ? '添加中…' : '添加并选中' }}</button></div></fieldset>
         </template>
         <p v-if="action === 'REOPEN'">重新开启后回到草稿，保留执行历史，必须再次提交并确认立项。</p>
         <p v-if="action === 'CANCEL'">取消后保留历史记录，停止执行数据维护和待办提醒。</p>

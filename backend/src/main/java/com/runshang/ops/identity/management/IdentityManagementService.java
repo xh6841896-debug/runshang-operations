@@ -155,13 +155,16 @@ public class IdentityManagementService {
         var before = id == null ? null : role(id);
         if (before != null) {
             checkRevision(before, input.revision());
-            if (Boolean.TRUE.equals(before.get("systemRole"))) fail("SYSTEM_ROLE_PROTECTED", "预设角色保持稳定，请新建自定义角色配置权限");
+            // 预设角色的名称、状态和权限均可维护；编码是项目范围与管理员门禁使用的稳定身份键。
+            if (Boolean.TRUE.equals(before.get("systemRole")) && !input.code().equals(before.get("code")))
+                fail("SYSTEM_ROLE_CODE_IMMUTABLE", "预设角色编码不能更改，请修改名称或权限");
         }
+        boolean administratorRole = before != null && "SYSTEM_ADMIN".equals(before.get("code"));
         var permissions = jdbc.queryForList("SELECT id, code FROM iam_permission");
         for (UUID permission : input.permissionIds()) {
             var match = permissions.stream().filter(p -> permission.equals(p.get("id"))).findFirst()
                     .orElseThrow(() -> new ApiException("PERMISSION_NOT_FOUND", "权限不存在", HttpStatus.BAD_REQUEST));
-            if (Set.of("identity:manage", "template:manage").contains(match.get("code"))) fail("ADMIN_PERMISSION_RESERVED", "身份与模板管理权限仅属于系统管理员");
+            if (!administratorRole && Set.of("identity:manage", "template:manage").contains(match.get("code"))) fail("ADMIN_PERMISSION_RESERVED", "身份与模板管理权限仅属于系统管理员");
         }
         UUID target = id == null ? UUID.randomUUID() : id;
         var affected = jdbc.queryForList("SELECT e.username FROM iam_employee e JOIN iam_employee_role er ON er.employee_id=e.id WHERE er.role_id=?", String.class, target);
@@ -173,6 +176,8 @@ public class IdentityManagementService {
         var old = ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", target);
         for (UUID permission : old) if (!input.permissionIds().contains(permission)) jdbc.update("DELETE FROM iam_role_permission WHERE role_id=? AND permission_id=?", target, permission);
         for (UUID permission : input.permissionIds()) if (!old.contains(permission)) jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) VALUES (?,?)", target, permission);
+        // 权限现在可直接修改，必须连同状态检查有效治理能力，不能只保留一个空壳管理员角色。
+        ensureAdministrator();
         // 显示名等资料也属于会话快照，统一使所有受影响会话失效。
         jdbc.update("UPDATE iam_employee SET security_version=security_version+1 WHERE id IN (SELECT employee_id FROM iam_employee_role WHERE role_id=?)", target);
         sessions.afterCommit(affected);
@@ -234,15 +239,23 @@ public class IdentityManagementService {
                 SELECT count(*) FROM iam_employee e JOIN iam_employee_role er ON er.employee_id=e.id
                 JOIN iam_role r ON r.id=er.role_id JOIN iam_department d ON d.id=e.department_id
                 WHERE e.status='ACTIVE' AND d.status='ACTIVE' AND r.code='SYSTEM_ADMIN' AND r.status='ACTIVE'
-                """) == 0) fail("LAST_ADMINISTRATOR", "至少保留一名启用的系统管理员");
+                  AND EXISTS (SELECT 1 FROM iam_employee_role access_er JOIN iam_role access_r ON access_r.id=access_er.role_id
+                    JOIN iam_role_permission rp ON rp.role_id=access_r.id JOIN iam_permission p ON p.id=rp.permission_id
+                    WHERE access_er.employee_id=e.id AND access_r.status='ACTIVE' AND p.code='identity:manage')
+                  AND EXISTS (SELECT 1 FROM iam_employee_role access_er JOIN iam_role access_r ON access_r.id=access_er.role_id
+                    JOIN iam_role_permission rp ON rp.role_id=access_r.id JOIN iam_permission p ON p.id=rp.permission_id
+                    WHERE access_er.employee_id=e.id AND access_r.status='ACTIVE' AND p.code='workspace:view')
+                """) == 0) fail("LAST_ADMINISTRATOR", "至少保留一名启用且可管理组织权限的系统管理员");
     }
     private void checkRevision(Map<String,Object> row, long expected) {
         if (((Number) row.get("revision")).longValue() != expected) throw new ApiException("STALE_REVISION", "记录已被更新，请刷新后重新编辑", HttpStatus.CONFLICT);
     }
     /** 用户约定最低八字符；BCrypt 仍以字节为上限，禁止长密码被静默截断，强度提示不作为组合限制。 */
     public static void validatePassword(String password) {
-        if (password == null || password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72 || password.isBlank())
-            fail("PASSWORD_POLICY", "密码至少 8 个字符且 UTF-8 编码不超过 72 字节");
+        if (password == null || password.length() < 8 || password.isBlank())
+            fail("PASSWORD_POLICY", "密码至少需要 8 个字符");
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72)
+            fail("PASSWORD_POLICY", "密码过长，请缩短后重试");
     }
     private static ApiException missing(String name) { return new ApiException("IDENTITY_NOT_FOUND", name + "不存在", HttpStatus.NOT_FOUND); }
     private static void fail(String code, String message) { throw new ApiException(code, message, HttpStatus.BAD_REQUEST); }

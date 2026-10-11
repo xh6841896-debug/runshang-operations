@@ -20,6 +20,8 @@ public class ProjectDirectory {
     public ProjectDirectory(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     public UserPrincipal actor() { return (UserPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal(); }
     public boolean admin() { return actor().roles().contains("SYSTEM_ADMIN"); }
+    /** 共享主档写权限独立于项目管理，成员维护资源不会顺带获得项目创建或跨项目管理能力。 */
+    public boolean canManageResources() { return actor().getAuthorities().stream().anyMatch(a -> "resource:manage".equals(a.getAuthority())); }
     // 项目专属管理权限还须在项目服务与负责人、显式成员职责相交，不扩展全局资源管理权限。
     public boolean canManage() { return actor().getAuthorities().stream().anyMatch(a -> Set.of("project:manage","project:assigned-manage").contains(a.getAuthority())); }
 

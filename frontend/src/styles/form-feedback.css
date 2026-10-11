@@ -1,0 +1,18 @@
+/* 字段错误紧贴输入项；弹窗和普通长表单共用，不在首次进入时把未填写字段全部标红。 */
+.has-field-error,
+.identity-form .has-field-error,
+.account-form .has-field-error {
+  border-color: var(--rs-danger) !important;
+  box-shadow: 0 0 0 1px var(--rs-danger-soft);
+}
+.field-error-message,
+.identity-form .field-error-message,
+.account-form .field-error-message {
+  display: block;
+  flex-basis: 100%;
+  margin: 5px 0 0;
+  color: var(--rs-danger);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}

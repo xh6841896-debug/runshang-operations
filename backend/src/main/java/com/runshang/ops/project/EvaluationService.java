@@ -74,7 +74,7 @@ public class EvaluationService {
         for (JsonNode question:questions) {
             String code=question.path("code").asText(),type=question.path("type").asText(); known.add(code); JsonNode answer=answers.get(code);
             boolean empty=answer==null || answer.isNull() || (answer.isTextual() && answer.asText().isBlank()) || (answer.isArray() && answer.isEmpty());
-            if (empty) { if (question.path("required").asBoolean()) fail("EVALUATION_REQUIRED","必答题未填写："+question.path("title").asText()); continue; }
+            if (empty) { if (question.path("required").asBoolean()) throw new ApiException("EVALUATION_REQUIRED","必答题未填写："+question.path("title").asText(),HttpStatus.BAD_REQUEST,Map.of("answers["+code+"]","请填写此题")); continue; }
             boolean valid=switch(type) {
                 // 先确认不会发生整数截断，再校验评分；持久化的原值必须也在 1 至 5 内。
                 case "SCORE" -> answer.isIntegralNumber() && answer.canConvertToInt() && answer.intValue()>=1 && answer.intValue()<=5;
@@ -83,7 +83,7 @@ public class EvaluationService {
                 case "MULTI" -> answer.isArray() && answer.size()<=20 && java.util.stream.StreamSupport.stream(answer.spliterator(),false).allMatch(a -> a.isTextual() && contains(question.path("options"),a.asText())) && new HashSet<>(mapper.convertValue(answer,List.class)).size()==answer.size();
                 default -> false;
             };
-            if (!valid) fail("EVALUATION_ANSWER","答案格式或取值无效："+question.path("title").asText());
+            if (!valid) throw new ApiException("EVALUATION_ANSWER","答案格式或取值无效："+question.path("title").asText(),HttpStatus.BAD_REQUEST,Map.of("answers["+code+"]","答案格式或取值无效，请检查此题"));
         }
         if (!known.containsAll(answers.keySet())) fail("EVALUATION_UNKNOWN_QUESTION","答卷包含未知题目");
     }

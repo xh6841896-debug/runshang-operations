@@ -13,7 +13,7 @@ const code = defineModel<string>({ required: true });
       <label>验证器密钥<textarea class="identity-secret" :value="challenge.secret" readonly rows="2" aria-label="验证器密钥"></textarea></label>
       <small>有效期 5 分钟。绑定成功后会显示一次性恢复码，请勿向他人发送密钥。</small>
     </template>
-    <label for="mfaCode">{{ challenge.type === 'SETUP' ? '验证器中的 6 位动态口令' : '动态口令或一次性恢复码' }}<input id="mfaCode" v-model="code" autocomplete="one-time-code" maxlength="64" required autofocus /></label>
+    <label for="mfaCode">{{ challenge.type === 'SETUP' ? '验证器中的 6 位动态口令' : '动态口令或一次性恢复码' }}<input name="code" id="mfaCode" v-model="code" autocomplete="one-time-code" maxlength="64" required autofocus /></label>
     <small v-if="challenge.type === 'VERIFY'">已用过的动态口令不能再次使用，请等待下一组口令或输入恢复码。</small>
   </div>
 </template>

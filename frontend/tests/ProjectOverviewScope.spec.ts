@@ -17,6 +17,7 @@ describe("项目概览的数据范围", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(executionApi.workspace).mockResolvedValue({ counts: [], todos: { items: [todo], page: 0, total: 1 } });
+    vi.mocked(projectApi.list).mockResolvedValue({items:[],page:0,total:0});
     vi.mocked(apiRequest).mockResolvedValue(null);
   });
   it("切换分类仍锁定当前项目，并且不获取全局项目目录", async () => {
@@ -42,6 +43,12 @@ describe("项目概览的数据范围", () => {
     expect(input).not.toHaveProperty("progress");
     expect(input.status).not.toBe("COMPLETED");
     wrapper.unmount();
+  });
+  it("首页可使用5条待办分页，条数控件准确显示并能恢复10条", async () => {
+    const wrapper=mount(WorkspaceTodosPanel,{props:{initialPageSize:5},global:{stubs}}); await flushPromises();
+    expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({projectId:"",page:0}),5);
+    const size=wrapper.get('[aria-label="每页显示条数"]'); expect((size.element as HTMLSelectElement).value).toBe("5");
+    await size.setValue("10"); await flushPromises(); expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({page:0}),10); wrapper.unmount();
   });
   it("切换项目后，迟到的阶段响应不能覆盖当前项目", async () => {
     let finishOld!: (value: { items: WorkRecord[]; total: number; page: number }) => void;

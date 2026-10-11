@@ -6,8 +6,8 @@ import AppIcon from "../AppIcon.vue";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
 import VenueSketch from "./VenueSketch.vue";
 
-// 抽屉复用已授权的主档快照；附件和使用记录仍分别向服务端申请权限，不缓存签名地址。
-const props = defineProps<{ resource: Resource; canEdit: boolean; refreshKey?: number }>();
+// 抽屉复用已授权的主档快照；日常维护与企业合并分开授权，附件仍申请短时签名地址。
+const props = defineProps<{ resource: Resource; canEdit: boolean; canMerge: boolean; refreshKey?: number }>();
 const emit = defineEmits<{ close: []; edit: [resource: Resource]; files: [resource: Resource]; merge: [resource: Resource] }>();
 interface ResourceFile { id: string; name: string; category: string; content_type: string; size_bytes: number; uploaded_at: string }
 interface ResourceHistory { id: string; projectId: string; projectName: string; internalReview: string; createdAt: string }
@@ -84,7 +84,7 @@ watch(() => [props.resource.id, props.refreshKey], () => { ++requestNumber; open
         <ul v-else class="resource-history-list"><li v-for="item in history" :key="item.id"><RouterLink :to="'/projects/' + item.projectId"><AppIcon name="folder" :size="16" />{{ item.projectName }}</RouterLink><small>{{ formatDate(item.createdAt) }}</small><p v-if="item.internalReview">{{ item.internalReview }}</p></li></ul>
       </section>
     </div>
-    <template #footer><div class="resource-drawer-actions"><button v-if="canEdit && resource.status !== 'MERGED'" class="secondary-action" @click="emit('edit', resource)">编辑资料</button><button v-if="canEdit && resource.kind === 'ENTERPRISE' && resource.status !== 'MERGED'" class="identity-link" @click="emit('merge', resource)">合并企业</button><button class="primary-action" @click="open = false">关闭详情</button></div></template>
+    <template #footer><div class="resource-drawer-actions"><button v-if="canEdit && resource.status !== 'MERGED'" class="secondary-action" @click="emit('edit', resource)">编辑资料</button><button v-if="canMerge && resource.kind === 'ENTERPRISE' && resource.status !== 'MERGED'" class="identity-link" @click="emit('merge', resource)">合并企业</button><button class="primary-action" @click="open = false">关闭详情</button></div></template>
   </el-drawer>
 </template>
 

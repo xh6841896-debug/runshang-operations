@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 const envelope = (data: unknown) => ({ code: "OK", data });
 const profile = { contact: "", phone: "", address: "", industry: "", businessStatus: "", expertise: "", organization: "", resourceType: "", capacity: 0, facilities: "", logistics: "", notes: "" };
 async function prepare(page: Page, resource?: Record<string, unknown>) {
-  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ id: "admin", username: "admin", displayName: "管理员", roles: ["SYSTEM_ADMIN"], permissions: ["workspace:view", "project:read", "project:manage"], passwordChangeRequired: false }) }));
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ id: "admin", username: "admin", displayName: "管理员", roles: ["SYSTEM_ADMIN"], permissions: ["workspace:view", "project:read", "project:manage", "resource:read", "resource:manage"], passwordChangeRequired: false }) }));
   await page.route("**/api/v1/auth/csrf", route => route.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", token: "form-refinement-csrf" }) }));
   await page.route("**/api/v1/resources?*", route => route.fulfill({ json: envelope({ items: resource ? [resource] : [], total: resource ? 1 : 0 }) }));
   await page.route("**/api/v1/resources/resource-old/files", route => route.fulfill({ json: envelope([]) }));

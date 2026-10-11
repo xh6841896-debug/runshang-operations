@@ -12,7 +12,8 @@ const emit = defineEmits<{ close: [] }>();
 const auth = useAuthStore(), query = ref(""), scope = ref<"projects" | "resources">("projects");
 const kind = ref<ResourceKind>("ENTERPRISE"), projects = ref<Project[]>([]), resources = ref<Resource[]>([]);
 const busy = ref(false), searched = ref(false), error = ref(""), total = ref(0), input = ref<HTMLInputElement>();
-const canSearchResources = computed(() => auth.can("project:manage"));
+// 共享资源入口统一依据独立读权限，成员无需获得项目管理权限即可搜索资源。
+const canSearchResources = computed(() => auth.can("resource:read"));
 let request = 0;
 async function search() {
   const current = ++request; busy.value = true; searched.value = true; error.value = ""; projects.value = []; resources.value = []; total.value = 0;

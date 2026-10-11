@@ -65,9 +65,10 @@ const permissionGroups = computed(() => {
   const groups = [
     { name: "工作空间", icon: "home", items: data.value.permissions.filter(row => row.code.startsWith("workspace:")) },
     { name: "项目协作", icon: "folder", items: data.value.permissions.filter(row => row.code.startsWith("project:")) },
+    { name: "共享资源", icon: "layers", items: data.value.permissions.filter(row => row.code.startsWith("resource:")) },
     { name: "组织信息", icon: "users", items: data.value.permissions.filter(row => row.code.startsWith("identity:") && row.code !== "identity:manage") },
     { name: "组织治理", icon: "shield", items: data.value.permissions.filter(row => row.code === "identity:manage" || /^(audit|template):/.test(row.code)) },
-    { name: "其他权限", icon: "settings", items: data.value.permissions.filter(row => !/^(workspace|project|identity|audit|template):/.test(row.code)) },
+    { name: "其他权限", icon: "settings", items: data.value.permissions.filter(row => !/^(workspace|project|resource|identity|audit|template):/.test(row.code)) },
   ];
   return groups.filter(group => group.items.length);
 });
@@ -155,7 +156,8 @@ onMounted(load);
         <!-- 权限明细只读呈现服务端返回值；系统角色不提供编辑入口，授权仍由原有确认表单与后端校验完成。 -->
         <section v-if="selectedRole" class="org-role-detail">
           <div class="org-role-title"><div><div class="org-inline-tags"><span class="org-role-type">{{ selectedRole.systemRole ? '系统预设' : '自定义角色' }}</span><span class="identity-status" :class="{ disabled: selectedRole.status === 'DISABLED' }"><i />{{ selectedRole.status === 'ACTIVE' ? '启用' : '停用' }}</span><span v-if="selectedRole.importantRole" class="org-important">重要角色</span></div><h2>{{ selectedRole.name }}</h2><p v-if="selectedRole.description">{{ selectedRole.description }}</p><span class="org-code">{{ selectedRole.code }}</span></div>
-            <span v-if="selectedRole.systemRole" class="org-protected-label"><AppIcon name="lock" :size="15" />预设保护</span><button v-else class="secondary-action" :aria-label="'编辑' + selectedRole.name" @click="editor = { kind: 'roles', record: selectedRole }">编辑角色</button>
+            <!-- 预设角色与自定义角色共用权限编辑；稳定编码和最后管理员检查由服务端执行。 -->
+            <button class="secondary-action" :aria-label="'编辑' + selectedRole.name" @click="editor = { kind: 'roles', record: selectedRole }">编辑角色</button>
           </div>
           <div class="org-permission-heading"><h3>菜单与操作权限</h3><span>{{ selectedRole.permissionIds.length }} 项已授予</span></div>
           <div class="org-permission-grid"><section v-for="group in permissionGroups" :key="group.name" class="org-permission-group"><h4><AppIcon :name="group.icon" :size="17" />{{ group.name }}</h4>

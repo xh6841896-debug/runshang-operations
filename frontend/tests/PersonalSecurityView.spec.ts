@@ -35,7 +35,10 @@ describe("本人账号改密", () => {
     await fillPasswords("中".repeat(25));
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain("UTF-8 编码不超过 72 字节");
+    expect(wrapper.get(".field-error-message").text()).toContain("新密码过长");
+    expect(wrapper.get("#new-password").attributes("aria-invalid")).toBe("true");
+    expect(wrapper.text()).not.toContain("UTF-8");
+    expect(wrapper.text()).not.toContain("字节");
     expect(apiRequest).not.toHaveBeenCalled();
     expect(clearSession).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();

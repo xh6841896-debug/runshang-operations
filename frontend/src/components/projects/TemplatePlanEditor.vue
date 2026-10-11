@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TemplateDefinition } from "../../api/projects";
-/** 只编辑当前草稿的计划预设；阶段引用显式选择，发布前由服务端再次验证。 */
+/** 只编辑当前草稿的计划预设；阶段引用显式选择，完整索引字段名用于精确定位服务端校验错误。 */
 const definition = defineModel<TemplateDefinition>({ required: true });
 </script>
 
@@ -10,8 +10,8 @@ const definition = defineModel<TemplateDefinition>({ required: true });
     <p v-if="!definition.stages.length" class="identity-muted">暂无阶段</p>
     <fieldset v-for="(stage, index) in definition.stages" :key="index" class="project-preset-row">
       <legend>阶段 {{ index + 1 }}</legend>
-      <div class="identity-fields"><label>阶段编码<input v-model="stage.code" required pattern="[A-Z][A-Z0-9_-]{0,31}" maxlength="32" /></label><label>阶段名称<input v-model="stage.name" required maxlength="100" /></label></div>
-      <label>阶段说明<input v-model="stage.description" maxlength="500" /></label>
+      <div class="identity-fields"><label>阶段编码<input :name="`definition.stages[${index}].code`" v-model="stage.code" required pattern="[A-Z][A-Z0-9_-]{0,31}" maxlength="32" /></label><label>阶段名称<input :name="`definition.stages[${index}].name`" v-model="stage.name" required maxlength="100" /></label></div>
+      <label>阶段说明<input :name="`definition.stages[${index}].description`" v-model="stage.description" maxlength="500" /></label>
       <button type="button" class="identity-link" :aria-label="`删除阶段 ${index + 1}`" @click="definition.stages.splice(index, 1)">删除此预设</button>
     </fieldset>
     <template v-for="group in (['milestones', 'tasks'] as const)" :key="group">
@@ -19,8 +19,8 @@ const definition = defineModel<TemplateDefinition>({ required: true });
       <p v-if="!definition[group].length" class="identity-muted">尚未设置{{ group === 'milestones' ? '里程碑' : '任务' }}预设。</p>
       <fieldset v-for="(item, index) in definition[group]" :key="index" class="project-preset-row">
         <legend>{{ group === 'milestones' ? '里程碑' : '任务' }} {{ index + 1 }}</legend>
-        <div class="identity-fields"><label>名称<input v-model="item.name" required maxlength="160" /></label><label>所属阶段<select v-model="item.stageCode"><option value="">不指定阶段</option><option v-for="stage in definition.stages" :key="stage.code" :value="stage.code">{{ stage.name || stage.code }}</option></select></label></div>
-        <label>说明<textarea v-model="item.description" maxlength="1000" rows="2" /></label>
+        <div class="identity-fields"><label>名称<input :name="`definition.${group}[${index}].name`" v-model="item.name" required maxlength="160" /></label><label>所属阶段<select :name="`definition.${group}[${index}].stageCode`" v-model="item.stageCode"><option value="">不指定阶段</option><option v-for="stage in definition.stages" :key="stage.code" :value="stage.code">{{ stage.name || stage.code }}</option></select></label></div>
+        <label>说明<textarea :name="`definition.${group}[${index}].description`" v-model="item.description" maxlength="1000" rows="2" /></label>
         <button type="button" class="identity-link" :aria-label="`删除${group === 'milestones' ? '里程碑' : '任务'} ${index + 1}`" @click="definition[group].splice(index, 1)">删除此预设</button>
       </fieldset>
     </template>

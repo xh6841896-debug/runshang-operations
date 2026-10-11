@@ -23,10 +23,10 @@ public class ResourceFileService {
     private final TransactionTemplate transactions;
     private final ProjectAudit audit; private final FileSafety safety; private final PrivateObjectStore store;
     public ResourceFileService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ResourceService resources,ProjectAudit audit,FileSafety safety,PrivateObjectStore store,PlatformTransactionManager transactionManager) { this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.resources=resources; this.audit=audit; this.safety=safety; this.store=store; this.transactions=new TransactionTemplate(transactionManager); }
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('resource:read')")
     @Transactional(readOnly=true)
     public List<Map<String,Object>> list(UUID resource) { requireResource(resource); return files(resource,null); }
-    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public UUID upload(UUID resource,MultipartFile file,String name,String category,String reason) {
         // 扫描和对象存储不持有数据库锁；发布引用前再次验证资源和员工状态。
@@ -39,7 +39,7 @@ public class ResourceFileService {
         audit.record("RESOURCE_FILE_UPLOAD","resource_file_version",id,null,reason,null,Map.of("resourceId",resource,"filename",clean.name(),"category",category)); return id;
         });
     }
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('resource:read')")
     public Map<String,Object> download(UUID resource,UUID file) {
         directory.lockForProjectWrite(); requireResource(resource); return sign(resource,file,null);
     }
@@ -52,7 +52,7 @@ public class ResourceFileService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> policy() { return safety.publicPolicy(); }
-    @PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+    @PreAuthorize("hasAuthority('resource:read')")
     public Map<String,Object> preview(UUID resource,UUID file) {
         directory.lockForProjectWrite(); requireResource(resource); return image(resource,file,null,null);
     }
@@ -77,6 +77,6 @@ public class ResourceFileService {
         return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description FROM resource_file_version WHERE resource_id=? AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff);
     }
     private Map<String,Object> usage(UUID project,UUID usage) { var rows=jdbc.queryForList("SELECT * FROM project_resource_usage WHERE project_id=? AND id=?",project,usage); if (rows.isEmpty()) missing(); return rows.getFirst(); }
-    private void requireResource(UUID resource) { var r=resources.require(resource); if (!directory.admin() && !"ACTIVE".equals(r.get("status"))) missing(); }
+    private void requireResource(UUID resource) { var r=resources.require(resource); if (!directory.canManageResources() && !"ACTIVE".equals(r.get("status"))) missing(); }
     private static void missing() { throw new ApiException("RESOURCE_FILE_NOT_FOUND","资源文件不存在或无权访问",HttpStatus.NOT_FOUND); }
 }

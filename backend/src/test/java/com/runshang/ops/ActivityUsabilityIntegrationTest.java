@@ -68,6 +68,17 @@ class ActivityUsabilityIntegrationTest {
         when(safety.available()).thenReturn(true);
         when(safety.prepare(any())).thenAnswer(call -> { MultipartFile file=call.getArgument(0); return new FileSafety.CleanFile(file.getOriginalFilename(),file.getContentType(),file.getBytes()); });
     }
+    /** 跨字段日期规则返回准确字段，不把组合提示全部压到长表单顶部。 */
+    @Test void invalidActivityDatesPointToTheResponsibleField() throws Exception {
+        var invalidEnd=activityBody(); invalidEnd.put("endsAt",invalidEnd.get("startsAt"));
+        send(post(root()+"/activities"),invalidEnd).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.endsAt").value("结束时间须晚于开始时间"))
+                .andExpect(jsonPath("$.data.rosterDeadline").doesNotExist());
+        var invalidDeadline=activityBody(); invalidDeadline.put("rosterDeadline",invalidDeadline.get("endsAt"));
+        send(post(root()+"/activities"),invalidDeadline).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.rosterDeadline").value("名单截止不能晚于活动开始"))
+                .andExpect(jsonPath("$.data.endsAt").doesNotExist());
+    }
     @Test void minimalActivityAcceptsOptionalFieldsAndUnlimitedFormalRoster() throws Exception {
         UUID activity=activity(Map.of());
         var row=jdbc.queryForMap("SELECT * FROM project_activity WHERE id=?",activity);

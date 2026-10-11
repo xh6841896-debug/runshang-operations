@@ -41,7 +41,7 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "项目管理", permission: "project:read" },
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
-      { path: "resources", name: "resources", component: () => import("../views/ResourcesView.vue"), meta: { title: "共享资源", permission: "project:manage" } },
+      { path: "resources", name: "resources", component: () => import("../views/ResourcesView.vue"), meta: { title: "共享资源", permission: "resource:read" } },
       {
         path: "templates",
         name: "templates",

@@ -9,6 +9,7 @@ import router from "./router";
 import { pinia } from "./stores";
 import { useAuthStore } from "./stores/auth";
 import { SESSION_EXPIRED_EVENT } from "./api/http";
+import { fieldErrorsDirective } from "./composables/useFormFeedback";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/shell.css";
@@ -17,8 +18,11 @@ import "./styles/login.css";
 import "./styles/identity.css";
 // 业务视觉覆盖最后加载；保留原有类名和组件行为，登录门户继续使用自己的局部样式。
 import "./styles/redesign.css";
+import "./styles/form-feedback.css";
 
 const app = createApp(App);
+// 业务表单显式启用字段反馈；请求和授权逻辑保持在原有接口层，不通过全局网络拦截猜测表单。
+app.directive("field-errors", fieldErrorsDirective);
 
 // 管理员撤销会话后，任何业务接口发现 401 都统一回到登录页，避免各页面保留过期身份。
 window.addEventListener(SESSION_EXPIRED_EVENT, () => {

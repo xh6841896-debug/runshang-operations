@@ -11,12 +11,14 @@ import java.util.concurrent.*;
 import java.util.zip.*;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockMultipartFile;
 
 /** 本机协议替身只验证客户端拒绝策略及图像清理，不把它当作真实病毒库或存储验收。 */
 class FileSafetyTest {
     private static final byte[] PDF="%PDF-1.4\nsynthetic".getBytes(StandardCharsets.US_ASCII);
-    FileProperties config(int port) { return new FileProperties(true,true,1024*1024,Set.of("pdf","jpg","xlsx"),"https://storage.example.com","test","test","synthetic-key","synthetic-secret",false,"127.0.0.1",port,1000,60); }
+    FileProperties config(int port) { return new FileProperties(true,true,1024*1024,Set.of("pdf","png","jpg","xlsx"),"https://storage.example.com","test","test","synthetic-key","synthetic-secret",false,"127.0.0.1",port,1000,60); }
     MockMultipartFile file(String name,String type,byte[] bytes) { return new MockMultipartFile("file",name,type,bytes); }
     void rejected(Runnable run,String code) { assertThatThrownBy(run::run).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo(code)); }
     @Test void incompleteConfigurationCannotBypassUploadGate() {
@@ -41,7 +43,7 @@ class FileSafetyTest {
         try(var scanner=new Scanner("stream: synthetic-malware FOUND\0",1)) { rejected(()->new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF)),"FILE_REJECTED");assertThat(scanner.completed()).isEqualTo(1); }
     }
     @Test void truncatedScanResponseCannotCountAsClean() throws Exception {
-        try(var scanner=new Scanner("stream: OK",1)) { rejected(()->new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF)),"FILE_REJECTED"); }
+        try(var scanner=new Scanner("stream: OK",1)) { rejected(()->new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF)),"SCAN_UNAVAILABLE"); }
     }
     @Test void unavailableScannerFailsClosed() throws Exception {
         int port;try(var socket=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){port=socket.getLocalPort();}
@@ -52,6 +54,36 @@ class FileSafetyTest {
         byte[] original=encoded.toByteArray(),metadata="Exif\0\0SYNTHETIC-GPS".getBytes(StandardCharsets.ISO_8859_1);
         var marked=new ByteArrayOutputStream();marked.write(original,0,2);marked.write(new byte[]{(byte)255,(byte)225,0,(byte)(metadata.length+2)});marked.write(metadata);marked.write(original,2,original.length-2);
         try(var scanner=new Scanner("stream: OK\0",2)) { var clean=new FileSafety(config(scanner.port())).prepare(file("photo.jpg","image/jpeg",marked.toByteArray()));assertThat(new String(clean.bytes(),StandardCharsets.ISO_8859_1)).doesNotContain("Exif","SYNTHETIC-GPS");assertThat(ImageIO.read(new ByteArrayInputStream(clean.bytes())).getWidth()).isEqualTo(8); }
+    }
+    /** 超限图片只提供有效尺寸头，验证解码前拒绝并给出可操作原因，避免测试分配超大位图。 */
+    @ParameterizedTest
+    @CsvSource({"10000,3000,3000", "1,20000001,2000.0001"})
+    void oversizedImageReportsDimensionsPixelsAndResizeAdviceBeforeDecoding(int width,int height,String expectedPixels) throws Exception {
+        var encoded=new ByteArrayOutputStream();ImageIO.write(new BufferedImage(1,1,BufferedImage.TYPE_INT_ARGB),"png",encoded);
+        byte[] bytes=encoded.toByteArray();var dimensions=java.nio.ByteBuffer.wrap(bytes);dimensions.putInt(16,width);dimensions.putInt(20,height);
+        var crc=new CRC32();crc.update(bytes,12,17);dimensions.putInt(29,(int)crc.getValue());
+        try(var scanner=new Scanner("stream: OK\0",1)) {
+            assertThatThrownBy(()->new FileSafety(config(scanner.port())).prepare(file("logo.png","image/png",bytes)))
+                    .isInstanceOfSatisfying(ApiException.class,e->{assertThat(e.code()).isEqualTo("FILE_REJECTED");assertThat(e.getMessage()).contains(width+" × "+height,expectedPixels+" 万像素","2000 万像素","缩小图片尺寸");});
+            assertThat(scanner.completed()).isEqualTo(1);
+        }
+    }
+    /** 使用可压缩的真实图片验证恰好 2000 万像素仍能清理并完成复扫，边界不是一律拒绝。 */
+    @Test void imageAtPixelLimitRemainsAllowedAndIsRescanned() throws Exception {
+        var encoded=new ByteArrayOutputStream();ImageIO.write(new BufferedImage(5000,4000,BufferedImage.TYPE_BYTE_GRAY),"jpeg",encoded);
+        try(var scanner=new Scanner("stream: OK\0",2)) {
+            var clean=new FileSafety(config(scanner.port())).prepare(file("photo.jpg","image/jpeg",encoded.toByteArray()));
+            var decoded=ImageIO.read(new ByteArrayInputStream(clean.bytes()));assertThat(decoded.getWidth()).isEqualTo(5000);assertThat(decoded.getHeight()).isEqualTo(4000);
+            assertThat(scanner.completed()).isEqualTo(2);
+        }
+    }
+    @Test void fileSizeAndMalwareRejectionsGiveSpecificRemedies() throws Exception {
+        assertThatThrownBy(()->new FileSafety(config(3310)).prepare(file("sample.pdf","application/pdf",new byte[1024*1024+1])))
+                .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getMessage()).contains("1 MB","缩小文件"));
+        try(var scanner=new Scanner("stream: synthetic-malware FOUND\0",1)) {
+            assertThatThrownBy(()->new FileSafety(config(scanner.port())).prepare(file("sample.pdf","application/pdf",PDF)))
+                    .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getMessage()).contains("病毒或恶意内容","文件未保存"));
+        }
     }
     @Test void embeddedMacroAndTraversalInOfficeContainerAreRejected() throws Exception {
         for(String unsafe:new String[]{"../escape.xml","xl/vbaProject.bin","xl/embeddings/payload.bin"})try(var scanner=new Scanner("stream: OK\0",1)) {

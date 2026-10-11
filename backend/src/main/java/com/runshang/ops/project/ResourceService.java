@@ -14,10 +14,10 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 管理员维护共享主档，管理者只搜索启用资源；使用历史始终叠加实时项目范围。 */
+/** 共享主档按独立读写权限协作维护；使用历史始终叠加实时项目范围，资源维护不扩大项目管理范围。 */
 @Service
 @Transactional
-@PreAuthorize("hasAuthority('project:read') and hasAuthority('project:manage')")
+@PreAuthorize("hasAuthority('resource:read')")
 public class ResourceService {
     public enum Kind { ENTERPRISE, LECTURER, PARTNER, VENUE }
     public record Profile(@NotNull @Size(max=100) String contact,@NotNull @Size(max=40) String phone,
@@ -45,9 +45,9 @@ public class ResourceService {
         if (page<0 || page>100000 || search.length()>160) fail("INVALID_FILTER","查询条件超出范围");
         String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         String where=" WHERE kind=? AND (? OR status='ACTIVE') AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
-        var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),directory.admin(),pattern,pattern,page*25);
+        var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),directory.canManageResources(),pattern,pattern,page*25);
         rows.forEach(this::decode);
-        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),directory.admin(),pattern,pattern)),"page",page);
+        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),directory.canManageResources(),pattern,pattern)),"page",page);
     }
     /** 项目选用只公开启用资源名称和区域；总监的项目管理资格不开放全局主档、联系人或附件。 */
     @PreAuthorize("hasAuthority('project:read')")
@@ -60,13 +60,19 @@ public class ResourceService {
         var rows=jdbc.queryForList("SELECT id,kind,name,region,status FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),pattern,pattern,page*25);
         return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),pattern,pattern)),"page",page);
     }
-    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
     public UUID save(UUID id,Input input) {
         directory.lockForWrite(); Map<String,Object> before=id==null?null:require(id);
         if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind")) || "MERGED".equals(before.get("status"))) fail("RESOURCE_IMMUTABLE","不能更改资源类型或编辑已合并来源"); }
         if (input.kind()!=Kind.ENTERPRISE && !input.creditCode().isBlank()) fail("RESOURCE_CREDIT_KIND","只有企业资源使用统一社会信用代码");
-        if (input.kind()==Kind.LECTURER && !Set.of("个人","机构").contains(input.profile().resourceType())) fail("LECTURER_TYPE","讲师类型须为个人或机构");
-        if (input.kind()==Kind.VENUE && (input.profile().address().isBlank() || input.profile().resourceType().isBlank())) fail("VENUE_REQUIRED","场地必须填写类型和地址");
+        if (input.kind()==Kind.LECTURER && !Set.of("个人","机构").contains(input.profile().resourceType())) throw new ApiException("LECTURER_TYPE","讲师类型须为个人或机构",HttpStatus.BAD_REQUEST,Map.of("profile.resourceType","请选择个人或机构"));
+        // 场地规则在字段旁反馈；空白字符串同样无效，不能只依赖浏览器 required。
+        if (input.kind()==Kind.VENUE) {
+            var fields=new LinkedHashMap<String,String>();
+            if (input.profile().resourceType().isBlank()) fields.put("profile.resourceType","请填写场地类型");
+            if (input.profile().address().isBlank()) fields.put("profile.address","请填写场地地址");
+            if (!fields.isEmpty()) throw new ApiException("VENUE_REQUIRED","场地必须填写类型和地址",HttpStatus.BAD_REQUEST,fields);
+        }
         String state=input.status();
         // 无信用代码的相似企业进入人工复核队列，不能被新项目选用；明确复核后才启用。
         if (input.kind()==Kind.ENTERPRISE && input.creditCode().isBlank() && !input.duplicateReviewed()) {
@@ -81,6 +87,7 @@ public class ResourceService {
         // 共享资源审计不挂项目，避免把全库联系人通过项目审计泄露给只读成员。
         audit.record("RESOURCE_SAVE","business_resource",id,null,input.reason(),before,require(id)); return id;
     }
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('project:read')")
     @Transactional(readOnly=true)
     public List<Map<String,Object>> history(UUID resource) {
         require(resource); var args=projects.scopeArgs(); args.add(resource);
@@ -91,13 +98,13 @@ public class ResourceService {
             """+ProjectService.SCOPE+" AND (u.resource_id=?) ORDER BY u.created_at DESC,u.id LIMIT 500",args.toArray());
         rows.forEach(this::decode); return rows;
     }
-    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('resource:read') and hasAuthority('resource:manage')")
     @Transactional(readOnly=true)
     public Map<String,Object> mergePreview(UUID source,UUID target) {
         return Map.of("source",require(source),"target",require(target),"usageCount",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_resource_usage WHERE resource_id=?",Long.class,source)),
                 "projects",jdbc.queryForList("SELECT p.id,p.name,count(*) AS usages FROM project_resource_usage u JOIN project_record p ON p.id=u.project_id WHERE u.resource_id=? GROUP BY p.id,p.name ORDER BY p.name,p.id",source));
     }
-    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('resource:read') and hasAuthority('resource:manage')")
     public void merge(UUID source,Merge input) {
         directory.lockForWrite(); var from=require(source); var to=require(input.targetId());
         revision(from,input.sourceRevision()); revision(to,input.targetRevision());

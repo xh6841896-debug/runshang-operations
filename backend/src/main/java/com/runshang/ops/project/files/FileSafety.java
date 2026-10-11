@@ -3,6 +3,7 @@ package com.runshang.ops.project.files;
 import com.runshang.ops.common.exception.ApiException;
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.math.BigDecimal;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -20,6 +21,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class FileSafety {
     public record CleanFile(String name,String type,byte[] bytes) {}
     private final FileProperties config;
+    // 重绘会同时持有原图和清理图；保留像素边界以控制小内存服务器的单次解码开销。
+    private static final long MAX_IMAGE_PIXELS=20_000_000;
     private static final Map<String,String> MIME=Map.of("pdf","application/pdf","png","image/png","jpg","image/jpeg","jpeg","image/jpeg",
             "docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -34,7 +37,7 @@ public class FileSafety {
     }
     /** 只向界面公开可用性与上传限制，不返回存储地址、扫描地址或凭据。 */
     public Map<String,Object> publicPolicy() {
-        return Map.of("available",available(),"maxBytes",config.maxBytes(),"extensions",config.allowedExtensions());
+        return Map.of("available",available(),"maxBytes",config.maxBytes(),"maxImagePixels",MAX_IMAGE_PIXELS,"extensions",config.allowedExtensions());
     }
     /** 对象存储地址只接受 HTTPS 服务根地址，拒绝内嵌凭据、查询串和片段。 */
     private boolean secureEndpoint(String endpoint) {
@@ -50,11 +53,14 @@ public class FileSafety {
         requireAvailable(); String name=Normalizer.normalize(Objects.toString(file.getOriginalFilename(),""),Normalizer.Form.NFKC);
         if (name.isBlank() || name.length()>160 || name.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}].*") || name.startsWith(".") || name.endsWith(".") || !name.equals(name.trim())) reject("文件名无效，请使用不含路径或控制字符的名称");
         int dot=name.lastIndexOf('.'); String ext=dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);
-        if (!config.allowedExtensions().contains(ext) || !Objects.equals(MIME.get(ext),file.getContentType())) reject("扩展名或声明类型不在已批准范围内");
-        if (file.isEmpty() || file.getSize()>config.maxBytes()) reject("文件为空或超过允许大小");
+        if (!config.allowedExtensions().contains(ext)) reject("不支持此文件格式，请选择 "+String.join("、",new TreeSet<>(config.allowedExtensions()))+" 文件");
+        if (!Objects.equals(MIME.get(ext),file.getContentType())) reject("文件声明类型与扩展名不匹配，请重新导出为正确格式后上传");
+        if (file.isEmpty()) reject("文件为空，请重新选择有内容的文件");
+        if (file.getSize()>config.maxBytes()) reject("文件超过单文件 "+megabytes(config.maxBytes())+" MB 限制，请缩小文件后重试");
         try (InputStream input=file.getInputStream()) {
             byte[] bytes=input.readNBytes((int)config.maxBytes()+1);
-            if (bytes.length==0 || bytes.length>config.maxBytes()) reject("文件大小超过限制");
+            if (bytes.length==0) reject("文件为空，请重新选择有内容的文件");
+            if (bytes.length>config.maxBytes()) reject("单文件最多 "+megabytes(config.maxBytes())+" MB，请缩小文件后重试");
             boolean signature=switch(ext) {
                 case "pdf" -> starts(bytes,new byte[]{37,80,68,70,45});
                 case "png" -> starts(bytes,new byte[]{(byte)137,80,78,71,13,10,26,10});
@@ -66,7 +72,7 @@ public class FileSafety {
             scan(bytes);
             if (Set.of("png","jpg","jpeg").contains(ext)) bytes=image(bytes,ext);
             if (Set.of("docx","xlsx").contains(ext)) office(bytes,ext);
-            if (bytes.length>config.maxBytes()) reject("清理后的文件超过允许大小");
+            if (bytes.length>config.maxBytes()) reject("图片清理后的文件超过单文件 "+megabytes(config.maxBytes())+" MB 限制，请缩小图片尺寸后重试");
             // 只有重编码图片改变了字节，需要复扫；PDF 和 Office 保留原字节，不重复扫描。
             if (Set.of("png","jpg","jpeg").contains(ext)) scan(bytes);
             return new CleanFile(name,MIME.get(ext),bytes);
@@ -80,7 +86,9 @@ public class FileSafety {
             var reader=readers.next();
             try {
                 reader.setInput(input,true,true); int width=reader.getWidth(0),height=reader.getHeight(0);
-                if (width<=0 || height<=0 || (long)width*height>20000000) reject("图片尺寸超过安全处理限制");
+                if (width<=0 || height<=0) reject("图片宽高无效，请重新导出图片后上传");
+                long pixels=(long)width*height;
+                if (pixels>MAX_IMAGE_PIXELS) reject("图片尺寸为 "+width+" × "+height+"（"+BigDecimal.valueOf(pixels,4).stripTrailingZeros().toPlainString()+" 万像素），超过 "+MAX_IMAGE_PIXELS/10000+" 万像素限制，请缩小图片尺寸后重试；仅压缩文件体积不会减少像素数");
                 BufferedImage original=reader.read(0),clean=new BufferedImage(width,height,"png".equals(extension)?BufferedImage.TYPE_INT_ARGB:BufferedImage.TYPE_INT_RGB);
                 var graphics=clean.createGraphics(); try { graphics.drawImage(original,0,0,null); } finally { graphics.dispose(); }
                 var output=new ByteArrayOutputStream();
@@ -113,9 +121,13 @@ public class FileSafety {
             output.writeInt(0); output.flush();
             var response=new ByteArrayOutputStream(); int value; boolean terminated=false;
             while ((value=socket.getInputStream().read())!=-1 && response.size()<1024) { if (value==0) { terminated=true; break; } response.write(value); }
-            if (!terminated || !"stream: OK".equals(response.toString(StandardCharsets.UTF_8))) reject("扫描未通过，文件未入库");
+            String verdict=response.toString(StandardCharsets.UTF_8);
+            // 只把完整命中响应展示为恶意内容；截断、引擎错误及未知响应不能误报病毒或放行。
+            if (terminated && verdict.startsWith("stream: ") && verdict.endsWith(" FOUND")) reject("检测到病毒或恶意内容，文件未保存，请更换文件或联系管理员核查");
+            if (!terminated || !"stream: OK".equals(verdict)) throw new ApiException("SCAN_UNAVAILABLE","扫描服务未能完成检查，文件未保存，请稍后重试或联系管理员",HttpStatus.SERVICE_UNAVAILABLE);
         } catch (IOException e) { throw new ApiException("SCAN_UNAVAILABLE","扫描服务不可用，文件未入库，请联系管理员",HttpStatus.SERVICE_UNAVAILABLE); }
     }
     private boolean starts(byte[] bytes,byte[] prefix) { return bytes.length>=prefix.length && Arrays.equals(Arrays.copyOf(bytes,prefix.length),prefix); }
+    private static String megabytes(long bytes) { return String.format(Locale.ROOT,"%.2f",bytes/(1024d*1024d)).replaceAll("\\.?0+$",""); }
     private static void reject(String message) { throw new ApiException("FILE_REJECTED",message,HttpStatus.BAD_REQUEST); }
 }

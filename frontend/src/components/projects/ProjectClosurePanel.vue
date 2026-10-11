@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, ref } from "vue";
-import { apiRequest, ApiError } from "../../api/http";
+import { apiRequest } from "../../api/http";
 import type { ProjectDetail } from "../../api/projects";
 import OperationReason from "../OperationReason.vue";
+
+// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
+const formFeedback = useFormFeedback();
 
 /** 提交时一次核对风险；指定确认人的审批仍独立授权，确认按钮不再叠加重复核对弹窗。 */
 const props = defineProps<{ project: ProjectDetail }>();
@@ -14,7 +18,7 @@ const labels: Record<Action, string> = { SUBMIT: "提交关闭", CONFIRM: "确�
 const canConfirm = computed(() => props.project.status === "PENDING_CLOSE" && !!data.value?.canConfirm);
 // 同一人兼具管理和审批权限时只显示一个返回执行入口，后端仍按原有动作分别校验权限并记录审计。
 const returnAction = computed<Action | undefined>(() => props.project.status === "PENDING_CLOSE" ? canConfirm.value ? "RETURN" : props.project.canManage ? "WITHDRAW" : undefined : undefined);
-async function load() { busy.value = true; error.value = ""; data.value = undefined; try { data.value = await apiRequest<Overview>(`/projects/${props.project.id}/closure`); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "关闭检查读取失败。"; } finally { busy.value = false; } }
+async function load() { busy.value = true; error.value = ""; data.value = undefined; try { data.value = await apiRequest<Overview>(`/projects/${props.project.id}/closure`); } catch (cause) { error.value = formFeedback.message(cause, "关闭检查读取失败。"); } finally { busy.value = false; } }
 async function open(value: Action) { action.value = value; reason.value = ""; confirmer.value = ""; acknowledged.value = false; opened.value = true; await load(); }
 async function confirmClosure() {
   if (busy.value || !canConfirm.value) return;
@@ -25,7 +29,7 @@ async function confirmClosure() {
 async function save() {
   if (busy.value || !acknowledged.value || !data.value) return; busy.value = true; error.value = "";
   try { await apiRequest(`/projects/${props.project.id}/closure`, { method: "POST", body: JSON.stringify({ action: action.value, revision: props.project.revision, reason: reason.value, confirmerId: confirmer.value || null, acknowledged: acknowledged.value }) }); opened.value = false; emit("changed"); }
-  catch (cause) { error.value = cause instanceof ApiError ? cause.message : "关闭操作失败，请刷新核对。"; }
+  catch (cause) { error.value = formFeedback.message(cause, "关闭操作失败，请刷新核对。"); }
   finally { busy.value = false; }
 }
 onMounted(load);
@@ -35,6 +39,6 @@ onMounted(load);
     <p v-if="error && !opened" role="alert" class="identity-error">{{ error }} <button class="identity-link" @click="load">重试</button></p>
     <div v-if="canConfirm && data" class="closure-review"><p>关闭检查：{{ data.risks.length ? `${data.risks.length} 项未完成` : '无未完成项' }}</p><ul v-if="data.risks.length"><li v-for="risk in data.risks" :key="`${risk.kind}-${risk.id}`">{{ risk.name }}：{{ risk.risk }}</li></ul><p class="identity-muted">确认关闭后普通业务数据只读。</p></div>
     <div class="identity-actions"><button v-if="project.canManage && project.status === 'ACTIVE'" class="secondary-action" :disabled="busy" @click="open('SUBMIT')">检查并提交关闭</button><button v-if="canConfirm" class="primary-action" :disabled="busy" @click="confirmClosure">确认关闭</button><button v-if="returnAction" class="secondary-action" :disabled="busy" @click="open(returnAction)">退回执行</button></div>
-    <el-dialog v-if="opened" :model-value="true" :title="labels[action]" width="min(720px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="opened = false"><p v-if="busy" role="status">正在处理关闭检查…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><form v-if="data" class="identity-form" @submit.prevent="save"><p>当前共 {{ data.risks.length }} 项风险。关闭后普通业务数据只读。</p><ul><li v-for="risk in data.risks" :key="`${risk.kind}-${risk.id}`">{{ risk.name }}：{{ risk.risk }}</li></ul><p v-if="!data.risks.length">当前检查未发现未完成项。</p><label v-if="action === 'SUBMIT'">关闭确认人<select v-model="confirmer" required><option value="" disabled>请选择项目内符合确认角色的人员</option><option v-for="person in data.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><OperationReason v-if="['RETURN','WITHDRAW'].includes(action)" v-model="reason" :options="['需要补充资料', '继续处理未完成事项', '确认人调整']" /><label class="project-check"><input v-model="acknowledged" required type="checkbox" />已核对全部风险及本次操作影响</label><button class="primary-action" :disabled="busy || !acknowledged || (action === 'SUBMIT' && !confirmer)">{{ labels[action] }}</button></form></el-dialog>
+    <el-dialog v-if="opened" :model-value="true" :title="labels[action]" width="min(720px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="opened = false"><p v-if="busy" role="status">正在处理关闭检查…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><form v-field-errors="formFeedback" v-if="data" class="identity-form" @submit.prevent="save"><p>当前共 {{ data.risks.length }} 项风险。关闭后普通业务数据只读。</p><ul><li v-for="risk in data.risks" :key="`${risk.kind}-${risk.id}`">{{ risk.name }}：{{ risk.risk }}</li></ul><p v-if="!data.risks.length">当前检查未发现未完成项。</p><label v-if="action === 'SUBMIT'">关闭确认人<select name="confirmerId" v-model="confirmer" required><option value="" disabled>请选择项目内符合确认角色的人员</option><option v-for="person in data.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><OperationReason v-if="['RETURN','WITHDRAW'].includes(action)" v-model="reason" :options="['需要补充资料', '继续处理未完成事项', '确认人调整']" /><label class="project-check"><input name="acknowledged" v-model="acknowledged" required type="checkbox" />已核对全部风险及本次操作影响</label><button class="primary-action" :disabled="busy || !acknowledged || (action === 'SUBMIT' && !confirmer)">{{ labels[action] }}</button></form></el-dialog>
   </section>
 </template>

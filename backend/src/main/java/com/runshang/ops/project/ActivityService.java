@@ -30,12 +30,14 @@ public class ActivityService {
     public UUID save(UUID project,UUID id,ActivityRequests.Activity input) {
         directory.lockForWrite(); access.write(project,"activities"); Map<String,Object> before=id==null?null:access.activity(project,id);
         if (before!=null) { revision(before,input.revision()); access.activeActivity(project,id); }
-        if (!input.endsAt().isAfter(input.startsAt()) || (input.rosterDeadline()!=null && input.rosterDeadline().isAfter(input.startsAt()))) fail("ACTIVITY_DATES","活动结束须晚于开始，名单截止不能晚于活动开始");
+        // 跨字段日期校验返回具体责任字段，前端无需解析组合错误文案或把员工送回表单顶部。
+        if (!input.endsAt().isAfter(input.startsAt())) throw new ApiException("ACTIVITY_DATES","活动结束须晚于开始",HttpStatus.BAD_REQUEST,Map.of("endsAt","结束时间须晚于开始时间"));
+        if (input.rosterDeadline()!=null && input.rosterDeadline().isAfter(input.startsAt())) throw new ApiException("ACTIVITY_DATES","名单截止不能晚于活动开始",HttpStatus.BAD_REQUEST,Map.of("rosterDeadline","名单截止不能晚于活动开始"));
         if (!input.meetingUrl().isBlank()) {
-            try { var uri=java.net.URI.create(input.meetingUrl()); if (!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) fail("MEETING_URL","会议链接须为不含账号密码的 HTTPS 地址"); }
-            catch (IllegalArgumentException e) { fail("MEETING_URL","会议链接无效"); }
+            try { var uri=java.net.URI.create(input.meetingUrl()); if (!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) throw new ApiException("MEETING_URL","会议链接须为不含账号密码的 HTTPS 地址",HttpStatus.BAD_REQUEST,Map.of("meetingUrl","会议链接须为不含账号密码的 HTTPS 地址")); }
+            catch (IllegalArgumentException e) { throw new ApiException("MEETING_URL","会议链接无效",HttpStatus.BAD_REQUEST,Map.of("meetingUrl","会议链接无效")); }
         }
-        if (before!=null && input.capacity()!=null && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,id)>input.capacity()) fail("CAPACITY_TOO_SMALL","容量不能小于现有正式名单人数");
+        if (before!=null && input.capacity()!=null && count("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=? AND status='FORMAL'",project,id)>input.capacity()) throw new ApiException("CAPACITY_TOO_SMALL","容量不能小于现有正式名单人数",HttpStatus.BAD_REQUEST,Map.of("capacity","容量不能小于现有正式名单人数"));
         if (before!=null && count("SELECT count(*) FROM activity_agenda WHERE project_id=? AND activity_id=? AND NOT cancelled AND (starts_at<? OR ends_at>?)",project,id,input.startsAt(),input.endsAt())>0) fail("AGENDA_OUTSIDE_ACTIVITY","活动新时间必须覆盖已有议程");
         if (id==null) {
             if (count("SELECT count(*) FROM project_activity WHERE project_id=?",project)>=1000) fail("ACTIVITY_LIMIT","单项目最多 1000 个活动");

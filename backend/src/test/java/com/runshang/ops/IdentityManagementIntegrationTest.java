@@ -201,15 +201,57 @@ class IdentityManagementIntegrationTest {
         rawLogin(name, PASSWORD, null, null, false).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
     }
 
-    @Test void protectsOwnAdministratorAccessAndSystemRoles() throws Exception {
+    /** 预设角色可直接改权限，但不能把身份治理授给普通角色，也不能撤掉最后可用管理员。 */
+    @Test void editsPresetRolesWhileProtectingAdministratorAccess() throws Exception {
         var self = employeeBody(adminName, department, "PROJECT_MEMBER"); self.remove("initialPassword"); self.put("revision", revision("iam_employee", administrator));
         perform(put(ROOT + "/employees/" + administrator), self, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SELF_ACCESS_CHANGE"));
         UUID role = roleId("SYSTEM_ADMIN");
         var body = roleBody("SYSTEM_ADMIN"); body.put("revision", revision("iam_role", role));
-        perform(put(ROOT + "/roles/" + role), body, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SYSTEM_ROLE_PROTECTED"));
+        perform(put(ROOT + "/roles/" + role), body, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("LAST_ADMINISTRATOR"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_role_permission rp JOIN iam_permission p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.code='identity:manage'", Long.class, role)).isEqualTo(1);
         var custom = roleBody("CUSTOM_" + UUID.randomUUID().toString().replace("-", ""));
         custom.put("permissionIds", List.of(jdbc.queryForObject("SELECT id FROM iam_permission WHERE code='identity:manage'", UUID.class)));
         perform(post(ROOT + "/roles"), custom, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("ADMIN_PERMISSION_RESERVED"));
+    }
+
+    /** 修改真实预设角色后，原会话被撤销；稳定角色编码仍用于服务端角色范围判断。 */
+    @Test void presetRolePermissionsCanBeSavedAndRevokeExistingSessions() throws Exception {
+        UUID role = roleId("PROJECT_MEMBER");
+        List<UUID> original = jdbc.queryForList("SELECT permission_id FROM iam_role_permission WHERE role_id=?", UUID.class, role);
+        String originalName = jdbc.queryForObject("SELECT name FROM iam_role WHERE id=?", String.class, role);
+        String name = "preset-member-" + UUID.randomUUID(); seedEmployee(name, "PROJECT_MEMBER");
+        Browser member = login(name, PASSWORD, null);
+        var body = roleBody("PROJECT_MEMBER"); body.put("revision", revision("iam_role", role)); body.put("name", "项目协作员工");
+        var permissionIds = new HashSet<>(original);
+        permissionIds.add(jdbc.queryForObject("SELECT id FROM iam_permission WHERE code='identity:role:read'", UUID.class));
+        body.put("permissionIds", permissionIds);
+        try {
+            perform(put(ROOT + "/roles/" + role), body, member).andExpect(status().isForbidden());
+            perform(put(ROOT + "/roles/" + role), body, admin).andExpect(status().isOk());
+            mvc.perform(get("/api/v1/auth/me").cookie(member.session())).andExpect(status().isUnauthorized());
+            assertThat(sessions.findByPrincipalName(name)).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT system_role FROM iam_role WHERE id=?", Boolean.class, role)).isTrue();
+            Browser refreshed = login(name, PASSWORD, null);
+            mvc.perform(get("/api/v1/auth/me").cookie(refreshed.session())).andExpect(jsonPath("$.data.permissions", org.hamcrest.Matchers.hasItem("identity:role:read")));
+            body.put("revision", revision("iam_role", role)); body.put("code", "SYSTEM_ADMIN");
+            perform(put(ROOT + "/roles/" + role), body, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SYSTEM_ROLE_CODE_IMMUTABLE"));
+        } finally {
+            jdbc.update("DELETE FROM iam_role_permission WHERE role_id=?", role);
+            for (UUID permission : original) jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) VALUES (?,?)", role, permission);
+            jdbc.update("UPDATE iam_role SET name=? WHERE id=?", originalName, role);
+        }
+    }
+
+    /** 管理员保存自身预设角色时可保留敏感权限；成功后也必须重新登录读取新快照。 */
+    @Test void administratorPresetCanRetainGovernancePermissions() throws Exception {
+        UUID role = roleId("SYSTEM_ADMIN");
+        var body = roleBody("SYSTEM_ADMIN"); body.put("revision", revision("iam_role", role));
+        String originalName = jdbc.queryForObject("SELECT name FROM iam_role WHERE id=?", String.class, role);
+        body.put("name", originalName);
+        body.put("importantRole", true);
+        body.put("permissionIds", jdbc.queryForList("SELECT permission_id FROM iam_role_permission WHERE role_id=?", UUID.class, role));
+        perform(put(ROOT + "/roles/" + role), body, admin).andExpect(status().isOk());
+        mvc.perform(get(ROOT).cookie(admin.session())).andExpect(status().isUnauthorized());
     }
 
     @Test void rolePermissionChangesInvalidateSessionsAndAreAudited() throws Exception {

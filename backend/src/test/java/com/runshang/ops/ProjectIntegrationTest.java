@@ -70,7 +70,8 @@ class ProjectIntegrationTest {
         UUID project=create(); User member=user("PROJECT_MEMBER",department);
         write(post(ROOT+"/"+project+"/members"),memberBody(member,"MEMBER",0),manager).andExpect(status().isOk());
         jdbc.update("INSERT INTO project_resource_usage(id,project_id,resource_id,source_resource_id,subject_kind,subject_id,snapshot,created_at) VALUES (?,?,?,?,'RESOURCE',?,'{}',now()-interval '1 minute')",usage,project,resource,resource,resource);
-        write(post(preview),Map.of(),member).andExpect(status().isForbidden());
+        // 共享资源权限独立开放给成员；项目入口仍只允许查看关联时的快照文件。
+        write(post(preview),Map.of(),member).andExpect(status().isOk());
         String snapshot=ROOT+"/"+project+"/resource-usages/"+usage+"/files/";
         write(post(snapshot+oldFile+"/preview"),Map.of(),member).andExpect(status().isOk());
         write(post(snapshot+newFile+"/preview"),Map.of(),member).andExpect(status().isNotFound());
@@ -78,10 +79,40 @@ class ProjectIntegrationTest {
         write(post(snapshot+oldFile+"/preview"),Map.of(),outsider).andExpect(status().isNotFound());
         getAs("/api/v1/resources?kind=LECTURER&search=测试讲师",manager).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].coverId").value(newFile.toString()));
         getAs("/api/v1/resource-files/policy",admin).andExpect(jsonPath("$.data.available").value(false)).andExpect(jsonPath("$.data.secretKey").doesNotExist());
+        // 元数据不合规时先返回具体字段，不能误报为文件安全拒绝，也不回传原始输入。
+        mvc.perform(multipart("/api/v1/resources/"+resource+"/files").file(new org.springframework.mock.web.MockMultipartFile("file","photo.png","image/png",new byte[]{1}))
+            .param("name","名".repeat(161)).param("category","讲师照片").cookie(admin.session(),admin.csrf()).header("X-XSRF-TOKEN",admin.token()))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+            .andExpect(jsonPath("$.data.name").value("资料名称不能超过 160 个字符"));
         mvc.perform(multipart("/api/v1/resources/"+resource+"/files").file(new org.springframework.mock.web.MockMultipartFile("file","photo.png","image/png",new byte[]{1}))
             .param("name","照片").param("category","讲师照片").param("reason","测试默认关闭").cookie(admin.session(),admin.csrf()).header("X-XSRF-TOKEN",admin.token()))
             .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("FILES_UNAVAILABLE"));
         org.mockito.Mockito.verify(objectStore,org.mockito.Mockito.never()).put(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
+    }
+
+    /** 项目成员可维护共享主档及上传资料，不能因此创建项目、管理身份或合并全库企业。 */
+    @Test void projectMembersMaintainSharedResourcesWithoutProjectManagementEscalation() throws Exception {
+        User member=user("PROJECT_MEMBER",department);
+        var profile=Map.ofEntries(Map.entry("contact","联系人"),Map.entry("phone",""),Map.entry("address",""),Map.entry("industry",""),
+            Map.entry("businessStatus",""),Map.entry("expertise",""),Map.entry("organization",""),Map.entry("resourceType",""),
+            Map.entry("capacity",0),Map.entry("facilities",""),Map.entry("logistics",""),Map.entry("notes",""));
+        var body=new HashMap<String,Object>(Map.of("kind","ENTERPRISE","name","成员录入企业-"+UUID.randomUUID(),"region","福建省 / 福州市 / 鼓楼区", "creditCode","", "profile",profile,"status","ACTIVE","revision",0,"duplicateReviewed",true));
+        UUID resource=created(write(post("/api/v1/resources"),body,member));
+        getAs("/api/v1/resources?kind=ENTERPRISE&search="+body.get("name"),member).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].id").value(resource.toString()));
+        body.put("revision",0); body.put("name","主管维护企业-"+UUID.randomUUID());
+        write(put("/api/v1/resources/"+resource),body,manager).andExpect(status().isOk());
+        body.put("revision",1); body.put("status","DISABLED");
+        write(put("/api/v1/resources/"+resource),body,member).andExpect(status().isOk());
+        getAs("/api/v1/resources?kind=ENTERPRISE&search="+body.get("name"),member).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].status").value("DISABLED"));
+        getAs("/api/v1/resources/"+resource+"/files",member).andExpect(status().isOk());
+        mvc.perform(multipart("/api/v1/resources/"+resource+"/files").file(new org.springframework.mock.web.MockMultipartFile("file","file.png","image/png",new byte[]{1}))
+            .param("name","资源图片").param("category","资料").cookie(member.session(),member.csrf()).header("X-XSRF-TOKEN",member.token()))
+            .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("FILES_UNAVAILABLE"));
+        write(post(ROOT),createBody(),member).andExpect(status().isForbidden());
+        getAs("/api/v1/admin/identity",member).andExpect(status().isForbidden());
+        getAs("/api/v1/resources/"+resource+"/merge-preview?targetId="+resource,member).andExpect(status().isForbidden());
+        User director=user("DEPARTMENT_MANAGER",department);
+        getAs("/api/v1/resources?kind=ENTERPRISE",director).andExpect(status().isForbidden());
     }
 
     @Test void adminOnlyTemplatesCsrfAndAtomicPermissionBoundary() throws Exception {

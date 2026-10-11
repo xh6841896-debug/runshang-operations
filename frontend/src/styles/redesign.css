@@ -1,5 +1,6 @@
 /* 业务视觉覆盖层：沿用正式页面与接口，仅统一设计稿的蓝白层级、留白和操作反馈。 */
-.workspace-content .page-wrap { width:min(1380px,100%); }
+/* 业务页使用可用宽度，大屏不再留下单侧空白；短表单继续遵守各自的宽度限制。 */
+.workspace-content .page-wrap { width:100%; }
 .workspace-content .narrow-page { width:min(760px,100%); margin-left:0; }
 .workspace-content .page-heading { align-items:flex-end; gap:20px; margin-bottom:24px; }
 .workspace-content .page-heading h1 { margin:0; font-size:26px; font-weight:650; letter-spacing:-.5px; }
@@ -128,7 +129,7 @@
 
 
 /* 浮层外壳不再滚动：取消默认上下外边距，标题和底部操作固定，只保留正文一个滚动区域。 */
-html:has(body.el-popup-parent--hidden) { overflow:hidden; }
+/* Element Plus 已在 body 上锁定背景滚动；重复锁定 html 会改变 sticky 的滚动祖先，导致页底开窗时导航错位。 */
 .el-overlay-dialog { display:flex; align-items:center; justify-content:center; padding:24px; overflow:hidden; overscroll-behavior:contain; }
 .el-overlay-dialog .el-dialog { display:flex; flex-direction:column; margin:0; padding:0; max-height:calc(100dvh - 48px); overflow:hidden; }
 .el-dialog .el-dialog__header { flex:0 0 auto; margin:0; padding:20px 56px 20px 24px; border-bottom:1px solid var(--rs-border); }
