@@ -1,0 +1,7 @@
+# 真实配置、授权码和运行状态只留在受限目录，示例文件可以提交。
+config.json
+observer.config.json
+smtp.password
+*status.json
+*.log
+__pycache__/

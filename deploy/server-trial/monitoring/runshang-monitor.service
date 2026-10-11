@@ -1,0 +1,18 @@
+# 只在宿主机内部读取运行状态；不暴露管理端口或新增持有业务密码的容器。
+[Unit]
+Description=Runshang host and application monitoring
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/runshang-trial/monitoring/monitor.py check
+TimeoutStartSec=120
+UMask=0077
+Nice=10
+MemoryMax=256M
+CPUQuota=25%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

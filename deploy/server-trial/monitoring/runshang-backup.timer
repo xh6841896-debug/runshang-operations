@@ -1,0 +1,12 @@
+# 固定北京时间凌晨执行；不在服务器白天重启时补跑停机备份，漏跑由备份时效告警发现。
+[Unit]
+Description=Runshang daily full backup at 03:00 Asia Shanghai
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Shanghai
+AccuracySec=1min
+Persistent=false
+Unit=runshang-backup.service
+
+[Install]
+WantedBy=timers.target

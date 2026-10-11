@@ -1,0 +1,16 @@
+{
+  "host": "example.com",
+  "outbound_mbps": null,
+  "server_expires": null,
+  "domain_expires": null,
+  "domain_rdap": "",
+  "smtp": {
+    "enabled": false,
+    "host": "smtp.gmail.com",
+    "port": 465,
+    "tls": "ssl",
+    "username": "",
+    "sender": "",
+    "recipient": ""
+  }
+}

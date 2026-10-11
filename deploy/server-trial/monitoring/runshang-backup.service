@@ -1,0 +1,18 @@
+# 全量备份使用既有停写与恢复机制，权限、加密和业务卷边界仍由 backup.sh 负责。
+[Unit]
+Description=Runshang encrypted full backup and restore verification
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/runshang-trial/monitoring/monitor.py backup
+# 即使主进程被终止，也尝试按受限记录恢复本次暂停的原容器；监控检查提供重启后的补偿。
+ExecStopPost=/usr/bin/python3 /opt/runshang-trial/monitoring/monitor.py recover-backup
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+TimeoutStopSec=180
+PrivateTmp=true

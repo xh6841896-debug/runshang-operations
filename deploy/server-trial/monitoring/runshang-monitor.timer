@@ -1,0 +1,12 @@
+# 每分钟采集，连续失败门槛与邮件去重由监控脚本统一处理。
+[Unit]
+Description=Runshang monitoring every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=runshang-monitor.service
+
+[Install]
+WantedBy=timers.target

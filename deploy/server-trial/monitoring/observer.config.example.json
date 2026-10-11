@@ -1,0 +1,8 @@
+{
+  "host": "example.com",
+  "ssh_host": "your-server-ip",
+  "ssh_user": "ubuntu",
+  "ssh_port": 22,
+  "ssh_key": "/path/to/existing-private-key",
+  "backup_directory": "/path/to/private-encrypted-backups"
+}

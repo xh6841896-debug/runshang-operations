@@ -1,10 +1,23 @@
 {
-    # 公网 IP 使用短期公信证书，Caddy 自动续期，证书及账户私钥仅存在持久数据卷。
+    # 公网站点使用短期公信证书，Caddy 自动续期，证书及账户私钥仅存在持久数据卷。
     admin off
-    # 浏览器以 IP 访问时通常不发送 SNI，仍应选择本机 IP 的证书。
+    # 无 SNI 的连接使用当前 APP_HOST；正常域名访问使用客户端提供的 SNI。
     default_sni {$APP_HOST}
 }
 https://{$APP_HOST} {
+    # 仅统计 API 状态码和耗时；整个请求与响应头在编码前删除，禁止记录密码、Cookie、查询及文件签名。
+    log runshang_api {
+        output stdout
+        format filter {
+            wrap json
+            fields {
+                request delete
+                resp_headers delete
+            }
+        }
+    }
+    @notApi not path /api/*
+    log_skip @notApi
     tls {
         issuer acme {
             dir https://acme-v02.api.letsencrypt.org/directory

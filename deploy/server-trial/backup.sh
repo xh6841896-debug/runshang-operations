@@ -20,6 +20,7 @@ restore_db=''
 restore_created=0
 work=''
 resume_services=()
+resume_record_owned=0
 resume() {
   # Compose start 会连带启动依赖；按原容器 ID 恢复，避免再次启动一次性迁移任务。
   local service container
@@ -31,6 +32,10 @@ resume() {
     fi
   done
   resume_services=()
+  if [[ $resume_record_owned -eq 1 ]]; then
+    rm -f -- "$ROOT/monitoring/paused-services.json"
+    resume_record_owned=0
+  fi
 }
 cleanup() {
   local rc=$?
@@ -157,10 +162,32 @@ case "${1:-}" in
     done
     [[ -s "$ROOT/postgres-init/01-create-production-roles.sh" ]]
     cp -R -- "$ROOT/postgres-init" "$work/config/postgres-init"
+    # 监控配置与独立 SMTP 授权码只进入加密备份；不复制状态缓存，也不把 backup.key 放进归档。
+    if [[ -d "$ROOT/monitoring" ]]; then
+      install -d -m 700 "$work/config/monitoring"
+      for config in config.json smtp.password monitor.py observer.py runshang-monitor.service runshang-monitor.timer runshang-backup.service runshang-backup.timer; do
+        [[ ! -f "$ROOT/monitoring/$config" ]] || cp -- "$ROOT/monitoring/$config" "$work/config/monitoring/$config"
+      done
+    fi
     running=$("${DC[@]}" ps --status running --services)
     for service in web backend storage; do
       if grep -Fxq "$service" <<< "$running"; then resume_services+=("$service"); fi
     done
+    # 先持久化本次暂停的原容器 ID，宿主重启或进程被强制终止后也能恢复；原备份锁阻止并发误恢复。
+    if [[ -d "$ROOT/monitoring" && ${#resume_services[@]} -gt 0 ]]; then
+      resume_ids=()
+      for service in "${resume_services[@]}"; do
+        container=$("${DC[@]}" ps --all --quiet "$service")
+        [[ $container =~ ^[a-f0-9]{12,64}$ ]] || { echo '暂停容器 ID 无效。' >&2; exit 1; }
+        resume_ids+=("$container")
+      done
+      python3 - "$ROOT/monitoring/paused-services.json" "${resume_ids[@]}" <<'PY'
+import json, pathlib, sys
+# 只记录非敏感容器 ID；文件继承 root 私有权限，不含运行环境或业务数据。
+pathlib.Path(sys.argv[1]).write_text(json.dumps({'ids': sys.argv[2:]}))
+PY
+      resume_record_owned=1
+    fi
     # 网关、写数据库的应用与对象存储全部停止后再取一致性边界，失败路径仍会恢复原运行容器。
     if [[ ${#resume_services[@]} -gt 0 ]]; then "${DC[@]}" stop -t 60 "${resume_services[@]}"; fi
     "${DC[@]}" exec -T postgres pg_dump -U runshang_dbadmin -d "$DB" --format=custom > "$work/database.dump"
