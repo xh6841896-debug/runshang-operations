@@ -62,6 +62,30 @@ class AlertTests(unittest.TestCase):
         self.assertTrue(checks["backup.last_success"]["ok"])
         self.assertFalse(checks["backup.job"]["ok"])
 
+    def test_manual_backup_mode_skips_age_checks_but_keeps_failure_detection(self):
+        # 暂停每日任务后，旧恢复点不再触发漏跑告警；手动备份失败仍需被发现。
+        checks = monitor.backup_checks({"lastSuccessAt": 1, "error": "核验失败"}, {"createdAt": 1}, 200000, freshness_enabled=False)
+        self.assertEqual(set(checks), {"backup.job"})
+        self.assertFalse(checks["backup.job"]["ok"])
+
+    @unittest.skipIf(os.name == "nt", "服务器检查使用 Linux fcntl，部署前另在 Linux 完整验证")
+    def test_disabled_age_alerts_are_removed_without_erasing_service_alerts(self):
+        # 主动停用不冒充故障恢复；只清理备份时效状态，保留维护期间省略的服务故障。
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "monitoring").mkdir()
+            monitor.write_json(root / "monitoring/config.json", {"backup_freshness_enabled": False, "smtp": {"enabled": False}})
+            old = {key: {"count": 3, "active": True, "notifiedAt": 100} for key in ("backup.last_success", "backup.offsite", "service.backend")}
+            monitor.write_json(root / "monitoring/status.json", {"alerts": old})
+            checks = {"backup.job": {"ok": True, "detail": "备份任务正常"}}
+            with patch.object(monitor, "recover_backup"), patch.object(monitor, "collect", return_value=(checks, {}, [])), patch.object(monitor, "send_mail") as send, patch("builtins.print"):
+                monitor.check(root)
+            report = monitor.read_json(root / "monitoring/status.json")
+            self.assertNotIn("backup.last_success", report["alerts"])
+            self.assertNotIn("backup.offsite", report["alerts"])
+            self.assertTrue(report["alerts"]["service.backend"]["active"])
+            send.assert_not_called()
+
     def test_api_only_counts_current_server_errors(self):
         entries = [
             {"logger": "http.log.access.runshang_api", "ts": 200, "status": 500},

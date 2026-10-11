@@ -1,5 +1,6 @@
 {
   "host": "example.com",
+  "backup_freshness_enabled": false,
   "outbound_mbps": null,
   "server_expires": null,
   "domain_expires": null,

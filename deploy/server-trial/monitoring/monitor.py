@@ -169,11 +169,11 @@ def backup_metadata(root, name):
     return {"name": name, "sha256": digest, "bytes": path.stat().st_size, "createdAt": path.stat().st_mtime}
 
 
-def backup_checks(job, copied, now):
+def backup_checks(job, copied, now, freshness_enabled=True):
     success = job.get("lastSuccessAt", 0)
     running = job.get("running", False)
     elapsed = now - job.get("startedAt", now)
-    return {
+    checks = {
         "backup.last_success": {"ok": success > 0 and now - success < 30 * 3600, "failures": 1,
                                 "detail": "最近成功且通过恢复核验的全量备份超过 30 小时或尚不存在" if not success or now - success >= 30 * 3600 else "全量备份及恢复核验在 30 小时内完成"},
         "backup.job": {"ok": not job.get("error") and (not running or elapsed < 1800), "failures": 1,
@@ -181,6 +181,8 @@ def backup_checks(job, copied, now):
         "backup.offsite": {"ok": copied.get("createdAt", 0) > 0 and now - copied["createdAt"] < 36 * 3600, "failures": 1,
                            "detail": "电脑端已校验的异地副本超过 36 小时或尚不存在" if now - copied.get("createdAt", 0) >= 36 * 3600 else "电脑端异地副本在 36 小时内"},
     }
+    # 试用期仅手动备份时，不要求每日恢复点与异地副本；任务失败或超时仍保留监测。
+    return checks if freshness_enabled else {"backup.job": checks["backup.job"]}
 
 
 def collect(root, config, previous, now):
@@ -201,7 +203,10 @@ def collect(root, config, previous, now):
         pending.append("公网带宽上限尚未填写，已采集流量，未启用带宽占用比例告警")
     job = read_json(root / "monitoring/backup-status.json")
     copied = read_json(root / "monitoring/offsite-status.json")
-    checks.update(backup_checks(job, copied, now))
+    freshness_enabled = config.get("backup_freshness_enabled", True)
+    checks.update(backup_checks(job, copied, now, freshness_enabled))
+    if not freshness_enabled:
+        pending.append("手动备份模式：每日备份与异地副本时效检查已停用")
     maintenance = job.get("running", False) and now - job.get("startedAt", 0) < 1800
     try:
         ids = command("docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=runshang-server-trial").split()
@@ -293,29 +298,33 @@ def collect(root, config, previous, now):
 
 def check(root):
     import fcntl
-    # 同一台服务器只允许一个检查进程推进去重状态，人工复查不会与定时任务重复发信。
-    lock = (root / "monitoring/.check.lock").open("a")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return
-    recover_backup(root)
-    config = read_json(root / "monitoring/config.json")
-    previous = read_json(root / "monitoring/status.json")
-    now = time.time()
-    checks, metrics, pending = collect(root, config, previous, now)
-    alerts, events = advance_alerts(previous.get("alerts", {}), checks, now)
-    mail_status = previous.get("mailStatus", "UNTESTED") if config["smtp"].get("enabled") else "UNCONFIGURED"
-    if events:
-        body = f"润商项目管理系统\n主机：{config['host']}\n时间：{dt.datetime.now(UTC).isoformat()}\n\n"
-        body += "\n".join(("恢复：" if e["kind"] == "RECOVERED" else "告警：") + e["key"] + " — " + e["detail"] for e in events)
-        mail_status = send_mail(root, config, "润商系统监控：故障或恢复通知", body)
-        if mail_status == "SENT":
-            acknowledge_events(alerts, events, now)
-    report = {"checkedAt": now, "checks": checks, "metrics": metrics, "alerts": alerts, "mailStatus": mail_status,
-              "pendingSetup": pending, "maintenance": read_json(root / "monitoring/backup-status.json").get("running", False)}
-    write_json(root / "monitoring/status.json", report)
-    print(json.dumps({"checkedAt": now, "activeAlerts": [k for k, v in alerts.items() if v["active"]], "mailStatus": mail_status, "pendingSetup": pending}, ensure_ascii=False))
+    # 同一台服务器只允许一个检查进程推进去重状态；正常、并发退出及异常路径都明确释放锁。
+    with (root / "monitoring/.check.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        recover_backup(root)
+        config = read_json(root / "monitoring/config.json")
+        previous = read_json(root / "monitoring/status.json")
+        now = time.time()
+        checks, metrics, pending = collect(root, config, previous, now)
+        previous_alerts = previous.get("alerts", {})
+        if not config.get("backup_freshness_enabled", True):
+            # 主动停用检查不代表故障恢复，只移除相关时效告警；服务故障与手动备份失败继续保留。
+            previous_alerts = {key: alert for key, alert in previous_alerts.items() if key not in ("backup.last_success", "backup.offsite")}
+        alerts, events = advance_alerts(previous_alerts, checks, now)
+        mail_status = previous.get("mailStatus", "UNTESTED") if config["smtp"].get("enabled") else "UNCONFIGURED"
+        if events:
+            body = f"润商项目管理系统\n主机：{config['host']}\n时间：{dt.datetime.now(UTC).isoformat()}\n\n"
+            body += "\n".join(("恢复：" if e["kind"] == "RECOVERED" else "告警：") + e["key"] + " — " + e["detail"] for e in events)
+            mail_status = send_mail(root, config, "润商系统监控：故障或恢复通知", body)
+            if mail_status == "SENT":
+                acknowledge_events(alerts, events, now)
+        report = {"checkedAt": now, "checks": checks, "metrics": metrics, "alerts": alerts, "mailStatus": mail_status,
+                  "pendingSetup": pending, "maintenance": read_json(root / "monitoring/backup-status.json").get("running", False)}
+        write_json(root / "monitoring/status.json", report)
+        print(json.dumps({"checkedAt": now, "activeAlerts": [k for k, v in alerts.items() if v["active"]], "mailStatus": mail_status, "pendingSetup": pending}, ensure_ascii=False))
 
 
 def run_backup(root):
