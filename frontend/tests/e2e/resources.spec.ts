@@ -49,7 +49,8 @@ test("lecturer image upload preserves multipart and refreshes private gallery",a
  await dialog.locator("input[type=file]").setInputFiles({name:"讲师.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
  await expect(dialog.getByAltText("所选图片的本地预览")).toBeVisible();
  await dialog.getByRole("button",{name:"上传资料",exact:true}).click();
- await expect(dialog.getByText("资料已保存。",{exact:true})).toBeVisible();
+ // 上传反馈位于全局浮层，附件刷新和本地预览释放仍由下方断言验证。
+ await expect(page.locator(".operation-toast")).toContainText("资料已保存。");
  await expect(dialog.locator(".resource-gallery img")).toBeVisible();
  await expect(dialog.locator(".local-preview")).toHaveCount(0);
  // 文件保存后返回原详情，附件列表同步更新，不必关闭抽屉重新打开。

@@ -1,13 +1,15 @@
 // The movie contains no team data. Names and scores remain live, accessible DOM.
+import {mediaUrl} from './media-cache.js'
+// 原版颁奖影片与时间轴保持原样；左右屏复用一次下载的内存地址，避免冷启动触发静态保护。
 export function prepareCinematic(){
-  const video=document.createElement('video');video.src='./assets/cinematic/finale-loop.mp4';video.muted=true;video.playsInline=true;video.preload='auto';video.setAttribute('aria-hidden','true');video.load();return video
+  const video=document.createElement('video');video.src=mediaUrl('finale-loop');video.muted=true;video.playsInline=true;video.preload='auto';video.setAttribute('aria-hidden','true');video.load();return video
 }
 export function mountCinematicAwards(wall,teams,moving,prepared){
   const screens=[...wall.querySelectorAll(':scope>.side')].map((side,screenIndex)=>{
     const layer=document.createElement('section');layer.className='film-awards';layer.setAttribute('aria-label',`${screenIndex===0?'一':'三'}号屏，完整颁奖结果`)
     const backdrop=document.createElement('div');backdrop.className='film-backdrop';backdrop.setAttribute('aria-hidden','true')
     const backdropPoster=document.createElement('img');backdropPoster.src='./assets/cinematic/awards-backdrop.png';backdropPoster.alt=''
-    const backdropVideo=document.createElement('video');backdropVideo.src='./assets/cinematic/awards-backdrop.mp4';backdropVideo.muted=true;backdropVideo.playsInline=true;backdropVideo.loop=true;backdropVideo.preload='auto';backdropVideo.hidden=true;backdrop.append(backdropPoster,backdropVideo)
+    const backdropVideo=document.createElement('video');backdropVideo.src=mediaUrl('awards-backdrop');backdropVideo.muted=true;backdropVideo.playsInline=true;backdropVideo.loop=true;backdropVideo.preload='auto';backdropVideo.hidden=true;backdrop.append(backdropPoster,backdropVideo)
     const atmosphere=document.createElement('div');atmosphere.className='film-atmosphere';atmosphere.setAttribute('aria-hidden','true')
     atmosphere.innerHTML=['gold','silver'].map((prize,index)=>`<div class="film-burst ${prize}">${Array.from({length:index?24:32},(_,i)=>`<i style="--dx:${(i%2?1:-1)*(150+(i*37)%420)}px;--dy:${-40-(i*53)%350}px;--size:${3+i%4}px"></i>`).join('')}</div>`).join('')
     const bursts=[...atmosphere.querySelectorAll('.film-burst')]

@@ -82,7 +82,8 @@ for (const attendance of [false, true]) test(`${attendance ? "签到表" : "名�
   await dialog.getByLabel("材料名称", { exact: true }).fill(attendance ? "培训下午签到归档" : "培训正式名单归档");
   await dialog.getByRole("button", { name: "生成并归档", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "已归档到项目材料。" })).toBeVisible();
+  // 对话框关闭后反馈在全局浮层，归档范围与请求内容继续精确校验。
+  await expect(page.locator(".operation-toast")).toContainText("已归档到项目材料。");
   expect(archived).toEqual({ kind: attendance ? "ATTENDANCE" : "ROSTER", activityId: "activity-done", subjectId: attendance ? "node-afternoon" : null, search: "张三", status: "FORMAL", name: attendance ? "培训下午签到归档" : "培训正式名单归档", materialId: null, revision: null });
 });
 

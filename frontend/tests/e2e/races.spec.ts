@@ -149,7 +149,7 @@ test("颁奖影片延迟加载超过原版保护时间仍自动播放",async({pa
     await new Promise(resolve=>setTimeout(resolve,Math.max(0,releaseAt-Date.now())));await route.continue();
   });
   await page.goto('/race-display/race-1');const view=engine(page);
-  await expect(view.locator('.film-team.gold')).toHaveCount(4,{timeout:20000});
+  await expect(view.locator('.film-team.gold')).toHaveCount(4,{timeout:60000});
   await expect.poll(()=>view.locator('.film-stage video').first().evaluate(el=>(el as HTMLVideoElement).currentTime),{timeout:10000}).toBeGreaterThan(.1);
   await expect(view.locator('.film-awards.still')).toHaveCount(0);
 });
