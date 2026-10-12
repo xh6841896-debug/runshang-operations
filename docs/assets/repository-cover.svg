@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title description">
+  <title id="title">Runshang Operations · 润商项目运营管理系统</title>
+  <desc id="description">浅色工程图风格封面，右侧以立项、执行、归档三个节点展示项目工作流。</desc>
+  <!-- 仓库封面只表达项目名称和工作流；不包含客户资料、运行状态或未经核验的指标。 -->
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 H 0 V 32" fill="none" stroke="#e8edf2" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="360" rx="12" fill="#f8fafc"/>
+  <rect x="752" width="528" height="360" fill="url(#grid)"/>
+  <path d="M752 0V360" stroke="#dce3ec"/>
+  <path d="M0 0H1280" stroke="#254f87" stroke-width="6"/>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <rect x="48" y="43" width="36" height="36" rx="8" fill="#18365b"/>
+    <path d="M58 68V54h7c8 0 8 9 0 9h-3m4-1 7 6" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="99" y="66" fill="#34506f" font-size="13" font-weight="600" letter-spacing="2.3">RUNSHANG / OPERATIONS</text>
+    <text x="46" y="154" fill="#132d4b" font-size="54" font-weight="650" letter-spacing="-1.8">Runshang</text>
+    <text x="46" y="213" fill="#132d4b" font-size="54" font-weight="650" letter-spacing="-1.8">Operations</text>
+    <text x="49" y="255" fill="#53677f" font-size="20" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif">润商项目运营管理系统</text>
+    <path d="M49 286H700" stroke="#dce3ec"/>
+    <text x="49" y="318" fill="#5c7087" font-size="13" letter-spacing=".6">JAVA 21</text>
+    <text x="145" y="318" fill="#5c7087" font-size="13" letter-spacing=".6">SPRING BOOT</text>
+    <text x="293" y="318" fill="#5c7087" font-size="13" letter-spacing=".6">VUE 3</text>
+    <text x="374" y="318" fill="#5c7087" font-size="13" letter-spacing=".6">TYPESCRIPT</text>
+    <text x="510" y="318" fill="#5c7087" font-size="13" letter-spacing=".6">POSTGRESQL</text>
+    <text x="800" y="66" fill="#61758b" font-size="11" font-weight="600" letter-spacing="2">PROJECT WORKFLOW</text>
+    <path d="M827 118V272" stroke="#b8c9dc" stroke-width="2"/>
+    <g fill="#fff" stroke="#d4dfea">
+      <rect x="800" y="91" width="425" height="60" rx="8"/>
+      <rect x="800" y="170" width="425" height="60" rx="8"/>
+      <rect x="800" y="249" width="425" height="60" rx="8"/>
+    </g>
+    <g fill="#eaf0f7">
+      <rect x="814" y="106" width="30" height="30" rx="6"/>
+      <rect x="814" y="185" width="30" height="30" rx="6"/>
+      <rect x="814" y="264" width="30" height="30" rx="6"/>
+    </g>
+    <g fill="#345879" font-size="11" font-family="'Cascadia Code', Consolas, monospace" text-anchor="middle">
+      <text x="829" y="125">01</text>
+      <text x="829" y="204">02</text>
+      <text x="829" y="283">03</text>
+    </g>
+    <g fill="#18365b" font-size="14" font-weight="600" letter-spacing="1">
+      <text x="861" y="126">PROJECT</text>
+      <text x="861" y="205">EXECUTION</text>
+      <text x="861" y="284">ARCHIVE</text>
+    </g>
+    <g fill="#6b7e93" font-size="13" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="end">
+      <text x="1204" y="126">立项与确认</text>
+      <text x="1204" y="205">协作与交付</text>
+      <text x="1204" y="284">版本与记录</text>
+    </g>
+  </g>
+</svg>
