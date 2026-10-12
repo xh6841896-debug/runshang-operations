@@ -146,7 +146,16 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
   else for(const view of views)if(moving)for(const child of view.querySelectorAll(':scope>header,:scope>.summit-trophy,:scope>.summit-particles,:scope>.summit-runners'))child.animate([{opacity:0,transform:'translateY(35px)'},{opacity:1,transform:'translateY(0)'}],{duration:1100,easing:'cubic-bezier(.22,1,.36,1)'})
   if(!controlled)$('#summit-team').focus()
   // 快照按序进入原 score 动画；等待晋级飞入完成，防止快速操作丢掉服务器已确认的分数。
-  return {dispose:cleanup,async syncSnapshot(snapshot,animate=true){
+  return {dispose:cleanup,async prepareAwards(){
+    // 不修改原颁奖时间轴；影片达到可播放状态后再挂载，避免慢网触发原版静态回退。
+    if(preparedFilm.readyState>=3)return
+    await new Promise((resolve,reject)=>{
+      const finish=error=>{clearTimeout(timer);preparedFilm.removeEventListener('canplay',ready);preparedFilm.removeEventListener('error',failed);error?reject(error):resolve()}
+      const ready=()=>finish(),failed=()=>finish(new Error('颁奖影片加载失败'))
+      const timer=setTimeout(()=>finish(new Error('颁奖影片加载超时，请检查网络后刷新')),45000)
+      preparedFilm.addEventListener('canplay',ready,{once:true});preparedFilm.addEventListener('error',failed,{once:true})
+    })
+  },async syncSnapshot(snapshot,animate=true){
     while(entering&&!disposed)await new Promise(resolve=>setTimeout(resolve,30));
     if(disposed)return;
     for(const team of state){

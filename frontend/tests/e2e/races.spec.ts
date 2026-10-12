@@ -140,6 +140,20 @@ test("颁奖页直达自动播放，队名同步，重播本轮返回零分第�
   await expect(scoreButton(page,1,30)).toBeEnabled();
 });
 
+test("颁奖影片延迟加载超过原版保护时间仍自动播放",async({page,context})=>{
+  const server=fixture();server.race.state.phase='AWARDS';server.race.state.finalists=[1,2,3,4,5];server.race.state.finishers=[1,2];await server.prepare(context);
+  // 真实影片延后六秒抵达，复现公网冷启动；转场必须等待影片，不能提前退回静态海报。
+  let releaseAt=0;
+  await context.route('**/race-engine/assets/cinematic/finale-loop.mp4',async route=>{
+    if(!releaseAt)releaseAt=Date.now()+6000;
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,releaseAt-Date.now())));await route.continue();
+  });
+  await page.goto('/race-display/race-1');const view=engine(page);
+  await expect(view.locator('.film-team.gold')).toHaveCount(4,{timeout:20000});
+  await expect.poll(()=>view.locator('.film-stage video').first().evaluate(el=>(el as HTMLVideoElement).currentTime),{timeout:10000}).toBeGreaterThan(.1);
+  await expect(view.locator('.film-awards.still')).toHaveCount(0);
+});
+
 test("列表与逐队控制台在常见窗口尺寸下无横向溢出",async({page,context})=>{
   const server=fixture();await server.prepare(context);
   for(const width of [320,768,1024,1440]) {await page.setViewportSize({width,height:900});await page.goto('/races');await expect(page.getByRole('link',{name:'进入控制台',exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.goto('/races/race-1');await expect(page.locator('.race-score-row')).toHaveCount(10);await expect(page.locator('.race-wall')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}

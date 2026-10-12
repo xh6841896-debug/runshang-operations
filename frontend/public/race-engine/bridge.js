@@ -50,6 +50,8 @@ async function render(snapshot){
       const teams=state.finalists.map(no=>state.teams.find(t=>t.no===no)).map(t=>({no:t.no,name:t.name}))
       summit=enterSummit(teams,false,()=>{},true,true)
     }
+    // 公网首次加载可能超过原版颁奖的 4.5 秒保护时间；先准备影片，再开始原版演出。
+    if(state.phase==='AWARDS'&&phase!=='AWARDS')await summit.prepareAwards()
     await summit.syncSnapshot(state,phase==='ROUND3')
   }
   phase=state.phase;previous=structuredClone(state)
