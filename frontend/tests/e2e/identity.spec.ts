@@ -63,8 +63,8 @@ test("employee creation requires confirmation and submits precise fields with CS
   await expect(dialog).toBeHidden();
   expect(submitted).toMatchObject({ username: "employee-new", displayName: "陈新员工", departmentId: "dept-1", roleIds: ["role-member"], reason: "", status: "ACTIVE" });
   expect(submitted).not.toHaveProperty("permissionIds");
-  // 保存提示已简化，仍验证写入后的可访问状态反馈。
-  await expect(page.getByRole("status").filter({ hasText: "已保存。" })).toBeVisible();
+  // 成功反馈已统一移到全局浮层；仍验证提交后的可见反馈，避免依赖旧的页内状态节点。
+  await expect(page.locator(".operation-toast")).toContainText("已保存。");
 });
 
 test("stale department edit preserves form and displays a conflict", async ({ page }) => {

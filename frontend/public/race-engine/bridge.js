@@ -1,4 +1,5 @@
 import {enterSummit} from './summit.js'
+import {prepareMedia} from './media-cache.js'
 
 // 展示端仅接收同源父页面的授权快照，不读写 storage、不请求比赛接口，也不执行计分命令。
 let pending=null,processing=false,renderer=null,summit=null,phase='',previous=null
@@ -22,6 +23,9 @@ function backgrounds(value){
 }
 async function render(snapshot){
   const {state}=snapshot
+  // 与字体初始化并行准备原影片；转场开始前完整下载一次，所有原版播放器共享同一内存地址。
+  const movies=state.phase==='ROUND3'||state.phase==='AWARDS'?prepareMedia():null
+  if(state.phase==='QUALIFIED')void prepareMedia().catch(()=>{})
   if(!renderer){
     window.raceInitialState=state
     await import('./refined.js')
@@ -40,6 +44,7 @@ async function render(snapshot){
     if(scoreChanged||phase!==state.phase)renderer.syncScores(state.teams,phase==='ROUND2'&&state.phase==='ROUND2')
     if(state.phase==='QUALIFIED'&&phase!=='QUALIFIED')renderer.showQualification(true)
   }else{
+    await movies
     if(!summit){
       const handoff=phase==='QUALIFIED'
       if(!handoff){renderer.syncScores(state.teams,false);renderer.showQualification(false)}

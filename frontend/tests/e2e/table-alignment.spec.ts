@@ -80,7 +80,12 @@ test("员工表格的头像资料与行内操作保持对应列起点", async ({
   const table = page.locator(".org-employee-table"); await expect(table).toBeVisible();
   await expectColumnStarts(table);
   const person = table.locator(".org-person");
-  expect(Math.abs(await center(person.locator(".team-avatar")) - await center(person))).toBeLessThanOrEqual(1);
+  // 同一帧读取头像与资料组，避免入场过渡期间跨两次浏览器调用比较不同时间的位置。
+  const avatarOffset = await person.evaluate(element => {
+    const avatar = element.querySelector(".team-avatar")!.getBoundingClientRect(), group = element.getBoundingClientRect();
+    return Math.abs(avatar.y + avatar.height / 2 - group.y - group.height / 2);
+  });
+  expect(avatarOffset).toBeLessThanOrEqual(1);
   expect(Math.abs((await person.locator("strong").boundingBox())!.x - (await person.locator("small").boundingBox())!.x)).toBeLessThanOrEqual(1);
   const action = table.locator("tbody td:last-child .identity-row-actions > button").first();
   const left = await table.locator("thead th:last-child").evaluate(element => element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft));

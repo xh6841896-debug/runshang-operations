@@ -1,6 +1,8 @@
+import {mediaUrl} from './media-cache.js'
+// 保留原版舞台与播放行为，仅让多个播放器共用已经下载的原影片。
 export function mountRenderedStage(host,name,loop=false){
   const image=document.createElement('img');image.src=`./assets/cinematic/${name}.png`;image.alt='';host.append(image)
-  const video=document.createElement('video');video.src=`./assets/cinematic/${name}.mp4`;video.poster=image.src;video.muted=true;video.playsInline=true;video.loop=loop;video.preload='auto';video.setAttribute('aria-hidden','true');video.hidden=true;host.append(video)
+  const video=document.createElement('video');video.src=mediaUrl(name);video.poster=image.src;video.muted=true;video.playsInline=true;video.loop=loop;video.preload='auto';video.setAttribute('aria-hidden','true');video.hidden=true;host.append(video)
   let active=false,disposed=false,failed=false
   video.addEventListener('error',()=>{failed=true;video.hidden=true})
   function setPlaying(value){

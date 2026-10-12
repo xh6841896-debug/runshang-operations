@@ -26,7 +26,8 @@ test("account menu opens recycle bin and server pagination follows page size", a
   await page.getByRole("button", { name: "下一页", exact: true }).click(); await expect(page.locator("tbody tr")).toHaveCount(2);
   await page.getByLabel("每页显示条数").selectOption("20"); await expect(page.locator("tbody tr")).toHaveCount(12);
   await page.getByRole("button", { name: "恢复回收项目0", exact: true }).click(); await expect(page.locator("tbody tr")).toHaveCount(11);
-  await expect(page.getByRole("status")).toContainText("已恢复");
+  // 恢复结果同时验证列表更新及全局成功反馈，提示不再占据表格正文。
+  await expect(page.locator(".operation-toast")).toContainText("已恢复");
   await page.getByRole("button", { name: "账号菜单", exact: true }).click();
   await expect(page.getByRole("link", { name: "回收站", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
