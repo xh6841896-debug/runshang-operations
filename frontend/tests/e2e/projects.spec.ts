@@ -182,6 +182,20 @@ test("type editor keeps stale edits visible without unnecessary reason fields", 
   await expect(dialog.getByRole("alert")).toContainText("记录已被其他人修改"); await expect(dialog.getByLabel("类型名称", { exact: true })).toHaveValue("保留的新名称");
 });
 
+/** 桌面和手机均验证编辑、删除之间的实际距离，两个按钮打开各自弹窗。 */
+test("type row actions have separate hit areas and open the matching dialog", async ({ page }) => {
+  await prepare(page); await page.goto("/templates");
+  const edit = page.getByRole("button", { name: "编辑类型", exact: true });
+  const remove = page.getByRole("button", { name: "删除类型", exact: true });
+  const left = await edit.boundingBox(), right = await remove.boundingBox();
+  expect(left).toBeTruthy(); expect(right).toBeTruthy();
+  expect(right!.x - left!.x - left!.width).toBeGreaterThanOrEqual(16);
+  await edit.click(); await expect(page.getByRole("dialog")).toContainText("编辑项目类型");
+  await page.keyboard.press("Escape");
+  await remove.click(); await expect(page.getByRole("dialog")).toContainText("服务项目");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "确认移入", exact: true })).toBeVisible();
+});
+
 /** 已立项后才显示执行入口，直接新建任务时保持只有基本字段展开。 */
 test("new project guide opens member and task creation and can be dismissed", async ({ page }) => {
   await prepare(page);
@@ -444,17 +458,20 @@ for (const initialized of [false, true]) test("historical project hides mileston
 });
 
 
-/** 立项弹窗直接添加具备冻结确认角色的员工，浏览器回归验证新版本号与选人不会在刷新时丢失。 */
+/** 下一步直接打开同一立项弹窗；默认管理员角色的项目也能明确指定普通员工。 */
 test("initiation adds eligible confirmer and submits with refreshed revision", async ({ page }) => {
   await prepare(page); let added = false, submitted: Record<string, unknown> | undefined;
-  const director = { id: "director-1", displayName: "测试部门总监", departmentId: "dept-1", departmentName: "项目运营部" };
-  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, revision: added ? 1 : 0 }) }));
+  const director = { id: "employee-1", displayName: "测试员工", departmentId: "dept-1", departmentName: "项目运营部" };
+  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, revision: added ? 1 : 0, snapshot: { ...snapshot, definition: { ...definition, confirmationRole: "SYSTEM_ADMIN" } } }) }));
   await page.route("**/api/v1/projects/project-1/confirmation", r => r.fulfill({ json: envelope({ confirmers: added ? [director] : [], canConfirm: false, eligibleEmployees: [director] }) }));
   await page.route("**/api/v1/projects/project-1/confirmers", r => { expect(r.request().postDataJSON()).toMatchObject({ employeeId: director.id, revision: 0 }); added = true; return r.fulfill({ json: envelope(null) }); });
   await page.route("**/api/v1/projects/project-1/transition", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
-  await page.goto("/projects/project-1"); await page.getByRole("button", { name: "提交立项", exact: true }).click();
+  await page.goto("/projects/project-1?created=1&tab=members");
+  const originalUrl = page.url();
+  await page.getByRole("region", { name: "项目下一步" }).getByRole("button", { name: "提交立项", exact: true }).click();
+  await expect(page).toHaveURL(originalUrl);
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "添加确认人", exact: true }).click();
-  await dialog.getByRole("combobox", { name: "选择部门总监" }).selectOption(director.id);
+  await dialog.getByRole("combobox", { name: "选择员工" }).selectOption(director.id);
   await dialog.getByRole("button", { name: "添加并选中", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "指定立项确认人" })).toHaveValue(director.id);
   await dialog.getByRole("button", { name: "提交立项", exact: true }).click();

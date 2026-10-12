@@ -52,6 +52,7 @@ public class ProjectRiskService {
                 || !Set.of("","OVERDUE","DUE_SOON","UNDATED").contains(deadline)) fail("INVALID_FILTER","待办筛选值无效");
         List<Object> scope=projects.scopeArgs();
         var counts=jdbc.queryForList("SELECT p.status,count(*) AS total FROM project_record p WHERE "+ProjectService.SCOPE+" GROUP BY p.status",scope.toArray());
+        // 确认待办与立项/关闭接口共用职责边界：默认角色或项目明确指定，且员工、部门、成员均有效。
         String source="""
             SELECT w.id,p.id AS "projectId",p.name AS "projectName",w.name,w.kind,w.status,w.priority,w.due_date::text AS "dueDate",
                 CASE WHEN w.status='BLOCKED' THEN 'BLOCKED' WHEN w.due_date<%s THEN 'OVERDUE'
@@ -65,19 +66,25 @@ public class ProjectRiskService {
             UNION ALL
             SELECT p.id,p.id,p.name,'立项待确认','CONFIRMATION','NOT_STARTED','HIGH',NULL,'CONFIRMATION'
             FROM project_record p WHERE p.status='PENDING_CONFIRMATION' AND p.confirmer_id=? AND EXISTS
-                (SELECT 1 FROM project_membership m JOIN iam_employee_role er ON er.employee_id=m.employee_id
-                 JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE'
+                (SELECT 1 FROM project_membership m
+                 JOIN iam_employee e ON e.id=m.employee_id AND e.status='ACTIVE'
+                 JOIN iam_department d ON d.id=e.department_id AND d.status='ACTIVE'
                  WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL
-                   AND (r.code=p.template_snapshot->'definition'->>'confirmationRole'
-                     OR (p.template_snapshot->'definition'->>'confirmationRole'='COMPANY_LEADER' AND r.code='CHAIRMAN')))
+                   AND (m.confirmation_allowed OR EXISTS (SELECT 1 FROM iam_employee_role er
+                     JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE' WHERE er.employee_id=m.employee_id
+                       AND (r.code=p.template_snapshot->'definition'->>'confirmationRole'
+                         OR (p.template_snapshot->'definition'->>'confirmationRole'='COMPANY_LEADER' AND r.code='CHAIRMAN')))))
             UNION ALL
             SELECT p.id,p.id,p.name,'项目待关闭确认','CLOSURE','NOT_STARTED','HIGH',NULL,'CLOSURE'
             FROM project_record p WHERE p.status='PENDING_CLOSE' AND p.close_confirmer_id=? AND EXISTS
-                (SELECT 1 FROM project_membership m JOIN iam_employee_role er ON er.employee_id=m.employee_id
-                 JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE'
+                (SELECT 1 FROM project_membership m
+                 JOIN iam_employee e ON e.id=m.employee_id AND e.status='ACTIVE'
+                 JOIN iam_department d ON d.id=e.department_id AND d.status='ACTIVE'
                  WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL
-                   AND (r.code=p.template_snapshot->'definition'->>'confirmationRole'
-                     OR (p.template_snapshot->'definition'->>'confirmationRole'='COMPANY_LEADER' AND r.code='CHAIRMAN')))
+                   AND (m.confirmation_allowed OR EXISTS (SELECT 1 FROM iam_employee_role er
+                     JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE' WHERE er.employee_id=m.employee_id
+                       AND (r.code=p.template_snapshot->'definition'->>'confirmationRole'
+                         OR (p.template_snapshot->'definition'->>'confirmationRole'='COMPANY_LEADER' AND r.code='CHAIRMAN')))))
             UNION ALL
             SELECT m.id,p.id,p.name,m.name,'MATERIAL','NOT_STARTED','NORMAL',m.due_date::text,'MATERIAL_MISSING'
             FROM project_material m JOIN project_record p ON p.id=m.project_id

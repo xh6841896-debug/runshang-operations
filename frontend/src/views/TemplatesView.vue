@@ -35,9 +35,14 @@ onMounted(load);
     <section v-else class="identity-panel identity-panel-body">
       <div class="identity-toolbar identity-toolbar-end"><button class="primary-action" @click="edit()">新建项目类型</button></div>
       <PageState v-if="!data.types.length" kind="empty" title="暂无项目类型" />
-      <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>类型</th><th>默认模块</th><th>立项确认角色</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="record in data.types" :key="record.id"><td><strong>{{ record.name }}</strong><small v-if="record.description">{{ record.description }}</small></td><td>{{ (record.modules || []).map(module => moduleLabels[module]).join('、') || '通用项目' }}</td><td>{{ confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN'] }}</td><td>{{ record.status === 'ACTIVE' ? '启用' : '停用' }}</td><td><button class="identity-link" @click="edit(record)">编辑类型</button><button class="identity-link" @click="trashType = record">删除类型</button></td></tr></tbody></table></div>
+      <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>类型</th><th>默认模块</th><th>默认确认角色</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="record in data.types" :key="record.id"><td><strong>{{ record.name }}</strong><small v-if="record.description">{{ record.description }}</small></td><td>{{ (record.modules || []).map(module => moduleLabels[module]).join('、') || '通用项目' }}</td><td>{{ confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN'] }}</td><td>{{ record.status === 'ACTIVE' ? '启用' : '停用' }}</td><td><div class="identity-actions type-row-actions"><button class="identity-link" @click="edit(record)">编辑类型</button><button class="identity-link" @click="trashType = record">删除类型</button></div></td></tr></tbody></table></div>
     </section>
     <RecycleActionDialog v-if="trashType" kind="PROJECT_TYPE" :id="trashType.id" :name="trashType.name" :revision="trashType.revision" @close="trashType = undefined" @saved="trashType = undefined; notice = '项目类型已移入回收站。'; load()" />
     <ProjectTypeEditor v-if="editing" :record="selected" @close="editing = false" @saved="saved" />
   </div>
 </template>
+
+<style scoped>
+/* 编辑与删除保留独立点击区域和固定间距，窄屏沿用表格横向滚动，避免操作挤在一起。 */
+.type-row-actions { gap: 16px; flex-wrap: nowrap; }
+</style>

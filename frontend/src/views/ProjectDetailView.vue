@@ -62,6 +62,8 @@ const allowed = computed(() => tabs.value.some(item => item.id === tab.value));
 const trashing = ref(false);
 const modulesOpen = ref(false);
 const guideOpen = ref(route.query.created === "1"), addingMember = ref(false), addingTask = ref(false);
+// 行动入口直接调用同一生命周期弹窗，保留当前页签与已创建项目的引导状态。
+const lifecyclePanel = ref<InstanceType<typeof ProjectLifecyclePanel>>();
 // 页签先淡出再进入，并为当前视口保留高度；不缓存旧业务面板，避免状态或授权结果串页。
 const contentPanel = ref<HTMLElement>(), panelMinimum = ref(0);
 watch(tab, () => { if(contentPanel.value) panelMinimum.value=Math.max(0,window.innerHeight-contentPanel.value.getBoundingClientRect().top); }, {flush:"pre"});
@@ -95,9 +97,9 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
       <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
       <section v-if="guideOpen && project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="identity-panel identity-panel-body project-next-actions" aria-label="项目下一步">
         <div class="identity-toolbar"><h2>下一步</h2><button class="identity-link" @click="guideOpen = false">收起</button></div>
-        <div class="identity-actions"><button class="secondary-action" @click="addingMember = true">添加成员</button><a v-if="project.status === 'DRAFT'" class="primary-action" href="#project-initiation">提交立项</a><template v-else><button class="primary-action" @click="addingTask = true">分配任务</button><RouterLink v-if="project.enabledModules.includes('activities')" class="secondary-action" :to="{path: route.path, query: {tab: 'activities'}}">新建活动</RouterLink><RouterLink class="secondary-action" :to="{path: route.path, query: {tab: 'materials'}}">上传材料</RouterLink></template></div>
+        <div class="identity-actions"><button class="secondary-action" @click="addingMember = true">添加成员</button><button v-if="project.status === 'DRAFT'" class="primary-action" @click="lifecyclePanel?.open('SUBMIT')">提交立项</button><template v-else><button class="primary-action" @click="addingTask = true">分配任务</button><RouterLink v-if="project.enabledModules.includes('activities')" class="secondary-action" :to="{path: route.path, query: {tab: 'activities'}}">新建活动</RouterLink><RouterLink class="secondary-action" :to="{path: route.path, query: {tab: 'materials'}}">上传材料</RouterLink></template></div>
       </section>
-      <div id="project-initiation"><ProjectLifecyclePanel :key="`${project.id}-${project.revision}`" :project="project" @changed="changed" /></div>
+      <div id="project-initiation"><ProjectLifecyclePanel ref="lifecyclePanel" :key="`${project.id}-${project.revision}`" :project="project" @changed="changed" /></div>
       <ProjectClosurePanel :key="`closure-${project.id}-${project.revision}`" :project="project" @changed="changed" />
       <section ref="contentPanel" class="project-detail-layout" :style="{minHeight: String(panelMinimum)+'px'}">
         <!-- 分组与模块入口常驻页头下方，长业务内容不再把末尾模块推到页面底部。 -->

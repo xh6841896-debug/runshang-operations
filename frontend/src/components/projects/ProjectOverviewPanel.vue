@@ -30,7 +30,7 @@ defineProps<{ project: ProjectDetail }>();
           <div><dt>服务对象</dt><dd>{{ project.targetAudience || '未填写' }}</dd></div>
           <div class="definition-full"><dt>项目周期</dt><dd>{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</dd></div>
           <div v-if="project.snapshot.templateId"><dt>历史模板</dt><dd>{{ project.snapshot.templateName }} · V{{ project.snapshot.version }}</dd></div>
-          <div><dt>立项确认角色</dt><dd>{{ confirmationLabels[project.snapshot.definition.confirmationRole] }}</dd></div>
+          <div><dt>默认确认角色</dt><dd>{{ confirmationLabels[project.snapshot.definition.confirmationRole] }}</dd></div>
           <div><dt>指定立项确认人</dt><dd>{{ project.confirmerName || '尚未指定' }}</dd></div>
           <div v-if="project.confirmedAt"><dt>立项确认时间</dt><dd>{{ new Date(project.confirmedAt).toLocaleString('zh-CN') }}</dd></div>
           <div class="definition-full"><dt>已启用模块</dt><dd class="project-module-tags"><span v-for="module in project.enabledModules" :key="module">{{ moduleLabels[module] }}</span><span v-if="!project.enabledModules.length">通用项目模块</span></dd></div>

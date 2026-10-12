@@ -271,16 +271,19 @@ public class ProjectService {
     private String optional(String value) { return value==null?"":value.trim(); }
     private String json(Object value) { try { return mapper.writeValueAsString(value); } catch(JsonProcessingException e) { throw new IllegalStateException("项目配置序列化失败",e); } }
     private List<Map<String,Object>> members(UUID id) {
+        // 确认职责随当前成员记录返回并写入成员变更审计，历史退出记录不能参与确认授权。
         return jdbc.queryForList("""
                 SELECT m.id,m.employee_id AS "employeeId",e.display_name AS "displayName",d.name AS "departmentName",
-                    e.status AS "employeeStatus",m.responsibility,m.duties,m.joined_at AS "joinedAt",m.left_at AS "leftAt"
+                    e.status AS "employeeStatus",m.responsibility,m.duties,m.confirmation_allowed AS "confirmationAllowed",m.joined_at AS "joinedAt",m.left_at AS "leftAt"
                 FROM project_membership m JOIN iam_employee e ON e.id=m.employee_id JOIN iam_department d ON d.id=e.department_id
                 WHERE m.project_id=? ORDER BY (m.left_at IS NULL) DESC,m.joined_at,m.id
                 """,id);
     }
     private void replaceMembership(UUID id,UUID employee,String role,String duties) {
+        // 编辑当前成员保留已明确授予的确认职责；退出后重加只读取有效记录，因此不会继承历史授权。
+        Boolean confirmation=jdbc.queryForObject("SELECT coalesce(bool_or(confirmation_allowed),false) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Boolean.class,id,employee);
         jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",id,employee);
-        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,?,?)",id,employee,role,duties);
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties,confirmation_allowed) VALUES (?,?,?,?,?)",id,employee,role,duties,confirmation);
     }
     private void touch(UUID id) { jdbc.update("UPDATE project_record SET revision=revision+1,updated_at=now() WHERE id=?",id); }
     private void decode(Map<String,Object> row) { row.put("snapshot",read((String)row.get("snapshot"))); if (row.containsKey("enabledModules")) row.put("enabledModules",read((String)row.get("enabledModules"))); }

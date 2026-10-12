@@ -34,7 +34,7 @@ export async function workspaceOverview(): Promise<WorkspaceOverview> {
 /** 使用真实后端审计动作；未知动作保留标识，避免把报名、签到等事件误称为项目更新。 */
 export function updateLabel(action: string): string {
   const labels: Record<string,string> = {
-    PROJECT_CREATE:"创建项目",PROJECT_UPDATE:"更新项目资料",PROJECT_SUBMIT:"提交立项",PROJECT_CONFIRM:"确认立项",PROJECT_RETURN:"退回立项",PROJECT_WITHDRAW:"撤回立项",PROJECT_CANCEL:"取消项目",PROJECT_REOPEN:"重新开启项目",
+    PROJECT_CONFIRMER_ADD: "添加项目确认人", PROJECT_CREATE:"创建项目",PROJECT_UPDATE:"更新项目资料",PROJECT_SUBMIT:"提交立项",PROJECT_CONFIRM:"确认立项",PROJECT_RETURN:"退回立项",PROJECT_WITHDRAW:"撤回立项",PROJECT_CANCEL:"取消项目",PROJECT_REOPEN:"重新开启项目",
     PROJECT_MEMBER_SAVE:"调整项目成员",PROJECT_MEMBER_BATCH_ADD:"批量添加项目成员",PROJECT_MEMBER_REMOVE:"移除项目成员",PROJECT_MODULES_CHANGE:"调整项目模块",PROJECT_CLOSE_SUBMIT:"提交关闭",PROJECT_CLOSE_CONFIRM:"确认关闭",PROJECT_CLOSE_RETURN:"退回关闭",PROJECT_CLOSE_WITHDRAW:"撤回关闭",PROJECT_EXPORT:"导出项目数据",
     WORK_CREATE:"新增执行记录",WORK_UPDATE:"更新执行记录",WORK_PROGRESS:"更新工作进度",WORK_LOG_APPEND:"追加过程日志",INDICATOR_SAVE:"维护项目指标",
     ACTIVITY_SAVE:"维护活动",ACTIVITY_STATE:"调整活动状态",ACTIVITY_COPY:"复制活动",AGENDA_SAVE:"维护活动议程",AGENDA_CANCEL:"取消议程",LECTURER_CONFIRM:"确认讲师",ACTIVITY_PARTNER_SAVE:"维护活动合作单位",

@@ -35,7 +35,7 @@ const payload = (value: unknown): RequestInit => ({ body: JSON.stringify(value) 
 const root = (id: string) => `/projects/${id}`;
 export const executionApi = {
   confirmation: (id: string) => apiRequest<{ confirmers: { id: string; displayName: string }[]; eligibleEmployees?: { id: string; displayName: string; departmentId: string; departmentName: string }[]; canConfirm: boolean }>(`${root(id)}/confirmation`),
-  // 添加确认人仅授予当前项目的普通成员身份；确认资格仍由后端按冻结角色和在职状态复核。
+  // 显式添加员工仅授予当前项目确认职责，保留原有成员身份；后端每次复核在职状态与有效成员关系。
   confirmer: (id: string, employeeId: string, revision: number) => apiRequest<void>(`${root(id)}/confirmers`, { method: "POST", ...payload({ employeeId, revision, reason: "" }) }),
   transition: (id: string, value: { revision: number; action: TransitionAction; confirmerId?: string; reason: string }) => apiRequest<void>(`${root(id)}/transition`, { method: "POST", ...payload(value) }),
   work: (id: string, kind: WorkKind, page: number, pageSize = 25) => requestPage<WorkRecord>(`${root(id)}/work?kind=${kind}`, page, pageSize),

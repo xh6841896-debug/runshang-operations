@@ -37,7 +37,7 @@ async function save() {
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ error }}</p>
       <label>类型名称<input name="name" v-model="form.name" required maxlength="100" /></label>
       <fieldset class="execution-collaborators"><legend>默认模块</legend><label v-for="(label, key) in moduleLabels" :key="key" class="project-check"><input name="modules" v-model="form.modules" type="checkbox" :value="key" />{{ label }}</label></fieldset>
-      <label>立项确认角色<select name="confirmationRole" v-model="form.confirmationRole"><option v-for="(name, key) in confirmationLabels" :key="key" :value="key">{{ name }}</option></select></label>
+      <label>默认确认角色<select name="confirmationRole" v-model="form.confirmationRole"><option v-for="(name, key) in confirmationLabels" :key="key" :value="key">{{ name }}</option></select></label>
       <details><summary>其他设置</summary><div class="identity-fields"><label>使用状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label><label>排序<input name="sortOrder" v-model.number="form.sortOrder" type="number" min="0" max="99999" required /></label></div><label>类型说明（选填）<textarea name="description" v-model="form.description" maxlength="1000" rows="2" /></label></details>
       <p v-if="record && form.status === 'DISABLED'" class="identity-notice">停用后不能用于新建项目，已有项目保持不变。</p>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存类型' }}</button></div>

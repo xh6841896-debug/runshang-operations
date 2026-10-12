@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, ref } from "vue";
-import { confirmationLabels, projectApi, type ProjectDetail } from "../../api/projects";
+import { projectApi, type ProjectDetail } from "../../api/projects";
 import OperationReason from "../OperationReason.vue";
 import { actionLabels, executionApi, type TransitionAction } from "../../api/execution";
 
@@ -15,7 +15,6 @@ const options = ref<Awaited<ReturnType<typeof executionApi.confirmation>>>(), bu
 const action = ref<TransitionAction>(), reason = ref(""), confirmer = ref("");
 const addingConfirmer = ref(false), candidate = ref(""), membershipChanged = ref(false), revision = ref<number | undefined>(props.project.revision);
 const eligible = computed(() => options.value?.eligibleEmployees?.filter(employee => !options.value?.confirmers.some(member => member.id === employee.id)) || []);
-const confirmationRoleName = computed(() => confirmationLabels[props.project.snapshot.definition.confirmationRole]);
 const reasonOptions = computed(() => action.value === "REOPEN" ? ["补录", "继续执行", "状态修正"] : action.value === "CANCEL" ? ["计划调整", "重复项目", "项目终止"] : ["资料需调整", "确认人需调整", "状态修正"]);
 async function load() {
   busy.value = true; error.value = "";
@@ -28,6 +27,8 @@ async function load() {
   finally { busy.value = false; }
 }
 function open(value: TransitionAction) { action.value = value; reason.value = ""; confirmer.value = options.value?.confirmers.length === 1 ? options.value.confirmers[0]!.id : ""; error.value = ""; }
+// 项目“下一步”复用此弹窗，禁止通过 hash 导航丢失当前模块或重复创建表单。
+defineExpose({ open });
 function close() { if (busy.value) return; action.value = undefined; addingConfirmer.value = false; if (membershipChanged.value) emit("changed"); }
 // 同一弹窗内完成选人、授权和选择；获取新修订号后继续立项，避免父页面重载中断流程。
 async function addConfirmer() {
@@ -75,7 +76,7 @@ onMounted(load);
           <p v-if="project.snapshot.templateId && !project.executionInitialized">提交后将生成预设计划。</p>
           <label>指定立项确认人<select name="confirmerId" v-model="confirmer" required :disabled="busy"><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label>
           <button v-if="!addingConfirmer" type="button" class="identity-link" :disabled="busy" @click="addingConfirmer = true">添加确认人</button>
-          <fieldset v-if="addingConfirmer" class="confirmation-picker" :disabled="busy"><legend>添加确认人</legend><label>选择{{ confirmationRoleName }}<select name="candidate" v-model="candidate"><option value="">请选择员工</option><option v-for="employee in eligible" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ employee.departmentName }}</option></select></label><p v-if="!eligible.length" class="identity-muted">暂无其他符合{{ confirmationRoleName }}角色的在职员工。</p><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="addingConfirmer = false">取消添加</button><button type="button" class="primary-action" :disabled="busy || !candidate" @click="addConfirmer">{{ busy ? '添加中…' : '添加并选中' }}</button></div></fieldset>
+          <fieldset v-if="addingConfirmer" class="confirmation-picker" :disabled="busy"><legend>添加确认人</legend><label>选择员工<select name="candidate" v-model="candidate"><option value="">请选择员工</option><option v-for="employee in eligible" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ employee.departmentName }}</option></select></label><p v-if="!eligible.length" class="identity-muted">暂无其他可添加的在职员工。</p><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="addingConfirmer = false">取消添加</button><button type="button" class="primary-action" :disabled="busy || !candidate" @click="addConfirmer">{{ busy ? '添加中…' : '添加并选中' }}</button></div></fieldset>
         </template>
         <p v-if="action === 'REOPEN'">重新开启后回到草稿，保留执行历史，必须再次提交并确认立项。</p>
         <p v-if="action === 'CANCEL'">取消后保留历史记录，停止执行数据维护和待办提醒。</p>
