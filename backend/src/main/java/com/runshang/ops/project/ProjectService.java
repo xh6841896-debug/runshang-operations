@@ -235,6 +235,14 @@ public class ProjectService {
         if (directory.admin() || project.get("managerId").equals(directory.actor().employeeId())) return true;
         return Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND responsibility='MANAGER' AND left_at IS NULL",Long.class,project.get("id"),directory.actor().employeeId()))>0;
     }
+    /** 材料负责人只可给本人负责的材料追加文件；实时成员授权失效后立即失去上传能力。 */
+    boolean canUploadMaterial(Map<String,Object> project,Object ownerId) {
+        if (!Set.of("DRAFT","ACTIVE").contains(project.get("status"))) return false;
+        if (canManage(project)) return true;
+        return directory.actor().employeeId().equals(ownerId) && Objects.requireNonNull(jdbc.queryForObject(
+                "SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",
+                Long.class,project.get("id"),directory.actor().employeeId()))>0;
+    }
     void requireManage(Map<String,Object> project) {
         if (!canManage(project)) throw new ApiException("PROJECT_READ_ONLY","当前账号只有项目查看权限",HttpStatus.FORBIDDEN);
     }

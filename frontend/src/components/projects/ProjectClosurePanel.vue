@@ -35,7 +35,8 @@ async function save() {
 onMounted(load);
 </script>
 <template>
-  <section v-if="['ACTIVE','PENDING_CLOSE','CLOSED'].includes(project.status)" class="execution-lifecycle" aria-label="项目关闭">
+  <!-- 普通执行成员没有关闭入口时不保留空容器，审批人仍能查看完整风险和操作。 -->
+  <section v-if="(project.canManage && project.status === 'ACTIVE') || canConfirm || returnAction || (error && ['ACTIVE','PENDING_CLOSE','CLOSED'].includes(project.status))" class="execution-lifecycle" aria-label="项目关闭">
     <p v-if="error && !opened" role="alert" class="identity-error">{{ error }} <button class="identity-link" @click="load">重试</button></p>
     <div v-if="canConfirm && data" class="closure-review"><p>关闭检查：{{ data.risks.length ? `${data.risks.length} 项未完成` : '无未完成项' }}</p><ul v-if="data.risks.length"><li v-for="risk in data.risks" :key="`${risk.kind}-${risk.id}`">{{ risk.name }}：{{ risk.risk }}</li></ul><p class="identity-muted">确认关闭后普通业务数据只读。</p></div>
     <div class="identity-actions"><button v-if="project.canManage && project.status === 'ACTIVE'" class="secondary-action" :disabled="busy" @click="open('SUBMIT')">检查并提交关闭</button><button v-if="canConfirm" class="primary-action" :disabled="busy" @click="confirmClosure">确认关闭</button><button v-if="returnAction" class="secondary-action" :disabled="busy" @click="open(returnAction)">退回执行</button></div>

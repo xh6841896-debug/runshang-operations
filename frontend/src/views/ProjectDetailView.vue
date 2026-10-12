@@ -8,8 +8,6 @@ import { projectApi, moduleLabels, type ProjectDetail } from "../api/projects";
 import PageState from "../components/PageState.vue";
 import PresetSummary from "../components/projects/PresetSummary.vue";
 import ProjectMembersPanel from "../components/projects/ProjectMembersPanel.vue";
-import ProjectMemberDialog from "../components/projects/ProjectMemberDialog.vue";
-import WorkEditorDialog from "../components/projects/WorkEditorDialog.vue";
 import ProjectAuditPanel from "../components/projects/ProjectAuditPanel.vue";
 import ProjectEditDialog from "../components/projects/ProjectEditDialog.vue";
 import ProjectLifecyclePanel from "../components/projects/ProjectLifecyclePanel.vue";
@@ -32,7 +30,7 @@ import "../styles/identity.css";
 import "../styles/projects.css";
 import "../styles/execution.css";
 
-/** 项目按自身冻结配置展示；创建后提供可跳过的行动入口，草稿仍须正式立项后开始执行。 */
+/** 项目按自身冻结配置展示；成员直接进入业务模块，草稿须正式立项后开始执行。 */
 const route = useRoute(), router = useRouter();
 const project = ref<ProjectDetail>(), busy = ref(true), error = ref(""), denied = ref(false), editing = ref(false), notice = useTransientMessage();
 const common = [{ id: "overview", name: "概览" }, { id: "stages", name: "阶段" }, { id: "tasks", name: "任务" }, { id: "indicators", name: "指标" }, { id: "executions", name: "执行事项" }, { id: "issues", name: "问题" }, { id: "materials", name: "材料" }, { id: "resources", name: "资源快照" }, { id: "communications", name: "沟通" }, { id: "members", name: "成员" }, { id: "audit", name: "日志" }];
@@ -61,9 +59,6 @@ const allowed = computed(() => tabs.value.some(item => item.id === tab.value));
 // 项目只在取消后提供回收入口，成功后返回项目列表，旧详情地址由服务端拒绝。
 const trashing = ref(false);
 const modulesOpen = ref(false);
-const guideOpen = ref(route.query.created === "1"), addingMember = ref(false), addingTask = ref(false);
-// 行动入口直接调用同一生命周期弹窗，保留当前页签与已创建项目的引导状态。
-const lifecyclePanel = ref<InstanceType<typeof ProjectLifecyclePanel>>();
 // 页签先淡出再进入，并为当前视口保留高度；不缓存旧业务面板，避免状态或授权结果串页。
 const contentPanel = ref<HTMLElement>(), panelMinimum = ref(0);
 watch(tab, () => { if(contentPanel.value) panelMinimum.value=Math.max(0,window.innerHeight-contentPanel.value.getBoundingClientRect().top); }, {flush:"pre"});
@@ -79,8 +74,8 @@ async function load() {
   catch (cause) { if (current === requestNumber) { denied.value = cause instanceof ApiError && [403,404].includes(cause.status); error.value = cause instanceof ApiError ? cause.message : "项目读取失败，请重试。"; } }
   finally { if (current === requestNumber) busy.value = false; }
 }
-async function changed() { editing.value = false; addingMember.value = false; addingTask.value = false; notice.value = "项目变更已保存。"; await load(); }
-watch(() => route.params.id, () => { trashing.value = false; editing.value = false; guideOpen.value = route.query.created === "1"; addingMember.value = false; addingTask.value = false; notice.value = route.query.created === "1" ? "项目已创建。" : ""; panelMinimum.value=0; void load(); }, { immediate: true });
+async function changed() { editing.value = false; notice.value = "项目变更已保存。"; await load(); }
+watch(() => route.params.id, () => { trashing.value = false; editing.value = false; notice.value = route.query.created === "1" ? "项目已创建。" : ""; panelMinimum.value=0; void load(); }, { immediate: true });
 </script>
 
 <template>
@@ -88,18 +83,14 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
     <PageState v-if="busy" kind="loading" title="正在读取项目" />
     <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '项目不存在或无权访问' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load">重试</button></PageState>
     <template v-else-if="project">
-      <RecycleActionDialog v-if="trashing" kind="PROJECT" :id="project.id" :name="project.name" :revision="project.revision" @close="trashing = false" @saved="trashing = false; router.push('/projects')" />
+      <RecycleActionDialog v-if="trashing" kind="PROJECT" :id="project.id" :name="project.name" :revision="project.revision" @close="trashing = false" @saved="trashing = false; notice = '项目已移入回收站。'; router.push('/projects')" />
       <header class="project-detail-summary">
         <div class="detail-summary-top"><RouterLink to="/projects" class="project-back">← 返回项目列表</RouterLink><ProjectStatusBadge :status="project.status" /></div>
         <h1>{{ project.name }}</h1><p class="detail-code">{{ project.code }} · {{ project.snapshot.typeName }}</p>
         <div class="detail-summary-bottom"><div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</span></div><div class="identity-actions"><button v-if="project.canManage && project.status === 'DRAFT'" class="primary-action" @click="editing = true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="secondary-action" @click="modulesOpen = true">调整模块</button><button v-if="project.canManage && project.status === 'CANCELLED'" class="secondary-action" @click="trashing = true">删除项目</button><button class="secondary-action" @click="load">刷新</button></div></div>
       </header>
-      <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
-      <section v-if="guideOpen && project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="identity-panel identity-panel-body project-next-actions" aria-label="项目下一步">
-        <div class="identity-toolbar"><h2>下一步</h2><button class="identity-link" @click="guideOpen = false">收起</button></div>
-        <div class="identity-actions"><button class="secondary-action" @click="addingMember = true">添加成员</button><button v-if="project.status === 'DRAFT'" class="primary-action" @click="lifecyclePanel?.open('SUBMIT')">提交立项</button><template v-else><button class="primary-action" @click="addingTask = true">分配任务</button><RouterLink v-if="project.enabledModules.includes('activities')" class="secondary-action" :to="{path: route.path, query: {tab: 'activities'}}">新建活动</RouterLink><RouterLink class="secondary-action" :to="{path: route.path, query: {tab: 'materials'}}">上传材料</RouterLink></template></div>
-      </section>
-      <div id="project-initiation"><ProjectLifecyclePanel ref="lifecyclePanel" :key="`${project.id}-${project.revision}`" :project="project" @changed="changed" /></div>
+
+      <ProjectLifecyclePanel :key="`${project.id}-${project.revision}`" :project="project" @changed="changed" />
       <ProjectClosurePanel :key="`closure-${project.id}-${project.revision}`" :project="project" @changed="changed" />
       <section ref="contentPanel" class="project-detail-layout" :style="{minHeight: String(panelMinimum)+'px'}">
         <!-- 分组与模块入口常驻页头下方，长业务内容不再把末尾模块推到页面底部。 -->
@@ -134,8 +125,6 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
         </div></Transition></div>
       </section>
       <ProjectModulesDialog v-if="modulesOpen" :project="project" @close="modulesOpen = false" @saved="modulesOpen = false; changed()" />
-      <ProjectMemberDialog v-if="addingMember" :project="project" @close="addingMember = false" @saved="changed" />
-      <WorkEditorDialog v-if="addingTask && project.status === 'ACTIVE'" :project="project" kind="TASK" @close="addingTask = false" @saved="changed" />
       <ProjectEditDialog v-if="editing" :project="project" @close="editing = false" @saved="changed" />
     </template>
   </div>
@@ -157,7 +146,8 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 .project-detail-layout .project-module-strip a:hover{background:var(--rs-primary-soft);color:var(--rs-primary)}
 .project-detail-content{min-width:0}
 .project-detail-module{background:white;border:1px solid var(--rs-border);border-radius:10px;padding:24px}
-.project-next-actions{margin:0}
+/* 详情页统一由网格间距控制，空操作组件不再额外占位。 */
+.project-page > .execution-lifecycle{margin:0}
 @media(max-width:700px){
   .project-detail-summary{padding:18px 16px}.project-detail-summary h1{font-size:23px}.detail-meta{gap:12px 16px}
   .project-detail-layout .project-groups{margin-bottom:16px;border-radius:8px}

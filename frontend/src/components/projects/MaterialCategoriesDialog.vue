@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { onMounted, ref } from "vue";
 import { materialApi, type MaterialCategory } from "../../api/materials";
@@ -11,7 +14,7 @@ const rows = ref<MaterialCategory[]>([]), busy = ref(false), error = ref(""), id
 const form = ref({ name: "", description: "", status: "ACTIVE" as "ACTIVE" | "DISABLED", revision: 0, reason: "" });
 async function load() { busy.value = true; try { rows.value = await materialApi.categories(); } catch (cause) { error.value = formFeedback.message(cause, "类别读取失败。"); } finally { busy.value = false; } }
 function edit(item?: MaterialCategory) { id.value = item?.id; form.value = { name: item?.name || "", description: item?.description || "", status: item?.status || "ACTIVE", revision: item?.revision || 0, reason: "" }; }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await materialApi.category(id.value, form.value); edit(); await load(); } catch (cause) { error.value = formFeedback.message(cause, "类别保存失败。"); } finally { busy.value = false; } }
+async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await materialApi.category(id.value, form.value); notice.value = "材料类别已保存。"; edit(); await load(); } catch (cause) { error.value = formFeedback.message(cause, "类别保存失败。"); } finally { busy.value = false; } }
 onMounted(load);
 </script>
 <template>

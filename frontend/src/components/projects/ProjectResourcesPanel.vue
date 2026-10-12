@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import PaginationControl from "../PaginationControl.vue";
 import { readArrayPage } from "../../api/pagination";
@@ -21,7 +24,7 @@ const rows = ref<Usage[]>([]), busy = ref(false), error = ref(""), page = ref(0)
 const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE");
 const labels: Record<string, string> = { ACTIVITY_VENUE: "场地使用", AGENDA_LECTURER: "讲师授课", ACTIVITY_PARTNER: "组织单位", ROSTER_ENTERPRISE: "参训企业", SERVICE_ENTERPRISE: "服务企业", SERVICE_EXPERT: "参与专家" };
 async function load() { busy.value = true; error.value = ""; try { const result = await readArrayPage(index => apiRequest<typeof rows.value>(`/projects/${props.project.id}/resource-usages?page=${index}`), page.value, pageSize.value); rows.value = result.items; hasNext.value = result.hasNext; } catch (cause) { error.value = formFeedback.message(cause, "资源快照读取失败。"); } finally { busy.value = false; } }
-async function save() { if (!editing.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/resource-usages/${editing.value.id}/review`, { method: "POST", body: JSON.stringify({ review: review.value, reason: reason.value }) }); editing.value = undefined; await load(); } catch (cause) { error.value = formFeedback.message(cause, "评价保存失败。"); } finally { busy.value = false; } }
+async function save() { if (!editing.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/resource-usages/${editing.value.id}/review`, { method: "POST", body: JSON.stringify({ review: review.value, reason: reason.value }) }); editing.value = undefined; notice.value = "资源评价已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "评价保存失败。"); } finally { busy.value = false; } }
 // 无总数明细按固定服务端页读取，仅预读判断下一页。
 function paginate(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
 onMounted(load);

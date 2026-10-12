@@ -377,6 +377,52 @@ class ProjectExecutionIntegrationTest {
             .param("revision",Long.toString(revision+1)).param("reason","a".repeat(1001)).cookie(manager.session(),manager.csrf()).header("X-XSRF-TOKEN",manager.token()))
             .andExpect(status().isBadRequest());
     }
+    /** 指派成员可以上传本人材料，其他成员、已定稿材料及冻结项目仍不可写，管理权限不会随上传开放。 */
+    @Test void assignedMaterialOwnerCanUploadWithoutGainingManagementRights() throws Exception {
+        UUID p=active(),m=material(p); User assigned=user("PROJECT_MEMBER",department),other=user("PROJECT_MEMBER",department);
+        add(p,assigned); add(p,other); jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",assigned.id(),m);
+        org.mockito.Mockito.when(fileSafety.available()).thenReturn(true);
+        org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("test.pdf","application/pdf",new byte[]{1,2,3}));
+        String root=ROOT+"/"+p+"/materials/"+m;
+        getAs(ROOT+"/"+p+"/materials",assigned).andExpect(jsonPath("$.data.items[0].canUpload").value(true));
+        getAs(root+"/files",other).andExpect(jsonPath("$.data.canUpload").value(false));
+        long revision=jdbc.queryForObject("SELECT revision FROM project_material WHERE id=?",Long.class,m);
+        UUID file=created(uploadMaterial(p,m,revision,assigned));
+        assertThat(jdbc.queryForObject("SELECT uploaded_by FROM material_file_version WHERE id=?",UUID.class,file)).isEqualTo(assigned.id());
+        uploadMaterial(p,m,revision+1,other).andExpect(status().isForbidden());
+        write(post(root+"/final-version"),Map.of("versionId",file,"revision",revision+1),assigned).andExpect(status().isForbidden());
+        jdbc.update("UPDATE project_material SET final_version_id=?,status='COMPLETED' WHERE id=?",file,m);
+        getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(false));
+        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MATERIAL_LOCKED"));
+        jdbc.update("UPDATE project_material SET final_version_id=NULL,status='UPLOADED' WHERE id=?",m);
+        jdbc.update("UPDATE project_record SET status='PENDING_CLOSE' WHERE id=?",p);
+        getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(false));
+        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_READ_ONLY_STATE"));
+        jdbc.update("UPDATE project_record SET status='ACTIVE' WHERE id=?",p);
+        jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",p,assigned.id());
+        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isNotFound());
+    }
+
+    /** 扫描期间材料改派后重新鉴权，旧负责人不能提交文件版本或留下上传审计。 */
+    @Test void reassignmentDuringScanningRevokesMaterialOwnerUpload() throws Exception {
+        UUID p=active(),m=material(p); User assigned=user("PROJECT_MEMBER",department),replacement=user("PROJECT_MEMBER",department);
+        add(p,assigned); add(p,replacement); jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",assigned.id(),m);
+        org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",replacement.id(),m);
+            return new com.runshang.ops.project.files.FileSafety.CleanFile("test.pdf","application/pdf",new byte[]{1,2,3});
+        });
+        long revision=jdbc.queryForObject("SELECT revision FROM project_material WHERE id=?",Long.class,m);
+        uploadMaterial(p,m,revision,assigned).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("MATERIAL_UPLOAD_FORBIDDEN"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version WHERE material_id=?",Long.class,m)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action='MATERIAL_FILE_UPLOAD'",Long.class,p)).isZero();
+    }
+    // 多部分请求复用真实会话及 CSRF，禁止通过直接调用服务跳过接口安全校验。
+    ResultActions uploadMaterial(UUID project,UUID material,long revision,User actor) throws Exception {
+        return mvc.perform(multipart(ROOT+"/"+project+"/materials/"+material+"/files")
+                .file(new org.springframework.mock.web.MockMultipartFile("file","test.pdf","application/pdf",new byte[]{1}))
+                .param("revision",Long.toString(revision)).cookie(actor.session(),actor.csrf()).header("X-XSRF-TOKEN",actor.token()));
+    }
+
     /** 扫描和存储均无活动事务；上传中被撤权时，不落文件元数据或上传审计。 */
     @Test void uploadDoesNotHoldTransactionAndRechecksRevocationBeforePublishing() throws Exception {
         UUID p=active(),m=material(p);

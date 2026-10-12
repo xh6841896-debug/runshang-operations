@@ -29,8 +29,6 @@ async function load() {
   finally { busy.value = false; }
 }
 function open(value: TransitionAction) { action.value = value; reason.value = ""; confirmer.value = options.value?.confirmers.length === 1 ? options.value.confirmers[0]!.id : ""; error.value = ""; }
-// 项目“下一步”复用此弹窗，禁止通过 hash 导航丢失当前模块或重复创建表单。
-defineExpose({ open });
 function close() { if (busy.value) return; action.value = undefined; addingConfirmer.value = false; if (membershipChanged.value) emit("changed"); }
 // 同一弹窗内完成选人、授权和选择；获取新修订号后继续立项，避免父页面重载中断流程。
 async function addConfirmer() {
@@ -57,7 +55,8 @@ onMounted(load);
 </script>
 
 <template>
-  <section class="execution-lifecycle" aria-label="项目状态操作" :aria-busy="busy">
+  <!-- 无管理操作的执行成员不渲染空面板，避免详情摘要与导航间出现多重空隙。 -->
+  <section v-if="project.canManage || project.status === 'PENDING_CONFIRMATION' || options?.canConfirm || error" class="execution-lifecycle" aria-label="项目状态操作" :aria-busy="busy">
     <p v-if="busy && !options" role="status">正在读取立项确认信息…</p>
     <p v-if="error && !action" class="identity-error" role="alert">{{ error }} <button class="identity-link" @click="load">重试</button></p>
     <div v-if="options" class="identity-actions">

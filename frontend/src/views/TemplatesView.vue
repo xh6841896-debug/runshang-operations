@@ -29,7 +29,7 @@ onMounted(load);
 <template>
   <div class="project-page">
     <header class="page-heading"><div><h1>项目类型</h1></div><button class="secondary-action" :disabled="busy" @click="load">刷新</button></header>
-    <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
+
     <PageState v-if="busy" kind="loading" title="正在读取项目类型" />
     <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '无项目类型管理权限' : '配置加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load">重试</button></PageState>
     <section v-else class="identity-panel identity-panel-body">

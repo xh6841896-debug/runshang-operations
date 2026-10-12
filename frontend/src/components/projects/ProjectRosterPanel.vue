@@ -64,7 +64,7 @@ async function load() {
 }
 async function initialize() { busy.value = true; try { activities.value = await activityApi.list(props.project.id); activity.value = activities.value[0]?.id || ""; await load(); } catch (cause) { error.value = formFeedback.message(cause, "活动读取失败。"); } finally { busy.value = false; } }
 function edit(item?: Person) { duplicateWarning.value = false; target.value = item?.id; form.value = item ? { name: item.name, phone: item.phone, enterpriseId: item.enterprise_id, enterpriseName: item.enterprise_name, position: item.position, source: item.source, revision: item.revision, duplicateAcknowledged: false, reason: "" } : empty(); editing.value = true; }
-async function send(path: string, value: unknown, method = "POST") { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(root.value + path, { method, body: JSON.stringify(value) }); editing.value = false; changing.value = undefined; nodeOpen.value = false; marking.value = false; await load(); } catch (cause) { if (cause instanceof ApiError && cause.code === "ROSTER_DUPLICATE") duplicateWarning.value = true; error.value = formFeedback.message(cause, "保存失败，请核对后重试。"); } finally { busy.value = false; } }
+async function send(path: string, value: unknown, method = "POST") { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(root.value + path, { method, body: JSON.stringify(value) }); editing.value = false; changing.value = undefined; nodeOpen.value = false; marking.value = false; archiveNotice.value = "已保存。"; await load(); } catch (cause) { if (cause instanceof ApiError && cause.code === "ROSTER_DUPLICATE") duplicateWarning.value = true; error.value = formFeedback.message(cause, "保存失败，请核对后重试。"); } finally { busy.value = false; } }
 async function exportRows() { busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/export?${new URLSearchParams({ kind: props.attendanceMode ? "ATTENDANCE" : "ROSTER", activityId: activity.value, search: search.value, status: filter.value, ...(node.value ? { subjectId: node.value } : {}) })}`, props.attendanceMode ? "签到表.xlsx" : "活动名单.xlsx"); } catch (cause) { error.value = formFeedback.message(cause, "导出失败。"); } finally { busy.value = false; } }
 function changedActivity() { archiving.value = false; archiveNotice.value = ""; editing.value = false; changing.value = undefined; bindingPerson.value = undefined; importing.value = false; checkinOpen.value = false; marking.value = false; nodeOpen.value = false; page.value = 0; node.value = ""; nodes.value = []; counts.value = []; void load(); }
 // 后台签到仅在页面可见、无编辑弹窗且筛选不变时每五秒刷新；不会清空勾选或覆盖输入。
@@ -117,7 +117,7 @@ onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refresh
       <label>名单状态<select name="filter" v-model="filter"><option value="">全部</option><option v-for="(label, key) in rosterStates" :key="key" :value="key">{{ label }}</option></select></label>
       <button class="secondary-action" :disabled="busy || !activity"><AppIcon name="search" :size="15" />查询</button>
     </form>
-    <p v-if="archiveNotice" role="status" class="identity-notice">{{ archiveNotice }}</p>
+
     <p v-if="error" role="alert" class="identity-error">{{ error }}</p>
     <template v-if="attendanceMode && activity">
       <div class="module-node-toolbar">

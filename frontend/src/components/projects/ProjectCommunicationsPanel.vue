@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import PaginationControl from "../PaginationControl.vue";
 import { readArrayPage } from "../../api/pagination";
@@ -18,7 +21,7 @@ const rows = ref<{ id: string; recipient: string; channel: string; occurred_at: 
 const form = ref({ recipient: "", channel: "", occurredAt: "", result: "", notes: "", reason: "" });
 const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE");
 async function load() { busy.value = true; error.value = ""; try { const result = await readArrayPage(index => apiRequest<typeof rows.value>(`/projects/${props.project.id}/communications?page=${index}`), page.value, pageSize.value); rows.value = result.items; hasNext.value = result.hasNext; } catch (cause) { error.value = formFeedback.message(cause, "沟通记录读取失败。"); } finally { busy.value = false; } }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/communications`, { method: "POST", body: JSON.stringify({ ...form.value, occurredAt: new Date(form.value.occurredAt).toISOString() }) }); editing.value = false; await load(); } catch (cause) { error.value = formFeedback.message(cause, "沟通记录保存失败。"); } finally { busy.value = false; } }
+async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/communications`, { method: "POST", body: JSON.stringify({ ...form.value, occurredAt: new Date(form.value.occurredAt).toISOString() }) }); editing.value = false; notice.value = "沟通记录已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "沟通记录保存失败。"); } finally { busy.value = false; } }
 // 无总数明细按固定服务端页读取，仅预读判断下一页。
 function paginate(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
 onMounted(load);

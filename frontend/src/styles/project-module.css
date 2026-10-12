@@ -32,7 +32,8 @@
 /* 执行列表的负责人附属信息跟姓名对齐，图标占位不改变同一资料组的文字起点。 */
 .project-module .identity-table td:has(> .owner-badge) > small { margin-left: 33px; }
 .project-module .identity-table td > .project-progress { margin-top: 6px; }
-.project-module .identity-table .identity-row-actions, .project-module .identity-table .identity-actions { gap: 4px 6px; }
+/* 文件、编辑与豁免等操作至少留出十二像素间距，不因模块覆盖样式又粘在一起。 */
+.project-module .identity-table .identity-row-actions, .project-module .identity-table .identity-actions { gap: 8px 12px; }
 .project-module .identity-table-scroll { overflow-x: auto; overflow-y: visible; }
 /* 签到选择在窄屏仍保持可点击尺寸；数据表承担横向滚动，不制造第二条页面纵向滚动条。 */
 .project-module .module-person-select { width: 16px; height: 16px; accent-color: var(--rs-primary); }

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import AppIcon from "../AppIcon.vue";
 import PageState from "../PageState.vue";
@@ -19,7 +22,7 @@ const labels: Record<string, string> = { HOST: "主办", ORGANIZER: "承办", CO
 const root = `/projects/${props.projectId}/activities/${props.activityId}/partners`;
 async function load() { busy.value = true; error.value = ""; try { rows.value = await apiRequest(root); } catch (cause) { error.value = formFeedback.message(cause, "组织单位读取失败。"); } finally { busy.value = false; } }
 function edit(item?: Partner) { id.value = item?.id; form.value = { resourceId: item?.resource_id || null, role: item?.role || "HOST", duties: item?.duties || "", source: item?.source || "", revision: item?.revision || 0, reason: "" }; editing.value = true; }
-async function save() { if (busy.value || !form.value.resourceId) return; busy.value = true; error.value = ""; try { await apiRequest(root + (id.value ? `/${id.value}` : ""), { method: id.value ? "PUT" : "POST", body: JSON.stringify(form.value) }); editing.value = false; await load(); } catch (cause) { error.value = formFeedback.message(cause, "组织单位保存失败。"); } finally { busy.value = false; } }
+async function save() { if (busy.value || !form.value.resourceId) return; busy.value = true; error.value = ""; try { await apiRequest(root + (id.value ? `/${id.value}` : ""), { method: id.value ? "PUT" : "POST", body: JSON.stringify(form.value) }); editing.value = false; notice.value = "组织单位已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "组织单位保存失败。"); } finally { busy.value = false; } }
 function name(text: string) { const row = JSON.parse(text) as { name: string; profile: { contact: string; phone: string } }; return `${row.name} · ${row.profile.contact} ${row.profile.phone}`; }
 onMounted(load);
 </script>

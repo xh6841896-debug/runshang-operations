@@ -132,9 +132,8 @@ test("creation only requires name and type and sends CSRF without a template", a
   expect(sent).toHaveLength(1); expect(sent[0]?.csrf).toBe("project-test-csrf");
   expect(sent[0]?.data).toMatchObject({ typeId: type.id, details: { name: "正式测试项目", departmentId: owner.departmentId, managerId: owner.id, objective: "", startDate: null, endDate: null } });
   expect(sent[0]?.data).not.toHaveProperty("templateVersionId");
-  await expect(page.getByRole("region", { name: "项目下一步" })).toBeVisible();
-  await page.getByRole("region", { name: "项目下一步" }).getByRole("button", { name: "添加成员" }).click();
-  await expect(page.getByRole("dialog").getByRole("group", { name: "选择内部员工" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "项目下一步" })).toHaveCount(0);
+  await expect(page.locator(".operation-toast")).toContainText("项目已创建。");
 });
 
 test("disabled type conflict preserves draft input and allows a fresh selection", async ({ page }) => {
@@ -196,24 +195,48 @@ test("type row actions have separate hit areas and open the matching dialog", as
   await expect(page.getByRole("dialog").getByRole("button", { name: "确认移入", exact: true })).toBeVisible();
 });
 
-/** 已立项后才显示执行入口，直接新建任务时保持只有基本字段展开。 */
-test("new project guide opens member and task creation and can be dismissed", async ({ page }) => {
+// 创建反馈作为浮层显示，旧 created 地址也不再产生下一步引导或占用内容高度。
+test("created project shows a transient popup without next-step guidance", async ({ page }) => {
   await prepare(page);
-  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, status: "ACTIVE", executionInitialized: true, enabledModules: ["activities"], snapshot: { ...snapshot, source: "TYPE", templateId: undefined, templateName: undefined, version: undefined, definition: { ...definition, stages: [], milestones: [], tasks: [] } } }) }));
-  await page.route("**/api/v1/projects/project-1/work-options", r => r.fulfill({ json: envelope({ stages: [], executions: [], activities: [], materials: [] }) }));
-  await page.route("**/api/v1/projects/project-1/activities", r => r.fulfill({ json: envelope([]) }));
   await page.goto("/projects/project-1?created=1");
-  const guide = page.getByRole("region", { name: "项目下一步" });
-  await guide.getByRole("button", { name: "分配任务", exact: true }).click();
+  await expect(page.getByRole("heading", {name: project.name, exact: true})).toBeVisible();
+  await expect(page.getByRole("region", {name: "项目下一步"})).toHaveCount(0);
+  await expect(page.locator(".operation-toast")).toContainText("项目已创建。");
+  await expect(page.locator(".project-page > .identity-notice")).toHaveCount(0);
+  await expect(page.locator(".operation-toast")).toHaveCount(0, {timeout: 6000});
+});
+
+// 员工待办直达材料后可以上传；界面能力来自服务端，上传不夹带清单分类写入。
+test("assigned employee uploads material with compact layout and spaced actions", async ({ page }) => {
+  await prepare(page, true); let uploaded = false, classificationWrites = 0;
+  const item = { id: "material-1", name: "项目方案", required: true, description: "", status: "MISSING", revision: 0, ownerId: owner.id, ownerName: owner.displayName, directoryName: "项目材料", categoryId: null, categoryName: null, workId: null, workName: null, activityId: null, serviceId: null, supplementary: false, canUpload: true };
+  await page.route("**/api/v1/projects/project-1", r => r.fulfill({json: envelope({...project, status: "ACTIVE", canManage: false, executionInitialized: true})}));
+  await page.route("**/api/v1/projects/project-1/work-options", r => r.fulfill({json: envelope({stages: [], executions: [], activities: [], materials: []})}));
+  await page.route("**/api/v1/projects/project-1/materials**", r => {
+    const path = new URL(r.request().url()).pathname;
+    if (r.request().method() === "PUT") { classificationWrites++; return r.fulfill({json: envelope(null)}); }
+    if (path.endsWith("/files")) {
+      if (r.request().method() === "POST") { uploaded = true; expect(r.request().headers()["x-xsrf-token"]).toBe("project-test-csrf"); return r.fulfill({json: envelope("version-1")}); }
+      return r.fulfill({json: envelope({uploadEnabled: true, canUpload: true, material: {name: item.name, revision: uploaded ? 1 : 0, final_version_id: null, supplementary: false, status: uploaded ? "UPLOADED" : "MISSING", category_id: null, directory_name: "项目材料"}, versions: uploaded ? [{id: "version-1", version: 1, filename: "方案.pdf", sizeBytes: 4, uploadedAt: "2026-10-12T03:00:00Z", uploadedBy: owner.displayName}] : [], reviews: []})});
+    }
+    return r.fulfill({json: envelope({items: [item], total: 1, page: 0})});
+  });
+  await page.goto("/projects/project-1?tab=materials");
+  await expect(page.getByRole("button", {name: "上传文件", exact: true})).toBeVisible();
+  const summary = await page.locator(".project-detail-summary").boundingBox(), nav = await page.locator(".project-groups").boundingBox();
+  expect(nav!.y - summary!.y - summary!.height).toBeGreaterThanOrEqual(12);
+  expect(nav!.y - summary!.y - summary!.height).toBeLessThanOrEqual(32);
+  const upload = await page.getByRole("button", {name: "上传文件", exact: true}).boundingBox(), view = await page.getByRole("button", {name: "查看文件", exact: true}).boundingBox();
+  expect(view!.x - upload!.x - upload!.width).toBeGreaterThanOrEqual(11);
+  await expect(page.locator(".identity-table").getByText("只读", {exact: true})).toHaveCount(0);
+  await page.getByRole("button", {name: "上传文件", exact: true}).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("名称", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("combobox", { name: "负责人", exact: true })).toBeVisible();
-  await expect(dialog.getByLabel("内容说明", { exact: true })).toBeHidden();
-  await page.keyboard.press("Escape");
-  await guide.getByRole("link", { name: "新建活动", exact: true }).click();
-  await expect(page).toHaveURL(/tab=activities/);
-  await guide.getByRole("button", { name: "收起", exact: true }).click();
-  await expect(guide).toBeHidden();
+  await expect(dialog.getByRole("button", {name: "保存分类"})).toHaveCount(0);
+  await dialog.getByLabel("文件", {exact: true}).setInputFiles({name: "方案.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF")});
+  await dialog.getByRole("button", {name: "上传并扫描"}).click();
+  await expect(dialog.getByText("V1 · 方案.pdf", {exact: true})).toBeVisible();
+  await expect(page.locator(".operation-toast")).toContainText("文件已上传。");
+  expect(classificationWrites).toBe(0); expect(uploaded).toBe(true);
 });
 
 // 同一正式接口覆盖弹窗保存和列表完成，均不要求执行结果或普通确认勾选。
@@ -483,7 +506,7 @@ test("initiation adds eligible confirmer and submits with refreshed revision", a
   await page.route("**/api/v1/projects/project-1/transition", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
   await page.goto("/projects/project-1?created=1&tab=members");
   const originalUrl = page.url();
-  await page.getByRole("region", { name: "项目下一步" }).getByRole("button", { name: "提交立项", exact: true }).click();
+  await page.getByRole("region", { name: "项目状态操作" }).getByRole("button", { name: "提交立项", exact: true }).click();
   await expect(page).toHaveURL(originalUrl);
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "添加确认人", exact: true }).click();
   await dialog.getByRole("combobox", { name: "选择员工" }).selectOption(director.id);

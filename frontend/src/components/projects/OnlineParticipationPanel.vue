@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import PaginationControl from "../PaginationControl.vue";
 import { readPage } from "../../api/pagination";
@@ -20,7 +23,7 @@ const rows = ref<Record[]>([]), page = ref(0), pageSize = ref(10), total = ref(0
 const root = `/projects/${props.projectId}/activities/${props.activityId}`;
 async function load() { busy.value = true; error.value = ""; try { let summary = 0; const data = await readPage(async index => { const result = await apiRequest<PageResult<Record> & { matchedFormal: number }>(`${root}/online?page=${index}`); summary = result.matchedFormal; return result; }, page.value, pageSize.value); rows.value = data.items; total.value = data.total; matched.value = summary; } catch (cause) { error.value = formFeedback.message(cause, "线上记录读取失败。"); } finally { busy.value = false; } }
 async function find() { busy.value = true; error.value = ""; try { const data = await apiRequest<PageResult<{ id: string; name: string; enterprise_name: string }>>(`${root}/roster?${new URLSearchParams({ search: search.value })}`); candidates.value = data.items; } catch (cause) { error.value = formFeedback.message(cause, "名单搜索失败。"); } finally { busy.value = false; } }
-async function match() { if (!matching.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`${root}/online/${matching.value.id}/match`, { method: "POST", body: JSON.stringify({ rosterId: selected.value, revision: matching.value.revision, reason: reason.value }) }); matching.value = undefined; await load(); } catch (cause) { error.value = formFeedback.message(cause, "匹配失败。"); } finally { busy.value = false; } }
+async function match() { if (!matching.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`${root}/online/${matching.value.id}/match`, { method: "POST", body: JSON.stringify({ rosterId: selected.value, revision: matching.value.revision, reason: reason.value }) }); matching.value = undefined; notice.value = "参与记录已匹配。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "匹配失败。"); } finally { busy.value = false; } }
 /** 导出全部线上原始记录，未匹配人员也保留供人工核查。 */
 async function exportRows() {
   busy.value = true; error.value = "";

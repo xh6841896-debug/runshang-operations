@@ -14,7 +14,7 @@ const emit = defineEmits<{ close: [] }>();
 interface Version { id: string; version: number; filename: string; sizeBytes: number; uploadedAt: string; uploadedBy: string; description: string }
 interface Review { id: string; versionId: string; action: string; recipient: string; feedback: string; resolution: string; occurredOn: string; actorName: string }
 interface MaterialRecord { revision: number; final_version_id: string | null; supplementary: boolean; status: string; category_id: string | null; directory_name: string; name: string; description: string; required: boolean; work_id: string | null; activity_id: string | null; service_id: string | null; owner_id: string | null; due_date: string | null }
-interface Files { uploadEnabled: boolean; material: MaterialRecord; versions: Version[]; reviews: Review[] }
+interface Files { uploadEnabled: boolean; canUpload: boolean; material: MaterialRecord; versions: Version[]; reviews: Review[] }
 const fileInput = ref<HTMLInputElement>();
 const data = ref<Files>(), busy = ref(false), error = ref(""), notice = useTransientMessage(), selected = ref<File>(), reason = ref("");
 const categories = ref<MaterialCategory[]>([]), category = ref<string | null>(null), directoryName = ref("项目材料");
@@ -40,9 +40,10 @@ async function classify() {
 async function saveClassification() { if (busy.value) return; busy.value = true; error.value = ""; try { await classify(); notice.value = "分类已保存。"; } catch (cause) { error.value = formFeedback.message(cause, "分类保存失败。"); } finally { busy.value = false; } }
 async function submit(path: string, body: BodyInit) { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`${root}${path}`, { method: "POST", body }); notice.value = "操作已保存。"; await read(); reason.value = ""; } catch (cause) { error.value = formFeedback.message(cause, "文件操作失败。"); } finally { busy.value = false; } }
 async function upload() {
-  if (!selected.value || !data.value || busy.value) return;
+  if (!selected.value || !data.value?.canUpload || busy.value) return;
   busy.value = true; error.value = "";
-  try { await classify(); const form = new FormData(); form.append("file", selected.value); form.append("revision", String(data.value.material.revision)); await apiRequest(`${root}/files`, { method: "POST", body: form }); notice.value = "文件已上传。"; selected.value = undefined; if (fileInput.value) fileInput.value.value = ""; await read(); }
+  // 被指派成员只提交文件；自动分类仍属于管理操作，不能挡住普通负责人的上传流程。
+  try { if (props.canEdit) await classify(); const form = new FormData(); form.append("file", selected.value); form.append("revision", String(data.value.material.revision)); await apiRequest(`${root}/files`, { method: "POST", body: form }); notice.value = "文件已上传。"; selected.value = undefined; if (fileInput.value) fileInput.value.value = ""; await read(); }
   catch (cause) { error.value = formFeedback.message(cause, "上传失败。"); }
   finally { busy.value = false; }
 }
@@ -59,12 +60,12 @@ onMounted(load);
 </script>
 <template>
   <el-dialog :model-value="true" :title="`${item.name} · 文件`" width="min(800px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <p v-if="busy" role="status">正在处理文件…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
+    <p v-if="busy" role="status">正在处理文件…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p>
     <template v-if="data">
       <p v-if="!data.uploadEnabled" class="identity-muted">文件服务暂不可用。</p>
-      <form v-field-errors="formFeedback" v-if="canEdit && !data.material.supplementary && !data.material.final_version_id && data.material.status !== 'EXEMPT'" class="identity-form" @submit.prevent="upload">
-        <div class="identity-fields"><label>类别<select name="categoryId" v-model="category"><option :value="null">待分类</option><option v-for="cat in categories.filter(item => item.status === 'ACTIVE' || item.id === category)" :key="cat.id" :value="cat.id">{{ cat.name }}</option></select></label><label>归档目录<input name="directoryName" v-model="directoryName" required maxlength="100" /></label></div>
-        <button type="button" class="identity-link" :disabled="busy" @click="saveClassification">保存分类</button>
+      <form v-field-errors="formFeedback" v-if="data.canUpload" class="identity-form" @submit.prevent="upload">
+        <template v-if="canEdit"><div class="identity-fields"><label>类别<select name="categoryId" v-model="category"><option :value="null">待分类</option><option v-for="cat in categories.filter(item => item.status === 'ACTIVE' || item.id === category)" :key="cat.id" :value="cat.id">{{ cat.name }}</option></select></label><label>归档目录<input name="directoryName" v-model="directoryName" required maxlength="100" /></label></div>
+        <button type="button" class="identity-link" :disabled="busy" @click="saveClassification">保存分类</button></template>
         <label>文件<input name="file" ref="fileInput" type="file" required :disabled="!data.uploadEnabled" @change="fileChanged" /></label>
         <button class="primary-action" :disabled="busy || !data.uploadEnabled || !selected">上传并扫描</button>
       </form>

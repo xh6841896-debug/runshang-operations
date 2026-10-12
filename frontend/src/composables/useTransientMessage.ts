@@ -1,6 +1,7 @@
 import { customRef, onScopeDispose, type Ref } from "vue";
+import { ElMessage } from "element-plus";
 
-/** 成功反馈在 3.5 秒后收起；重复保存会重新计时，错误和安全确认消息不使用此状态。 */
+/** 操作反馈统一浮在页面上方并自动收起，不占正文高度；关闭表单或切换路由不会中断成功反馈。 */
 export function useTransientMessage(): Ref<string> {
   let message = "", timer: ReturnType<typeof setTimeout> | undefined;
   const clearTimer = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
@@ -8,7 +9,10 @@ export function useTransientMessage(): Ref<string> {
     get() { track(); return message; },
     set(value) {
       clearTimer(); message = value; trigger();
-      if (value) timer = setTimeout(() => { timer = undefined; message = ""; trigger(); }, 3500);
+      if (value) {
+        ElMessage({ message: value, type: "success", duration: 3500, showClose: true, grouping: true, customClass: "operation-toast", offset: 24 });
+        timer = setTimeout(() => { timer = undefined; message = ""; trigger(); }, 3500);
+      }
     },
   }));
   onScopeDispose(clearTimer);

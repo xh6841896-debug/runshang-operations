@@ -60,14 +60,16 @@ async function signOut() {
 </template>
 <style scoped>
 /* 侧栏只承载业务导航，账号与安全操作统一放在右上角；收起后仍保留链接名称和展开按钮。 */
-.workspace-shell { grid-template-columns:216px minmax(0,1fr); transition:grid-template-columns .22s ease; }
+.workspace-shell { grid-template-columns:216px minmax(0,1fr); transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1); }
 .workspace-sidebar { width:auto; min-width:0; background:#f8fafc; border-right:1px solid var(--rs-border); padding:26px 16px 18px; display:flex; flex-direction:column; }
 .workspace-main { margin-left:0; min-width:0; }
-.sidebar-brand { padding:0 8px 32px; gap:10px; }
+.sidebar-brand { padding:0 0 32px; gap:10px; }
 .sidebar-brand strong { font-size:15px; letter-spacing:1px; }
 .sidebar-brand small { font-size:10px; margin-top:4px; }
 .sidebar-nav { display:flex; flex-direction:column; flex:0 0 auto; gap:4px; margin-top:16px; }
-.sidebar-nav a { min-height:44px; border-radius:7px; margin-bottom:5px; font-size:13px; gap:12px; }
+.sidebar-nav a { min-height:44px; border-radius:7px; margin-bottom:5px; font-size:13px; gap:12px; padding-inline:12px; }
+/* 文字淡出时仍占原位，图标必须固定尺寸，不能被窄侧栏的剩余宽度压缩。 */
+.sidebar-nav a > .app-icon,.sidebar-collapse > .app-icon { flex-shrink:0; }
 .sidebar-nav a.active { background:#e4eff8; color:var(--rs-primary); }
 .nav-section { font-size:10px; padding:6px 12px 12px; }
 .sidebar-bottom { margin-top:auto; padding-top:16px; }
@@ -87,16 +89,8 @@ async function signOut() {
 .header-account :deep(.account-copy small) { display:block; color:var(--rs-text-secondary); font-size:10px; margin-top:2px; }
 .header-account :deep(.account-avatar) { border-radius:50%; }
 .workspace-shell.sidebar-collapsed { grid-template-columns:76px minmax(0,1fr); }
-.sidebar-collapsed .sidebar-brand { padding-inline:0; }
 
-/* 平板也保留手动收起与展开；不因全局窄屏规则而永久隐藏名称或展开控制。 */
-@media (min-width:761px) and (max-width:1024px) {
-  .workspace-shell:not(.sidebar-collapsed) .sidebar-brand { justify-content:flex-start; padding:0 8px 32px; }
-  .workspace-shell:not(.sidebar-collapsed) .sidebar-brand > span:last-child { display:grid; }
-  .workspace-shell:not(.sidebar-collapsed) .sidebar-nav a { justify-content:flex-start; padding-inline:14px; }
-  .workspace-shell:not(.sidebar-collapsed) .sidebar-nav a span { display:inline; }
-  .workspace-shell:not(.sidebar-collapsed) .nav-section { display:block; }
-}
+
 @media (max-width:1100px) {
   .header-workspace-name,.breadcrumb-divider { display:none; }
   .workspace-search-trigger { padding:8px; }

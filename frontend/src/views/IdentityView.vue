@@ -90,7 +90,7 @@ onMounted(load);
 <template>
   <div class="page-wrap identity-page">
     <div class="page-heading"><h1>组织与权限</h1><button class="secondary-action" :disabled="loading" @click="load"><AppIcon name="refresh" :size="16" />刷新</button></div>
-    <p v-if="notice" class="identity-notice" role="status">{{ notice }}</p>
+
     <PageState v-if="loading" kind="loading" title="正在读取组织信息" />
     <PageState v-else-if="error" :kind="forbidden ? 'forbidden' : 'error'" :title="forbidden ? '无身份管理权限' : '加载失败'" :description="error"><button v-if="!forbidden" class="secondary-action" @click="load">重新加载</button></PageState>
     <section v-else class="identity-panel">

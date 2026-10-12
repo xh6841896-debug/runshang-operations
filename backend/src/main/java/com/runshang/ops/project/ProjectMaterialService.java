@@ -10,7 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 材料清单沿用实时项目范围；分类管理仅管理员可写，普通成员不因材料负责人字段取得编辑权。 */
+/** 材料清单沿用实时项目范围；负责人可上传本人材料，清单编辑、分类与豁免仍只由项目管理者维护。 */
 @Service
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
@@ -53,9 +53,12 @@ public class ProjectMaterialService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> list(UUID project,int page) {
-        projects.require(project);
+        var current=projects.require(project);
         if (page<0 || page>100000) fail("INVALID_PAGE","页码超出范围");
-        return Map.of("items",jdbc.queryForList(VIEW+" WHERE m.project_id=? ORDER BY m.created_at,m.id LIMIT 25 OFFSET ?",project,page*25),
+        var items=jdbc.queryForList(VIEW+" WHERE m.project_id=? ORDER BY m.created_at,m.id LIMIT 25 OFFSET ?",project,page*25);
+        items.forEach(item -> item.put("canUpload",!Boolean.TRUE.equals(item.get("supplementary"))
+                && !Set.of("EXEMPT","COMPLETED").contains(item.get("status")) && projects.canUploadMaterial(current,item.get("ownerId"))));
+        return Map.of("items",items,
                 "total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project)),"page",page);
     }
     public UUID save(UUID project,UUID id,MaterialRequests.Item input) {

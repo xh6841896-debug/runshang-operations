@@ -45,7 +45,7 @@ onMounted(() => { if (tabs.value.length) void load(); });
 <template>
   <div class="page-wrap identity-page">
     <header class="page-heading"><h1>回收站</h1><button class="secondary-action" :disabled="busy || !!restoring || !tabs.length" @click="load">刷新</button></header>
-    <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
+
     <p v-if="actionError" role="alert" class="identity-error">{{ actionError }}</p>
     <PageState v-if="!tabs.length" kind="forbidden" title="无回收站管理权限" />
     <section v-else class="identity-panel">

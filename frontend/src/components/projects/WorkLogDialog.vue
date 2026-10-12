@@ -29,7 +29,7 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
 
 <template>
   <el-dialog :model-value="true" title="过程日志" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" @close="emit('close')">
-    <p>{{ work.name }}</p><p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
+    <p>{{ work.name }}</p>
     <p v-if="error" role="alert" class="identity-error">{{ error }} <button class="identity-link" @click="load">重新读取</button></p>
     <PageState v-if="busy" kind="loading" title="正在读取过程日志" />
     <template v-else-if="data"><p v-if="!data.items.length" class="project-empty-inline">暂无过程日志。</p><ol v-else class="execution-logs"><li v-for="entry in data.items" :key="entry.id"><p>{{ entry.content }}</p><small>{{ entry.actorName }} · {{ new Date(entry.occurredAt).toLocaleString('zh-CN') }}</small></li></ol><PaginationControl :page="page" :page-size="pageSize" :total="data.total" :busy="busy" @change="changePageSize" /></template>
