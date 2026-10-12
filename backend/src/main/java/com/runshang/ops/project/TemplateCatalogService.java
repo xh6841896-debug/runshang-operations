@@ -26,9 +26,9 @@ public class TemplateCatalogService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> overview() {
-        var templates = jdbc.queryForList("SELECT id,type_id AS \"typeId\",code,name,description,status,definition::text,published_version AS \"publishedVersion\",revision FROM project_template ORDER BY code");
+        var templates = jdbc.queryForList("SELECT id,type_id AS \"typeId\",code,name,description,status,definition::text,published_version AS \"publishedVersion\",revision FROM project_template WHERE type_id IN (SELECT id FROM project_type WHERE deleted_at IS NULL) ORDER BY code");
         templates.forEach(row -> row.put("definition", read((String)row.get("definition"))));
-        var types=jdbc.queryForList("SELECT id,code,name,description,status,sort_order AS \"sortOrder\",revision,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type ORDER BY sort_order,code");
+        var types=jdbc.queryForList("SELECT id,code,name,description,status,sort_order AS \"sortOrder\",revision,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE deleted_at IS NULL ORDER BY sort_order,code");
         types.forEach(row -> row.put("modules",read((String)row.get("modules"))));
         return Map.of("types", types, "templates", templates);
     }
@@ -122,8 +122,8 @@ public class TemplateCatalogService {
         }
     }
     private Map<String,Object> require(String table, UUID id) {
-        // 表名仅来自本类固定常量，用户输入始终作为绑定参数。
-        var rows=jdbc.queryForList("SELECT * FROM "+table+" WHERE id=?",id);
+        // 表名仅来自本类固定常量；回收类型禁止继续编辑、建模板或发布，历史快照不受影响。
+        var rows=jdbc.queryForList("SELECT * FROM "+table+" WHERE id=?"+("project_type".equals(table)?" AND deleted_at IS NULL":""),id);
         if (rows.isEmpty()) throw new ApiException("TEMPLATE_NOT_FOUND","项目类型或模板不存在",HttpStatus.NOT_FOUND);
         var row=rows.getFirst();
         if (row.containsKey("definition")) row.put("definition",read(row.get("definition").toString()));

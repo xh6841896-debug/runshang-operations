@@ -21,12 +21,17 @@ const { motionEnabled } = useInterfaceMotion();
 async function resetSlide() {
   if (preparing.value) return;
   preparing.value = true; position.value = 0; ticket.value = ""; puzzle.value = undefined; puzzleError.value = "";
+  let decodeTimeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const next = await apiRequest<Puzzle>("/auth/slide");
-    await Promise.all([next.background, next.piece].map(async source => { const image = new Image(); image.src = source; await image.decode(); }));
+    // 换图绕过浏览器缓存；请求或图片解码超时后释放按钮，避免一次网络异常永久卡住刷新。
+    const next = await apiRequest<Puzzle>("/auth/slide", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+    await Promise.race([
+      Promise.all([next.background, next.piece].map(async source => { const image = new Image(); image.src = source; await image.decode(); })),
+      new Promise<never>((_, reject) => { decodeTimeout = setTimeout(() => reject(new Error("拼图图片加载超时")), 8000); }),
+    ]);
     puzzle.value = next;
   } catch (cause) { puzzleError.value = cause instanceof ApiError ? cause.message : "拼图加载失败，请重试。"; }
-  finally { preparing.value = false; }
+  finally { clearTimeout(decodeTimeout); preparing.value = false; }
 }
 
 // 窗口开关由原生 API 立即完成，CSS 只负责呈现；不依赖动画结束回调释放模态焦点边界。

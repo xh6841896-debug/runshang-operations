@@ -38,10 +38,12 @@ public class ProjectService {
                 LEFT JOIN LATERAL (SELECT count(*) AS total,count(*) FILTER (WHERE w.status='COMPLETED') AS completed
                     FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK') task_counts ON true
             """;
-    static final String SCOPE = """
+    static final String ACCESS_SCOPE = """
             (? OR p.manager_id=? OR (? AND p.department_id=?) OR EXISTS
               (SELECT 1 FROM project_membership m WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL))
             """;
+    // 回收项目在统一范围入口隐藏，工作台、报表和模块直达共用此过滤。
+    static final String SCOPE = "p.deleted_at IS NULL AND "+ACCESS_SCOPE;
     public ProjectService(JdbcTemplate jdbc, ProjectDirectory directory, ProjectAudit audit, ObjectMapper mapper) {
         this.jdbc=jdbc; this.directory=directory; this.audit=audit; this.mapper=mapper;
     }
@@ -68,12 +70,12 @@ public class ProjectService {
     /** 新建入口直接列出启用类型；版本列表只为旧客户端保留，不是新项目创建的前置步骤。 */
     @Transactional(readOnly=true)
     public Map<String,Object> catalog() {
-        var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE status='ACTIVE' ORDER BY sort_order,code");
+        var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE deleted_at IS NULL AND status='ACTIVE' ORDER BY sort_order,code");
         types.forEach(row -> row.put("modules",read((String)row.get("modules"))));
         var versions=jdbc.queryForList("""
                 SELECT v.id,t.type_id AS "typeId",v.version,v.snapshot::text AS snapshot
                 FROM project_template_version v JOIN project_template t ON t.id=v.template_id AND v.version=t.published_version
-                JOIN project_type ty ON ty.id=t.type_id WHERE t.status='ACTIVE' AND ty.status='ACTIVE' ORDER BY t.code
+                JOIN project_type ty ON ty.id=t.type_id WHERE t.status='ACTIVE' AND ty.status='ACTIVE' AND ty.deleted_at IS NULL ORDER BY t.code
                 """);
         versions.forEach(this::decode);
         return Map.of("types",types,"versions",versions);
@@ -104,7 +106,7 @@ public class ProjectService {
             throw new ApiException("PROJECT_CREATE_SCOPE","项目主管和部门总监只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
         String snapshot;
         if (input.templateVersionId()==null) {
-            var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS role FROM project_type WHERE id=? AND status='ACTIVE'",input.typeId());
+            var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS role FROM project_type WHERE id=? AND deleted_at IS NULL AND status='ACTIVE'",input.typeId());
             if (types.isEmpty()) throw new ApiException("PROJECT_TYPE_UNAVAILABLE","项目类型已停用或不存在，请重新选择",HttpStatus.CONFLICT);
             var type=types.getFirst();
             var modules=mapper.convertValue(read((String)type.get("modules")),new com.fasterxml.jackson.core.type.TypeReference<Set<TemplateDefinition.Module>>(){});
@@ -115,7 +117,7 @@ public class ProjectService {
             var versions=jdbc.queryForList("""
                 SELECT v.snapshot::text FROM project_template_version v JOIN project_template t ON t.id=v.template_id
                 JOIN project_type ty ON ty.id=t.type_id WHERE v.id=? AND t.type_id=? AND v.version=t.published_version
-                    AND t.status='ACTIVE' AND ty.status='ACTIVE'
+                    AND t.status='ACTIVE' AND ty.status='ACTIVE' AND ty.deleted_at IS NULL
                 """,input.templateVersionId(),input.typeId());
             if (versions.isEmpty()) throw new ApiException("TEMPLATE_UNAVAILABLE","所选模板已更新、停用或与类型不匹配，请重新选择",HttpStatus.CONFLICT);
             snapshot=(String)versions.getFirst().get("snapshot");

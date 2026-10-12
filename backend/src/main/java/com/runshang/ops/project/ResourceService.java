@@ -14,7 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 共享主档按独立读写权限协作维护；使用历史始终叠加实时项目范围，资源维护不扩大项目管理范围。 */
+/** 回收主档不再供新业务选用，已有项目快照保持独立；共享主档按独立读写权限协作维护；使用历史始终叠加实时项目范围，资源维护不扩大项目管理范围。 */
 @Service
 @Transactional
 @PreAuthorize("hasAuthority('resource:read')")
@@ -44,7 +44,7 @@ public class ResourceService {
     public Map<String,Object> list(Kind kind,String search,int page) {
         if (page<0 || page>100000 || search.length()>160) fail("INVALID_FILTER","查询条件超出范围");
         String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        String where=" WHERE kind=? AND (? OR status='ACTIVE') AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
+        String where=" WHERE deleted_at IS NULL AND kind=? AND (? OR status='ACTIVE') AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
         var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),directory.canManageResources(),pattern,pattern,page*25);
         rows.forEach(this::decode);
         return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),directory.canManageResources(),pattern,pattern)),"page",page);
@@ -56,7 +56,7 @@ public class ResourceService {
         projects.requireManage(projects.require(project));
         if (page<0 || page>100000 || search.length()>160) fail("INVALID_FILTER","查询条件超出范围");
         String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        String where=" WHERE kind=? AND status='ACTIVE' AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
+        String where=" WHERE deleted_at IS NULL AND kind=? AND status='ACTIVE' AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
         var rows=jdbc.queryForList("SELECT id,kind,name,region,status FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),pattern,pattern,page*25);
         return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),pattern,pattern)),"page",page);
     }
@@ -77,7 +77,7 @@ public class ResourceService {
         // 无信用代码的相似企业进入人工复核队列，不能被新项目选用；明确复核后才启用。
         if (input.kind()==Kind.ENTERPRISE && input.creditCode().isBlank() && !input.duplicateReviewed()) {
             long similar=Objects.requireNonNull(jdbc.queryForObject("""
-                SELECT count(*) FROM business_resource WHERE kind='ENTERPRISE' AND status<>'MERGED' AND (?::uuid IS NULL OR id<>?)
+                SELECT count(*) FROM business_resource WHERE deleted_at IS NULL AND kind='ENTERPRISE' AND status<>'MERGED' AND (?::uuid IS NULL OR id<>?)
                     AND region=? AND (position(lower(trim(?)) in lower(name))>0 OR position(lower(name) in lower(trim(?)))>0)
                 """,Long.class,id,id,input.region().trim(),input.name(),input.name()));
             if (similar>0) state="REVIEW";
@@ -130,7 +130,7 @@ public class ResourceService {
     /** 项目写入校验先复核项目管理范围，不能凭 assigned-manage 枚举任意主档内容。 */
     @PreAuthorize("hasAuthority('project:read')")
     Map<String,Object> requireForProject(UUID project,UUID resource) { projects.requireManage(projects.require(project)); return require(resource); }
-    Map<String,Object> require(UUID id) { var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource WHERE id=?",id); if (rows.isEmpty()) throw new ApiException("RESOURCE_NOT_FOUND","资源不存在",HttpStatus.NOT_FOUND); var row=rows.getFirst(); decode(row); return row; }
+    Map<String,Object> require(UUID id) { var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource WHERE deleted_at IS NULL AND id=?",id); if (rows.isEmpty()) throw new ApiException("RESOURCE_NOT_FOUND","资源不存在",HttpStatus.NOT_FOUND); var row=rows.getFirst(); decode(row); return row; }
     private void decode(Map<String,Object> row) { try { row.put("profile",mapper.readTree((String)row.get("profile"))); } catch (JsonProcessingException e) { throw new IllegalStateException("资源快照格式异常",e); } }
     private String json(Object value) { try { return mapper.writeValueAsString(value); } catch (JsonProcessingException e) { throw new IllegalStateException("资源序列化失败",e); } }
 }

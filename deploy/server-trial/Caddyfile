@@ -45,6 +45,13 @@ https://{$APP_HOST} {
     respond @operations 404
     @private path /.git* /.env* /*.map
     respond @private 404
+    # 微信授权域名校验仅公开规定名称的文本文件；不挂载包含公众号凭据的私有配置目录。
+    @wechatVerification path_regexp wechatVerification ^/MP_verify_[A-Za-z0-9]+\.txt$
+    handle @wechatVerification {
+        root * /srv/wechat-verification
+        header Content-Type "text/plain; charset=utf-8"
+        file_server
+    }
     # 路径式 S3 与应用共用公网 HTTPS；不剥离桶路径、不改写 Host 或查询参数，保证签名有效。
     # 私有桶与对象访问仍由 S3 鉴权，未签名请求不得进入 SPA 或取得业务文件。
     @storage path /{$APP_FILES_BUCKET} /{$APP_FILES_BUCKET}/*

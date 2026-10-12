@@ -25,6 +25,7 @@ import ProjectEvaluationPanel from "../components/projects/ProjectEvaluationPane
 import ProjectResourcesPanel from "../components/projects/ProjectResourcesPanel.vue";
 import ProjectCommunicationsPanel from "../components/projects/ProjectCommunicationsPanel.vue";
 import ProjectModulesDialog from "../components/projects/ProjectModulesDialog.vue";
+import RecycleActionDialog from "../components/RecycleActionDialog.vue";
 import AppIcon from "../components/AppIcon.vue";
 import ProjectStatusBadge from "../components/projects/ProjectStatusBadge.vue";
 import "../styles/identity.css";
@@ -57,6 +58,8 @@ function revealSelected(strip?: HTMLElement) {
 watch([activeGroup, tab], async () => { await nextTick(); revealSelected(groupStrip.value); revealSelected(moduleStrip.value); }, { flush: "post" });
 const tabIcons: Record<string,string> = {overview:"home",indicators:"chart",stages:"flag",tasks:"check-square",executions:"list",issues:"message",enterpriseService:"building",activities:"calendar",lecturers:"user",roster:"users",attendance:"check-square",evaluation:"sparkle",materials:"file",members:"users",resources:"layers",communications:"message",audit:"clock"};
 const allowed = computed(() => tabs.value.some(item => item.id === tab.value));
+// 项目只在取消后提供回收入口，成功后返回项目列表，旧详情地址由服务端拒绝。
+const trashing = ref(false);
 const modulesOpen = ref(false);
 const guideOpen = ref(route.query.created === "1"), addingMember = ref(false), addingTask = ref(false);
 // 页签先淡出再进入，并为当前视口保留高度；不缓存旧业务面板，避免状态或授权结果串页。
@@ -75,7 +78,7 @@ async function load() {
   finally { if (current === requestNumber) busy.value = false; }
 }
 async function changed() { editing.value = false; addingMember.value = false; addingTask.value = false; notice.value = "项目变更已保存。"; await load(); }
-watch(() => route.params.id, () => { editing.value = false; guideOpen.value = route.query.created === "1"; addingMember.value = false; addingTask.value = false; notice.value = route.query.created === "1" ? "项目已创建。" : ""; panelMinimum.value=0; void load(); }, { immediate: true });
+watch(() => route.params.id, () => { trashing.value = false; editing.value = false; guideOpen.value = route.query.created === "1"; addingMember.value = false; addingTask.value = false; notice.value = route.query.created === "1" ? "项目已创建。" : ""; panelMinimum.value=0; void load(); }, { immediate: true });
 </script>
 
 <template>
@@ -83,10 +86,11 @@ watch(() => route.params.id, () => { editing.value = false; guideOpen.value = ro
     <PageState v-if="busy" kind="loading" title="正在读取项目" />
     <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '项目不存在或无权访问' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load">重试</button></PageState>
     <template v-else-if="project">
+      <RecycleActionDialog v-if="trashing" kind="PROJECT" :id="project.id" :name="project.name" :revision="project.revision" @close="trashing = false" @saved="trashing = false; router.push('/projects')" />
       <header class="project-detail-summary">
         <div class="detail-summary-top"><RouterLink to="/projects" class="project-back">← 返回项目列表</RouterLink><ProjectStatusBadge :status="project.status" /></div>
         <h1>{{ project.name }}</h1><p class="detail-code">{{ project.code }} · {{ project.snapshot.typeName }}</p>
-        <div class="detail-summary-bottom"><div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</span></div><div class="identity-actions"><button v-if="project.canManage && project.status === 'DRAFT'" class="primary-action" @click="editing = true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="secondary-action" @click="modulesOpen = true">调整模块</button><button class="secondary-action" @click="load">刷新</button></div></div>
+        <div class="detail-summary-bottom"><div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</span></div><div class="identity-actions"><button v-if="project.canManage && project.status === 'DRAFT'" class="primary-action" @click="editing = true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="secondary-action" @click="modulesOpen = true">调整模块</button><button v-if="project.canManage && project.status === 'CANCELLED'" class="secondary-action" @click="trashing = true">删除项目</button><button class="secondary-action" @click="load">刷新</button></div></div>
       </header>
       <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
       <section v-if="guideOpen && project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="identity-panel identity-panel-body project-next-actions" aria-label="项目下一步">

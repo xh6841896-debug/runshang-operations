@@ -18,6 +18,8 @@ withDefaults(defineProps<{ name: string; size?: number }>(), { size: 20 });
   >
     <!-- name 与对应 SVG 路径一一映射；未知名称使用提示图标作为安全兜底。 -->
     <template v-if="name === 'grid'"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></template>
+    <!-- 回收站使用独立图标，避免与项目或资源文件夹混淆。 -->
+    <template v-else-if="name === 'trash'"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></template>
     <template v-else-if="name === 'folder'"><path d="M3 7h7l2 2h9v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h5"/></template>
     <template v-else-if="name === 'layers'"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></template>
     <template v-else-if="name === 'users'"><circle cx="9" cy="8" r="4"/><path d="M2.5 21c0-4 2.7-7 6.5-7s6.5 3 6.5 7M17 9a3 3 0 1 0 0-6M17 14c3 0 5 2 5 5"/></template>

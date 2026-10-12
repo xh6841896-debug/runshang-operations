@@ -4,7 +4,11 @@
 
 ## 2026-10-11 更新
 
-当前入口为 [润商项目管理系统](https://hwpx.rsnet.vip/login)。本次部署的应用源码为私有仓库 `codex/ui-redesign-4916cb8` 分支的 `42d05826775ac41d3f9878dcbd7782147eb72c77`；完整仓库的对应源码提交为 `23e0e60b5d9582cb9ff1913e4220b3569dbce81f`。
+当前入口为 [润商项目管理系统](https://hwpx.vdian.cc/login)。公众号私有配置和可恢复回收站规则见 [微信与回收站说明](../../docs/wechat-and-recycle-bin.md)。
+
+## 2026-10-11 发布记录（历史）
+
+当时部署的应用源码为私有仓库 `codex/ui-redesign-4916cb8` 分支的 `42d05826775ac41d3f9878dcbd7782147eb72c77`；完整仓库的对应源码提交为 `23e0e60b5d9582cb9ff1913e4220b3569dbce81f`。
 
 - 更新字段红框及就地提示、页底弹窗导航定位、预设角色权限编辑、成员维护共享资源、天气城市名、密码提示及大屏布局。
 - 前后端镜像分别为 `runshang/backend:usability-20261011-42d0582`、`runshang/web:usability-20261011-42d0582`。保留线上已验收的运行底座；新旧 JAR 内依赖条目的名称、大小和 CRC 一致。既有安全告警的影响判定见 [SECURITY-ACCEPTANCE.md](SECURITY-ACCEPTANCE.md)。

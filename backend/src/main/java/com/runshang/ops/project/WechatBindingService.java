@@ -83,6 +83,7 @@ public class WechatBindingService {
     }
     private boolean matches(Map<String,Object> row,WechatIdentityService.Identity identity) { return identity!=null && identity.appId().equals(row.get("app_id")) && identity.openId().equals(row.get("open_id")); }
     private boolean accepting(Map<String,Object> row) { return Boolean.TRUE.equals(row.get("modules_enabled")) && "ACTIVE".equals(row.get("project_status")) && "ACTIVE".equals(row.get("department_status")) && "PLANNED".equals(row.get("activity_status")) && Set.of("PENDING","FORMAL").contains(row.get("roster_status")); }
+    // 回收项目的公开令牌立即不可用，不能借旧二维码继续读取参会资料或写入记录。
     private Map<String,Object> context(String token) {
         if (!token.matches("[A-Za-z0-9_-]{43}")) unavailable();
         var rows=jdbc.queryForList("""
@@ -90,7 +91,7 @@ public class WechatBindingService {
                 p.status AS project_status,p.department_id,d.status AS department_status,
                 (coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules') @> '["activities","roster"]'::jsonb) AS modules_enabled
             FROM activity_wechat_binding b JOIN activity_roster r ON r.id=b.roster_id
-            JOIN project_activity a ON a.id=b.activity_id JOIN project_record p ON p.id=b.project_id JOIN iam_department d ON d.id=p.department_id WHERE b.token=?
+            JOIN project_activity a ON a.id=b.activity_id JOIN project_record p ON p.id=b.project_id JOIN iam_department d ON d.id=p.department_id WHERE b.token=? AND p.deleted_at IS NULL
             """,token);
         if (rows.isEmpty()) unavailable(); return rows.getFirst();
     }

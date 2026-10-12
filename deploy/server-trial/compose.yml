@@ -146,8 +146,10 @@ services:
       APP_FILES_SCAN_HOST: clamav
       APP_FILES_SCAN_TIMEOUT_MILLIS: "30000"
       APP_FILES_DOWNLOAD_SECONDS: "60"
-      # 未接入公众号时保持独立关闭，不影响文件与常规业务功能。
-      APP_WECHAT_ENABLED: "false"
+      # 公众号密钥由服务器私有 .env 注入，默认关闭；禁止将真实凭据写入镜像或仓库。
+      APP_WECHAT_ENABLED: ${APP_WECHAT_ENABLED:-false}
+      APP_WECHAT_APP_ID: ${APP_WECHAT_APP_ID:-}
+      APP_WECHAT_APP_SECRET: ${APP_WECHAT_APP_SECRET:-}
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -175,7 +177,7 @@ services:
     environment: {APP_HOST: "${APP_HOST}", APP_BACKEND_IP: "${APP_BACKEND_IP}", APP_FILES_BUCKET: "${APP_FILES_BUCKET}"}
     ports: ["80:80", "443:443"]
     # 显式覆盖镜像内的域名配置，服务器 IP 的短期证书与私有桶路由由本文件统一维护。
-    volumes: [caddy_data:/data, caddy_config:/config, ./Caddyfile:/etc/caddy/Caddyfile:ro]
+    volumes: [caddy_data:/data, caddy_config:/config, ./Caddyfile:/etc/caddy/Caddyfile:ro, ./wechat-verification:/srv/wechat-verification:ro]
     depends_on: {backend: {condition: service_healthy}}
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]

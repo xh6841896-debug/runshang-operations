@@ -96,13 +96,14 @@ public class WechatCheckInService {
     private List<Map<String,Object>> person(Map<String,Object> row,WechatIdentityService.Identity identity) {
         return jdbc.queryForList("SELECT r.id,r.name,r.enterprise_name,r.status FROM activity_roster r JOIN activity_wechat_binding b ON b.roster_id=r.id WHERE r.project_id=? AND r.activity_id=? AND b.app_id=? AND b.open_id=?",row.get("project_id"),row.get("activity_id"),identity.appId(),identity.openId());
     }
+    // 回收项目的公开令牌立即不可用，不能借旧二维码继续读取参会资料或写入记录。
     private Map<String,Object> context(String token) {
         if (!token.matches("[A-Za-z0-9_-]{43}")) unavailable();
         var rows=jdbc.queryForList("""
             SELECT l.*,a.name AS activity_name,a.status AS activity_status,n.name AS node_name,p.department_id,p.status AS project_status,d.status AS department_status,
                 (coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules') @> '["activities","roster","attendance"]'::jsonb) AS modules_enabled
             FROM activity_checkin_link l JOIN attendance_node n ON n.id=l.node_id JOIN project_activity a ON a.id=l.activity_id
-            JOIN project_record p ON p.id=l.project_id JOIN iam_department d ON d.id=p.department_id WHERE l.token=? AND l.enabled=true
+            JOIN project_record p ON p.id=l.project_id JOIN iam_department d ON d.id=p.department_id WHERE l.token=? AND l.enabled=true AND p.deleted_at IS NULL
             """,token);
         if (rows.isEmpty()) unavailable(); return rows.getFirst();
     }

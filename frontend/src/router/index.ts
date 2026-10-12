@@ -54,6 +54,8 @@ const routes: RouteRecordRaw[] = [
         component: () => import("../views/IdentityView.vue"),
         meta: { title: "组织与权限", permission: "identity:manage" },
       },
+      // 回收站细分权限由页面和服务端按记录类型复核，不扩大现有管理范围。
+      { path: "recycle-bin", name: "recycle-bin", component: () => import("../views/RecycleBinView.vue"), meta: { title: "回收站" } },
       { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "账号与密码" } },
       {
         path: "audit",

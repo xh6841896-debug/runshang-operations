@@ -9,6 +9,7 @@ import { resourceApi, resourceLabels, resourceCategory, emptyProfile, type Resou
 import { useAuthStore } from "../stores/auth";
 import PageState from "../components/PageState.vue";
 import AppIcon from "../components/AppIcon.vue";
+import RecycleActionDialog from "../components/RecycleActionDialog.vue";
 import ResourceDetailDrawer from "../components/projects/ResourceDetailDrawer.vue";
 import VenueSketch from "../components/projects/VenueSketch.vue";
 import RegionPicker from "../components/RegionPicker.vue";
@@ -37,6 +38,8 @@ const fileResource = ref<Resource>(), merging = ref<Resource>();
 const form = ref(empty());
 // 企业只编辑一个行业分类；旧类型作为回退值显示，未修改时不回写或清空隐藏的历史资料。
 const enterpriseCategory = computed({ get: () => form.value.profile.industry || form.value.profile.resourceType, set: (value: string) => { form.value.profile.industry = value; } });
+// 删除确认与详情各自保留当前记录；成功后关闭详情并读取真实列表。
+const trashResource = ref<Resource>();
 const detailResource = ref<Resource>(), detailRefreshKey = ref(0);
 let detailTrigger: HTMLElement | undefined;
 // 详情保留列表上下文；退出抽屉后把键盘焦点交还原按钮，避免用户重新寻找位置。
@@ -98,7 +101,8 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
         <PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="changePageSize" />
       </div>
     </section>
-    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" />
+    <RecycleActionDialog v-if="trashResource" kind="RESOURCE" :id="trashResource.id" :name="trashResource.name" :revision="trashResource.revision" @close="trashResource = undefined" @saved="trashResource = undefined; closeDetails(); load()" />
+    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" @trash="trashResource = $event" />
     <ExcelImportDialog v-if="importing && admin && canEdit" kind="ENTERPRISE" @close="importing = false" @saved="load" />
     <EnterpriseMergeDialog v-if="merging" :source="merging" @close="merging = undefined" @saved="merging = undefined; load()" />
     <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :can-edit="canEdit" @updated="load(); detailRefreshKey++" @close="fileResource = undefined" />
