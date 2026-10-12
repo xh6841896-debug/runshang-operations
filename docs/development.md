@@ -1,6 +1,6 @@
 # 本地开发
 
-[返回仓库首页](../README.md)
+[返回项目首页](../README.md)
 
 以下命令使用 PowerShell。每段命令注明执行目录，前后端分别使用一个终端。只启动 PostgreSQL 和 Redis 就能开发基础业务；HTTPS 与文件流程使用[本机预发布配置](../deploy/local-staging/README.md)。
 

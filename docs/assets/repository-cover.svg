@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title description">
   <title id="title">Runshang Operations · 润商项目运营管理系统</title>
-  <desc id="description">浅色工程图风格封面，右侧以立项、执行、归档三个节点展示项目工作流。</desc>
-  <!-- 仓库封面只表达项目名称和工作流；不包含客户资料、运行状态或未经核验的指标。 -->
+  <desc id="description">项目工作流包括立项确认、协作交付与材料归档。</desc>
+  <!-- 项目标识与工作流为静态展示，不承载业务数据或实时运行状态。 -->
   <defs>
     <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
       <path d="M 32 0 H 0 V 32" fill="none" stroke="#e8edf2" stroke-width="1"/>
