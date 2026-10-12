@@ -458,6 +458,21 @@ for (const initialized of [false, true]) test("historical project hides mileston
 });
 
 
+/** 双重身份的实际页面只保留一个退回入口，提交仍使用确认人的原动作与版本号。 */
+test("pending initiation uses one return-to-draft entry for a manager who can confirm", async ({ page }) => {
+  await prepare(page); let submitted: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/projects/project-1", r => r.fulfill({ json: envelope({ ...project, status: "PENDING_CONFIRMATION" }) }));
+  await page.route("**/api/v1/projects/project-1/confirmation", r => r.fulfill({ json: envelope({ confirmers: [owner], canConfirm: true }) }));
+  await page.route("**/api/v1/projects/project-1/transition", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
+  await page.goto("/projects/project-1");
+  await expect(page.getByRole("button", { name: "撤回提交", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "退回草稿", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "退回草稿", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "退回草稿", exact: true });
+  await dialog.getByRole("button", { name: "退回草稿", exact: true }).click(); await expect(dialog).toBeHidden();
+  expect(submitted).toMatchObject({ action: "RETURN", revision: 0, reason: "" });
+});
+
 /** 下一步直接打开同一立项弹窗；默认管理员角色的项目也能明确指定普通员工。 */
 test("initiation adds eligible confirmer and submits with refreshed revision", async ({ page }) => {
   await prepare(page); let added = false, submitted: Record<string, unknown> | undefined;

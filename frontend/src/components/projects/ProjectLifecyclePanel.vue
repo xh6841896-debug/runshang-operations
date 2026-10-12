@@ -15,6 +15,8 @@ const options = ref<Awaited<ReturnType<typeof executionApi.confirmation>>>(), bu
 const action = ref<TransitionAction>(), reason = ref(""), confirmer = ref("");
 const addingConfirmer = ref(false), candidate = ref(""), membershipChanged = ref(false), revision = ref<number | undefined>(props.project.revision);
 const eligible = computed(() => options.value?.eligibleEmployees?.filter(employee => !options.value?.confirmers.some(member => member.id === employee.id)) || []);
+// 同一人兼具管理和确认身份时只显示一次；确认人退回与管理者撤回仍走各自的服务端权限和审计。
+const returnAction = computed<TransitionAction | undefined>(() => props.project.status === "PENDING_CONFIRMATION" ? options.value?.canConfirm ? "RETURN" : props.project.canManage ? "WITHDRAW" : undefined : undefined);
 const reasonOptions = computed(() => action.value === "REOPEN" ? ["补录", "继续执行", "状态修正"] : action.value === "CANCEL" ? ["计划调整", "重复项目", "项目终止"] : ["资料需调整", "确认人需调整", "状态修正"]);
 async function load() {
   busy.value = true; error.value = "";
@@ -61,12 +63,12 @@ onMounted(load);
     <div v-if="options" class="identity-actions">
       <template v-if="project.canManage">
         <button v-if="project.status === 'DRAFT'" class="primary-action" @click="open('SUBMIT')">提交立项</button>
-        <button v-if="project.status === 'PENDING_CONFIRMATION'" class="secondary-action" @click="open('WITHDRAW')">撤回提交</button>
         <button v-if="['DRAFT','PENDING_CONFIRMATION','ACTIVE'].includes(project.status)" class="secondary-action" @click="open('CANCEL')">取消项目</button>
         <button v-if="['CANCELLED','CLOSED'].includes(project.status)" class="secondary-action" @click="open('REOPEN')">重新开启</button>
       </template>
-      <template v-if="options.canConfirm"><button class="primary-action" @click="open('CONFIRM')">确认立项</button><button class="secondary-action" @click="open('RETURN')">退回草稿</button></template>
-      <p v-if="project.status === 'PENDING_CONFIRMATION'" class="identity-muted">等待指定负责人确认立项。{{ project.canManage ? '如需调整资料、成员或确认人，请先撤回。' : '' }}</p>
+      <button v-if="options.canConfirm" class="primary-action" @click="open('CONFIRM')">确认立项</button>
+      <button v-if="returnAction" class="secondary-action" @click="open(returnAction)">退回草稿</button>
+      <p v-if="project.status === 'PENDING_CONFIRMATION'" class="identity-muted">等待指定负责人确认立项。{{ project.canManage ? '如需调整资料、成员或确认人，请先退回草稿。' : '' }}</p>
       <p v-if="['CANCELLED','CLOSED','PENDING_CLOSE'].includes(project.status)" class="identity-muted">当前项目执行数据只读。</p>
     </div>
     <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="close">

@@ -11,7 +11,8 @@ export type WorkState = keyof typeof stateLabels;
 export const priorityLabels = { LOW: "低", NORMAL: "普通", HIGH: "高" };
 export const riskLabels: Record<string, string> = { BLOCKED: "已阻塞", OVERDUE: "已逾期", OPEN_ISSUE: "待处理问题", DUE_SOON: "3天内到期", INDICATOR_GAP: "指标未达标", CONFIRMATION: "待立项确认", TODO: "待执行", MATERIAL_MISSING: "材料待收集", ACTIVITY_SOON: "活动临近或逾期", SERVICE_OPEN: "辅导未闭环", CLOSURE: "待关闭确认" };
 export type TransitionAction = "SUBMIT" | "CONFIRM" | "RETURN" | "WITHDRAW" | "CANCEL" | "REOPEN";
-export const actionLabels: Record<TransitionAction, string> = { SUBMIT: "提交立项", CONFIRM: "确认立项", RETURN: "退回草稿", WITHDRAW: "撤回提交", CANCEL: "取消项目", REOPEN: "重新开启" };
+// 返回草稿统一界面名称；接口动作保留区分，以免合并按钮改变管理者和确认人的授权边界。
+export const actionLabels: Record<TransitionAction, string> = { SUBMIT: "提交立项", CONFIRM: "确认立项", RETURN: "退回草稿", WITHDRAW: "退回草稿", CANCEL: "取消项目", REOPEN: "重新开启" };
 export interface WorkInput {
   revision: number; kind: WorkKind; name: string; description: string; stageId: string | null; executionId: string | null;
   executionType: string; ownerId: string | null; collaborators: string[]; startDate: string | null; dueDate: string | null;
