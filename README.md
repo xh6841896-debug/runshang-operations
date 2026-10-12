@@ -35,7 +35,7 @@ flowchart LR
 
 微信报名、绑定和签到按部署配置启用。外部参与人使用专门的入口，后台员工账号单独管理。
 
-## 实现时，我更在意这几件事
+## 设计取舍
 
 **两个人同时改一条记录，旧表单不能把新数据盖掉。** 项目写入先取得行锁，再检查客户端提交的 `revision`。修订号过期时返回 `409 REVISION_CONFLICT`，由使用者刷新核对。共享资源也有修订校验，相关实现见 [ProjectService](backend/src/main/java/com/runshang/ops/project/ProjectService.java) 和 [ResourceService](backend/src/main/java/com/runshang/ops/project/ResourceService.java)。
 
@@ -114,7 +114,7 @@ pnpm dev
 | 入口 | 用途 |
 | --- | --- |
 | [`main`](https://github.com/xh6841896-debug/runshang-operations/tree/main) | 默认阅读入口，提交与合并请求触发 CI；上方徽章显示此分支状态。 |
-| [`codex/ui-redesign-4916cb8`](https://github.com/xh6841896-debug/runshang-operations/tree/codex/ui-redesign-4916cb8) | 当前业务迭代分支，包含最近的立项、材料权限、回收站和界面更新。部署时固定具体提交。 |
+| [`codex/ui-redesign-4916cb8`](https://github.com/xh6841896-debug/runshang-operations/tree/codex/ui-redesign-4916cb8) | 业务开发分支。部署时固定具体提交，并核对相应的验证记录。 |
 | [本机预发布](deploy/local-staging/README.md) | 只监听本机，检查 HTTPS、数据库权限、扫描和私有文件流程。 |
 | [服务器部署](deploy/server-trial/README.md) | Ubuntu、Compose、Caddy、私有存储及既有部署记录。 |
 | [监控维护](deploy/server-trial/monitoring/README.md) | 服务检查、手动加密备份与恢复核验。 |
