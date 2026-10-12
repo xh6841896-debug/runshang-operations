@@ -30,6 +30,8 @@
 .identity-row-actions { display: flex; align-items:center; flex-wrap: wrap; gap: 8px 12px; min-width: 160px; }
 /* 表格操作与列标题共用起点，保留按钮点击高度，取消行内链接额外的左右缩进。 */
 .identity-table td > .identity-link, .identity-table .identity-row-actions > .identity-link { padding-inline: 0; }
+/* 旧表格中的相邻直接按钮同样保留点击间距；不改变单元格的表格布局。 */
+.identity-table td > .identity-link + .identity-link { margin-inline-start:12px; }
 .identity-link { display: inline-flex; align-items: center; padding: 4px 8px; border: 0; border-radius: 8px; color: var(--rs-primary); background: transparent; white-space: nowrap; min-height: 44px; text-decoration: none; }
 .identity-status { display: inline-flex; border-radius: 4px; padding: 2px 8px; background: var(--rs-success-soft); color: var(--rs-success); }
 .identity-status.disabled { color: var(--rs-text-secondary); background: var(--rs-surface-subtle); }

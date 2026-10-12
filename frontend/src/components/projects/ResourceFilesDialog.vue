@@ -48,7 +48,7 @@ onMounted(load);onBeforeUnmount(clearPreview);
 </script>
 <template>
 <el-dialog :model-value="true" :title="resourceKind==='LECTURER'?'讲师照片与课件':'资源图片与资料'" width="min(800px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!uploading" :show-close="!uploading" @close="emit('close')">
-<p v-if="error" role="alert" class="identity-error">{{ error }} <button v-if="!policy" class="identity-link" @click="load">重试</button></p><p v-if="notice" role="status" class="identity-notice">{{ notice }}</p><p v-if="busy" role="status">正在加载资料…</p>
+<p v-if="error" role="alert" class="identity-error">{{ error }} <button v-if="!policy" class="identity-link" @click="load">重试</button></p><p v-if="busy" role="status">正在加载资料…</p>
 <template v-else><section v-if="images.length"><h3>图片</h3><div class="resource-gallery"><figure v-for="item in images" :key="item.id"><PrivateResourceImage :root="root" :file-id="item.id" :alt="item.name" /><figcaption>{{ item.name }}<button class="identity-link" @click="download(item.id)">下载</button></figcaption></figure></div></section>
 <section v-if="documents.length"><h3>{{ resourceKind==='LECTURER'?'课件与文字资料':'文字资料与资质' }}</h3><ul class="resource-documents"><li v-for="item in documents" :key="item.id"><div><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ (item.size_bytes/1024).toFixed(0) }} KB · {{ new Date(item.uploaded_at).toLocaleDateString('zh-CN') }}</small></div><button class="secondary-action" @click="download(item.id)">下载</button></li></ul></section><p v-if="!rows.length" class="identity-muted">暂未上传图片或资料。</p></template>
 <form v-if="canEdit" v-field-errors="formFeedback" class="identity-form resource-upload" @submit.prevent="upload">

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
@@ -22,8 +25,8 @@ const canEdit = computed(() => props.project.canManage && props.project.status =
 function empty() { return { name: "", serviceType: "", enterpriseIds: [] as string[], expertIds: [] as string[], contact: "", situation: "", problem: "", objective: "", diagnosis: "", advice: "", feedback: "", result: "", status: "PLANNED", revision: 0, reason: "" }; }
 async function load() { busy.value = true; error.value = ""; try { rows.value = await apiRequest(`/projects/${props.project.id}/enterprise-services`); } catch (cause) { error.value = formFeedback.message(cause, "企业服务读取失败。"); } finally { busy.value = false; } }
 function edit(item?: Service) { target.value = item?.id; form.value = item ? { name: item.name, serviceType: item.service_type, enterpriseIds: [...item.enterprises], expertIds: [...item.experts], contact: item.contact, situation: item.situation, problem: item.problem, objective: item.objective, diagnosis: item.diagnosis, advice: item.advice, feedback: item.feedback, result: item.result, status: item.status, revision: item.revision, reason: "" } : empty(); enterprise.value = null; expert.value = null; editing.value = true; }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/enterprise-services${target.value ? `/${target.value}` : ""}`, { method: target.value ? "PUT" : "POST", body: JSON.stringify(form.value) }); editing.value = false; await load(); } catch (cause) { error.value = formFeedback.message(cause, "企业服务保存失败。"); } finally { busy.value = false; } }
-async function task() { if (!taskSource.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/enterprise-services/${taskSource.value.id}/task`, { method: "POST", body: JSON.stringify({ revision: taskSource.value.revision, reason: taskReason.value }) }); taskSource.value = undefined; await load(); } catch (cause) { error.value = formFeedback.message(cause, "生成任务失败。"); } finally { busy.value = false; } }
+async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/enterprise-services${target.value ? `/${target.value}` : ""}`, { method: target.value ? "PUT" : "POST", body: JSON.stringify(form.value) }); editing.value = false; notice.value = "企业服务已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "企业服务保存失败。"); } finally { busy.value = false; } }
+async function task() { if (!taskSource.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/enterprise-services/${taskSource.value.id}/task`, { method: "POST", body: JSON.stringify({ revision: taskSource.value.revision, reason: taskReason.value }) }); taskSource.value = undefined; notice.value = "任务已生成。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "生成任务失败。"); } finally { busy.value = false; } }
 /** 导出沿用服务端项目及专用模块授权，覆盖当前项目服务记录。 */
 async function exportRows() { busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/export?kind=SERVICES`, "企业服务.xlsx"); } catch (cause) { error.value = formFeedback.message(cause, "导出失败。"); } finally { busy.value = false; } }
 onMounted(load);

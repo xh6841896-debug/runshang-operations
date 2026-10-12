@@ -38,10 +38,12 @@ public class ProjectService {
                 LEFT JOIN LATERAL (SELECT count(*) AS total,count(*) FILTER (WHERE w.status='COMPLETED') AS completed
                     FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK') task_counts ON true
             """;
-    static final String SCOPE = """
+    static final String ACCESS_SCOPE = """
             (? OR p.manager_id=? OR (? AND p.department_id=?) OR EXISTS
               (SELECT 1 FROM project_membership m WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL))
             """;
+    // 回收项目在统一范围入口隐藏，工作台、报表和模块直达共用此过滤。
+    static final String SCOPE = "p.deleted_at IS NULL AND "+ACCESS_SCOPE;
     public ProjectService(JdbcTemplate jdbc, ProjectDirectory directory, ProjectAudit audit, ObjectMapper mapper) {
         this.jdbc=jdbc; this.directory=directory; this.audit=audit; this.mapper=mapper;
     }
@@ -68,12 +70,12 @@ public class ProjectService {
     /** 新建入口直接列出启用类型；版本列表只为旧客户端保留，不是新项目创建的前置步骤。 */
     @Transactional(readOnly=true)
     public Map<String,Object> catalog() {
-        var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE status='ACTIVE' ORDER BY sort_order,code");
+        var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE deleted_at IS NULL AND status='ACTIVE' ORDER BY sort_order,code");
         types.forEach(row -> row.put("modules",read((String)row.get("modules"))));
         var versions=jdbc.queryForList("""
                 SELECT v.id,t.type_id AS "typeId",v.version,v.snapshot::text AS snapshot
                 FROM project_template_version v JOIN project_template t ON t.id=v.template_id AND v.version=t.published_version
-                JOIN project_type ty ON ty.id=t.type_id WHERE t.status='ACTIVE' AND ty.status='ACTIVE' ORDER BY t.code
+                JOIN project_type ty ON ty.id=t.type_id WHERE t.status='ACTIVE' AND ty.status='ACTIVE' AND ty.deleted_at IS NULL ORDER BY t.code
                 """);
         versions.forEach(this::decode);
         return Map.of("types",types,"versions",versions);
@@ -104,7 +106,7 @@ public class ProjectService {
             throw new ApiException("PROJECT_CREATE_SCOPE","项目主管和部门总监只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
         String snapshot;
         if (input.templateVersionId()==null) {
-            var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS role FROM project_type WHERE id=? AND status='ACTIVE'",input.typeId());
+            var types=jdbc.queryForList("SELECT id,code,name,description,default_modules::text AS modules,confirmation_role AS role FROM project_type WHERE id=? AND deleted_at IS NULL AND status='ACTIVE'",input.typeId());
             if (types.isEmpty()) throw new ApiException("PROJECT_TYPE_UNAVAILABLE","项目类型已停用或不存在，请重新选择",HttpStatus.CONFLICT);
             var type=types.getFirst();
             var modules=mapper.convertValue(read((String)type.get("modules")),new com.fasterxml.jackson.core.type.TypeReference<Set<TemplateDefinition.Module>>(){});
@@ -115,7 +117,7 @@ public class ProjectService {
             var versions=jdbc.queryForList("""
                 SELECT v.snapshot::text FROM project_template_version v JOIN project_template t ON t.id=v.template_id
                 JOIN project_type ty ON ty.id=t.type_id WHERE v.id=? AND t.type_id=? AND v.version=t.published_version
-                    AND t.status='ACTIVE' AND ty.status='ACTIVE'
+                    AND t.status='ACTIVE' AND ty.status='ACTIVE' AND ty.deleted_at IS NULL
                 """,input.templateVersionId(),input.typeId());
             if (versions.isEmpty()) throw new ApiException("TEMPLATE_UNAVAILABLE","所选模板已更新、停用或与类型不匹配，请重新选择",HttpStatus.CONFLICT);
             snapshot=(String)versions.getFirst().get("snapshot");
@@ -233,6 +235,14 @@ public class ProjectService {
         if (directory.admin() || project.get("managerId").equals(directory.actor().employeeId())) return true;
         return Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND responsibility='MANAGER' AND left_at IS NULL",Long.class,project.get("id"),directory.actor().employeeId()))>0;
     }
+    /** 材料负责人只可给本人负责的材料追加文件；实时成员授权失效后立即失去上传能力。 */
+    boolean canUploadMaterial(Map<String,Object> project,Object ownerId) {
+        if (!Set.of("DRAFT","ACTIVE").contains(project.get("status"))) return false;
+        if (canManage(project)) return true;
+        return directory.actor().employeeId().equals(ownerId) && Objects.requireNonNull(jdbc.queryForObject(
+                "SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",
+                Long.class,project.get("id"),directory.actor().employeeId()))>0;
+    }
     void requireManage(Map<String,Object> project) {
         if (!canManage(project)) throw new ApiException("PROJECT_READ_ONLY","当前账号只有项目查看权限",HttpStatus.FORBIDDEN);
     }
@@ -269,16 +279,19 @@ public class ProjectService {
     private String optional(String value) { return value==null?"":value.trim(); }
     private String json(Object value) { try { return mapper.writeValueAsString(value); } catch(JsonProcessingException e) { throw new IllegalStateException("项目配置序列化失败",e); } }
     private List<Map<String,Object>> members(UUID id) {
+        // 确认职责随当前成员记录返回并写入成员变更审计，历史退出记录不能参与确认授权。
         return jdbc.queryForList("""
                 SELECT m.id,m.employee_id AS "employeeId",e.display_name AS "displayName",d.name AS "departmentName",
-                    e.status AS "employeeStatus",m.responsibility,m.duties,m.joined_at AS "joinedAt",m.left_at AS "leftAt"
+                    e.status AS "employeeStatus",m.responsibility,m.duties,m.confirmation_allowed AS "confirmationAllowed",m.joined_at AS "joinedAt",m.left_at AS "leftAt"
                 FROM project_membership m JOIN iam_employee e ON e.id=m.employee_id JOIN iam_department d ON d.id=e.department_id
                 WHERE m.project_id=? ORDER BY (m.left_at IS NULL) DESC,m.joined_at,m.id
                 """,id);
     }
     private void replaceMembership(UUID id,UUID employee,String role,String duties) {
+        // 编辑当前成员保留已明确授予的确认职责；退出后重加只读取有效记录，因此不会继承历史授权。
+        Boolean confirmation=jdbc.queryForObject("SELECT coalesce(bool_or(confirmation_allowed),false) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Boolean.class,id,employee);
         jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",id,employee);
-        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,?,?)",id,employee,role,duties);
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties,confirmation_allowed) VALUES (?,?,?,?,?)",id,employee,role,duties,confirmation);
     }
     private void touch(UUID id) { jdbc.update("UPDATE project_record SET revision=revision+1,updated_at=now() WHERE id=?",id); }
     private void decode(Map<String,Object> row) { row.put("snapshot",read((String)row.get("snapshot"))); if (row.containsKey("enabledModules")) row.put("enabledModules",read((String)row.get("enabledModules"))); }

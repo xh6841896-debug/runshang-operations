@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, ref } from "vue";
-import { confirmationLabels, projectApi, type ProjectDetail } from "../../api/projects";
+import { projectApi, type ProjectDetail } from "../../api/projects";
 import OperationReason from "../OperationReason.vue";
 import { actionLabels, executionApi, type TransitionAction } from "../../api/execution";
 
@@ -15,7 +15,8 @@ const options = ref<Awaited<ReturnType<typeof executionApi.confirmation>>>(), bu
 const action = ref<TransitionAction>(), reason = ref(""), confirmer = ref("");
 const addingConfirmer = ref(false), candidate = ref(""), membershipChanged = ref(false), revision = ref<number | undefined>(props.project.revision);
 const eligible = computed(() => options.value?.eligibleEmployees?.filter(employee => !options.value?.confirmers.some(member => member.id === employee.id)) || []);
-const confirmationRoleName = computed(() => confirmationLabels[props.project.snapshot.definition.confirmationRole]);
+// 同一人兼具管理和确认身份时只显示一次；确认人退回与管理者撤回仍走各自的服务端权限和审计。
+const returnAction = computed<TransitionAction | undefined>(() => props.project.status === "PENDING_CONFIRMATION" ? options.value?.canConfirm ? "RETURN" : props.project.canManage ? "WITHDRAW" : undefined : undefined);
 const reasonOptions = computed(() => action.value === "REOPEN" ? ["补录", "继续执行", "状态修正"] : action.value === "CANCEL" ? ["计划调整", "重复项目", "项目终止"] : ["资料需调整", "确认人需调整", "状态修正"]);
 async function load() {
   busy.value = true; error.value = "";
@@ -54,18 +55,19 @@ onMounted(load);
 </script>
 
 <template>
-  <section class="execution-lifecycle" aria-label="项目状态操作" :aria-busy="busy">
+  <!-- 无管理操作的执行成员不渲染空面板，避免详情摘要与导航间出现多重空隙。 -->
+  <section v-if="project.canManage || project.status === 'PENDING_CONFIRMATION' || options?.canConfirm || error" class="execution-lifecycle" aria-label="项目状态操作" :aria-busy="busy">
     <p v-if="busy && !options" role="status">正在读取立项确认信息…</p>
     <p v-if="error && !action" class="identity-error" role="alert">{{ error }} <button class="identity-link" @click="load">重试</button></p>
     <div v-if="options" class="identity-actions">
       <template v-if="project.canManage">
         <button v-if="project.status === 'DRAFT'" class="primary-action" @click="open('SUBMIT')">提交立项</button>
-        <button v-if="project.status === 'PENDING_CONFIRMATION'" class="secondary-action" @click="open('WITHDRAW')">撤回提交</button>
         <button v-if="['DRAFT','PENDING_CONFIRMATION','ACTIVE'].includes(project.status)" class="secondary-action" @click="open('CANCEL')">取消项目</button>
         <button v-if="['CANCELLED','CLOSED'].includes(project.status)" class="secondary-action" @click="open('REOPEN')">重新开启</button>
       </template>
-      <template v-if="options.canConfirm"><button class="primary-action" @click="open('CONFIRM')">确认立项</button><button class="secondary-action" @click="open('RETURN')">退回草稿</button></template>
-      <p v-if="project.status === 'PENDING_CONFIRMATION'" class="identity-muted">等待指定负责人确认立项。{{ project.canManage ? '如需调整资料、成员或确认人，请先撤回。' : '' }}</p>
+      <button v-if="options.canConfirm" class="primary-action" @click="open('CONFIRM')">确认立项</button>
+      <button v-if="returnAction" class="secondary-action" @click="open(returnAction)">退回草稿</button>
+      <p v-if="project.status === 'PENDING_CONFIRMATION'" class="identity-muted">等待指定负责人确认立项。{{ project.canManage ? '如需调整资料、成员或确认人，请先退回草稿。' : '' }}</p>
       <p v-if="['CANCELLED','CLOSED','PENDING_CLOSE'].includes(project.status)" class="identity-muted">当前项目执行数据只读。</p>
     </div>
     <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="close">
@@ -75,7 +77,7 @@ onMounted(load);
           <p v-if="project.snapshot.templateId && !project.executionInitialized">提交后将生成预设计划。</p>
           <label>指定立项确认人<select name="confirmerId" v-model="confirmer" required :disabled="busy"><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label>
           <button v-if="!addingConfirmer" type="button" class="identity-link" :disabled="busy" @click="addingConfirmer = true">添加确认人</button>
-          <fieldset v-if="addingConfirmer" class="confirmation-picker" :disabled="busy"><legend>添加确认人</legend><label>选择{{ confirmationRoleName }}<select name="candidate" v-model="candidate"><option value="">请选择员工</option><option v-for="employee in eligible" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ employee.departmentName }}</option></select></label><p v-if="!eligible.length" class="identity-muted">暂无其他符合{{ confirmationRoleName }}角色的在职员工。</p><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="addingConfirmer = false">取消添加</button><button type="button" class="primary-action" :disabled="busy || !candidate" @click="addConfirmer">{{ busy ? '添加中…' : '添加并选中' }}</button></div></fieldset>
+          <fieldset v-if="addingConfirmer" class="confirmation-picker" :disabled="busy"><legend>添加确认人</legend><label>选择员工<select name="candidate" v-model="candidate"><option value="">请选择员工</option><option v-for="employee in eligible" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ employee.departmentName }}</option></select></label><p v-if="!eligible.length" class="identity-muted">暂无其他可添加的在职员工。</p><div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="addingConfirmer = false">取消添加</button><button type="button" class="primary-action" :disabled="busy || !candidate" @click="addConfirmer">{{ busy ? '添加中…' : '添加并选中' }}</button></div></fieldset>
         </template>
         <p v-if="action === 'REOPEN'">重新开启后回到草稿，保留执行历史，必须再次提交并确认立项。</p>
         <p v-if="action === 'CANCEL'">取消后保留历史记录，停止执行数据维护和待办提醒。</p>

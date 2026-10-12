@@ -46,7 +46,7 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
 <template>
   <section class="execution-section project-module" :aria-busy="busy">
     <header class="project-module-heading"><h2 class="project-module-title"><AppIcon :name="kind === 'TASK' ? 'check-square' : kind === 'ISSUE' ? 'alert' : kind === 'EXECUTION' ? 'list' : 'flag'" :size="20" />{{ kindLabels[kind] }}</h2><div class="identity-actions"><button v-if="managing" class="primary-action" @click="open('edit')">新增{{ kindLabels[kind] }}</button></div></header>
-    <p v-if="notice" role="status" class="identity-notice">{{ notice }}</p>
+
     <PageState v-if="busy" kind="loading" title="正在读取执行记录" />
     <PageState v-else-if="error" kind="error" title="执行记录加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
     <PageState v-else-if="data && !data.items.length" kind="empty" :title="`暂无${kindLabels[kind]}记录`" />

@@ -1,0 +1,35 @@
+package com.runshang.ops.race;
+
+import com.runshang.ops.common.api.ApiResponse;
+import com.runshang.ops.common.web.RequestIdFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+/** 内部员工控制与显示使用同一场次接口；全部响应禁止缓存，短时文件地址不进入公共页面或浏览器存储。 */
+@Validated
+@RestController
+@RequestMapping("/api/v1/races")
+public class RaceController {
+    private final RaceService races;
+    private final RaceFileService files;
+    private final HttpServletRequest request;
+    public RaceController(RaceService races,RaceFileService files,HttpServletRequest request) { this.races=races; this.files=files; this.request=request; }
+    private ResponseEntity<ApiResponse<Object>> result(Object data) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(data,RequestIdFilter.current(request))); }
+    @GetMapping public ResponseEntity<ApiResponse<Object>> list(@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int page) { return result(races.list(search,page)); }
+    @PostMapping public ResponseEntity<ApiResponse<Object>> create(@Valid @RequestBody RaceService.Input input) { return result(races.create(input)); }
+    @GetMapping("/file-policy") public ResponseEntity<ApiResponse<Object>> policy() { return result(files.policy()); }
+    @GetMapping("/{id}") public ResponseEntity<ApiResponse<Object>> detail(@PathVariable UUID id) { return result(races.detail(id)); }
+    @GetMapping("/{id}/history") public ResponseEntity<ApiResponse<Object>> history(@PathVariable UUID id) { return result(races.history(id)); }
+    @PutMapping("/{id}") public ResponseEntity<ApiResponse<Object>> update(@PathVariable UUID id,@Valid @RequestBody RaceService.Input input) { return result(races.update(id,input)); }
+    @PostMapping("/{id}/commands") public ResponseEntity<ApiResponse<Object>> command(@PathVariable UUID id,@Valid @RequestBody RaceService.Command input) { return result(races.command(id,input)); }
+    @PostMapping("/{id}/backgrounds/{screen}") public ResponseEntity<ApiResponse<Object>> upload(@PathVariable UUID id,@PathVariable String screen,@RequestParam @Min(0) long revision,@RequestParam MultipartFile file) { return result(files.upload(id,screen,revision,file)); }
+    @DeleteMapping("/{id}/backgrounds/{screen}") public ResponseEntity<ApiResponse<Object>> clear(@PathVariable UUID id,@PathVariable String screen,@RequestParam @Min(0) long revision) { return result(races.background(id,screen,null,revision)); }
+    @PostMapping("/{id}/backgrounds/{file}/preview") public ResponseEntity<ApiResponse<Object>> preview(@PathVariable UUID id,@PathVariable UUID file) { return result(files.preview(id,file)); }
+}

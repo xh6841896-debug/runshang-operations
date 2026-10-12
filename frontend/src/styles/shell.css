@@ -1,6 +1,6 @@
 /* 管理区统一蓝白基线；侧栏保持可用导航，正文只呈现业务数据与操作。 */
 .workspace-shell { display:grid; min-height:100dvh; grid-template-columns:232px minmax(0,1fr); background:var(--rs-canvas); }
-.workspace-sidebar { position:sticky; top:0; display:flex; height:100dvh; flex-direction:column; overflow-y:auto; padding:28px 16px 16px; border-right:1px solid var(--rs-border); background:white; z-index:5; }
+.workspace-sidebar { position:sticky; top:0; display:flex; height:100dvh; flex-direction:column; overflow-x:hidden; overflow-y:auto; padding:28px 16px 16px; border-right:1px solid var(--rs-border); background:white; z-index:5; }
 .sidebar-brand { display:flex; align-items:center; gap:12px; padding:0 10px; min-height:44px; }
 /* 公司标志按原始比例完整显示，桌面、收起侧栏和移动导航共用同一资源。 */
 .workspace-brand-logo { display:block; object-fit:contain; flex-shrink:0; }
@@ -49,9 +49,11 @@
 .workspace-content .content-panel > header.identity-toolbar { align-items:center; margin-bottom:0; padding:16px 24px; }
 /* 收起导航保留名称与当前页语义；不让图标模式出现无名称链接。 */
 .workspace-shell.sidebar-collapsed { grid-template-columns:86px minmax(0,1fr); }
-.sidebar-collapsed .workspace-sidebar { padding-inline:12px; }
-.sidebar-collapsed .sidebar-brand,.sidebar-collapsed .sidebar-nav a,.sidebar-collapsed .sidebar-collapse { justify-content:center; padding-inline:0; }
-.sidebar-collapsed .sidebar-brand > span:last-child,.sidebar-collapsed .sidebar-nav a span,.sidebar-collapsed .nav-section,.sidebar-collapsed .sidebar-collapse span { display:none; }
+/* 名称保留布局并淡出，图标位置不随收展切换对齐方式，避免中途跳动和文字换行。 */
+.sidebar-brand,.sidebar-nav a,.sidebar-collapse { overflow:hidden; }
+.sidebar-brand > span:last-child,.sidebar-nav a span,.nav-section,.sidebar-collapse span { white-space:nowrap; transition:opacity .18s ease,transform .24s cubic-bezier(.2,.8,.2,1); }
+.sidebar-brand > span:last-child,.sidebar-nav a span,.sidebar-collapse span { flex-shrink:0; }
+.sidebar-collapsed .sidebar-brand > span:last-child,.sidebar-collapsed .sidebar-nav a span,.sidebar-collapsed .nav-section,.sidebar-collapsed .sidebar-collapse span { opacity:0; transform:translateX(-6px); pointer-events:none; }
 .sidebar-collapsed .sidebar-collapse > .app-icon { transform:rotate(0); }
 /* 统一启用悬停、按下和入口反馈；不延迟请求、路由或业务保存，也不修改系统偏好。 */
 .workspace-shell[data-motion='on'] :is(.sidebar-nav a,.sidebar-collapse,.icon-control,.account-control,.primary-action,.secondary-action,.identity-link,.identity-tabs button,.identity-tabs a,.project-groups a,.team-card,.resource-card,.project-choice,.identity-table tbody tr,summary,input,select,textarea) { transition:color .18s,background-color .18s,border-color .18s,box-shadow .18s,transform .18s !important; }
@@ -244,30 +246,10 @@
   background: var(--rs-primary-soft);
 }
 
-/* 平板及以下隐藏固定侧栏，改由抽屉导航进入。 */
+/* 平板保留可收展侧栏；只有手机通过抽屉导航进入。 */
 @media (max-width: 1024px) {
   .workspace-shell {
     grid-template-columns: 86px minmax(0, 1fr);
-  }
-
-  .workspace-sidebar {
-    padding: 20px 12px;
-  }
-
-  .sidebar-brand {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .sidebar-brand > span:last-child,
-  .sidebar-nav a span,
-  .nav-section {
-    display: none;
-  }
-
-  .sidebar-nav a {
-    justify-content: center;
-    padding: 0;
   }
 
   .secondary-section {
@@ -355,5 +337,5 @@
 }
 
 /* 窄屏只调整导航和可触控布局，不隐藏业务内容。 */
-@media (max-width:1024px) { .sidebar-collapse { display:none; } .workspace-header,.workspace-content { padding-inline:24px; } }
+@media (max-width:1024px) { .workspace-header,.workspace-content { padding-inline:24px; } }
 @media (max-width:720px) { .workspace-shell.sidebar-collapsed { display:block; } .workspace-header { min-height:68px; height:auto; gap:8px; padding:10px 16px; } .workspace-content { padding-inline:16px; } .header-leading,.header-actions { gap:8px; } .workspace-content .page-heading { flex-wrap:wrap; } .workspace-content .page-heading h1 { font-size:24px; } .drawer-brand .icon-control { margin-left:auto; } }

@@ -35,11 +35,11 @@ import org.testcontainers.utility.DockerImageName;
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker=true)
 class ProjectExecutionIntegrationTest {
-    // 执行业务及审计在实际部署的加固镜像上复验，不放宽数据库权限。
-    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"))
+    // 默认复验加固镜像；离线功能回归允许显式指定已有 PostgreSQL 17 镜像，不放宽数据库权限。
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"))
             .withInitScript("sql/project_runtime_defaults.sql");
     // 执行业务的会话、一次性凭证和 Lua 限流必须兼容部署采用的加固底座。
-    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     static final String PASSWORD="Project-test-password-2026";
     static final String ROOT="/api/v1/projects", TEMPLATES="/api/v1/admin/project-templates";
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
@@ -77,7 +77,7 @@ class ProjectExecutionIntegrationTest {
         assertThat(data(getAs(ROOT+"/workspace",leader)).path("todos").path("total").asInt()).isZero();
     }
 
-    /** 添加确认人直接校验冻结角色；董事长可确认原领导角色项目，并收到真实立项与关闭待办。 */
+    /** 类型角色仍提供默认候选；额外指定员工后只产生该项目确认职责，领导角色兼容历史项目。 */
     @Test void eligibleConfirmersCanBeAddedDirectlyAndChairmanSharesLeadershipConfirmation() throws Exception {
         var typeInput=typeBody("ACTIVE"); typeInput.put("confirmationRole","COMPANY_LEADER");
         UUID leadershipType=created(write(post(TEMPLATES+"/types"),typeInput,admin));
@@ -85,8 +85,7 @@ class ProjectExecutionIntegrationTest {
         User chairman=user("CHAIRMAN",department(null)),generalManager=user("COMPANY_LEADER",department),ordinary=user("PROJECT_MEMBER",department);
         var initial=data(getAs(ROOT+"/"+p+"/confirmation",manager));
         assertThat(initial.path("confirmers")).isEmpty();
-        assertThat(initial.path("eligibleEmployees").toString()).contains(chairman.id().toString(),generalManager.id().toString()).doesNotContain(ordinary.id().toString());
-        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",ordinary.id(),"revision",0),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_CONFIRMER"));
+        assertThat(initial.path("eligibleEmployees").toString()).contains(chairman.id().toString(),generalManager.id().toString(),ordinary.id().toString());
         write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",chairman.id(),"revision",0),manager).andExpect(status().isOk());
         add(p,ordinary);
         assertThat(data(getAs(ROOT+"/"+p+"/confirmation",ordinary)).path("eligibleEmployees")).isEmpty();
@@ -99,6 +98,57 @@ class ProjectExecutionIntegrationTest {
         assertThat(data(getAs(ROOT+"/workspace",chairman)).path("todos").path("items").toString()).contains("CLOSURE");
         write(post(ROOT+"/"+p+"/closure"),Map.of("action","CONFIRM","revision",rev(p),"acknowledged",true),chairman).andExpect(status().isOk());
         getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.status").value("CLOSED"));
+    }
+
+    /** 非管理员须经负责人明确指定，才可确认该项目；待办、关闭及撤销均复核当前有效成员。 */
+    @Test void explicitlyAssignedEmployeeCanConfirmWithoutGlobalRoleOrManagementEscalation() throws Exception {
+        var input=typeBody("ACTIVE"); input.put("confirmationRole","SYSTEM_ADMIN");
+        UUID adminType=created(write(post(TEMPLATES+"/types"),input,admin));
+        UUID p=created(write(post(ROOT),Map.of("typeId",adminType,"details",details()),manager));
+        User employee=user("PROJECT_MEMBER",department(null)),other=user("PROJECT_MEMBER",department);
+        assertThat(data(getAs(ROOT+"/"+p+"/confirmation",manager)).path("eligibleEmployees").toString()).contains(employee.id().toString());
+        add(p,employee); add(p,other);
+        transition(p,"SUBMIT",employee.id(),manager).andExpect(status().isBadRequest());
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",other.id(),"revision",rev(p)),employee).andExpect(status().isForbidden());
+        long revision=rev(p);
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",employee.id(),"revision",revision),manager).andExpect(status().isOk());
+        assertThat(rev(p)).isEqualTo(revision+1);
+        assertThat(jdbc.queryForObject("SELECT confirmation_allowed FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Boolean.class,p,employee.id())).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_employee_role er JOIN iam_role r ON r.id=er.role_id WHERE er.employee_id=? AND r.code='SYSTEM_ADMIN'",Long.class,employee.id())).isZero();
+        UUID unrelated=create(); add(unrelated,employee);
+        transition(unrelated,"SUBMIT",employee.id(),manager).andExpect(status().isBadRequest());
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",other.id(),"revision",revision),manager).andExpect(status().isConflict());
+        transition(p,"SUBMIT",employee.id(),manager).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/workspace",employee)).path("todos").path("items").toString()).contains("CONFIRMATION");
+        transition(p,"CONFIRM",null,other).andExpect(status().isForbidden());
+        transition(p,"CONFIRM",null,employee).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,employee).andExpect(jsonPath("$.data.canManage").value(false));
+        write(post(ROOT+"/"+p+"/work"),work("TASK",employee.id()),employee).andExpect(status().isForbidden());
+        write(post(ROOT+"/"+p+"/closure"),Map.of("action","SUBMIT","confirmerId",employee.id(),"revision",rev(p),"acknowledged",true),manager).andExpect(status().isOk());
+        assertThat(data(getAs(ROOT+"/workspace",employee)).path("todos").path("items").toString()).contains("CLOSURE");
+        write(post(ROOT+"/"+p+"/closure"),Map.of("action","RETURN","revision",rev(p),"acknowledged",true,"reason","继续执行"),employee).andExpect(status().isOk());
+        write(post(ROOT+"/"+p+"/members/"+employee.id()+"/remove"),revisionBody(rev(p)),manager).andExpect(status().isOk());
+        add(p,employee);
+        assertThat(data(getAs(ROOT+"/"+p+"/confirmation",manager)).path("confirmers").toString()).doesNotContain(employee.id().toString());
+        assertThat(jdbc.queryForObject("SELECT confirmation_allowed FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Boolean.class,p,employee.id())).isFalse();
+    }
+
+    /** 指定确认人保留现有管理职责；停用员工或部门后不得继续加入确认候选。 */
+    @Test void assigningConfirmerPreservesMembershipAndRejectsDisabledEmployees() throws Exception {
+        UUID p=create(); User employee=user("PROJECT_MANAGER",department),disabled=user("PROJECT_MEMBER",department(null));
+        write(post(ROOT+"/"+p+"/members"),memberBody(employee,"MANAGER",rev(p)),manager).andExpect(status().isOk());
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",employee.id(),"revision",rev(p)),manager).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT responsibility FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",String.class,p,employee.id())).isEqualTo("MANAGER");
+        write(post(ROOT+"/"+p+"/members"),memberBody(employee,"MANAGER",rev(p)),manager).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT confirmation_allowed FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Boolean.class,p,employee.id())).isTrue();
+        jdbc.update("UPDATE iam_employee SET status='DISABLED' WHERE id=?",employee.id());
+        assertThat(data(getAs(ROOT+"/"+p+"/confirmation",manager)).path("confirmers").toString()).doesNotContain(employee.id().toString());
+        jdbc.update("UPDATE iam_employee SET status='DISABLED' WHERE id=?",disabled.id());
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",disabled.id(),"revision",rev(p)),manager).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE iam_employee SET status='ACTIVE' WHERE id=?",disabled.id());
+        jdbc.update("UPDATE iam_department SET status='DISABLED' WHERE id=(SELECT department_id FROM iam_employee WHERE id=?)",disabled.id());
+        write(post(ROOT+"/"+p+"/confirmers"),Map.of("employeeId",disabled.id(),"revision",rev(p)),manager).andExpect(status().isBadRequest());
+        assertThat(data(getAs(ROOT+"/"+p+"/confirmation",manager)).path("eligibleEmployees").toString()).doesNotContain(disabled.id().toString());
     }
 
     /** 总监只能在自己可管理的项目选用启用资源，目录不泄露联系人；真实活动及任务关联也须可保存。 */
@@ -327,6 +377,52 @@ class ProjectExecutionIntegrationTest {
             .param("revision",Long.toString(revision+1)).param("reason","a".repeat(1001)).cookie(manager.session(),manager.csrf()).header("X-XSRF-TOKEN",manager.token()))
             .andExpect(status().isBadRequest());
     }
+    /** 指派成员可以上传本人材料，其他成员、已定稿材料及冻结项目仍不可写，管理权限不会随上传开放。 */
+    @Test void assignedMaterialOwnerCanUploadWithoutGainingManagementRights() throws Exception {
+        UUID p=active(),m=material(p); User assigned=user("PROJECT_MEMBER",department),other=user("PROJECT_MEMBER",department);
+        add(p,assigned); add(p,other); jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",assigned.id(),m);
+        org.mockito.Mockito.when(fileSafety.available()).thenReturn(true);
+        org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("test.pdf","application/pdf",new byte[]{1,2,3}));
+        String root=ROOT+"/"+p+"/materials/"+m;
+        getAs(ROOT+"/"+p+"/materials",assigned).andExpect(jsonPath("$.data.items[0].canUpload").value(true));
+        getAs(root+"/files",other).andExpect(jsonPath("$.data.canUpload").value(false));
+        long revision=jdbc.queryForObject("SELECT revision FROM project_material WHERE id=?",Long.class,m);
+        UUID file=created(uploadMaterial(p,m,revision,assigned));
+        assertThat(jdbc.queryForObject("SELECT uploaded_by FROM material_file_version WHERE id=?",UUID.class,file)).isEqualTo(assigned.id());
+        uploadMaterial(p,m,revision+1,other).andExpect(status().isForbidden());
+        write(post(root+"/final-version"),Map.of("versionId",file,"revision",revision+1),assigned).andExpect(status().isForbidden());
+        jdbc.update("UPDATE project_material SET final_version_id=?,status='COMPLETED' WHERE id=?",file,m);
+        getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(false));
+        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MATERIAL_LOCKED"));
+        jdbc.update("UPDATE project_material SET final_version_id=NULL,status='UPLOADED' WHERE id=?",m);
+        jdbc.update("UPDATE project_record SET status='PENDING_CLOSE' WHERE id=?",p);
+        getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(false));
+        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_READ_ONLY_STATE"));
+        jdbc.update("UPDATE project_record SET status='ACTIVE' WHERE id=?",p);
+        jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",p,assigned.id());
+        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isNotFound());
+    }
+
+    /** 扫描期间材料改派后重新鉴权，旧负责人不能提交文件版本或留下上传审计。 */
+    @Test void reassignmentDuringScanningRevokesMaterialOwnerUpload() throws Exception {
+        UUID p=active(),m=material(p); User assigned=user("PROJECT_MEMBER",department),replacement=user("PROJECT_MEMBER",department);
+        add(p,assigned); add(p,replacement); jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",assigned.id(),m);
+        org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",replacement.id(),m);
+            return new com.runshang.ops.project.files.FileSafety.CleanFile("test.pdf","application/pdf",new byte[]{1,2,3});
+        });
+        long revision=jdbc.queryForObject("SELECT revision FROM project_material WHERE id=?",Long.class,m);
+        uploadMaterial(p,m,revision,assigned).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("MATERIAL_UPLOAD_FORBIDDEN"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version WHERE material_id=?",Long.class,m)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action='MATERIAL_FILE_UPLOAD'",Long.class,p)).isZero();
+    }
+    // 多部分请求复用真实会话及 CSRF，禁止通过直接调用服务跳过接口安全校验。
+    ResultActions uploadMaterial(UUID project,UUID material,long revision,User actor) throws Exception {
+        return mvc.perform(multipart(ROOT+"/"+project+"/materials/"+material+"/files")
+                .file(new org.springframework.mock.web.MockMultipartFile("file","test.pdf","application/pdf",new byte[]{1}))
+                .param("revision",Long.toString(revision)).cookie(actor.session(),actor.csrf()).header("X-XSRF-TOKEN",actor.token()));
+    }
+
     /** 扫描和存储均无活动事务；上传中被撤权时，不落文件元数据或上传审计。 */
     @Test void uploadDoesNotHoldTransactionAndRechecksRevocationBeforePublishing() throws Exception {
         UUID p=active(),m=material(p);

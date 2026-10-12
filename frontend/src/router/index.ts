@@ -41,6 +41,9 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "项目管理", permission: "project:read" },
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
+      // 场次入口与控制台在工作区内，独立播放路由使用同样的员工权限但不加载后台外壳。
+      { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
+      { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },
       { path: "resources", name: "resources", component: () => import("../views/ResourcesView.vue"), meta: { title: "共享资源", permission: "resource:read" } },
       {
         path: "templates",
@@ -54,6 +57,8 @@ const routes: RouteRecordRaw[] = [
         component: () => import("../views/IdentityView.vue"),
         meta: { title: "组织与权限", permission: "identity:manage" },
       },
+      // 回收站细分权限由页面和服务端按记录类型复核，不扩大现有管理范围。
+      { path: "recycle-bin", name: "recycle-bin", component: () => import("../views/RecycleBinView.vue"), meta: { title: "回收站" } },
       { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "账号与密码" } },
       {
         path: "audit",
@@ -70,6 +75,7 @@ const routes: RouteRecordRaw[] = [
       { path: "forbidden", name: "forbidden", component: () => import("../views/ForbiddenView.vue"), meta: { title: "无访问权限" } },
     ],
   },
+  { path: "/race-display/:id", name: "race-display", component: () => import("../views/RaceDisplayView.vue"), meta: { title: "赛事播放", permission: "race:read" } },
   // 未知地址保留原路径并明确提示，避免静默跳转掩盖失效链接；页面不包含业务数据。
   { path: "/:pathMatch(.*)*", name: "not-found", component: () => import("../views/NotFoundView.vue"), meta: { public: true, title: "页面不存在" } },
 ];

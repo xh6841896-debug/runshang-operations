@@ -4,6 +4,8 @@ import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/popover/style/css";
+// 操作反馈独立挂载到页面上层，路由和表单卸载后仍能完成过渡及自动收起。
+import "element-plus/es/components/message/style/css";
 import App from "./App.vue";
 import router from "./router";
 import { pinia } from "./stores";

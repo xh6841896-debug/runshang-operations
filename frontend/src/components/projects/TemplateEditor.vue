@@ -53,7 +53,7 @@ async function save() {
       <label>模板说明<textarea name="description" v-model="form.description" maxlength="1000" rows="2" /></label>
       <fieldset class="project-inline-checks"><legend>可选业务模块</legend><label v-for="(label, key) in moduleLabels" :key="key" class="project-check"><input :checked="form.definition.modules.includes(key)" type="checkbox" @change="toggle(key, ($event.target as HTMLInputElement).checked)" />{{ label }}</label></fieldset>
 
-      <label>立项确认角色<select name="definition.confirmationRole" v-model="form.definition.confirmationRole"><option v-for="(label, role) in confirmationLabels" :key="role" :value="role">{{ label }}</option></select></label>
+      <label>默认确认角色<select name="definition.confirmationRole" v-model="form.definition.confirmationRole"><option v-for="(label, role) in confirmationLabels" :key="role" :value="role">{{ label }}</option></select></label>
       <TemplatePlanEditor v-model="form.definition" />
       <TemplateRequirementsEditor v-model="form.definition" />
       <label>操作原因（选填）<textarea name="reason" v-model="form.reason" maxlength="1000" rows="2" /></label>

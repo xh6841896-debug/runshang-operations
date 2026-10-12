@@ -64,7 +64,7 @@ onMounted(load);
         </div>
         <div v-if="rotating" class="registration-code-confirm"><p>重新生成后，旧报名码失效。</p><div class="registration-code-actions"><button class="secondary-action" @click="rotating = false">取消</button><button class="primary-action" @click="manage('ROTATE')">确认生成</button></div></div>
       </template>
-      <p v-if="notice" role="status">{{ notice }}</p>
+
       <button v-if="error && !busy" class="secondary-action" @click="load">重试</button>
     </div>
   </el-dialog>

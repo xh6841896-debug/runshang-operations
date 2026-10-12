@@ -41,6 +41,41 @@ for (const width of [1440,390]) {
   });
 }
 
+// 改密成功也使用统一浮层；登录状态说明和字段校验仍由各自表单保留。
+test("password update feedback uses a popup instead of an inline rectangle", async ({page}) => {
+  await page.route("**/api/v1/auth/me", r=>r.fulfill({status:401,json:{code:"AUTHENTICATION_REQUIRED",message:"请先登录"}}));
+  await page.goto("/login?reason=security-updated");
+  await expect(page.locator(".operation-toast")).toContainText("密码已更新，请重新登录。");
+  await expect(page.locator(".business-login .business-notice")).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"登录工作空间", exact:true})).toBeVisible();
+});
+
+// 收展中保持图标坐标、文字行高和节点布局，防止 display:none/居中切换造成突然跳动。
+test("sidebar collapse interpolates width without jumping navigation icons", async ({page}) => {
+  await page.setViewportSize({width:1440,height:900}); await signedIn(page);
+  await expect(page.locator(".workspace-sidebar")).toHaveCSS("width","216px");
+  const icon = page.locator(".sidebar-nav a").first().locator("svg");
+  const initial = await icon.boundingBox();
+  const samples = await page.locator(".workspace-sidebar").evaluate(async sidebar => {
+    const values: {width:number; x:number; labelDisplay:string}[] = [];
+    const started=performance.now();
+    // 点击和逐帧取样在同一浏览器任务启动，避免跨进程等待错过短动画。
+    (sidebar.querySelector(".sidebar-collapse") as HTMLButtonElement).click();
+    await new Promise<void>(resolve => {
+      const sample=() => {
+        values.push({width:sidebar.getBoundingClientRect().width, x:sidebar.querySelector(".sidebar-nav svg")!.getBoundingClientRect().x, labelDisplay:getComputedStyle(sidebar.querySelector(".sidebar-nav a span")!).display});
+        // 首次启动浏览器可能延迟第一帧；持续采样到动画到达终点，不能把启动延迟当成整个动画窗口。
+        if(values.length<3 || (sidebar.getBoundingClientRect().width>76.1 && performance.now()-started<2000)) requestAnimationFrame(sample); else resolve();
+      }; requestAnimationFrame(sample);
+    }); return values;
+  });
+  expect(samples.some(sample=>sample.width>80 && sample.width<210), JSON.stringify(samples)).toBe(true);
+  expect(samples.every(sample=>Math.abs(sample.x-initial!.x)<1 && sample.labelDisplay!=="none")).toBe(true);
+  await page.getByRole("button", {name:"展开导航", exact:true}).click();
+  await expect(page.locator(".workspace-sidebar")).toHaveCSS("width","216px");
+  expect((await icon.boundingBox())!.x).toBeCloseTo(initial!.x, 0);
+});
+
 for (const viewport of [{width:1440,height:900},{width:768,height:1024},{width:390,height:844},{width:320,height:740}]) {
   test("login split panel covers viewport at " + viewport.width, async ({page}, info) => {
     await page.setViewportSize(viewport);

@@ -69,7 +69,7 @@ onMounted(load);
         <template v-if="info.enabled && info.url"><img :src="info.qrDataUrl" width="256" height="256" alt="当前节点的微信签到二维码" /><label class="checkin-url">签到链接<input ref="linkInput" :value="info.url" readonly @focus="linkInput?.select()" /></label><div class="checkin-actions"><button class="secondary-action" @click="copy">复制链接</button><button class="secondary-action" @click="save">保存二维码</button></div></template>
         <div v-if="info.enabled && canManage" class="checkin-actions"><button class="secondary-action" @click="rotating = true">重新生成</button><button class="secondary-action" @click="manage('DISABLE')">停止签到</button></div>
         <div v-if="rotating" class="checkin-reset"><p>旧签到码将失效。</p><div class="checkin-actions"><button class="secondary-action" @click="rotating = false">取消</button><button class="primary-action" @click="manage('ROTATE')">确认生成</button></div></div>
-      </template><p v-if="notice" role="status">{{ notice }}</p><button v-if="error && !info && !busy" class="secondary-action" @click="load">重试</button>
+      </template><button v-if="error && !info && !busy" class="secondary-action" @click="load">重试</button>
     </div>
   </el-dialog>
 </template>

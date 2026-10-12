@@ -40,7 +40,7 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
   <section class="execution-section project-module" :aria-busy="busy">
     <!-- 标题与操作同排，导出和新增成组，避免导出按钮独占标题下方。 -->
     <header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="chart" :size="20" />项目指标</h2><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="exportRows">导出指标</button><button v-if="managing" class="primary-action" @click="open()">新增指标</button></div></header>
-    <p v-if="notice" class="identity-notice" role="status">{{ notice }}</p>
+
     <PageState v-if="busy" kind="loading" title="正在读取指标" />
     <PageState v-else-if="error" kind="error" title="指标加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
     <PageState v-else-if="data && !data.items.length" kind="empty" title="暂无项目指标" />

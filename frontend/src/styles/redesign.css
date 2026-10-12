@@ -35,7 +35,7 @@
 .workspace-content .identity-pagination { margin-top:18px; font-size:12px; gap:10px; }
 .workspace-content .identity-status,
 .workspace-content .status-tag { border-radius:4px; font-size:11px; font-weight:500; }
-.workspace-content .identity-row-actions { gap:4px 8px; }
+.workspace-content .identity-row-actions { gap:8px 12px; }
 
 /* 输入、按钮和传送到 body 的弹窗使用同一套控件尺寸；不改变校验、权限和焦点管理。 */
 :is(.workspace-shell,.el-dialog,.el-drawer) :is(.primary-action,.secondary-action) { min-height:40px; padding:8px 15px; border-radius:6px; font-size:13px; font-weight:500; gap:8px; }
@@ -159,3 +159,8 @@
 .workspace-route-leave-active,.project-tab-leave-active,.workspace-tab-leave-active { transition:opacity .12s ease,transform .12s ease; pointer-events:none; }
 .workspace-route-enter-from,.project-tab-enter-from,.workspace-tab-enter-from { opacity:0; transform:translateY(6px); }
 .workspace-route-leave-to,.project-tab-leave-to,.workspace-tab-leave-to { opacity:0; transform:translateY(-3px); }
+
+/* 操作浮层只过渡透明度与位移，不参与正文排版；保持默认动画并支持手动关闭。 */
+.el-message.operation-toast{max-width:calc(100vw - 32px);padding:14px 18px;border:1px solid var(--rs-border);border-radius:12px;background:white;box-shadow:0 8px 28px #172b421a;transition:opacity .22s ease,transform .22s cubic-bezier(.2,.8,.2,1),top .22s ease;will-change:opacity,transform}
+.operation-toast .el-message__content{color:var(--rs-text);font-size:14px;line-height:1.5;overflow-wrap:anywhere;padding-right:24px}
+.operation-toast.el-message-fade-enter-from,.operation-toast.el-message-fade-leave-to{opacity:0;transform:translate(-50%,-12px)}

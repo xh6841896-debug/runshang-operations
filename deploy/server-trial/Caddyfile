@@ -25,11 +25,13 @@ https://{$APP_HOST} {
         }
     }
     encode zstd gzip
+    # 单独设置防嵌入头，避免全局延迟写头覆盖原版动画入口的同源嵌入规则。
+    @denyFraming not path /race-engine/index.html
+    header @denyFraming X-Frame-Options DENY
     # 网关统一设置 HTTPS 防护头；不记录含短时签名的 URL 或请求正文。
     header {
         Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options nosniff
-        X-Frame-Options DENY
         Referrer-Policy no-referrer
         # 天气只允许本站请求浏览器定位，仍须用户授权；摄像头和麦克风保持禁用。
         Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
@@ -45,6 +47,13 @@ https://{$APP_HOST} {
     respond @operations 404
     @private path /.git* /.env* /*.map
     respond @private 404
+    # 微信授权域名校验仅公开规定名称的文本文件；不挂载包含公众号凭据的私有配置目录。
+    @wechatVerification path_regexp wechatVerification ^/MP_verify_[A-Za-z0-9]+\.txt$
+    handle @wechatVerification {
+        root * /srv/wechat-verification
+        header Content-Type "text/plain; charset=utf-8"
+        file_server
+    }
     # 路径式 S3 与应用共用公网 HTTPS；不剥离桶路径、不改写 Host 或查询参数，保证签名有效。
     # 私有桶与对象访问仍由 S3 鉴权，未签名请求不得进入 SPA 或取得业务文件。
     @storage path /{$APP_FILES_BUCKET} /{$APP_FILES_BUCKET}/*
@@ -69,6 +78,15 @@ https://{$APP_HOST} {
     }
     handle {
         root * /srv
+        # 两侧屏共用原版只读动画；仅此入口允许本站嵌入，缺失资源直接返回 404。
+        @raceEngine path /race-engine/*
+        handle @raceEngine {
+            @raceEntry path /race-engine/index.html
+            header @raceEntry X-Frame-Options SAMEORIGIN
+            header @raceEntry Content-Security-Policy "frame-ancestors 'self'"
+            header Cache-Control no-cache
+            file_server
+        }
         # 隐藏配置、源映射和缺失静态资源，不让前端路由回退掩盖文件不存在。
         @assets path /assets/*
         handle @assets {

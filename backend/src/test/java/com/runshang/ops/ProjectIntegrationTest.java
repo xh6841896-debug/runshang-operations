@@ -591,6 +591,104 @@ class ProjectIntegrationTest {
         getAs(ROOT+"?page=-1",manager).andExpect(status().isBadRequest());
     }
 
+    /** 项目先取消再回收；旧详情、工作台统计和公开二维码均隐藏，恢复不清除名单或材料。 */
+    @Test void cancelledProjectsRecycleAndRestoreWithoutLosingRelatedRecords() throws Exception {
+        UUID project=create(), activity=UUID.randomUUID(), roster=UUID.randomUUID(), node=UUID.randomUUID();
+        String endpoint="/api/v1/recycle-bin/PROJECT/"+project;
+        write(post(endpoint+"/trash"),revisionBody(0),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_NOT_CANCELLED"));
+        write(post(ROOT+"/"+project+"/transition"),Map.of("action","CANCEL","revision",0,"reason","测试取消项目"),manager).andExpect(status().isOk());
+        jdbc.update("INSERT INTO project_activity(id,project_id,name,kind,starts_at,ends_at,region,capacity) VALUES (?,?,'回收活动','TRAINING',now(),now()+interval '1 hour','测试地区',20)",activity,project);
+        jdbc.update("INSERT INTO activity_roster(id,project_id,activity_id,name) VALUES (?,?,?,'回收测试参会人')",roster,project,activity);
+        jdbc.update("INSERT INTO attendance_node(id,project_id,activity_id,name,occurs_at) VALUES (?,?,?,'测试签到',now())",node,project,activity);
+        jdbc.update("INSERT INTO activity_registration_link(project_id,activity_id,token,created_by) VALUES (?,?,?,?)",project,activity,"r".repeat(43),manager.id());
+        jdbc.update("INSERT INTO activity_wechat_binding(project_id,activity_id,roster_id,token) VALUES (?,?,?,?)",project,activity,roster,"b".repeat(43));
+        jdbc.update("INSERT INTO activity_checkin_link(project_id,activity_id,node_id,token,starts_at,ends_at) VALUES (?,?,?,?,now(),now()+interval '1 hour')",project,activity,node,"c".repeat(43));
+        long materials=jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project);
+        write(post(endpoint+"/trash"),revisionBody(1),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+project,manager).andExpect(status().isNotFound());
+        getAs(ROOT+"/"+project+"/work?kind=TASK",manager).andExpect(status().isNotFound());
+        assertThat(data(getAs(ROOT,manager)).path("total").asInt()).isZero();
+        assertThat(data(getAs(ROOT+"/reports",manager)).path("summary").path("projects").asInt()).isZero();
+        assertThat(data(getAs(ROOT+"/workspace",manager)).path("counts")).isEmpty();
+        for (String url:List.of("registrations/"+"r".repeat(43),"participant-bindings/"+"b".repeat(43),"check-ins/"+"c".repeat(43)))
+            mvc.perform(get("/api/v1/public/"+url)).andExpect(status().isNotFound());
+        var recycled=data(getAs("/api/v1/recycle-bin?kind=PROJECT",manager));
+        assertThat(recycled.path("items").get(0).path("id").asText()).isEqualTo(project.toString());
+        assertThat(recycled.path("items").get(0).path("deletedBy").asText()).isNotBlank();
+        write(post(endpoint+"/restore"),revisionBody(1),manager).andExpect(status().isConflict());
+        write(post(endpoint+"/restore"),revisionBody(2),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+project,manager).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project)).isEqualTo(materials);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_roster WHERE project_id=?",Long.class,project)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action IN ('PROJECT_TRASH','PROJECT_RESTORE')",Long.class,project)).isEqualTo(2L);
+    }
+
+    /** 普通成员、同部门只读总监、外部主管、失去管理职责者不能借回收入口越权。 */
+    @Test void recycleBinChecksCsrfCurrentManagementAndOptimisticRevision() throws Exception {
+        UUID project=create(); String endpoint="/api/v1/recycle-bin/PROJECT/"+project;
+        User member=user("PROJECT_MEMBER",department), director=user("DEPARTMENT_MANAGER",department), outsider=user("PROJECT_MANAGER",department(null));
+        write(post(ROOT+"/"+project+"/transition"),Map.of("action","CANCEL","revision",0),manager).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/recycle-bin?kind=PROJECT")).andExpect(status().isUnauthorized());
+        mvc.perform(post(endpoint+"/trash").cookie(manager.session()).contentType("application/json").content("{\"revision\":1}")).andExpect(status().isForbidden());
+        write(post(endpoint+"/trash"),revisionBody(1),member).andExpect(status().isForbidden());
+        for (User user:List.of(director,outsider)) write(post(endpoint+"/trash"),revisionBody(1),user).andExpect(status().isNotFound());
+        write(post(endpoint+"/trash"),revisionBody(0),manager).andExpect(status().isConflict());
+        write(post(endpoint+"/trash"),revisionBody(1),manager).andExpect(status().isOk());
+        for (User user:List.of(director,outsider)) {
+            getAs("/api/v1/recycle-bin?kind=PROJECT",user).andExpect(jsonPath("$.data.total").value(0));
+            write(post(endpoint+"/restore"),revisionBody(2),user).andExpect(status().isNotFound());
+        }
+        // 模拟职责变化，原项目负责人已转交；旧主管即使仍有原子权限也不能恢复该项目。
+        jdbc.update("UPDATE project_record SET manager_id=? WHERE id=?",outsider.id(),project);
+        jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=?",project,manager.id());
+        write(post(endpoint+"/restore"),revisionBody(2),manager).andExpect(status().isNotFound());
+        write(post(endpoint+"/restore"),revisionBody(2),admin).andExpect(status().isOk());
+    }
+
+    /** 回收主档阻断新业务选用和全库文件入口，项目历史快照与附件仍可按原授权查看。 */
+    @Test void sharedResourcesRecycleWithOriginalStatusAndSnapshotsIntact() throws Exception {
+        UUID project=create(), resource=UUID.randomUUID(), usage=UUID.randomUUID(), file=UUID.randomUUID();
+        User member=user("PROJECT_MEMBER",department), director=user("DEPARTMENT_MANAGER",department);
+        jdbc.update("INSERT INTO business_resource(id,kind,name,profile,status) VALUES (?,'ENTERPRISE','回收测试企业','{}','DISABLED')",resource);
+        jdbc.update("INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by,uploaded_at) VALUES (?,?,'图片','图片',?,'photo.png','image/png',100,?,'测试附件',?,now()-interval '2 minutes')",file,resource,file.toString(),"0".repeat(64),admin.id());
+        jdbc.update("INSERT INTO project_resource_usage(id,project_id,resource_id,source_resource_id,subject_kind,subject_id,snapshot) VALUES (?,?,?,?,'RESOURCE',?,'{\"name\":\"历史企业\"}')",usage,project,resource,resource,resource);
+        String endpoint="/api/v1/recycle-bin/RESOURCE/"+resource;
+        write(post(endpoint+"/trash"),revisionBody(0),director).andExpect(status().isForbidden());
+        write(post(endpoint+"/trash"),revisionBody(0),member).andExpect(status().isOk());
+        getAs("/api/v1/resources?kind=ENTERPRISE&search=回收测试企业",member).andExpect(jsonPath("$.data.total").value(0));
+        getAs("/api/v1/resources/"+resource+"/files",member).andExpect(status().isNotFound());
+        getAs(ROOT+"/"+project+"/resource-usages/"+usage+"/files",manager).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value(file.toString()));
+        write(post(endpoint+"/restore"),revisionBody(1),member).andExpect(status().isOk());
+        getAs("/api/v1/resources?kind=ENTERPRISE&search=回收测试企业",member).andExpect(jsonPath("$.data.items[0].status").value("DISABLED"));
+        assertThat(jdbc.queryForObject("SELECT snapshot->>'name' FROM project_resource_usage WHERE id=?",String.class,usage)).isEqualTo("历史企业");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM resource_file_version WHERE resource_id=?",Long.class,resource)).isEqualTo(1L);
+    }
+
+    /** 回收类型不损坏已建项目，禁止新建及发布；恢复重新供新项目选用，且仅系统管理员可操作。 */
+    @Test void projectTypesRecycleWithoutRewritingExistingProjects() throws Exception {
+        UUID project=create(); String endpoint="/api/v1/recycle-bin/PROJECT_TYPE/"+type;
+        write(post(endpoint+"/trash"),revisionBody(0),manager).andExpect(status().isForbidden());
+        write(post(endpoint+"/trash"),revisionBody(0),admin).andExpect(status().isOk());
+        getAs(ROOT+"/catalog",manager).andExpect(jsonPath("$.data.types[?(@.id=='"+type+"')]").isEmpty());
+        getAs(TEMPLATES,admin).andExpect(jsonPath("$.data.types[?(@.id=='"+type+"')]").isEmpty());
+        write(post(ROOT),createBody(),manager).andExpect(status().isConflict());
+        write(post(TEMPLATES+"/templates/"+template+"/publish"),revisionBody(1),admin).andExpect(status().isNotFound());
+        getAs(ROOT+"/"+project,manager).andExpect(status().isOk()).andExpect(jsonPath("$.data.snapshot.typeName").value("测试项目类型"));
+        write(post(endpoint+"/restore"),revisionBody(1),admin).andExpect(status().isOk());
+        write(post(ROOT),createBody(),manager).andExpect(status().isOk());
+    }
+
+    /** 回收列表使用真正的服务端分页，不能将全部记录塞在一页；请求类型及页容量均为白名单。 */
+    @Test void recycleBinPaginationAndInputLimits() throws Exception {
+        for (int index=0;index<12;index++) jdbc.update("INSERT INTO business_resource(kind,name,profile,status,deleted_at,deleted_by) VALUES ('VENUE',?,'{}','ACTIVE',now(),?)","分页回收场地"+index,admin.id());
+        var first=data(getAs("/api/v1/recycle-bin?kind=RESOURCE&pageSize=10",admin));
+        var second=data(getAs("/api/v1/recycle-bin?kind=RESOURCE&pageSize=10&page=1",admin));
+        assertThat(first.path("total").asInt()).isEqualTo(12); assertThat(first.path("items")).hasSize(10); assertThat(second.path("items")).hasSize(2);
+        Set<String> ids=new HashSet<>(); first.path("items").forEach(item->ids.add(item.path("id").asText()));
+        second.path("items").forEach(item->assertThat(ids).doesNotContain(item.path("id").asText()));
+        for (String query:List.of("kind=RESOURCE&page=-1","kind=RESOURCE&pageSize=1000","kind=NOT_A_TABLE")) getAs("/api/v1/recycle-bin?"+query,admin).andExpect(status().isBadRequest());
+    }
+
     /** 夹具通过正式登录取得会话和 CSRF；所有角色均先完成短时滑动校验。 */
     UUID department(UUID parent) { UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO iam_department(id,code,name,parent_id) VALUES (?,?,?,?)",id,"D-"+id,"测试部门",parent); return id; }
     User user(String role,UUID dept) throws Exception {

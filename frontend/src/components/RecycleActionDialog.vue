@@ -1,0 +1,24 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { ApiError } from "../api/http";
+import { recycleApi, type RecycleKind } from "../api/recycle-bin";
+
+// 三类记录共用一次明确确认；移入成功后交由所属页面更新列表，不在客户端伪造删除结果。
+const props = defineProps<{ kind: RecycleKind; id: string; name: string; revision: number }>();
+const emit = defineEmits<{ close: []; saved: [] }>();
+const busy = ref(false), error = ref("");
+async function trash() {
+  if (busy.value) return;
+  busy.value = true; error.value = "";
+  try { await recycleApi.trash(props.kind, props.id, props.revision); emit("saved"); }
+  catch (cause) { error.value = cause instanceof ApiError ? cause.message : "移入回收站失败，请重试。"; }
+  finally { busy.value = false; }
+}
+</script>
+<template>
+  <el-dialog :model-value="true" append-to-body title="移入回收站" width="min(460px, calc(100vw - 24px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
+    <p>将“{{ name }}”移入回收站？</p><p class="identity-muted">移入后可在回收站恢复。</p>
+    <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
+    <template #footer><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy" @click="trash">{{ busy ? '正在移入…' : '确认移入' }}</button></div></template>
+  </el-dialog>
+</template>

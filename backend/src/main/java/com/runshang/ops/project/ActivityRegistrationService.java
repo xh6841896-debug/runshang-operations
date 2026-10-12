@@ -148,6 +148,7 @@ public class ActivityRegistrationService {
         return new Receipt(input.submissionId().toString(),ids.size(),submitted,wechat.enabled()?binding.cards(project,activity,ids):List.of());
     }
     /** 只读取活动公开资料和服务端门禁；令牌不提供名单、员工账号或项目私有资料访问权。 */
+    // 回收项目的公开令牌立即不可用，不能借旧二维码继续读取参会资料或写入记录。
     private Map<String,Object> context(String token) {
         if (token==null || !token.matches("[A-Za-z0-9_-]{43}")) invalid();
         var rows=jdbc.queryForList("""
@@ -156,7 +157,7 @@ public class ActivityRegistrationService {
                 (coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules') @> '["activities","roster"]'::jsonb) AS modules_enabled
             FROM activity_registration_link l JOIN project_activity a ON a.project_id=l.project_id AND a.id=l.activity_id
             JOIN project_record p ON p.id=l.project_id JOIN iam_department d ON d.id=p.department_id
-            WHERE l.token=?
+            WHERE l.token=? AND p.deleted_at IS NULL
             """,token);
         if (rows.isEmpty()) invalid(); return rows.getFirst();
     }

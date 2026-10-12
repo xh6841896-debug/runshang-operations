@@ -4,12 +4,15 @@ import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiRequest } from "../api/http";
 import { useAuthStore } from "../stores/auth";
 import { useInterfaceMotion } from "../composables/useInterfaceMotion";
+import { useTransientMessage } from "../composables/useTransientMessage";
 import LoginWorkspaceVisual from "../components/login/LoginWorkspaceVisual.vue";
 import brandLogo from "../assets/brand-logo-transparent.png";
 
 // 员工登录门户只改变呈现方式；拼图答案与认证结论仍完全由服务端管理。
 interface Puzzle { id: string; background: string; piece: string; top: number }
 const auth = useAuthStore(), route = useRoute(), router = useRouter();
+// 修改密码后的结果沿用统一浮层，登录表单不再插入成功消息而改变位置。
+const notice = useTransientMessage();
 const entering = ref(false), signingIn = ref(false), preparing = ref(false);
 const username = ref(""), password = ref(""), rememberMe = ref(false), error = ref("");
 const position = ref(0), puzzle = ref<Puzzle>(), ticket = ref(""), verifying = ref(false);
@@ -21,12 +24,17 @@ const { motionEnabled } = useInterfaceMotion();
 async function resetSlide() {
   if (preparing.value) return;
   preparing.value = true; position.value = 0; ticket.value = ""; puzzle.value = undefined; puzzleError.value = "";
+  let decodeTimeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const next = await apiRequest<Puzzle>("/auth/slide");
-    await Promise.all([next.background, next.piece].map(async source => { const image = new Image(); image.src = source; await image.decode(); }));
+    // 换图绕过浏览器缓存；请求或图片解码超时后释放按钮，避免一次网络异常永久卡住刷新。
+    const next = await apiRequest<Puzzle>("/auth/slide", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+    await Promise.race([
+      Promise.all([next.background, next.piece].map(async source => { const image = new Image(); image.src = source; await image.decode(); })),
+      new Promise<never>((_, reject) => { decodeTimeout = setTimeout(() => reject(new Error("拼图图片加载超时")), 8000); }),
+    ]);
     puzzle.value = next;
   } catch (cause) { puzzleError.value = cause instanceof ApiError ? cause.message : "拼图加载失败，请重试。"; }
-  finally { preparing.value = false; }
+  finally { clearTimeout(decodeTimeout); preparing.value = false; }
 }
 
 // 窗口开关由原生 API 立即完成，CSS 只负责呈现；不依赖动画结束回调释放模态焦点边界。
@@ -80,7 +88,7 @@ async function submit() {
   } catch (cause) { entering.value = false; error.value = cause instanceof ApiError ? cause.message : "登录失败，请稍后重试。"; await resetSlide(); }
   finally { signingIn.value = false; }
 }
-onMounted(() => { void resetSlide(); });
+onMounted(() => { if (route.query.reason === "security-updated") notice.value = "密码已更新，请重新登录。"; void resetSlide(); });
 </script>
 
 <template>
@@ -115,7 +123,6 @@ onMounted(() => { void resetSlide(); });
           <form class="business-form" @submit.prevent="submit">
             <p v-if="error" id="login-error" role="alert" class="business-error">{{ error }}</p>
             <p v-else-if="route.query.reason === 'expired'" role="status" class="business-notice">登录已过期，请重新登录。</p>
-            <p v-else-if="route.query.reason === 'security-updated'" role="status" class="business-notice">密码已更新，请重新登录。</p>
             <div class="business-field">
               <label for="username">员工账号</label>
               <div class="business-input">

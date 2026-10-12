@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTransientMessage } from "../composables/useTransientMessage";
+// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
+const notice = useTransientMessage();
 import { useFormFeedback } from "../composables/useFormFeedback";
 import PaginationControl from "../components/PaginationControl.vue";
 
@@ -9,6 +12,7 @@ import { resourceApi, resourceLabels, resourceCategory, emptyProfile, type Resou
 import { useAuthStore } from "../stores/auth";
 import PageState from "../components/PageState.vue";
 import AppIcon from "../components/AppIcon.vue";
+import RecycleActionDialog from "../components/RecycleActionDialog.vue";
 import ResourceDetailDrawer from "../components/projects/ResourceDetailDrawer.vue";
 import VenueSketch from "../components/projects/VenueSketch.vue";
 import RegionPicker from "../components/RegionPicker.vue";
@@ -37,6 +41,8 @@ const fileResource = ref<Resource>(), merging = ref<Resource>();
 const form = ref(empty());
 // 企业只编辑一个行业分类；旧类型作为回退值显示，未修改时不回写或清空隐藏的历史资料。
 const enterpriseCategory = computed({ get: () => form.value.profile.industry || form.value.profile.resourceType, set: (value: string) => { form.value.profile.industry = value; } });
+// 删除确认与详情各自保留当前记录；成功后关闭详情并读取真实列表。
+const trashResource = ref<Resource>();
 const detailResource = ref<Resource>(), detailRefreshKey = ref(0);
 let detailTrigger: HTMLElement | undefined;
 // 详情保留列表上下文；退出抽屉后把键盘焦点交还原按钮，避免用户重新寻找位置。
@@ -66,7 +72,7 @@ async function load() {
   finally { if (current === requestNumber) busy.value = false; }
 }
 function edit(item?: Resource) { id.value = item?.id; form.value = item ? { ...item, creditCode: item.creditCode || "", profile: { ...item.profile }, status: item.status === "DISABLED" ? "DISABLED" : "ACTIVE", duplicateReviewed: false, reason: "" } : empty(); attachAfterSave.value=false; editing.value = true; error.value = ""; }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { const savedId = await apiRequest<string>(`/resources${id.value ? `/${id.value}` : ""}`, { method: id.value ? "PUT" : "POST", body: JSON.stringify({...form.value,reason:form.value.reason.trim()}) }); editing.value = false; const savedResource = { ...form.value, id: savedId }; await load(); if(attachAfterSave.value) fileResource.value=savedResource; } catch (cause) { error.value = formFeedback.message(cause, "资源保存失败。"); } finally { busy.value = false; } }
+async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { const savedId = await apiRequest<string>(`/resources${id.value ? `/${id.value}` : ""}`, { method: id.value ? "PUT" : "POST", body: JSON.stringify({...form.value,reason:form.value.reason.trim()}) }); editing.value = false; notice.value = "资源已保存。"; const savedResource = { ...form.value, id: savedId }; await load(); if(attachAfterSave.value) fileResource.value=savedResource; } catch (cause) { error.value = formFeedback.message(cause, "资源保存失败。"); } finally { busy.value = false; } }
 function changeKind(value: ResourceKind) { kind.value = value; page.value = 0; void load(); }
 onMounted(load);
 // 换页与调整条数共用加载入口，修改条数时由控件归零页码。
@@ -98,9 +104,10 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
         <PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="changePageSize" />
       </div>
     </section>
-    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" />
+    <RecycleActionDialog v-if="trashResource" kind="RESOURCE" :id="trashResource.id" :name="trashResource.name" :revision="trashResource.revision" @close="trashResource = undefined" @saved="trashResource = undefined; closeDetails(); notice = '资源已移入回收站。'; load()" />
+    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" @trash="trashResource = $event" />
     <ExcelImportDialog v-if="importing && admin && canEdit" kind="ENTERPRISE" @close="importing = false" @saved="load" />
-    <EnterpriseMergeDialog v-if="merging" :source="merging" @close="merging = undefined" @saved="merging = undefined; load()" />
+    <EnterpriseMergeDialog v-if="merging" :source="merging" @close="merging = undefined" @saved="merging = undefined; notice = '企业已合并。'; load()" />
     <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :can-edit="canEdit" @updated="load(); detailRefreshKey++" @close="fileResource = undefined" />
     <!-- 场地只展示自身可填写的分组，取消没有场地字段的业务介绍折叠栏。 -->
     <el-dialog v-if="editing" :model-value="true" :title="`维护${resourceLabels[kind]}`" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><div class="identity-fields"><label>名称<input name="name" v-model="form.name" required maxlength="160" /></label><label>地区<RegionPicker name="region" v-model="form.region" /></label><fieldset v-if="kind === 'LECTURER'"><legend>讲师类型 *</legend><div class="resource-type-options"><label v-for="type in ['个人','机构']" :key="type"><input name="profile.resourceType" v-model="form.profile.resourceType" type="radio" :value="type" required />{{ type }}</label></div></fieldset><label v-else-if="kind === 'ENTERPRISE'">行业 / 资源类型<input name="profile.industry" v-model="enterpriseCategory" maxlength="100" /></label><label v-else>资源类型<input name="profile.resourceType" v-model="form.profile.resourceType" :required="kind === 'VENUE'" maxlength="30" :placeholder="kind === 'VENUE' ? '例如：培训教室、会议室' : ''" /></label><label>联系人<input name="profile.contact" v-model="form.profile.contact" maxlength="100" /></label><label>联系电话<input name="profile.phone" v-model="form.profile.phone" maxlength="40" /></label><label>地址<input name="profile.address" v-model="form.profile.address" :required="kind === 'VENUE'" maxlength="500" /></label><label v-if="kind === 'VENUE'">容量<input name="profile.capacity" v-model.number="form.profile.capacity" type="number" min="0" max="100000" /></label></div><details v-if="kind !== 'VENUE'" class="resource-extra"><summary>业务介绍与补充信息（选填）</summary><label v-if="kind === 'ENTERPRISE'">经营及外贸状态<textarea name="profile.businessStatus" v-model="form.profile.businessStatus" maxlength="1000" /></label><label v-if="['LECTURER','PARTNER'].includes(kind)">擅长领域 / 服务能力<textarea name="profile.expertise" v-model="form.profile.expertise" maxlength="1000" /></label></details><template v-if="kind === 'VENUE'"><fieldset class="full-width"><legend>场地布局</legend><div class="layout-options"><button v-for="option in layouts" :key="option" type="button" :class="{selected:layout===option}" :aria-pressed="layout===option" @click="layout=option"><VenueSketch :layout="option" /><strong>{{ option }}</strong></button></div></fieldset><details class="resource-extra"><summary>设施与交通保障（选填）</summary><label>设施及适用活动<textarea name="profile.facilities" v-model="facilities" :maxlength="1000 - (layout ? layout.length + 4 : 0)" /></label><label>交通、停车、餐饮保障<textarea name="profile.logistics" v-model="form.profile.logistics" maxlength="1000" /></label></details></template><details class="resource-extra"><summary>备注与资源状态</summary><label>内部备注<textarea name="profile.notes" v-model="form.profile.notes" maxlength="2000" /></label><label>状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label></details><label v-if="kind === 'ENTERPRISE'" class="project-check"><input name="duplicateReviewed" v-model="form.duplicateReviewed" type="checkbox" />已核对相似名称和地区，确认保留此企业</label><div class="identity-form-actions"><button class="secondary-action" :disabled="busy" @click="attachAfterSave=true">保存并添加图片 / 资料</button><button class="primary-action" :disabled="busy" @click="attachAfterSave=false">保存资源</button></div></form></el-dialog>

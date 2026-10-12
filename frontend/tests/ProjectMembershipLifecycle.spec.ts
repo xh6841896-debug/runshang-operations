@@ -55,6 +55,25 @@ describe("项目成员与立项交互", () => {
     expect(executionApi.transition).toHaveBeenCalledWith("project-a", { revision: 8, action: "SUBMIT", confirmerId: "director", reason: "" });
     expect(wrapper.emitted("changed")).toHaveLength(1); wrapper.unmount();
   });
+  // 两种身份可能属于同一人；合并入口后仍按确认人与管理者各自的后端动作执行，不能扩大权限。
+  it.each([
+    { name: "项目管理者", canManage: true, canConfirm: false, action: "WITHDRAW" },
+    { name: "指定确认人", canManage: false, canConfirm: true, action: "RETURN" },
+    { name: "兼具两种身份", canManage: true, canConfirm: true, action: "RETURN" },
+    { name: "普通项目成员", canManage: false, canConfirm: false, action: undefined },
+  ])("$name 只看到一个有权限的退回草稿入口", async ({ canManage, canConfirm, action }) => {
+    vi.mocked(executionApi.confirmation).mockReset().mockResolvedValue({ confirmers: [], canConfirm });
+    const wrapper = mount(ProjectLifecyclePanel, { props: { project: { ...project, status: "PENDING_CONFIRMATION", canManage } }, global: { stubs } }); await flushPromises();
+    const names = wrapper.findAll("button").map(item => item.text());
+    expect(names).not.toContain("撤回提交");
+    expect(names.filter(name => name === "退回草稿")).toHaveLength(action ? 1 : 0);
+    if (action) {
+      await button(wrapper, "退回草稿").trigger("click"); await wrapper.get("form").trigger("submit"); await flushPromises();
+      expect(executionApi.transition).toHaveBeenCalledExactlyOnceWith("project-a", { revision: 7, action, reason: "" });
+      expect(wrapper.emitted("changed")).toHaveLength(1);
+    } else expect(executionApi.transition).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
   it("创建项目提交所选开始和结束时分", async () => {
     const wrapper = mount(ProjectCreateWizard, { global: { stubs } }); await flushPromises(); await wrapper.get(".project-choice").trigger("click");
     await wrapper.findAll("label").find(label => label.text() === "项目名称")!.get("input").setValue("培训项目");

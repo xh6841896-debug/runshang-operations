@@ -12,6 +12,8 @@
 
 [本地运行](docs/development.md) · [架构与取舍](docs/architecture.md) · [测试与发布](docs/verification.md) · [部署维护](deploy/server-trial/README.md)
 
+新增[赛事大屏](docs/赛事大屏.md)独立入口，可直接创建比赛场次，为 1、3 号屏分别设置主视觉，并在另一台电脑统一计分。关联项目选填，中间屏仍使用现场独立竞赛系统。
+
 ## 从立项到归档
 
 ```mermaid
@@ -53,6 +55,7 @@ flowchart LR
 backend/src/main/java/com/runshang/ops/
 ├── identity/     员工、角色、认证、会话与授权
 ├── project/      项目、活动、资源、材料与项目审计
+├── race/         独立比赛场次、同步计分与两侧主视觉
 ├── audit/        登录日志与通用业务审计
 ├── common/       统一响应、异常、请求编号与代理地址处理
 └── deployment/   部署配置检查

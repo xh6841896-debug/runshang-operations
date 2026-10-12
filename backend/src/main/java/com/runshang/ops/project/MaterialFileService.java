@@ -100,8 +100,9 @@ public class MaterialFileService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> versions(UUID project,UUID material) {
-        projects.require(project); var item=material(project,material);
-        return Map.of("uploadEnabled",safety.available(),"material",item,
+        var current=projects.require(project); var item=material(project,material);
+        return Map.of("uploadEnabled",safety.available(),"canUpload",projects.canUploadMaterial(current,item.get("owner_id"))
+                && item.get("final_version_id")==null && !"EXEMPT".equals(item.get("status")) && !Boolean.TRUE.equals(item.get("supplementary")),"material",item,
                 "versions",jdbc.queryForList("""
                     SELECT f.id,f.version,f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",f.sha256,
                         f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description
@@ -124,7 +125,12 @@ public class MaterialFileService {
         });
     }
     private Map<String,Object> uploadable(UUID project,UUID material,long expected) {
-        lock(project,false); var before=material(project,material); revision(before,expected);
+        // 上传前和扫描后的提交事务均复核身份、项目行锁及本人材料职责，不授予清单、定稿或送审权限。
+        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
+        var current=projects.require(project); var before=material(project,material);
+        if (!Set.of("DRAFT","ACTIVE").contains(current.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前项目状态不允许此文件操作");
+        if (!projects.canUploadMaterial(current,before.get("owner_id"))) throw new ApiException("MATERIAL_UPLOAD_FORBIDDEN","只能上传本人负责的材料",HttpStatus.FORBIDDEN);
+        revision(before,expected);
         if (before.get("final_version_id")!=null || "EXEMPT".equals(before.get("status"))) fail("MATERIAL_LOCKED","请先取消定稿或撤销豁免后上传新版本");
         if (Boolean.TRUE.equals(before.get("supplementary"))) fail("SUPPLEMENT_IMMUTABLE","补充归档只能追加新材料，不可修改已有归档");
         return before;
