@@ -1,0 +1,7 @@
+/* 单个原版渲染器输出 2560×1152 组合画布，父页面只负责自适应和异常提示。 */
+.race-wall{position:relative;aspect-ratio:20/9;width:100%;overflow:hidden;background:#082447;color:#ecf8ff;isolation:isolate}
+.race-engine{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.race-wall-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:24px}
+.race-wall-empty strong{font-size:clamp(14px,2.4vw,32px);font-weight:500;overflow-wrap:anywhere}
+.race-wall-empty span{font-size:clamp(12px,1.3vw,18px);color:#aac2da}
+.race-engine-error{position:absolute;inset:auto 0 0;margin:0;padding:12px;background:#08172feb;color:#f0d8a3;font-size:13px;text-align:center}

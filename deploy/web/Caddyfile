@@ -6,11 +6,13 @@
 {$APP_DOMAIN} {
     tls {$ACME_EMAIL}
     encode zstd gzip
+    # 单独设置防嵌入头，避免包含删头操作的全局 header 延迟覆盖动画入口的 SAMEORIGIN。
+    @denyFraming not path /race-engine/index.html
+    header @denyFraming X-Frame-Options DENY
     # 网关统一设置 HTTPS 防护头；不记录含短时签名的 URL 或请求正文。
     header {
         Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options nosniff
-        X-Frame-Options DENY
         Referrer-Policy no-referrer
         # 天气只允许本站请求浏览器定位，仍须用户授权；摄像头和麦克风保持禁用。
         Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
@@ -44,6 +46,15 @@
     }
     handle {
         root * /srv
+        # 仅原版只读渲染器允许本站嵌入；登录和业务页面仍保持 DENY，外部站点无权嵌入。
+        @raceEngine path /race-engine/*
+        handle @raceEngine {
+            @raceEntry path /race-engine/index.html
+            header @raceEntry X-Frame-Options SAMEORIGIN
+            header @raceEntry Content-Security-Policy "frame-ancestors 'self'"
+            header Cache-Control no-cache
+            file_server
+        }
         # 隐藏配置、源映射和缺失静态资源，不让前端路由回退掩盖文件不存在。
         @assets path /assets/*
         handle @assets {

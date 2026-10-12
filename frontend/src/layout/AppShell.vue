@@ -23,6 +23,8 @@ const primaryItems = [
   {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
   {to:"/resources",label:"共享资源",icon:"users",permission:"resource:read"},
   {to:"/templates",label:"项目类型",icon:"layers",permission:"template:manage"},
+  // 赛事位于第五项；菜单显隐与服务端赛事权限保持一致。
+  {to:"/races",label:"赛事大屏",icon:"flag",permission:"race:read"},
 ];
 const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));
 const pageTitle = computed(()=>route.meta.title || "工作台");

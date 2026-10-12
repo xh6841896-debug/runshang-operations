@@ -10,9 +10,11 @@ http://localhost:18480 {
 https://localhost:18443 {
     tls internal
     encode zstd gzip
+    # 与正式网关一致，防止全局延迟写头把动画入口的 SAMEORIGIN 覆盖成 DENY。
+    @denyFraming not path /race-engine/index.html
+    header @denyFraming X-Frame-Options DENY
     header {
         X-Content-Type-Options nosniff
-        X-Frame-Options DENY
         Referrer-Policy no-referrer
         # 天气只允许本站请求浏览器定位，仍须用户授权；摄像头和麦克风保持禁用。
         Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
@@ -45,6 +47,15 @@ https://localhost:18443 {
         }
         handle {
             root * /srv
+            # 与正式网关一致：只有只读动画入口允许同源嵌入，业务页面和登录页继续禁止嵌入。
+            @raceEngine path /race-engine/*
+            handle @raceEngine {
+                @raceEntry path /race-engine/index.html
+                header @raceEntry X-Frame-Options SAMEORIGIN
+                header @raceEntry Content-Security-Policy "frame-ancestors 'self'"
+                header Cache-Control no-cache
+                file_server
+            }
             @assets path /assets/*
             handle @assets {
                 header Cache-Control "public, max-age=31536000, immutable"

@@ -1,0 +1,186 @@
+package com.runshang.ops;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runshang.ops.project.files.PrivateObjectStore;
+import jakarta.servlet.http.Cookie;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+/** 真实数据库、Redis 会话及完整授权链验证独立场次、多人计分和私有背景边界。 */
+@SpringBootTest(properties={"app.security.mfa.enforcement-enabled=true","app.bootstrap-admin.enabled=false"})
+@AutoConfigureMockMvc
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
+@Testcontainers(disabledWithoutDocker=true)
+class RaceIntegrationTest {
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"))
+        .withInitScript("sql/project_runtime_defaults.sql");
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url",POSTGRES::getJdbcUrl); r.add("spring.datasource.username",POSTGRES::getUsername); r.add("spring.datasource.password",POSTGRES::getPassword);
+        r.add("spring.flyway.user",POSTGRES::getUsername); r.add("spring.flyway.password",POSTGRES::getPassword);
+        r.add("spring.data.redis.host",REDIS::getHost); r.add("spring.data.redis.port",()->REDIS.getMappedPort(6379)); r.add("spring.data.redis.password",()->"");
+        r.add("app.security.mfa.encryption-key",()->Base64.getEncoder().encodeToString(new byte[32]));
+    }
+    @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired ObjectMapper mapper;
+    @Autowired PasswordEncoder passwords; @Autowired StringRedisTemplate redis;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean PrivateObjectStore objects;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.runshang.ops.project.files.FileSafety safety;
+    UUID department; User owner;
+    @BeforeEach void setup() throws Exception { department=department(); owner=user("PROJECT_MEMBER",department); }
+
+    @Test void runtimeCanUseNewTablesButCannotAlterCommandOrBackgroundHistory() {
+        for(String table:List.of("race_session","race_command","race_background")) {
+            for(String privilege:List.of("SELECT","INSERT")) assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,?)",Boolean.class,table,privilege)).isTrue();
+            assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,'DELETE,TRUNCATE')",Boolean.class,table)).isFalse();
+        }
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','race_session','UPDATE')",Boolean.class)).isTrue();
+        for(String table:List.of("race_command","race_background")) assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,'UPDATE')",Boolean.class,table)).isFalse();
+    }
+
+    /** 创建和后设队伍经过真实 HTTP 校验、权限及事务，空场次不能提前计分或晋级。 */
+    @Test void createsSessionBeforeTeamsThenScoresConfiguredTeam() throws Exception {
+        var body=input(null);body.put("teams",List.of());
+        UUID race=UUID.fromString(data(write(post("/api/v1/races"),body,owner)).asText());String url="/api/v1/races/"+race;
+        getAs(url,owner).andExpect(jsonPath("$.data.state.teams").isEmpty());
+        write(post(url+"/commands"),command(0,10),owner).andExpect(status().isConflict());
+        var qualify=new HashMap<>(command(0,10));qualify.put("action","QUALIFY");
+        write(post(url+"/commands"),qualify,owner).andExpect(status().isConflict());
+        body.put("name","先创建后设置队伍");
+        write(put(url),body,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.state.teams").isEmpty());
+        var teams=input(null);teams.put("revision",1);
+        write(put(url),teams,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.state.teams.length()").value(10));
+        write(post(url+"/commands"),command(2,30),owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.state.teams[0].round2Score").value(30));
+        teams.put("revision",3);teams.put("teams",List.of("甲","乙","丙","丁","戊","己"));
+        write(put(url),teams,owner).andExpect(status().isConflict());
+        getAs(url,owner).andExpect(jsonPath("$.data.revision").value(3)).andExpect(jsonPath("$.data.state.teams.length()").value(10));
+    }
+
+    @Test void standaloneNeedsNoProjectAndEnforcesDepartmentOwnerCsrfAndReadOnly() throws Exception {
+        long projects=jdbc.queryForObject("SELECT count(*) FROM project_record",Long.class);
+        UUID race=create(); User colleague=user("PROJECT_MEMBER",department), outsider=user("PROJECT_MEMBER",department()), viewer=user("CHAIRMAN",department);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_record",Long.class)).isEqualTo(projects);
+        getAs("/api/v1/races/"+race,owner).andExpect(jsonPath("$.data.projectId").isEmpty()).andExpect(jsonPath("$.data.canManage").value(true));
+        getAs("/api/v1/races/"+race,colleague).andExpect(jsonPath("$.data.canManage").value(false));
+        write(post("/api/v1/races/"+race+"/commands"),command(0,10),colleague).andExpect(status().isForbidden());
+        getAs("/api/v1/races/"+race,outsider).andExpect(status().isNotFound());
+        getAs("/api/v1/races",outsider).andExpect(jsonPath("$.data.items").isEmpty());
+        getAs("/api/v1/races/"+race+"/history",outsider).andExpect(status().isNotFound());
+        write(post("/api/v1/races"),input(null),viewer).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/races/"+race)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/races/"+race+"/commands").cookie(owner.session()).contentType("application/json").content(mapper.writeValueAsString(command(0,10))))
+            .andExpect(status().isForbidden());
+    }
+    @Test void scoreIsPersistedExactlyOnceAndStaleCommandsAndInvalidWritesRollback() throws Exception {
+        UUID race=create(); String url="/api/v1/races/"+race; var score=command(0,30);
+        write(post(url+"/commands"),score,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
+        write(post(url+"/commands"),score,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.state.teams[0].round2Score").value(30));
+        var reused=new HashMap<>(score); reused.put("delta",50);
+        write(post(url+"/commands"),reused,owner).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RACE_COMMAND_REUSED"));
+        write(post(url+"/commands"),command(0,20),owner).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVISION_CONFLICT"));
+        write(post(url+"/commands"),command(1,11),owner).andExpect(status().isConflict());
+        write(post(url+"/commands"),command(1,-50),owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.state.teams[0].round2Score").value(0));
+        // 两次重新查询模拟独立显示电脑，结果来自数据库，不依赖操控电脑的浏览器状态。
+        assertThat(data(getAs(url,owner))).isEqualTo(data(getAs(url,owner)));
+        getAs(url,owner).andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.data.revision").value(2));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_command WHERE race_id=?",Long.class,race)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND action='RACE_SCORE'",Long.class,race.toString())).isEqualTo(2);
+        getAs(url+"/history",owner).andExpect(jsonPath("$.data[0].delta").value(-30)).andExpect(jsonPath("$.data[1].delta").value(30));
+    }
+    @Test void simultaneousOperatorsCannotOverwriteEachOther() throws Exception {
+        UUID race=create(); String url="/api/v1/races/"+race+"/commands"; var start=new CountDownLatch(1);
+        try (var executor=Executors.newFixedThreadPool(2)) {
+            List<Future<Integer>> results=new ArrayList<>();
+            for(int points:List.of(10,30)) results.add(executor.submit(()->{ start.await(); return write(post(url),command(0,points),owner).andReturn().getResponse().getStatus(); }));
+            start.countDown(); assertThat(List.of(results.get(0).get(15,TimeUnit.SECONDS),results.get(1).get(15,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+        getAs("/api/v1/races/"+race,owner).andExpect(jsonPath("$.data.revision").value(1));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_command WHERE race_id=?",Long.class,race)).isEqualTo(1);
+    }
+    @Test void optionalProjectLinkAddsLiveProjectScopeWithoutGrantingProjectManagement() throws Exception {
+        User manager=user("PROJECT_MANAGER",department); UUID type=UUID.randomUUID(), project=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_type(id,code,name,status) VALUES (?,?,?,'ACTIVE')",type,"RACE_"+type,"比赛归档类型");
+        jdbc.update("INSERT INTO project_record(id,type_id,template_snapshot,name,department_id,manager_id,created_by) VALUES (?,?,'{\"source\":\"TYPE\",\"definition\":{\"modules\":[]}}','关联归档项目',?,?,?)",project,type,department,manager.id(),manager.id());
+        var body=input(project);
+        write(post("/api/v1/races"),body,owner).andExpect(status().isNotFound());
+        UUID membership=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_membership(id,project_id,employee_id,responsibility) VALUES (?,?,?,'MEMBER')",membership,project,owner.id());
+        write(post("/api/v1/races"),body,owner).andExpect(status().isForbidden());
+        UUID race=UUID.fromString(data(write(post("/api/v1/races"),body,manager)).asText());
+        getAs("/api/v1/races/"+race,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.canManage").value(false));
+        jdbc.update("UPDATE project_membership SET left_at=now() WHERE id=?",membership);
+        getAs("/api/v1/races/"+race,owner).andExpect(status().isNotFound());
+        getAs("/api/v1/races/"+race,manager).andExpect(status().isOk());
+        jdbc.update("UPDATE project_record SET status='CANCELLED',deleted_at=now(),deleted_by=? WHERE id=?",manager.id(),project);
+        getAs("/api/v1/races/"+race,manager).andExpect(status().isNotFound());
+    }
+    @Test void backgroundReferencesAreIndependentScopedAndUploadsKeepExistingSafetyGate() throws Exception {
+        UUID race=create(), other=create(), left=UUID.randomUUID(), right=UUID.randomUUID(); String url="/api/v1/races/"+race;
+        for(UUID file:List.of(left,right)) jdbc.update("INSERT INTO race_background(id,race_id,screen,object_key,filename,content_type,size_bytes,sha256,uploaded_by) VALUES (?,?,?,?,'主视觉.png','image/png',100,?,?)",file,race,file.equals(left)?"left":"right",file.toString(),"0".repeat(64),owner.id());
+        jdbc.update("UPDATE race_session SET state=jsonb_set(jsonb_set(state,'{leftBackground}',to_jsonb(?::text)),'{rightBackground}',to_jsonb(?::text)) WHERE id=?",left.toString(),right.toString(),race);
+        org.mockito.Mockito.when(objects.preview(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenReturn("https://private.example.test/background?short-lived-signature");
+        write(post(url+"/backgrounds/"+left+"/preview"),Map.of(),owner).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"));
+        write(post("/api/v1/races/"+other+"/backgrounds/"+left+"/preview"),Map.of(),owner).andExpect(status().isNotFound());
+        write(delete(url+"/backgrounds/left?revision=0"),Map.of(),owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.state.leftBackground").isEmpty()).andExpect(jsonPath("$.data.state.rightBackground").value(right.toString()));
+        getAs("/api/v1/races/file-policy",owner).andExpect(jsonPath("$.data.available").value(false)).andExpect(jsonPath("$.data.secretKey").doesNotExist());
+        mvc.perform(multipart(url+"/backgrounds/left").file(new org.springframework.mock.web.MockMultipartFile("file","背景.png","image/png",new byte[]{1})).param("revision","1").cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token()))
+            .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("FILES_UNAVAILABLE"));
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).put(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
+        getAs(url,owner).andExpect(jsonPath("$.data.revision").value(1));
+    }
+    /** 只模拟扫描器返回的清理后字节；验证真实上传事务的屏侧引用、冲突回滚和分数保留。 */
+    @Test void acceptedBackgroundUploadsKeepSidesSeparateAndStaleUploadCannotPublish() throws Exception {
+        UUID race=create(); String url="/api/v1/races/"+race;
+        org.mockito.Mockito.doReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("主视觉.png","image/png",new byte[]{1,2,3})).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        var left=data(upload(url,"left",0)); String leftId=left.path("state").path("leftBackground").asText();
+        assertThat(left.path("state").path("rightBackground").isNull()).isTrue();
+        var right=data(upload(url,"right",1));
+        assertThat(right.path("state").path("leftBackground").asText()).isEqualTo(leftId);
+        assertThat(right.path("state").path("rightBackground").asText()).isNotEqualTo(leftId).isNotBlank();
+        upload(url,"left",1).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_background WHERE race_id=?",Long.class,race)).isEqualTo(2);
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.times(3)).put(org.mockito.ArgumentMatchers.startsWith("resources/races/"+race+"/"),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.eq("image/png"));
+        getAs(url,owner).andExpect(jsonPath("$.data.revision").value(2)).andExpect(jsonPath("$.data.state.teams[0].round2Score").value(0)).andExpect(jsonPath("$.data.state.leftBackground").value(leftId));
+    }
+
+    // 测试账号通过真实滑动验证与正式登录建立会话，避免 @WithMockUser 跳过员工停用和安全版本检查。
+    UUID department() { UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO iam_department(id,code,name) VALUES (?,?,?)",id,"R-"+id,"赛事测试部门"); return id; }
+    User user(String role,UUID dept) throws Exception {
+        UUID id=UUID.randomUUID(); String username="race-"+id, password="Race-test-password-2026";
+        jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,?,?)",id,dept,username,"赛事测试员工",passwords.encode(password));
+        jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code=?",id,role);
+        var login=mvc.perform(SlideFixture.login(mvc,new HashMap<>(Map.of("username",username,"password",password)),redis)).andExpect(status().isOk()).andReturn();
+        Cookie session=login.getResponse().getCookie("RUNSHANG_SESSION"); var csrf=mvc.perform(get("/api/v1/auth/csrf").cookie(session)).andExpect(status().isOk()).andReturn();
+        return new User(id,session,csrf.getResponse().getCookie("XSRF-TOKEN"),mapper.readTree(csrf.getResponse().getContentAsString()).path("data").path("token").asText());
+    }
+    Map<String,Object> input(UUID project) { var body=new HashMap<String,Object>(Map.of("name","独立比赛","teams",IntStream.rangeClosed(1,10).mapToObj(n->"队伍"+n).toList(),"revision",0)); body.put("projectId",project); return body; }
+    Map<String,Object> command(long revision,int delta) { return Map.of("commandId",UUID.randomUUID(),"revision",revision,"action","SCORE","teamNo",1,"delta",delta,"reason","人工计分复核"); }
+    UUID create() throws Exception { return UUID.fromString(data(write(post("/api/v1/races"),input(null),owner)).asText()); }
+    ResultActions upload(String url,String screen,long revision) throws Exception { return mvc.perform(multipart(url+"/backgrounds/"+screen).file(new org.springframework.mock.web.MockMultipartFile("file","背景.png","image/png",new byte[]{1})).param("revision",String.valueOf(revision)).cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())); }
+    ResultActions getAs(String url,User user) throws Exception { return mvc.perform(get(url).cookie(user.session())); }
+    ResultActions write(MockHttpServletRequestBuilder request,Object body,User user) throws Exception { return mvc.perform(request.cookie(user.session(),user.csrf()).header("X-XSRF-TOKEN",user.token()).contentType("application/json").content(mapper.writeValueAsString(body))); }
+    JsonNode data(ResultActions result) throws Exception { return mapper.readTree(result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data"); }
+    record User(UUID id,Cookie session,Cookie csrf,String token) {}
+}
