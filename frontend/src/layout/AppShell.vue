@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
+import PageState from "../components/PageState.vue";
 import AccountMenu from "../components/workspace/AccountMenu.vue";
 import WorkspaceSearch from "../components/workspace/WorkspaceSearch.vue";
 import WorkspaceNotifications from "../components/workspace/WorkspaceNotifications.vue";
@@ -43,7 +44,14 @@ async function signOut() {
 }
 </script>
 <template>
-  <section v-if="signingOut || logoutError" class="identity-form" aria-live="polite"><p v-if="signingOut" role="status">正在结束会话…</p><template v-else><p role="alert">{{ logoutError }}</p><button class="primary-action" @click="signOut">重试退出</button></template></section>
+  <!-- 退出时卸载业务页面，仅展示品牌与操作状态；失败后只允许重试，不恢复敏感内容。 -->
+  <main v-if="signingOut || logoutError" class="logout-page" aria-label="退出登录">
+    <section class="logout-card">
+      <div class="logout-brand"><img :src="brandLogo" alt="润商网络" width="40" height="40" /><span><strong>润商网络</strong><small>项目运营管理系统</small></span></div>
+      <PageState v-if="signingOut" kind="loading" title="正在退出登录" description="请稍候，即将返回登录页。" />
+      <PageState v-else kind="error" title="退出登录未完成" :description="logoutError"><button type="button" class="primary-action" @click="signOut">重试退出</button></PageState>
+    </section>
+  </main>
   <div v-else class="workspace-shell" :class="{'sidebar-collapsed':sidebarCollapsed}" :data-motion="motionEnabled ? 'on' : 'off'">
     <a class="skip-link" href="#mainContent">跳到主要内容</a>
     <aside class="workspace-sidebar" aria-label="系统导航">
@@ -59,6 +67,19 @@ async function signOut() {
   </div>
 </template>
 <style scoped>
+/* 独立退出页沿用系统品牌与通用状态样式，在桌面和窄屏都保持居中、可读。 */
+.logout-page { min-height:100dvh; display:grid; place-items:center; padding:24px; background:var(--rs-canvas); }
+.logout-card { width:min(100%,420px); padding:28px 28px 24px; border:1px solid var(--rs-border); border-radius:var(--rs-radius-lg); background:var(--rs-surface); box-shadow:0 8px 32px #172b4208; }
+.logout-brand { display:flex; align-items:center; justify-content:center; gap:10px; padding-bottom:24px; border-bottom:1px solid var(--rs-border); }
+.logout-brand img { width:40px; height:40px; object-fit:contain; }
+.logout-brand strong,.logout-brand small { display:block; }
+.logout-brand strong { font-size:16px; font-weight:600; }
+.logout-brand small { margin-top:2px; color:var(--rs-text-secondary); font-size:12px; }
+.logout-card :deep(.page-state) { min-height:0; padding:28px 0 4px; }
+.logout-card :deep(.page-state h2) { font-size:17px; }
+.logout-card :deep(.page-state p) { font-size:13px; }
+.logout-card :deep(.state-actions) { width:100%; margin-top:20px; }
+.logout-card .primary-action { width:100%; min-height:42px; }
 /* 侧栏只承载业务导航，账号与安全操作统一放在右上角；收起后仍保留链接名称和展开按钮。 */
 .workspace-shell { grid-template-columns:216px minmax(0,1fr); transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1); }
 .workspace-sidebar { width:auto; min-width:0; background:#f8fafc; border-right:1px solid var(--rs-border); padding:26px 16px 18px; display:flex; flex-direction:column; }

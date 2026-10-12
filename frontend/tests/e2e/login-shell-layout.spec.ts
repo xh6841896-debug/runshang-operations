@@ -10,6 +10,37 @@ async function signedIn(page:Page) {
   await expect(page.locator(".workspace-shell")).toBeVisible();
 }
 
+// 退出请求使用隔离夹具控制延迟和失败，验证敏感页面卸载、状态布局与重试跳转。
+for (const width of [1440,390]) {
+  test("logout status stays centered and retries safely at " + width, async ({page}, info) => {
+    await page.setViewportSize({width,height:900});
+    let complete!: () => void, attempts=0;
+    const pending = new Promise<void>(resolve => { complete=resolve; });
+    await page.route("**/api/v1/auth/logout", async route => {
+      if (++attempts===1) { await pending; await route.fulfill({status:503,json:{code:"TEMPORARILY_UNAVAILABLE",message:"请稍后重试"}}); }
+      else await route.fulfill({json:envelope(null)});
+    });
+    await signedIn(page);
+    await page.getByRole("button",{name:"账号菜单",exact:true}).click();
+    await page.getByRole("button",{name:"退出登录",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"正在退出登录",exact:true})).toBeVisible();
+    await expect(page.getByRole("status")).toHaveAttribute("aria-busy","true");
+    await expect(page.locator(".workspace-shell")).toHaveCount(0);
+    const card=await page.locator(".logout-card").boundingBox();
+    expect(Math.abs(card!.x+card!.width/2-width/2)).toBeLessThan(2);
+    expect(Math.abs(card!.y+card!.height/2-450)).toBeLessThan(2);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath("logout-pending-"+width+".png"),fullPage:true});
+    complete();
+    await expect(page.getByRole("alert")).toContainText("退出登录未完成");
+    await expect(page.locator(".workspace-shell")).toHaveCount(0);
+    await page.getByRole("button",{name:"重试退出",exact:true}).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeVisible();
+    expect(attempts).toBe(2);
+  });
+}
+
 // 改密成功也使用统一浮层；登录状态说明和字段校验仍由各自表单保留。
 test("password update feedback uses a popup instead of an inline rectangle", async ({page}) => {
   await page.route("**/api/v1/auth/me", r=>r.fulfill({status:401,json:{code:"AUTHENTICATION_REQUIRED",message:"请先登录"}}));
