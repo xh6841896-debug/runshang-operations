@@ -23,7 +23,8 @@ LABEL runshang.security.libxml2.backport="CVE-2026-86140:d1686f91dbda141a7522004
 RUN apk add --no-cache su-exec 'zlib>=1.3.2-r1' && \
     test "$(grep -c 'exec gosu postgres' /usr/local/bin/docker-entrypoint.sh)" -eq 1 && \
     sed -i 's/exec gosu postgres/exec su-exec postgres/' /usr/local/bin/docker-entrypoint.sh && \
-    rm -f /usr/local/bin/gosu && ! grep -q 'exec gosu' /usr/local/bin/docker-entrypoint.sh
+    rm -f /usr/local/bin/gosu /usr/bin/gosu && ! command -v gosu && \
+    ! grep -q 'exec gosu' /usr/local/bin/docker-entrypoint.sh
 # 只替换运行库；保留 Alpine 包版本记录以诚实反映原始版本，补丁来源和二进制哈希另行留证。
 COPY --from=xml-build /out/usr/lib/libxml2.so.2.13.9 /usr/lib/libxml2.so.2.13.9
 RUN ldd /usr/local/bin/postgres && sha256sum /usr/lib/libxml2.so.2.13.9 && postgres --version && su-exec postgres id
