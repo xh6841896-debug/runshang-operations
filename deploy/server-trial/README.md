@@ -6,6 +6,8 @@
 
 本次发布保留赛事大屏功能，修复手机短屏导航，并升级到 Spring Boot 4.0.8、Framework 7.0.9。JSON 2 桥接保留既有日期与审计序列化约定；会话仍采用 `RUNSHANG_SESSION`、HttpOnly、Secure 和 SameSite=Lax。六个镜像标签以 [.env.example](.env.example) 为准，迁移服务与业务后端使用同一镜像。下方较早日期的版本与验收记录均为历史资料。
 
+当前线上应用对应源码提交 `25bac60ffcb1717f8a0bced1224625e54b8d5eb4`，实际 JAR SHA-256 为 `f846684a516c235f95e00d6fd31d5454a476da8d97dd0f9861e03adcb0033a44`。服务器受限记录在 `deployments/five-gates-20261013-25bac60/`，包含原配置、发布前后完整加密备份、精确镜像导入核对、原始 SBOM/告警与线上只读验收；维护机另存完整备份及独立恢复密钥，不提交业务资料。
+
 发布必须核对实际 JAR、实际镜像和真实文件流程。`scripts/audit-runtime-dependencies.py` 检查所有运行 JAR 及内嵌 Maven 坐标；镜像门禁导出精确镜像文件系统，按实体安装数据库补全 SPDX，并保留原始告警。任何查询失败、包库存不完整或尚未处置的高危告警均阻断。ClamAV 的 libxml2 同 ABI 回补须同时匹配源码补丁与实际库 SHA，不能修改 APK 版本消警。后续引擎更新须重新检查官方非 root 入口、病毒库更新、正常文件及病毒文件拒绝行为。
 
 ```powershell
@@ -13,7 +15,7 @@
 ./scripts/check-release-images.ps1 -ImageManifest /secure/release-images.json -OutputDirectory /secure/new-image-scan
 ```
 
-异机演练须使用完整加密备份、独立恢复密钥和通过可信通道核对的 SHA。提前离线导入备份配置引用的原镜像，并准备单独的病毒库源卷及 JDK 21；目标目录和项目名必须是新的。工具保留原数据库 ACL、还原私有文件卷及网关卷，逐个读取数据库引用对象并核对 SHA；会话失效，业务外发关闭，HTTPS 仅监听维护机回环地址。解密数据必须放在受限目录，演练完成后仅清理该项目拥有的容器与卷。
+异机演练须使用完整加密备份、独立恢复密钥和通过可信通道核对的 SHA。提前离线导入备份配置引用的原镜像，并准备 Python 3.12+、cryptography、单独的病毒库源卷及 JDK 21；目标目录和项目名必须是新的。工具保留原数据库 ACL、还原私有文件卷及网关卷，逐个读取数据库引用对象并核对 SHA；会话失效，业务外发关闭，HTTPS 仅监听维护机回环地址。解密数据必须放在受限目录，演练完成后仅清理该项目拥有的容器与卷。
 
 ```bash
 # 此命令仅用于隔离维护机；不得复用线上项目名、运行目录或业务卷。
