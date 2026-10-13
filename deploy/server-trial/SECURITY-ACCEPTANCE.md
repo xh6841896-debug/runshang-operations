@@ -1,4 +1,12 @@
-# IP 线上试用：Spring MVC 两项扫描告警的影响判定
+# IP 线上试用：运行依赖与镜像安全门禁
+
+## 2026-10-13 修复版本
+
+后端已改用 Spring Boot 4.0.8、Framework 7.0.9、Tomcat 11.0.27、Jackson 2.21.7 / 3.1.7；不再沿用下方 Spring 6.2.19 的调用路径影响判定作为发布依据。实际发布 JAR 必须通过 `scripts/audit-runtime-dependencies.py`，六个实际发布镜像必须通过 `scripts/check-release-images.ps1`。门禁保存镜像身份、完整软件包清单及原始告警；扫描失败不能记为零漏洞。
+
+ClamAV 使用官方 1.5.4 引擎和非 root 更新入口，libxml2 2.13.9-r2 保留真实包版本并回补上游容量边界修复。门禁只在 CVE、精确包坐标、补丁 SHA 和实际运行库 SHA 同时匹配时采用 `VERIFIED_BINARY_BACKPORT`；其他高危仍阻断。补丁与容量边界测试在 `libxml2-patch/` 和 `postgres.Dockerfile` 中维护。SeaweedFS 仍采用 4.48 的存储格式，与 Caddy 一并通过修复后的 Go 工具链重编译；数据库入口改用 su-exec，移除旧 gosu 携带的 Go 运行库。
+
+下列记录保留旧版本的历史判定，不代表当前运行产物；每次部署仍须按 [README.md](README.md) 比对服务器实际镜像与发布制品。
 
 ## 2026-10-12 赛事版本复核
 
