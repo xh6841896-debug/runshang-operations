@@ -378,6 +378,19 @@ async function prepareAllModules(page: Page) {
   });
 }
 
+// UI-009：五个活动入口曾在手机窄屏换成两行；从真实渲染结果约束占高并核对末尾入口可达。
+for (const width of [390, 393]) test(`phone project navigation stays compact at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 480 }); await prepareAllModules(page);
+  await page.goto("/projects/project-1?tab=activities");
+  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
+  await expect(navigation.getByRole("link")).toHaveCount(5, { timeout: 15000 });
+  await expect.poll(async () => (await navigation.boundingBox())!.height).toBeLessThanOrEqual(130);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await navigation.getByRole("link", { name: "评价", exact: true }).click();
+  await expect(page).toHaveURL(/tab=evaluation$/);
+  await expect(navigation.getByRole("link", { name: "评价", exact: true })).toBeInViewport();
+});
+
 test("project compact groups keep every module reachable on a short screen", async ({ page }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await prepareAllModules(page);

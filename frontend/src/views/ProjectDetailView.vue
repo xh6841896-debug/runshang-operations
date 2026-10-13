@@ -135,7 +135,8 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 .project-detail-summary{padding:24px;background:white;border:1px solid var(--rs-border);border-radius:10px}.detail-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.project-detail-summary h1{font-size:26px;line-height:1.5;margin:18px 0 7px;letter-spacing:-.5px}.detail-code{font-size:12px;color:var(--rs-text-secondary);margin:0 0 20px}.detail-summary-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.detail-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:var(--rs-text-secondary);font-size:12px}.detail-meta>span{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}.detail-meta svg{color:var(--rs-primary);flex-shrink:0}/* 两排入口替代纵向菜单，当前组与当前模块分别标记，切换保留现有淡出和入场反馈。 */
 .project-detail-layout{display:block;min-width:0}
 .project-detail-layout .project-groups{position:sticky;top:64px;z-index:3;display:block;padding:0;margin:0 0 20px;border:1px solid var(--rs-border);border-radius:10px;background:white;box-shadow:0 5px 16px #172b4206;overflow:hidden}
-.project-group-strip,.project-module-strip{display:flex;align-items:center;gap:8px;min-width:0;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
+/* 常驻导航保持单行并横向滚动，覆盖全局材料标签的换行规则，避免手机短屏被入口占满。 */
+.project-group-strip,.project-module-strip{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
 .project-group-strip{padding:9px 12px;border-bottom:1px solid var(--rs-border);background:var(--rs-surface-subtle)}
 .project-group-strip button{flex:none;min-height:38px;padding:7px 16px;border:0;border-radius:6px;background:transparent;color:var(--rs-text-secondary);font-size:13px;white-space:nowrap;transition:background-color .18s,color .18s}
 .project-group-strip button:hover{background:var(--rs-primary-soft);color:var(--rs-primary)}
