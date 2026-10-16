@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "../api/http";
 import { projectApi, type PageResult, type Project, type ProjectCatalog } from "../api/projects";
 import { projectIcon, projectDateTime } from "../api/project-presentation";
+import { useAppearancePreferences } from "../composables/useAppearancePreferences";
+import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
+import ProjectCollection from "../components/projects/ProjectCollection.vue";
 import { useAuthStore } from "../stores/auth";
 import AppIcon from "../components/AppIcon.vue";
 import PageState from "../components/PageState.vue";
@@ -16,7 +19,8 @@ import "../styles/identity.css";
 import "../styles/projects.css";
 
 /** 列表和卡片使用同一服务端授权分页结果；切换排列不改变项目范围或真实任务进度。 */
-const auth = useAuthStore();
+const auth = useAuthStore(), appearance=useAppearancePreferences();
+const linear=computed(()=>appearance.value==='linear');
 const router = useRouter(), route = useRoute();
 const result = ref<PageResult<Project>>({ items: [], total: 0, page: 0 });
 const catalog = ref<ProjectCatalog>({ types: [], versions: [] });
@@ -52,8 +56,9 @@ onMounted(() => load());
 </script>
 
 <template>
-  <div class="project-page">
-    <header class="page-heading"><h1>项目管理</h1><button v-if="(auth.can('project:manage') || auth.can('project:assigned-manage'))" class="primary-action project-create-action" @click="creating = true"><AppIcon name="plus" :size="16" />新建项目</button></header>
+  <div class="project-page" :class="{'collection-page':linear}">
+    <WorkspacePageHeader v-if="linear" title="项目管理" subtitle="查看项目状态、负责人和交付进度。"><template #actions><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />新建项目</button></template></WorkspacePageHeader>
+    <header v-else class="page-heading"><h1>项目管理</h1><button v-if="(auth.can('project:manage') || auth.can('project:assigned-manage'))" class="primary-action project-create-action" @click="creating = true"><AppIcon name="plus" :size="16" />新建项目</button></header>
     <section class="identity-panel">
       <div class="identity-panel-body">
         <form class="identity-toolbar project-list-toolbar" @submit.prevent="load(true)">
@@ -68,6 +73,7 @@ onMounted(() => load());
         <PageState v-if="busy" kind="loading" title="正在读取项目" />
         <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '无项目访问权限' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load()">重试</button></PageState>
         <PageState v-else-if="!result.items.length" kind="empty" :title="search || typeId ? '没有符合条件的项目' : '暂无可访问项目'"><button v-if="search || typeId" class="secondary-action" @click="clearFilters">清除筛选</button></PageState>
+        <ProjectCollection v-else-if="linear && view === 'list'" :projects="result.items" />
         <div v-else-if="view === 'list'" class="identity-table-scroll" tabindex="0" role="region" aria-label="项目管理列表，可横向滚动">
           <table class="identity-table project-table redesigned-project-table">
             <caption class="visually-hidden">项目管理列表</caption>

@@ -4,6 +4,9 @@ import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/popover/style/css";
+// 搜索选择和未保存提醒共用组件库样式，统一在应用入口加载。
+import "element-plus/es/components/select/style/css";
+import "element-plus/es/components/message-box/style/css";
 // 操作反馈独立挂载到页面上层，路由和表单卸载后仍能完成过渡及自动收起。
 import "element-plus/es/components/message/style/css";
 import App from "./App.vue";
@@ -21,6 +24,8 @@ import "./styles/identity.css";
 // 业务视觉覆盖最后加载；保留原有类名和组件行为，登录门户继续使用自己的局部样式。
 import "./styles/redesign.css";
 import "./styles/form-feedback.css";
+// 新外观严格限定在根元素的主题标记内，经典外观继续使用上述原有样式。
+import "./styles/appearance-linear.css";
 
 const app = createApp(App);
 // 业务表单显式启用字段反馈；请求和授权逻辑保持在原有接口层，不通过全局网络拦截猜测表单。

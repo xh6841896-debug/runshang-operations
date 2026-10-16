@@ -60,6 +60,10 @@ const routes: RouteRecordRaw[] = [
       // 回收站细分权限由页面和服务端按记录类型复核，不扩大现有管理范围。
       { path: "recycle-bin", name: "recycle-bin", component: () => import("../views/RecycleBinView.vue"), meta: { title: "回收站" } },
       { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "账号与密码" } },
+      // 每位已登录员工可管理自己的外观，系统管理入口在页面及服务端继续按原权限限制。
+      { path: "settings", name: "settings", component: () => import("../views/SettingsView.vue"), meta: { title: "系统设置" } },
+      // 账号页嵌入同一设置布局，刷新和浏览器返回均可保留设置分类；旧改密路由继续兼容。
+      { path: "settings/security", name: "settings-security", component: () => import("../views/SettingsView.vue"), meta: { title: "账号与密码" } },
       {
         path: "audit",
         name: "audit",
@@ -81,7 +85,8 @@ const routes: RouteRecordRaw[] = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  // 与静态资源使用同一部署目录，RouterLink 和刷新后的登录跳转不会脱离 /hwpx/。
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   // 同一项目切换业务页签保留位置，浏览器返回恢复历史位置。
   scrollBehavior: (to, from, saved) => saved || (to.path === from.path ? false : { top: 0 }),
@@ -114,7 +119,7 @@ router.beforeEach(async (to) => {
 
 // 标签页只展示产品名称，具体页面名称由工作区页头提供。
 router.afterEach(() => {
-  document.title = "润商项目管理系统";
+  document.title = "培训及会展项目管理系统";
 });
 
 export default router;

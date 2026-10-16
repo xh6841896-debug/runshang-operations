@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
+import ProjectCollection from "../components/projects/ProjectCollection.vue";
+import { useAppearancePreferences } from "../composables/useAppearancePreferences";
+import ProjectCreateWizard from "../components/projects/ProjectCreateWizard.vue";
 import { computed, onMounted, ref } from "vue";
 import { useWorkspacePreferences } from "../composables/useWorkspacePreferences";
 import ProjectReportPanel from "../components/projects/ProjectReportPanel.vue";
@@ -20,15 +24,24 @@ import "../styles/execution.css";
 
 /** 工作台将授权统计、真实待办和辅助日程组合；组件设置只影响显示，不改变业务数据。 */
 const auth=useAuthStore(), data=ref<WorkspaceOverview>(),busy=ref(false),error=ref("");
-const widgets=useWorkspacePreferences();
+// 工作台与项目列表复用同一创建流程，入口仍按现有项目管理权限展示。
+const creating=ref(false);
+const widgets=useWorkspacePreferences(), appearance=useAppearancePreferences();
+const linear=computed(()=>appearance.value==='linear');
 const now=new Date(),dateLabel=new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"}).format(now);
 const greeting=computed(()=>now.getHours()<12 ? "上午好" : now.getHours()<18 ? "下午好" : "晚上好");
 async function load(){busy.value=true;error.value="";data.value=undefined;try{data.value=await workspaceOverview();}catch(cause){error.value=cause instanceof ApiError ? cause.message : "工作台加载失败。";}finally{busy.value=false;}}
 onMounted(()=>{if(auth.can("project:read"))void load();});
 </script>
 <template>
-  <div class="page-wrap redesigned-dashboard">
-    <header class="page-heading dashboard-heading"><div><p class="dashboard-date">{{ dateLabel }}</p><h1>{{ greeting }}，{{ auth.user?.displayName }}。</h1></div><div class="dashboard-heading-actions"><WeatherWidget v-if="widgets.weather" /></div></header>
+  <div v-if="linear" class="page-wrap home-workspace">
+    <WorkspacePageHeader title="工作台" :subtitle="greeting+'，'+auth.user?.displayName+' · '+dateLabel"><template #actions><WeatherWidget v-if="widgets.weather" /><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />新建项目</button></template></WorkspacePageHeader>
+    <div v-if="auth.can('project:read')" class="home-workspace-columns"><div class="home-workspace-main"><WorkspaceTodosPanel :initial-page-size="5" /><section class="home-projects"><header><h2>近期项目</h2><RouterLink to="/projects" class="identity-link">全部项目<AppIcon name="chevron" :size="14" /></RouterLink></header><PageState v-if="busy" kind="loading" title="正在读取项目" /><PageState v-else-if="error" kind="error" title="未能读取项目" :description="error"><button class="secondary-action" @click="load">重试</button></PageState><p v-else-if="!data?.projects.length" class="dashboard-empty">暂无可查看的项目</p><ProjectCollection v-else :projects="data.projects.slice(0,3)" /></section></div><aside class="home-workspace-aside"><ProjectReportPanel /><WorkspaceCalendar v-if="widgets.calendar" :events="data?.events || []" :busy="busy" :error="error" :partial="data?.calendarPartial" @retry="load" /><section v-if="widgets.updates" class="home-updates"><header><h2>项目动态</h2><button class="identity-link" :disabled="busy" @click="load">刷新</button></header><p v-if="busy" role="status">正在读取动态…</p><p v-else-if="error" class="identity-error" role="alert">{{ error }}</p><p v-else-if="!data?.updates.length" class="dashboard-empty">暂无项目动态</p><ol v-else class="updates-list"><li v-for="item in data.updates.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{ item.actorName || '系统' }}</strong> {{ updateLabel(item.action) }}<small>{{ new Date(item.occurredAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) }} · {{ item.projectName }}</small></RouterLink></li></ol><p v-if="data?.updatesPartial" class="dashboard-scope" role="status">部分动态未能读取 <button class="identity-link" @click="load">重试</button></p></section></aside></div>
+    <PageState v-else kind="empty" title="暂无可查看的项目"><RouterLink to="/settings/security" class="secondary-action">账号与密码</RouterLink></PageState>
+    <ProjectCreateWizard v-if="creating" @close="creating=false" />
+  </div>
+  <div v-else class="page-wrap redesigned-dashboard">
+    <header class="page-heading dashboard-heading"><div><p class="dashboard-date">{{ dateLabel }}</p><h1>{{ greeting }}，{{ auth.user?.displayName }}。</h1></div><div class="dashboard-heading-actions"><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true">新建项目</button><WeatherWidget v-if="widgets.weather" /></div></header>
     <template v-if="auth.can('project:read')">
       <ProjectReportPanel />
       <div class="dashboard-grid" :class="{'dashboard-without-aside':!widgets.calendar && !widgets.updates}">
@@ -47,6 +60,7 @@ onMounted(()=>{if(auth.can("project:read"))void load();});
       </div>
     </template>
     <section v-else class="content-panel"><PageState kind="empty" title="暂无可查看的项目"><RouterLink to="/account/security" class="secondary-action">账号与密码</RouterLink></PageState></section>
+    <ProjectCreateWizard v-if="creating" @close="creating=false" />
   </div>
 </template>
 <style scoped>

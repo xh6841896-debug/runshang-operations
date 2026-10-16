@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useFormExit } from "../../composables/useFormExit";
 import { useFormFeedback } from "../../composables/useFormFeedback";
-import { nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ApiError } from "../../api/http";
-import { projectApi, type ProjectCatalog, type ProjectOptions, type ProjectDetails } from "../../api/projects";
+import { projectApi, moduleLabels, type ProjectCatalog, type ProjectOptions, type ProjectDetails } from "../../api/projects";
+import { useAuthStore } from "../../stores/auth";
+import ProjectTypeEditor from "./ProjectTypeEditor.vue";
+import TemplatesView from "../../views/TemplatesView.vue";
 import PageState from "../PageState.vue";
 import ProjectDetailsFields from "./ProjectDetailsFields.vue";
 
@@ -12,25 +16,47 @@ const formFeedback = useFormFeedback();
 
 /** 名称和类型即可创建；组织与负责人默认本人，业务资料直接填写，不依赖模板发布。 */
 const emit = defineEmits<{ close: [] }>();
-const router = useRouter();
+const router = useRouter(), auth = useAuthStore();
+// 类型维护必须同时具备管理员角色及类型权限，前端入口不替代服务端鉴权。
+const canManageTypes = computed(() => auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("template:manage"));
+const addingType = ref(false), managingTypes = ref(false), refreshingTypes = ref(false), typeError = ref(""), typeNotice = ref("");
+const typeEditing=ref(false);
+let pendingTypeId = "";
+// 只更新类型目录，不重新挂载创建表单；刷新失败可重试，已填资料始终保留。
+async function refreshTypes(savedId?: string) {
+  if (savedId) pendingTypeId = savedId;
+  refreshingTypes.value = true; typeError.value = "";
+  try {
+    catalog.value = await projectApi.catalog();
+    const target = pendingTypeId || typeId.value;
+    typeId.value = catalog.value.types.some(type => type.id === target) ? target : "";
+    typeNotice.value = pendingTypeId ? (typeId.value ? "类型已保存并选中。" : "类型已保存，但未启用，请选择可用类型。") : "";
+    pendingTypeId = "";
+  } catch { typeError.value = "类型列表更新失败，请重试。"; }
+  finally { refreshingTypes.value = false; }
+}
+function typeSaved(id: string) { addingType.value = false; void refreshTypes(id); }
 const typeId = ref(""), code = ref("");
+// 使用建项目目录已有的默认模块数据，不读取管理员目录或扩大权限。
+const selectedType = computed(() => catalog.value.types.find(type => type.id === typeId.value));
 // 空编号由数据库按业务年份原子分配，预览占位不冒充已经占用的正式编号。
 const codeExample = "RS-" + new Date().toLocaleDateString("en", { timeZone: "Asia/Shanghai", year: "numeric" }) + "-001";
 const busy = ref(false), loading = ref(true), error = ref(""), loadError = ref("");
 const errorBox = ref<HTMLElement>();
 const catalog = ref<ProjectCatalog>({ types: [], versions: [] }), options = ref<ProjectOptions>();
 const form = ref<ProjectDetails>({ name: "", departmentId: "", managerId: "", serviceUnit: "", region: "", targetAudience: "", objective: "", startDate: null, endDate: null });
+const { requestClose, reset: resetDraft } = useFormExit(() => ({form:form.value,code:code.value,typeId:typeId.value}), () => emit("close"));
 async function load() {
   loading.value = true; loadError.value = "";
   try {
     const [types, directory] = await Promise.all([projectApi.catalog(), projectApi.options()]); catalog.value = types; options.value = directory;
-    form.value.departmentId ||= directory.departmentId; form.value.managerId ||= directory.employeeId;
+    form.value.departmentId ||= directory.departmentId; form.value.managerId ||= directory.employeeId; resetDraft();
   } catch (cause) { loadError.value = formFeedback.message(cause, "创建资料加载失败，请重试。"); }
   finally { loading.value = false; }
 }
 function chooseType(id: string) { typeId.value = id; }
 async function submit() {
-  if (busy.value || !typeId.value || !options.value) return;
+  if (busy.value || refreshingTypes.value || typeError.value || !typeId.value || !options.value) return;
   busy.value = true; error.value = "";
   try {
     const id = await projectApi.create({ code: code.value.trim(), typeId: typeId.value, details: { ...form.value, startDate: form.value.startDate || null, endDate: form.value.endDate || null } });
@@ -45,20 +71,28 @@ onMounted(load);
 </script>
 
 <template>
-  <el-dialog :model-value="true" title="新建项目" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
+  <el-dialog :before-close="requestClose" :model-value="true" :title="addingType ? '新建项目类型' : managingTypes ? '管理项目类型' : '新建项目'" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy && !addingType && !managingTypes" :show-close="!busy && !addingType && !managingTypes" @close="emit('close')">
     <PageState v-if="loading" kind="loading" title="正在准备创建资料" />
     <PageState v-else-if="loadError" kind="error" title="加载失败" :description="loadError"><button class="secondary-action" @click="load">重试</button></PageState>
-    <form v-field-errors="formFeedback" v-else class="identity-form" :aria-busy="busy" @submit.prevent="submit">
+    <form v-show="!addingType && !managingTypes" v-field-errors="formFeedback" v-else class="identity-form" :aria-busy="busy" @submit.prevent="submit">
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ error }}</p>
-      <fieldset class="create-choice-group"><legend>项目类型</legend><div class="project-choices"><button v-for="type in catalog.types" :key="type.id" type="button" class="project-choice" :class="{selected:typeId===type.id}" :aria-pressed="typeId===type.id" @click="chooseType(type.id)">{{ type.name }}</button></div></fieldset>
-      <PageState v-if="!catalog.types.length" kind="empty" title="暂无可用项目类型" />
-      <label for="new-project-code">项目编号<input name="code" id="new-project-code" aria-describedby="project-number-hint" v-model="code" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" :placeholder="codeExample + '（留空自动生成）'" /></label><small id="project-number-hint">留空自动生成，或填写自定义编号。</small>
-      <ProjectDetailsFields v-if="options" v-model="form" :options="options" />
-      <div class="project-wizard-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !typeId || !form.name.trim()">{{ busy?'创建中…':'创建项目' }}</button></div>
+      <fieldset class="create-choice-group" :disabled="busy || refreshingTypes"><legend>项目类型</legend>
+        <div v-if="canManageTypes" class="type-actions"><button type="button" class="identity-link" @click="addingType=true">新建类型</button><button type="button" class="identity-link" @click="managingTypes=true">管理类型</button></div><div class="project-choices"><button v-for="type in catalog.types" :key="type.id" type="button" class="project-choice" :class="{selected:typeId===type.id}" :aria-pressed="typeId===type.id" @click="chooseType(type.id)">{{ type.name }}</button></div></fieldset>
+      <p v-if="selectedType?.modules" class="identity-muted">默认启用：{{ selectedType.modules.length ? selectedType.modules.map(module=>moduleLabels[module]).join("、") : "通用项目模块" }}</p>
+      <p v-if="refreshingTypes" role="status">正在更新类型…</p>
+      <p v-if="typeNotice" role="status">{{ typeNotice }}</p>
+      <p v-if="typeError" role="alert" class="identity-error">{{ typeError }} <button type="button" class="identity-link" @click="refreshTypes()">重试加载类型</button></p>
+      <PageState v-if="!catalog.types.length" kind="empty" title="暂无可用项目类型" :description="canManageTypes ? '请先新建类型。' : '请联系管理员配置项目类型。'" />
+      <ProjectDetailsFields v-if="options" v-model="form" :options="options" compact />
+      <details><summary>自定义项目编号（选填）</summary><label for="new-project-code">项目编号<input name="code" id="new-project-code" aria-describedby="project-number-hint" v-model="code" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" :placeholder="codeExample + '（留空自动生成）'" /></label><small id="project-number-hint">留空自动生成，或填写自定义编号。</small></details>
+      <div class="project-wizard-actions"><button type="button" class="secondary-action" :disabled="busy" @click="requestClose">取消</button><button class="primary-action" :disabled="busy || refreshingTypes || !!typeError || !typeId || !form.name.trim()">{{ busy?'创建中…':'创建项目' }}</button></div>
     </form>
+    <ProjectTypeEditor v-if="canManageTypes && addingType" embedded @close="addingType=false" @saved="typeSaved" />
+    <template v-if="canManageTypes && managingTypes"><TemplatesView embedded @editing-change="value=>typeEditing=value" @changed="refreshTypes()" /><div v-if="!typeEditing" class="identity-actions"><button type="button" class="secondary-action" @click="managingTypes=false">返回新建项目</button></div></template>
   </el-dialog>
 </template>
 <style scoped>
 /* 直接选择替代多步向导，避免重复确认；必填信息始终可见。 */
 .create-choice-group{border:0;padding:0;margin:0}.create-choice-group legend{font-weight:600;margin-bottom:10px}.project-choice{min-height:44px}.project-choices{gap:10px}
+.type-actions{display:flex;gap:20px;margin-bottom:12px}.create-choice-group:disabled{opacity:.65}
 </style>

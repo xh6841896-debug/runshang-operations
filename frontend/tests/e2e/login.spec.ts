@@ -26,40 +26,38 @@ test("mobile login remains within viewport",async({page})=>{
 test("unknown pages show 404 and return through the login guard",async({page})=>{
  await page.goto("/missing-page");
  await expect(page).toHaveURL(/\/missing-page$/);
- await expect(page).toHaveTitle("润商项目管理系统");
+ await expect(page).toHaveTitle("培训及会展项目管理系统");
  await expect(page.getByRole("heading",{name:"404 · 页面不存在",exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.getByRole("link",{name:"返回工作台",exact:true}).click();
  await expect(page).toHaveURL(/\/login\?redirect=\/$/);
  await expect(page.getByRole("heading",{name:"登录工作空间",exact:true})).toBeVisible();
- await expect(page).toHaveTitle("润商项目管理系统");
+ await expect(page).toHaveTitle("培训及会展项目管理系统");
 });
 
-// 本地矢量装饰不增加文字、焦点或认证动作；输入内容不因视觉区域点击而变化。
-test("animated illustration stays decorative and preserves authentication input",async({page})=>{
- await page.goto("/login");await page.getByRole("heading",{name:"登录工作空间",exact:true}).waitFor();
+// 产品介绍使用真实工作流程说明，不包含假的项目记录，也不占用认证表单的键盘顺序。
+test("workspace introduction preserves authentication input and keyboard order",async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await page.goto("/login");await page.getByRole("heading",{name:"登录工作空间",exact:true}).waitFor();
  const visual=page.locator(".login-visual");
- expect((await visual.innerText()).trim()).toBe("");
- await expect(visual).toHaveAttribute("aria-hidden","true");
- await expect(visual.locator("button,input,a,[tabindex],[role='tooltip']")).toHaveCount(0);
- await expect(page.locator(".world-canvas,.business-world-map,.business-pointer-glow")).toHaveCount(0);
+ await expect(visual).toHaveAttribute("aria-label","工作空间介绍");
+ await expect(visual.getByRole("list",{name:"项目工作流程"})).toBeVisible();
+ await expect(visual.locator("button,input,a,[tabindex]")).toHaveCount(0);
+ await expect(page.locator(".world-canvas,.business-world-map,.business-pointer-glow,.visual-workspace")).toHaveCount(0);
  await page.keyboard.press("Tab");await expect(page.locator("#username")).toBeFocused();
  await page.locator("#username").fill("visual-test-user");await page.locator("#password").fill("Visual-test-password");
  let loginRequests=0;page.on("request",request=>{if(request.url().endsWith("/auth/login"))loginRequests++;});
- const box=await visual.boundingBox();
- await page.mouse.click(box!.x+box!.width*.2,box!.y+box!.height*.5);await page.mouse.move(20,20);
+ await visual.click({position:{x:20,y:20}});
  expect(loginRequests).toBe(0);await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
  await expect(page.locator("#username")).toHaveValue("visual-test-user");await expect(page.locator("#password")).toHaveValue("Visual-test-password");
- const workspace=page.locator(".visual-workspace");
- const initial=await workspace.evaluate(el=>getComputedStyle(el).transform);
- await expect.poll(()=>workspace.evaluate(el=>getComputedStyle(el).transform)).not.toBe(initial);
 });
-// 系统减少动态偏好不覆盖产品默认动效；窄屏中的矢量画面仍持续运行，登录始终需要真实服务端票据。
-test("illustration defaults on in narrow windows with reduced motion",async({page})=>{
+// 减少动态时认证流程不变；成功反馈仍有文字和足够阅读时间，不依赖装饰动画。
+test("reduced motion keeps the focused login form static and usable",async({page})=>{
  await page.setViewportSize({width:545,height:790});await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/login");
- const workspace=page.locator(".visual-workspace");
- await expect(workspace).toBeVisible();await expect(workspace).toHaveCSS("animation-duration","7s");await expect(workspace).toHaveCSS("animation-iteration-count","infinite");
- const initial=await workspace.evaluate(el=>getComputedStyle(el).transform);
- await expect.poll(()=>workspace.evaluate(el=>getComputedStyle(el).transform)).not.toBe(initial);
+ await expect(page.locator(".business-submit")).toHaveCSS("animation-name","none");
  await expect(page.locator("#verification-trigger")).toBeVisible();await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
+ await page.locator("#verification-trigger").click();await expect(page.locator("#puzzle-dialog")).toBeVisible();
+ await page.locator("#login-slide").press("Enter");await expect(page.locator(".business-puzzle-success")).toBeVisible();
+ await expect(page.locator(".business-success-mark")).toHaveCSS("animation-name","none");
+ await expect(page.locator("#puzzle-dialog")).toBeHidden({timeout:3000});
+ await expect(page.locator("#verification-trigger")).toBeFocused();
 });

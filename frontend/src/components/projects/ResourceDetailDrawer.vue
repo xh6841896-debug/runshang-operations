@@ -3,6 +3,8 @@ import { computed, ref, watch } from "vue";
 import { ApiError, apiRequest } from "../../api/http";
 import { resourceCategory, resourceLabels, type Resource } from "../../api/resources";
 import AppIcon from "../AppIcon.vue";
+import ActionMenu from "../ActionMenu.vue";
+import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
 import VenueSketch from "./VenueSketch.vue";
 
@@ -16,6 +18,8 @@ const filesBusy = ref(false), historyBusy = ref(false), filesError = ref(""), hi
 const profile = computed(() => props.resource.profile);
 const icon = computed(() => ({ ENTERPRISE: "building", LECTURER: "user", PARTNER: "briefcase", VENUE: "pin" })[props.resource.kind]);
 const category = computed(() => resourceCategory(props.resource));
+// 详情突出资料维护，合并与删除保留原有授权和确认流程并归入次要菜单。
+const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
 const introduction = computed(() => props.resource.kind === "ENTERPRISE" ? profile.value.businessStatus || profile.value.industry : props.resource.kind === "VENUE" ? profile.value.facilities.replace(/^布局：[^；]+；/, "") : profile.value.expertise);
 const venueLayout = computed(() => profile.value.facilities.match(/^布局：([^；]+)；/)?.[1] || "");
 const fields = computed(() => {
@@ -84,7 +88,7 @@ watch(() => [props.resource.id, props.refreshKey], () => { ++requestNumber; open
         <ul v-else class="resource-history-list"><li v-for="item in history" :key="item.id"><RouterLink :to="'/projects/' + item.projectId"><AppIcon name="folder" :size="16" />{{ item.projectName }}</RouterLink><small>{{ formatDate(item.createdAt) }}</small><p v-if="item.internalReview">{{ item.internalReview }}</p></li></ul>
       </section>
     </div>
-    <template #footer><div class="resource-drawer-actions"><button v-if="canEdit && resource.status !== 'MERGED'" class="secondary-action" @click="emit('edit', resource)">编辑资料</button><button v-if="canMerge && resource.kind === 'ENTERPRISE' && resource.status !== 'MERGED'" class="identity-link" @click="emit('merge', resource)">合并企业</button><!-- 回收仅隐藏主档，新业务不可再选用；历史项目快照由各项目自身保存。 --><button v-if="canEdit" class="identity-link" @click="emit('trash', resource)">删除资源</button><button class="primary-action" @click="open = false">关闭详情</button></div></template>
+    <template #footer><div class="resource-drawer-actions"><ActionMenu label="资源更多操作" :has-more="canEdit || (canMerge && resource.kind==='ENTERPRISE' && resource.status!=='MERGED')"><template #primary><button v-if="canEdit && resource.status !== 'MERGED'" :class="linear ? 'primary-action' : 'secondary-action'" @click="emit('edit', resource)">编辑资料</button></template><button v-if="canMerge && resource.kind === 'ENTERPRISE' && resource.status !== 'MERGED'" class="identity-link" @click="emit('merge', resource)">合并企业</button><!-- 回收仅隐藏主档，新业务不可再选用；历史项目快照由各项目自身保存。 --><button v-if="canEdit" class="identity-link" @click="emit('trash', resource)">删除资源</button></ActionMenu><button :class="linear ? 'secondary-action' : 'primary-action'" @click="open = false">关闭详情</button></div></template>
   </el-drawer>
 </template>
 

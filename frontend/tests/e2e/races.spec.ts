@@ -6,16 +6,28 @@ const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCA
 // 两个隔离浏览器只通过这份模拟服务端状态通信；真实数据库、幂等和授权由后端集成测试覆盖。
 function fixture() {
   let race:RaceSession={id:"race-1",name:"福建国际贸易单一窗口知识竞赛",projectId:null,projectName:null,revision:0,canManage:true,updatedAt:"2026-10-12T00:00:00Z",state:{phase:"ROUND2",teams:Array.from({length:10},(_,i)=>({no:i+1,name:["海峡先锋","闽江竞锋","凌云报关","丝路领航","逐浪精英","远航通关","榕城奋进","同心致远","蓝海破浪","卓越同行"][i]!,round2Score:i<5?(5-i)*10:0,round3Score:0})),finalists:[],finishers:[],leftBackground:"left-file",rightBackground:"right-file",reducedMotion:true}};
-  const commands:Record<string,unknown>[]=[]; const projectQueries:string[]=[]; let created:Record<string,unknown>|undefined, empty=false, disconnected=false, forbidden=false;
-  async function prepare(context:BrowserContext,readOnly=false) {
+  const commands:Record<string,unknown>[]=[]; const projectQueries:string[]=[]; let created:Record<string,unknown>|undefined, empty=false, disconnected=false, forbidden=false, deleted=false, viewers:string[]=[];
+  async function prepare(context:BrowserContext,readOnly=false,administrator=false,appearance:'classic'|'linear'='classic') {
+    // 原版影片与计分回归固定经典外观；简约分区另测，避免同时可见的旧布局假设混入新交互。
+    await context.addInitScript(value=>localStorage.setItem('runshang.appearance.v1:employee-1',value),appearance);
     await context.route("**/api/v1/**",async route=>{
       const request=route.request(),url=new URL(request.url()),path=url.pathname;
-      if(path.endsWith("/auth/me")) return route.fulfill({json:ok({id:"employee-1",username:"operator",displayName:"现场工作人员",roles:["PROJECT_MEMBER"],permissions:readOnly?["race:read"]:["race:read","race:manage","project:read","resource:read","template:manage"],passwordChangeRequired:false})});
+      if(path.endsWith("/auth/me")) return route.fulfill({json:ok({id:"employee-1",username:"operator",displayName:"现场工作人员",roles:[administrator?"SYSTEM_ADMIN":"PROJECT_MEMBER"],permissions:readOnly?["race:read"]:["race:read","race:manage","project:read","resource:read","template:manage"],passwordChangeRequired:false})});
       if(path.endsWith("/auth/csrf")) return route.fulfill({json:ok({headerName:"X-XSRF-TOKEN",token:"race-csrf"})});
       if(path==="/api/v1/projects") {projectQueries.push(url.href);return route.fulfill({json:ok({items:[],total:0})});}
       if(path==="/api/v1/races/file-policy") return route.fulfill({json:ok({available:true,maxBytes:1048576,maxImagePixels:20000000,extensions:["png","jpg"]})});
       if(path==="/api/v1/races" && request.method()==="POST") {created=request.postDataJSON(); race={...race,name:String(created!.name),projectId:null,state:{...race.state,teams:[],finalists:[],finishers:[]}};empty=false;return route.fulfill({json:ok(race.id)});}
       if(path==="/api/v1/races") return route.fulfill({json:ok({items:empty?[]:[race],total:empty?0:1,page:0})});
+      // 模拟授权表单和删除后的统一拒绝；真实名单范围、事务和撤权由后端容器测试覆盖。
+      if(path.startsWith('/api/v1/races/race-1') && deleted) return route.fulfill({status:404,json:{code:'RACE_NOT_FOUND',message:'比赛不存在、已删除或无权访问，请联系管理员核对场次及查看权限'}});
+      if(path.endsWith('/viewers')) {
+        if(!administrator) return route.fulfill({status:403,json:{code:'FORBIDDEN',message:'仅管理员可指定查看员工'}});
+        if(request.method()==='GET') return route.fulfill({json:ok({revision:race.revision,employeeIds:viewers,employees:[{id:'employee-2',displayName:'跨部门播放员',departmentName:'执行部',available:true}]})});
+        const input=request.postDataJSON();expect(input.revision).toBe(race.revision);viewers=input.employeeIds;race.revision++;return route.fulfill({json:ok({...race,canManageViewers:true})});
+      }
+      if(path==='/api/v1/races/race-1' && request.method()==='DELETE') {
+        expect(readOnly).toBe(false);expect(request.postDataJSON().revision).toBe(race.revision);deleted=true;empty=true;return route.fulfill({json:ok(null)});
+      }
       if(path==="/api/v1/races/race-1" && request.method()==="PUT") {
         const input=request.postDataJSON();race.name=input.name;race.state.teams=input.teams.map((name:string,i:number)=>({no:i+1,name,round2Score:race.state.teams[i]?.round2Score||0,round3Score:race.state.teams[i]?.round3Score||0}));race.revision++;return route.fulfill({json:ok(race)});
       }
@@ -44,12 +56,12 @@ function fixture() {
       if(path==="/api/v1/races/race-1") {
         if(disconnected) return route.abort("failed");
         if(forbidden) return route.fulfill({status:403,json:{code:"FORBIDDEN",message:"比赛权限已撤销"}});
-        return route.fulfill({json:ok({...race,canManage:!readOnly})});
+        return route.fulfill({json:ok({...race,canManage:!readOnly,canManageViewers:administrator&&!readOnly})});
       }
       return route.fulfill({json:ok({items:[],total:0})});
     });
   }
-  return {prepare,commands,projectQueries,get created(){return created;},get race(){return race;},set empty(value:boolean){empty=value;},set disconnected(value:boolean){disconnected=value;},set forbidden(value:boolean){forbidden=value;}};
+  return {prepare,commands,projectQueries,get created(){return created;},get race(){return race;},get viewers(){return viewers;},set empty(value:boolean){empty=value;},set disconnected(value:boolean){disconnected=value;},set forbidden(value:boolean){forbidden=value;}};
 }
 
 // 使用真实原版 JS、CSS 和影片，覆盖复制链接后的独立渲染器，不用组件桩模拟动效。
@@ -128,6 +140,23 @@ test("只读禁用逐队按钮，权限撤销清除渲染器",async({page,contex
   await expect(page.getByText('比赛权限已撤销',{exact:true})).toBeVisible();
 });
 
+test("管理员保存指定查看员工，取消删除保留比赛，确认删除关闭独立播放页",async({page,context,browser})=>{
+  const server=fixture();await server.prepare(context,false,true);
+  const displayContext=await browser.newContext();await server.prepare(displayContext,true);const display=await displayContext.newPage();
+  try {
+    await page.goto('/races/race-1');await page.getByRole('button',{name:'指定查看员工',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'指定查看员工'});await dialog.getByLabel('查找员工',{exact:true}).fill('执行部');
+    await dialog.getByRole('checkbox',{name:'跨部门播放员 · 执行部'}).check();await page.screenshot({path:test.info().outputPath('race-viewer-permissions.png'),fullPage:true});await dialog.getByRole('button',{name:'保存查看权限'}).click();
+    await expect(dialog).toBeHidden();expect(server.viewers).toEqual(['employee-2']);
+    await display.goto('/race-display/race-1');await expect(engine(display).locator('.wall>.side')).toHaveCount(2);
+    page.once('dialog',dialog=>dialog.dismiss());await page.getByRole('button',{name:'删除比赛场次',exact:true}).click();
+    await expect(page).toHaveURL(/\/races\/race-1$/);
+    page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'删除比赛场次',exact:true}).click();
+    await expect(page).toHaveURL(/\/races$/);await expect(page.getByText('暂无可查看的比赛场次',{exact:true})).toBeVisible();
+    await expect(display.locator('.race-engine')).toHaveCount(0);await expect(display.getByText(/比赛不存在、已删除或无权访问/)).toBeVisible();
+  } finally {await displayContext.close();}
+});
+
 test("颁奖页直达自动播放，队名同步，重播本轮返回零分第三环节",async({page,context})=>{
   const server=fixture();server.race.state.phase='AWARDS';server.race.state.finalists=[1,2,3,4,5];server.race.state.finishers=[1,2];server.race.state.teams[0]!.round3Score=150;server.race.state.teams[1]!.round3Score=150;
   await server.prepare(context);await page.goto('/race-display/race-1');const view=engine(page);
@@ -159,4 +188,24 @@ test("列表与逐队控制台在常见窗口尺寸下无横向溢出",async({pa
   for(const width of [320,768,1024,1440]) {await page.setViewportSize({width,height:900});await page.goto('/races');await expect(page.getByRole('link',{name:'进入控制台',exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.goto('/races/race-1');await expect(page.locator('.race-score-row')).toHaveCount(10);await expect(page.locator('.race-wall')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
   await expect(engine(page).locator('.wall .runner[data-team="10"]').first()).toHaveCSS('opacity','1');
   await page.screenshot({path:test.info().outputPath('race-control-direct-scoring.png'),fullPage:true});
+});
+
+test("简约控制台分区保留现场上下文，更多菜单保留查看授权与删除确认",async({page,context})=>{
+  const server=fixture();await server.prepare(context,false,true,'linear');await page.goto('/races/race-1');
+  await expect(page.locator('.race-score-row')).toHaveCount(10);await expect(page.locator('.race-wall')).toHaveCount(0);
+  const partitions=page.getByRole('navigation',{name:'比赛控制分区'});
+  await partitions.getByRole('link',{name:'画面与播放',exact:true}).click();
+  await expect(page).toHaveURL(/section=display/);await expect(page.locator('.race-score-row')).toHaveCount(0);
+  await expect(engine(page).locator('.wall>.side')).toHaveCount(2);
+  await partitions.getByRole('link',{name:'现场计分',exact:true}).click();await expect(scoreButton(page,1,10)).toBeEnabled();
+  await scoreButton(page,1,10).click();expect(server.commands).toHaveLength(1);
+  await page.getByRole('button',{name:'比赛场次的更多操作'}).click();
+  await page.locator('.record-action-popover:visible').getByRole('button',{name:'指定查看员工',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'指定查看员工'});await dialog.getByRole('checkbox',{name:'跨部门播放员 · 执行部'}).check();
+  await dialog.getByRole('button',{name:'保存查看权限'}).click();await expect(dialog).toBeHidden();expect(server.viewers).toEqual(['employee-2']);
+  await page.getByRole('button',{name:'比赛场次的更多操作'}).click();page.once('dialog',confirmation=>confirmation.dismiss());
+  await page.locator('.record-action-popover:visible').getByRole('button',{name:'删除比赛场次',exact:true}).click();await expect(page).toHaveURL(/\/races\/race-1\?section=score$/);
+  await page.getByRole('button',{name:'比赛场次的更多操作'}).click();page.once('dialog',confirmation=>confirmation.accept());
+  await page.locator('.record-action-popover:visible').getByRole('button',{name:'删除比赛场次',exact:true}).click();
+  await expect(page).toHaveURL(/\/races$/);await expect(page.getByText('暂无可查看的比赛场次',{exact:true})).toBeVisible();
 });
