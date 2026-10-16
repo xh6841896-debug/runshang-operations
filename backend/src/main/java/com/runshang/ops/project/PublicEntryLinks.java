@@ -24,10 +24,11 @@ public class PublicEntryLinks {
             URI uri=URI.create(configuredBase.trim()); String host=uri.getHost();
             boolean ipv4=host!=null && host.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}") && Arrays.stream(host.split("\\.")).allMatch(part -> Integer.parseInt(part)<=255);
             boolean local=host!=null && (host.equals("localhost") || ipv4 && (host.equals("127.0.0.1") || host.startsWith("192.168.") || host.startsWith("10.") || host.matches("172\\.(1[6-9]|2[0-9]|3[01])\\..*")));
-            // 仅本机或内网预览可使用 HTTP；公网入口必须 HTTPS 且不能包含账号、路径、查询或片段。
+            // 公网必须 HTTPS；部署者可指定 /hwpx 这类固定目录，禁止账号、查询、片段、转义和路径穿越。
+            String path=uri.getRawPath();
             if (configuredBase.length()>300 || host==null || uri.getUserInfo()!=null || uri.getQuery()!=null || uri.getFragment()!=null
                 || !("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()) && local)
-                || !(uri.getPath().isEmpty() || uri.getPath().equals("/"))) throw new IllegalArgumentException();
+                || path==null || !path.matches("(?:/[A-Za-z0-9_-]+)*/?")) throw new IllegalArgumentException();
             return uri.toASCIIString().replaceAll("/+$","");
         } catch (IllegalArgumentException exception) { throw new ApiException("REGISTRATION_ADDRESS","请配置有效的 APP_REGISTRATION_PUBLIC_BASE_URL 报名网址",HttpStatus.CONFLICT); }
     }

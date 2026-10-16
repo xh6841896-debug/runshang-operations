@@ -2,6 +2,8 @@
 **/node_modules/
 **/target/
 **/dist/
+# 子目录生产包用于真实路径回归，与默认根目录包分开且不提交构建产物。
+frontend/dist-hwpx/
 **/coverage/
 **/playwright-report/
 **/test-results/
