@@ -20,19 +20,38 @@
     request_body {
         max_size 51MB
     }
-    # 复用已验收的 HTTPS 网关，页面、API、私有文件和防嵌入规则继续由现有网关处理。
-    # 上游按真实域名校验证书，固定 Host 并移除外部代理头，不采信尚未确认的技术部代理链。
-    reverse_proxy https://{$APP_PROXY_IP}:443 {
-        header_up Host {$APP_HOST}
-        header_up -Forwarded
-        header_up -X-Forwarded-For
-        header_up -X-Forwarded-Host
-        header_up -X-Forwarded-Proto
-        header_up -X-Real-IP
-        transport http {
-            tls_server_name {$APP_HOST}
-            dial_timeout 3s
-            response_header_timeout 60s
+    # H5 页面直接使用含 /hwpx/ 业务路径的专用包；静态模块从自有 HTTPS 域名加载。
+    # API 继续交给原网关授权，运维与私有文件路径不能落入页面回退。
+    route {
+        @private path /.git* /.env* /*.map /actuator /actuator/* /api/v1/system/health
+        respond @private 404
+        @api path /api /api/*
+        handle @api {
+            # 上游按真实域名校验证书，固定 Host 并移除外部代理头，不采信外部代理链。
+            reverse_proxy https://{$APP_PROXY_IP}:443 {
+                header_up Host {$APP_HOST}
+                header_up -Forwarded
+                header_up -X-Forwarded-For
+                header_up -X-Forwarded-Host
+                header_up -X-Forwarded-Proto
+                header_up -X-Real-IP
+                # 公开会话仅发送到 H5 子目录，避免同一公众号域名的其他应用收到本系统 Cookie。
+                header_down Set-Cookie "(?i);[ ]*Path=/([;]|$)" "; Path=/hwpx/$1"
+                transport http {
+                    tls_server_name {$APP_HOST}
+                    dial_timeout 3s
+                    response_header_timeout 60s
+                }
+            }
+        }
+        handle {
+            root * /srv/h5-assets
+            header X-Frame-Options DENY
+            header X-Content-Type-Options nosniff
+            header Referrer-Policy no-referrer
+            header Cache-Control no-cache
+            try_files {path} /index.html
+            file_server
         }
     }
 }

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
+import { appBase } from "../app-path";
 import { pinia } from "../stores";
 import { useAuthStore } from "../stores/auth";
 
@@ -86,7 +87,7 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({
   // 与静态资源使用同一部署目录，RouterLink 和刷新后的登录跳转不会脱离 /hwpx/。
-  history: createWebHistory(import.meta.env.BASE_URL),
+  history: createWebHistory(appBase()),
   routes,
   // 同一项目切换业务页签保留位置，浏览器返回恢复历史位置。
   scrollBehavior: (to, from, saved) => saved || (to.path === from.path ? false : { top: 0 }),
