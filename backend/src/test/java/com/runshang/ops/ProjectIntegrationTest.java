@@ -36,7 +36,8 @@ import org.testcontainers.utility.DockerImageName;
 class ProjectIntegrationTest {
     // 默认验证加固镜像；本机功能回归可显式覆盖镜像，不能把该覆盖结果当作正式镜像安全门禁。
     @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"))
-            .withInitScript("sql/project_runtime_defaults.sql");
+            // 小内存维护电脑冷启动较慢，仍要求真实数据库就绪，不以跳过测试掩盖启动失败。
+            .withInitScript("sql/project_runtime_defaults.sql").withStartupTimeout(java.time.Duration.ofMinutes(3));
     // 默认沿用 Redis 加固镜像验证会话与权限；显式本机镜像覆盖仅用于功能回归。
     @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     static final String PASSWORD="Project-test-password-2026";
@@ -186,6 +187,22 @@ class ProjectIntegrationTest {
         JsonNode log=data(getAs(ROOT+"/"+project+"/audit",manager));
         assertThat(log.path("items").get(0).path("action").asText()).isEqualTo("PROJECT_CREATE");
         assertThat(log.toString()).doesNotContain("password_hash","encrypted_secret",PASSWORD);
+    }
+
+    /** 类型为服务端共享目录；同一管理员的独立会话读取相同项目，普通员工须先加入项目。 */
+    @Test void categoriesAndProjectsAreSharedAcrossSessionsWithinTheirAuthorization() throws Exception {
+        User second=signIn(admin.id()), employee=user("PROJECT_MEMBER",department(null));
+        assertThat(second.session().getValue()).isNotEqualTo(admin.session().getValue());
+        for(User reader:List.of(second,manager,employee))
+            getAs(ROOT+"/catalog",reader).andExpect(jsonPath("$.data.types[?(@.id=='"+type+"')]").isNotEmpty());
+        var body=createBody(); var detail=details(); detail.put("managerId",admin.id()); body.put("details",detail);
+        UUID project=created(write(post(ROOT),body,admin)); String url=ROOT+"/"+project;
+        getAs(url,second).andExpect(status().isOk());
+        getAs(ROOT,second).andExpect(jsonPath("$.data.items[?(@.id=='"+project+"')]").isNotEmpty());
+        getAs(url,employee).andExpect(status().isNotFound());
+        write(post(url+"/members"),memberBody(employee,"MEMBER",0),second).andExpect(status().isOk());
+        getAs(url,employee).andExpect(status().isOk()).andExpect(jsonPath("$.data.canManage").value(false));
+        getAs(ROOT,employee).andExpect(jsonPath("$.data.items[?(@.id=='"+project+"')]").isNotEmpty());
     }
 
     /** 模板发布和项目创建都允许选填原因，实际操作审计及发布快照不受影响。 */
@@ -695,6 +712,11 @@ class ProjectIntegrationTest {
         UUID id=UUID.randomUUID(); String username="project-"+id;
         jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,?,?)",id,dept,username,"测试"+role,passwords.encode(PASSWORD));
         jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code=?",id,role);
+        return signIn(id);
+    }
+    // 独立登录复用正式账号，不能用同一 Cookie 的重复查询代替跨浏览器验证。
+    User signIn(UUID id) throws Exception {
+        String username="project-"+id;
         var body=new HashMap<String,Object>(); body.put("username",username); body.put("password",PASSWORD);
         var login=mvc.perform(SlideFixture.login(mvc,body,redis)).andExpect(status().isOk()).andReturn();
         Cookie session=login.getResponse().getCookie("RUNSHANG_SESSION");

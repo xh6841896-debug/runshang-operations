@@ -5,7 +5,9 @@ export type RacePhase = "ROUND2" | "QUALIFIED" | "ROUND3" | "AWARDS";
 export type RaceScreen = "left" | "right";
 export interface RaceTeam { no: number; name: string; round2Score: number; round3Score: number }
 export interface RaceState { phase: RacePhase; teams: RaceTeam[]; finalists: number[]; finishers: number[]; leftBackground: string | null; rightBackground: string | null; reducedMotion: boolean }
-export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; canManage: boolean; updatedAt: string }
+export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; canManage: boolean; canManageViewers?: boolean; updatedAt: string }
+/** 点名授权只允许查看和播放；员工目录与授权名单仅向场次管理员返回。 */
+export interface RaceViewers { revision: number; employeeIds: string[]; employees: { id: string; displayName: string; departmentName: string; available: boolean }[] }
 export interface RaceInput { name: string; projectId: string | null; teams: string[]; revision: number }
 export interface RaceCommand { action: "SCORE" | "QUALIFY" | "START_FINAL" | "RESET" | "RESET_FINAL" | "MOTION"; teamNo?: number; delta?: number; confirmed?: boolean; reducedMotion?: boolean; reason?: string }
 export const racePhaseNames: Record<RacePhase, string> = { ROUND2: "第二环节", QUALIFIED: "晋级展示", ROUND3: "第三环节", AWARDS: "颁奖展示" };
@@ -23,6 +25,10 @@ export const raceApi = {
   history: (id: string) => apiRequest<RaceHistory[]>(`/races/${id}/history`),
   create: (input: RaceInput) => apiRequest<string>("/races", { method: "POST", ...json(input) }),
   update: (id: string, input: RaceInput) => apiRequest<RaceSession>(`/races/${id}`, { method: "PUT", ...json(input) }),
+  viewers: (id: string) => apiRequest<RaceViewers>(`/races/${id}/viewers`, { cache: "no-store" }),
+  saveViewers: (id: string, revision: number, employeeIds: string[]) => apiRequest<RaceSession>(`/races/${id}/viewers`, { method: "PUT", ...json({ revision, employeeIds }) }),
+  // 删除也提交确认时的修订号；若期间发生计分，必须复核后重新确认。
+  remove: (id: string, revision: number) => apiRequest<void>(`/races/${id}`, { method: "DELETE", ...json({ revision }) }),
   // 同一次操作的编号随请求体传入，服务端在行锁内去重，重试不会再次加分。
   command: (id: string, revision: number, command: RaceCommand, idempotencyKey = commandId()) => apiRequest<RaceSession>(`/races/${id}/commands`, { method: "POST", ...json({ ...command, revision, commandId:idempotencyKey }) }),
   policy: () => apiRequest<{ available: boolean; maxBytes: number; maxImagePixels: number; extensions: string[] }>("/races/file-policy"),

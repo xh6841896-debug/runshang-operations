@@ -28,6 +28,10 @@ public class RaceController {
     @GetMapping("/{id}") public ResponseEntity<ApiResponse<Object>> detail(@PathVariable UUID id) { return result(races.detail(id)); }
     @GetMapping("/{id}/history") public ResponseEntity<ApiResponse<Object>> history(@PathVariable UUID id) { return result(races.history(id)); }
     @PutMapping("/{id}") public ResponseEntity<ApiResponse<Object>> update(@PathVariable UUID id,@Valid @RequestBody RaceService.Input input) { return result(races.update(id,input)); }
+    // 点名授权与删除分别复核管理员/管理者权限及修订号，复用场次事务与统一禁止缓存响应。
+    @GetMapping("/{id}/viewers") public ResponseEntity<ApiResponse<Object>> viewers(@PathVariable UUID id) { return result(races.viewers(id)); }
+    @PutMapping("/{id}/viewers") public ResponseEntity<ApiResponse<Object>> viewers(@PathVariable UUID id,@Valid @RequestBody RaceService.ViewersInput input) { return result(races.saveViewers(id,input)); }
+    @DeleteMapping("/{id}") public ResponseEntity<ApiResponse<Object>> delete(@PathVariable UUID id,@Valid @RequestBody RaceService.DeleteInput input) { races.delete(id,input); return result(null); }
     @PostMapping("/{id}/commands") public ResponseEntity<ApiResponse<Object>> command(@PathVariable UUID id,@Valid @RequestBody RaceService.Command input) { return result(races.command(id,input)); }
     @PostMapping("/{id}/backgrounds/{screen}") public ResponseEntity<ApiResponse<Object>> upload(@PathVariable UUID id,@PathVariable String screen,@RequestParam @Min(0) long revision,@RequestParam MultipartFile file) { return result(files.upload(id,screen,revision,file)); }
     @DeleteMapping("/{id}/backgrounds/{screen}") public ResponseEntity<ApiResponse<Object>> clear(@PathVariable UUID id,@PathVariable String screen,@RequestParam @Min(0) long revision) { return result(races.background(id,screen,null,revision)); }
