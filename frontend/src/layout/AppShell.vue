@@ -27,7 +27,8 @@ const primaryItems = [
   {to:"/",label:"工作台",icon:"grid",permission:""},
   {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
   {to:"/resources",label:"共享资源",icon:"users",permission:"resource:read"},
-  // 主导航只保留日常业务；类型配置收拢到创建流程及管理员菜单。
+  // 沿用现场操作约定：完整授权的导航中赛事大屏位于第五项，各入口仍按权限显示。
+  {to:"/templates",label:"项目类型",icon:"layers",permission:"template:manage"},
   {to:"/races",label:"赛事大屏",icon:"flag",permission:"race:read"},
 ];
 const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));

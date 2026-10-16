@@ -1,0 +1,38 @@
+{
+    # 此入口供技术部的 HTTPS 网关回源；不启用管理接口或在 HTTP 8080 上申请证书。
+    admin off
+    auto_https off
+}
+:8080 {
+    # 接入日志只保留状态与耗时，删除可能包含授权 code、会话和签名地址的请求及响应头。
+    log runshang_wechat_proxy {
+        output stdout
+        format filter {
+            wrap json
+            fields {
+                request delete
+                resp_headers delete
+            }
+        }
+    }
+    @notApi not path /api/*
+    log_skip @notApi
+    request_body {
+        max_size 51MB
+    }
+    # 复用已验收的 HTTPS 网关，页面、API、私有文件和防嵌入规则继续由现有网关处理。
+    # 上游按真实域名校验证书，固定 Host 并移除外部代理头，不采信尚未确认的技术部代理链。
+    reverse_proxy https://{$APP_PROXY_IP}:443 {
+        header_up Host {$APP_HOST}
+        header_up -Forwarded
+        header_up -X-Forwarded-For
+        header_up -X-Forwarded-Host
+        header_up -X-Forwarded-Proto
+        header_up -X-Real-IP
+        transport http {
+            tls_server_name {$APP_HOST}
+            dial_timeout 3s
+            response_header_timeout 60s
+        }
+    }
+}

@@ -1,0 +1,23 @@
+# 只新增技术部回源入口；与 compose.yml 合用并仅启动 wechat-proxy，避免重建原业务容器。
+services:
+  wechat-proxy:
+    image: ${WEB_IMAGE:?set WEB_IMAGE}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST}
+      APP_PROXY_IP: ${APP_PROXY_IP:?set APP_PROXY_IP}
+    ports: ["8080:8080"]
+    volumes: ["./Caddyfile.wechat-proxy:/etc/caddy/Caddyfile:ro"]
+    # 复用既有非 root 网关镜像，仅在临时目录写运行状态，不挂载业务数据或公众号密钥。
+    read_only: true
+    tmpfs:
+      - /data:rw,noexec,nosuid,size=4m,uid=65532,gid=65532
+      - /config:rw,noexec,nosuid,size=4m,uid=65532,gid=65532
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [edge, outbound]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}

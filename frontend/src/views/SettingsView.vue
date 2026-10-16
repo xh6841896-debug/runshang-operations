@@ -84,5 +84,3 @@ watch(section, async () => { await nextTick(); heading.value?.focus({ preventScr
 @media(max-width:1100px){.settings-document .settings-layout{grid-template-columns:152px minmax(0,1fr);gap:28px}.settings-document .appearance-option{grid-template-columns:minmax(0,1fr);gap:20px}.settings-document .appearance-preview{height:188px}.settings-document .appearance-option-title{flex-wrap:nowrap}}
 @media(max-width:780px){.settings-document .settings-layout{grid-template-columns:minmax(0,1fr);gap:20px}.settings-document .settings-nav .settings-group-label{margin:0}.settings-document .settings-page-heading h1{font-size:24px}.settings-document .settings-section-heading{margin-top:16px}.settings-document .settings-content{max-width:none}.settings-document .appearance-options{gap:20px}.settings-document .appearance-option{grid-template-columns:minmax(0,1fr);padding:14px;gap:20px}.settings-document .appearance-preview{height:196px}}
 </style>
-
-

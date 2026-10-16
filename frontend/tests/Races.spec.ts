@@ -27,6 +27,16 @@ function connect() {
   wrapper=mount(defineComponent({setup(){result=useRaceSession(ref("race-1"));return()=>null;}})); return result;
 }
 describe("赛事同步与冲突复核",()=>{
+  it("同版本快照刷新管理授权，不重置已确认的成绩",async()=>{
+    // 计分结果与随后的详情可能分别携带授权标记；同一成绩版本也要接受最新授权和撤权。
+    vi.mocked(raceApi.detail).mockResolvedValueOnce({...session(),canManage:false,canManageViewers:false});
+    const state=connect();await flushPromises();const confirmed=state.session.value!.state;
+    state.accept({...session(),canManage:true,canManageViewers:true});
+    expect(state.session.value?.canManage).toBe(true);expect(state.session.value?.canManageViewers).toBe(true);
+    state.accept({...session(),canManage:false,canManageViewers:false});
+    expect(state.session.value?.canManage).toBe(false);expect(state.session.value?.canManageViewers).toBe(false);
+    expect(state.session.value?.state).toBe(confirmed);
+  });
   it("慢速旧查询不能覆盖刚保存的新分数",async()=>{
     let complete!:(value:RaceSession)=>void;
     vi.mocked(raceApi.detail).mockResolvedValueOnce(session()).mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve;}));
