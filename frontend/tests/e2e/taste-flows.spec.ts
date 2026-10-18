@@ -11,11 +11,12 @@ async function loginBoundary(page:Page) {
 for(const width of [1440,768,390]) {
  test(`taste login composition ${width}px`,async({page},info)=>{
   await page.setViewportSize({width,height:width===390?844:960});await loginBoundary(page);await page.goto("/login");
-  await expect(page.getByRole("heading",{name:"登录工作空间",exact:true})).toBeVisible();
-  await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"项目管理系统",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"登录",exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await expect(page.locator(".business-backdrop")).toHaveCSS("background-image","none");
-  await expect(page.locator(".business-portal")).toHaveCSS("box-shadow","none");
+  // 登录采用品牌与表单合一的面板，默认页不再展示工作流程说明。
+  await expect(page.locator(".business-portal .business-brand")).toBeVisible();
+  await expect(page.locator(".business-portal form")).toHaveCount(1);
   await page.screenshot({path:info.outputPath(`taste-login-${width}.png`),fullPage:true});
  });
  test(`taste registration composition ${width}px`,async({page},info)=>{

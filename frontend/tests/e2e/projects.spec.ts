@@ -224,7 +224,7 @@ test("assigned employee uploads material with compact layout and spaced actions"
   });
   await page.goto("/projects/project-1?tab=materials");
   await expect(page.getByRole("button", {name: "上传与文件", exact: true})).toBeVisible();
-  const summary = await page.locator(".project-detail-summary").boundingBox(), nav = await page.locator(".project-groups").boundingBox();
+  const summary = await page.locator(".project-detail-summary").boundingBox(), nav = await page.locator(".project-feature-nav").boundingBox();
   expect(nav!.y - summary!.y - summary!.height).toBeGreaterThanOrEqual(12);
   expect(nav!.y - summary!.y - summary!.height).toBeLessThanOrEqual(32);
   await expect(page.getByRole("button", {name:"查看文件",exact:true})).toHaveCount(0);
@@ -260,16 +260,15 @@ for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts 
   expect(submitted).toMatchObject({ status: "COMPLETED", progress: 100, result: "", reason: "" });
 });
 
-test("project details group common tabs and reject disabled optional routes", async ({ page }) => {
+test("project details keep common entries and reject disabled optional routes", async ({ page }) => {
   await prepare(page, true); await page.goto("/projects/project-1");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组" });
-  await expect(navigation.locator(".project-group-strip").getByRole("button")).toHaveCount(4);
-  await expect(navigation.getByRole("button", { name: "项目概览", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
   await expect(navigation.getByRole("link")).toHaveCount(3);
-  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveCount(0);
-  await navigation.getByRole("button", { name: "项目协作", exact: true }).click();
-  await expect(navigation.getByRole("link")).toHaveCount(4);
-  await expect(navigation.getByRole("link", { name: "成员", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "概览", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "活动", exact: true })).toHaveCount(0);
+  await navigation.getByRole("button", { name: "更多功能", exact: true }).click();
+  await page.getByRole("navigation", { name: "项目其他功能", exact: true }).getByRole("link", { name: "成员", exact: true }).click();
+  await expect(navigation.getByRole("button", { name: "更多功能 · 成员", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "编辑项目" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=members"); await expect(page.getByRole("button", { name: "批量添加成员" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=attendance"); await expect(page.getByRole("heading", { name: "此项目未启用该模块" })).toBeVisible();
@@ -378,51 +377,38 @@ async function prepareAllModules(page: Page) {
   });
 }
 
-// UI-009：五个活动入口曾在手机窄屏换成两行；从真实渲染结果约束占高并核对末尾入口可达。
+// 手机只常驻四个业务入口，靠后的协作功能从更多菜单进入，不横向铺满所有模块。
 for (const width of [390, 393]) test(`phone project navigation stays compact at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 480 }); await prepareAllModules(page);
   await page.goto("/projects/project-1?tab=activities");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
-  await expect(navigation.getByRole("link")).toHaveCount(5, { timeout: 15000 });
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
+  await expect(navigation.getByRole("link")).toHaveCount(4, { timeout: 15000 });
   await expect.poll(async () => (await navigation.boundingBox())!.height).toBeLessThanOrEqual(130);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await navigation.getByRole("link", { name: "评价", exact: true }).click();
-  await expect(page).toHaveURL(/tab=evaluation$/);
-  await expect(navigation.getByRole("link", { name: "评价", exact: true })).toBeInViewport();
+  await navigation.getByRole("button", { name: "更多功能", exact: true }).click();
+  await page.getByRole("navigation", { name: "项目其他功能", exact: true }).getByRole("link", { name: "日志", exact: true }).click();
+  await expect(page).toHaveURL(/tab=audit$/);
+  await expect(navigation.getByRole("button", { name: "更多功能 · 日志", exact: true })).toBeInViewport();
 });
 
-test("project compact groups keep every module reachable on a short screen", async ({ page }, testInfo) => {
+test("project common entries and more features stay reachable on a short screen", async ({ page }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await prepareAllModules(page);
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
   await page.goto("/projects/project-1?tab=tasks");
   // 长列表导航场景显式选择25条，默认10条分页由分页回归单独核对。
   await page.getByRole("combobox", { name: "每页显示条数", exact: true }).selectOption("25");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
   await expect(page.getByText("导航可达性任务 25", { exact: true })).toBeVisible();
-  // 先离开页面顶部，再从常驻导航切组，不能要求用户滚到长任务列表底部寻找入口。
+  // 先离开页面顶部，再从常驻导航展开更多，不能要求用户滚到长任务列表底部寻找入口。
   await page.evaluate(() => window.scrollBy(0, 700));
-  const expected = [
-    { group: "项目概览", first: "overview", names: ["概览", "指标", "阶段"] },
-    { group: "日常执行", first: "tasks", names: ["任务", "执行事项", "问题", "企业服务"] },
-    { group: "活动安排", first: "activities", names: ["活动", "讲师", "名单", "签到", "评价"] },
-    { group: "材料归档", first: "materials", names: ["材料"] },
-    { group: "项目协作", first: "members", names: ["成员", "资源快照", "沟通", "日志"] },
-  ];
-  await expect(navigation.locator(".project-group-strip button")).toHaveCount(5);
-  for (const entry of expected) {
-    await navigation.getByRole("button", { name: entry.group, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp("tab=" + entry.first + "(?:&|$)"));
-    await expect(navigation.getByRole("button", { name: entry.group, exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(navigation.getByRole("link")).toHaveCount(entry.names.length);
-    for (const name of entry.names) await expect(navigation.getByRole("link", { name, exact: true })).toHaveCount(1);
-    const box = (await navigation.boundingBox())!;
-    expect(box.height).toBeLessThanOrEqual(130);
-    expect(box.y).toBeGreaterThanOrEqual(63);
-    expect(box.y + box.height).toBeLessThanOrEqual(481);
-  }
-  await expect(navigation.getByRole("link", { name: "日志", exact: true })).toBeVisible();
-  await navigation.getByRole("link", { name: "日志", exact: true }).click();
+  await expect(navigation.getByRole("link")).toHaveCount(4);
+  const box = (await navigation.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(130); expect(box.y).toBeGreaterThanOrEqual(63); expect(box.y + box.height).toBeLessThanOrEqual(481);
+  await navigation.getByRole("button", { name: "更多功能", exact: true }).click();
+  const more = page.getByRole("navigation", { name: "项目其他功能", exact: true });
+  for (const name of ["指标", "阶段", "执行记录", "问题", "企业服务", "成员", "资源快照", "沟通", "日志"]) await expect(more.getByRole("link", { name, exact: true })).toHaveCount(1);
+  await more.getByRole("link", { name: "日志", exact: true }).click();
   await expect(page).toHaveURL(/tab=audit$/);
   await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
   // 切换后的业务标题也必须进入视口，不能仅验证导航仍可点击而留下空白内容区。
@@ -451,24 +437,22 @@ test("new work dialogs at a scrolled position preserve the sticky shell",async({
   }
 });
 
-test("project compact groups follow direct links and keep the current module", async ({ page }) => {
+test("project more features follow direct links and keep the current module", async ({ page }) => {
   await prepareAllModules(page);
-  await page.goto("/projects/project-1?tab=attendance");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
-  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveAttribute("aria-pressed", "true");
-  const current = navigation.getByRole("link", { name: "签到", exact: true });
+  await page.goto("/projects/project-1?tab=audit");
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
+  await navigation.getByRole("button", { name: "更多功能 · 日志", exact: true }).click();
+  const current = page.getByRole("navigation", { name: "项目其他功能", exact: true }).getByRole("link", { name: "日志", exact: true });
   await expect(current).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "线下签到", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
   const before = await page.evaluate(() => window.history.length);
-  await navigation.getByRole("button", { name: "活动安排", exact: true }).click();
   await current.click();
-  await expect(page).toHaveURL(/tab=attendance$/);
+  await expect(page).toHaveURL(/tab=audit$/);
   expect(await page.evaluate(() => window.history.length)).toBe(before);
-  await navigation.getByRole("button", { name: "日常执行", exact: true }).click();
+  await navigation.getByRole("link", { name: "任务", exact: true }).click();
   await expect(page).toHaveURL(/tab=tasks$/);
   await page.goBack();
-  await expect(current).toHaveAttribute("aria-current", "page");
-  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(navigation.getByRole("button", { name: "更多功能 · 日志", exact: true })).toBeVisible();
 });
 
 // 历史模板项目仍保留阶段和原始数据，只停止请求、呈现独立里程碑页面及里程碑预设。
@@ -634,12 +618,11 @@ test("workflow keeps activity across roster attendance and evaluation",async({pa
     if(path.endsWith("/roster")||path.endsWith("/surveys"))return r.fulfill({json:envelope({items:[],total:0,page:0})});
     return r.fulfill({json:envelope({agenda:[]})});
   });
-  await page.goto("/projects/project-1?tab=roster");
-  await page.getByRole("combobox",{name:"活动",exact:true}).selectOption("a2");
+  await page.goto("/projects/project-1?tab=activities&activity=a2&activityTab=roster");
   await expect(page).toHaveURL(/activity=a2/);
   for(const name of ["签到","评价","名单"]){
-    await page.locator(".project-module-strip").getByRole("link",{name,exact:true}).click();
-    await expect(page.getByRole("combobox",{name:"活动",exact:true})).toHaveValue("a2");
+    await page.getByRole("navigation",{name:"当前活动分区",exact:true}).getByRole("link",{name,exact:true}).click();
+    await expect(page).toHaveURL(/activity=a2/);
   }
 });
 
@@ -693,7 +676,7 @@ test("workflow creates resource in flow and preserves host on server rejection",
   const host=page.getByRole("dialog",{name:"新增任务",exact:true});await host.getByLabel("名称",{exact:true}).fill("等待资源的任务");
   await host.getByText("更多信息（选填）",{exact:true}).click();await host.getByRole("button",{name:"新建企业",exact:true}).click();
   const resource=page.getByRole("dialog",{name:"新建企业",exact:true});await resource.getByLabel("名称",{exact:true}).fill("流程内企业");
-  await resource.getByText("联系信息（选填）",{exact:true}).click();await resource.getByLabel("联系人",{exact:true}).fill("测试联系人");
+  await resource.getByLabel("联系人",{exact:true}).fill("测试联系人");
   await resource.getByRole("button",{name:"保存并选用",exact:true}).click();await expect(resource.getByRole("alert")).toContainText("请核对重复企业");
   await expect(host.getByLabel("名称",{exact:true})).toHaveValue("等待资源的任务");await expect(resource.getByLabel("联系人",{exact:true})).toHaveValue("测试联系人");
   await resource.getByRole("checkbox").check();await resource.getByRole("button",{name:"保存并选用",exact:true}).click();

@@ -1,737 +1,186 @@
-/* 登录页使用独立满屏布局，不继承登录后的工作区外壳。 */
-.login-page {
-  position: relative;
+/* 员工登录采用独立的黑白认证界面；不读取已登录员工的外观偏好，也不影响公开报名页。 */
+html:has(.business-login),
+body:has(.business-login),
+#app:has(.business-login) {
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.business-login {
+  --login-ease: cubic-bezier(.16, 1, .3, 1);
+  --rs-primary: #171717;
+  --rs-primary-hover: #383838;
+  --rs-primary-soft: #f5f5f5;
+  --rs-text: #171717;
+  --rs-text-secondary: #666;
+  --rs-text-faint: #767676;
+  --rs-border: #eaeaea;
+  --rs-border-strong: #d4d4d4;
+  --rs-surface: #fff;
+  --rs-surface-subtle: #fafafa;
+  --rs-success: #107d43;
+  --rs-success-soft: #f0faf4;
+  --rs-danger: #c22d30;
+  --rs-danger-soft: #fff4f4;
+  position: fixed;
+  inset: 0;
   display: flex;
-  min-height: 100dvh;
+  min-height: 0;
   flex-direction: column;
-  overflow: hidden;
-  padding: 48px 64px 42px;
-  background:
-    radial-gradient(circle at 77% 36%, rgba(46, 103, 220, 0.15), transparent 29%),
-    radial-gradient(circle at 19% 76%, rgba(49, 169, 142, 0.11), transparent 26%),
-    linear-gradient(135deg, #f8fafd, #f1f4f9);
-}
-
-.login-header {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.login-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.login-brand > span:nth-child(2) {
-  display: grid;
-  gap: 1px;
-}
-
-.login-brand strong {
-  font-size: 16px;
-}
-
-.login-brand small {
-  color: var(--rs-text-secondary);
-  font-size: 11px;
-}
-
-.internal-system-chip {
-  display: inline-flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 8px;
-  margin-left: 36px;
-  padding: 0 12px;
-  border: 1px solid #dce3ec;
-  border-radius: 999px;
-  color: #526176;
-  background: white;
-  font-size: 11px;
-}
-
-.internal-system-chip i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #20a284;
-}
-
-.login-help {
-  display: inline-flex;
-  min-height: 36px;
-  align-items: center;
-  gap: 9px;
-  padding: 0 4px;
-  border: 0;
-  color: #526176;
-  background: transparent;
-  font-size: 12px;
-}
-
-.login-help > span {
-  display: inline-grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border: 1px solid #b8c3d2;
-  border-radius: 50%;
-  background: white;
-  font-family: Inter, sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-/* 主舞台：左侧产品状态说明，右侧身份验证卡片。 */
-.login-stage {
-  position: relative;
-  width: min(1088px, calc(100vw - 128px));
-  min-height: 624px;
-  margin: 76px auto 0;
-}
-
-.workspace-visual {
-  position: relative;
-  width: 812px;
-  min-height: 536px;
-  overflow: hidden;
-  margin-top: 44px;
-  padding: 42px 56px;
-  border-radius: 28px;
-  color: white;
-  background:
-    linear-gradient(rgba(255,255,255,0.042) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.042) 1px, transparent 1px),
-    radial-gradient(ellipse at 28% 8%, rgba(126,167,255,0.30), transparent 48%),
-    radial-gradient(circle at 95% 88%, rgba(73,182,157,0.14), transparent 38%),
-    linear-gradient(135deg, #102e58, #174a91 58%, #176b68);
-  background-size: 28px 28px, 28px 28px, auto, auto, auto;
-  box-shadow: 0 22px 68px rgba(23, 52, 95, 0.12);
-}
-
-.visual-copy {
-  position: relative;
-  z-index: 1;
-}
-
-.visual-copy > span {
-  color: #bfd4ff;
-  font-family: Inter, "Segoe UI", sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2.1px;
-}
-
-.visual-copy h1 {
-  margin: 17px 0 10px;
-  font-size: 32px;
-  line-height: 1.38;
-}
-
-.visual-copy p {
-  margin: 0;
-  color: #d8e5f8;
-  font-size: 13px;
-}
-
-/* 只展示当前真实建设进度，不承担业务交互。 */
-.project-pulse {
-  position: relative;
-  z-index: 1;
-  width: 468px;
-  margin-top: 38px;
-  padding: 20px 24px 22px;
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 18px;
-  background: rgba(7, 30, 58, 0.58);
-  box-shadow: 0 8px 22px rgba(7, 29, 56, 0.18);
-}
-
-.pulse-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.pulse-heading strong {
-  font-size: 12px;
-}
-
-.pulse-heading span {
-  display: inline-flex;
-  min-height: 26px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 11px;
-  border-radius: 999px;
-  color: #dffaf2;
-  background: rgba(255,255,255,0.10);
-  font-size: 10px;
-}
-
-.pulse-heading i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #6ee7c1;
-}
-
-.pulse-track {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 42px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pulse-track::before {
-  position: absolute;
-  top: 0;
-  left: 11%;
-  width: 75%;
-  height: 4px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #75a7ff 0 66%, rgba(255,255,255,0.16) 66%);
-  content: "";
-}
-
-.pulse-track li {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  color: #afc1d9;
-  font-size: 10px;
-}
-
-.pulse-track li > i {
-  position: relative;
-  z-index: 1;
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-  border: 2px solid #7f95af;
-  border-radius: 50%;
-  background: #19395c;
-}
-
-.pulse-track .done > i {
-  border: 5px solid #78a5ff;
-  background: white;
-}
-
-.pulse-track .active > i {
-  width: 24px;
-  height: 24px;
-  margin-top: -10px;
-  border-color: #6ee7c1;
-  box-shadow: inset 0 0 0 5px #0d3158;
-  background: #6ee7c1;
-}
-
-.pulse-track .active {
-  color: white;
-  font-weight: 600;
-}
-
-.pulse-track .active b {
-  position: absolute;
-  top: -45px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  color: var(--rs-success);
-  background: var(--rs-success-soft);
-  font-size: 9px;
-}
-
-.pulse-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin-top: 17px;
-}
-
-.pulse-metrics > span {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 0 16px;
-  border-right: 1px solid rgba(255,255,255,0.14);
-}
-
-.pulse-metrics > span:first-child {
-  padding-left: 3px;
-}
-
-.pulse-metrics > span:last-child {
-  padding-right: 0;
-  border-right: 0;
-}
-
-.pulse-metrics strong {
-  font-family: Inter, "Segoe UI", sans-serif;
-  font-size: 18px;
-}
-
-.pulse-metrics small {
-  color: #afc1d9;
-  font-size: 9px;
-}
-
-.next-milestone {
-  position: absolute;
-  right: 274px;
-  bottom: 30px;
-  display: flex;
-  width: 210px;
-  min-height: 58px;
-  align-items: center;
-  gap: 10px;
-  padding: 0 15px;
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 14px;
-  color: #ffdd92;
-  background: rgba(255,255,255,0.10);
-}
-
-.next-milestone > span {
-  display: grid;
-  gap: 1px;
-}
-
-.next-milestone strong {
-  color: white;
-  font-size: 11px;
-}
-
-.next-milestone small {
-  color: #bdd0e7;
-  font-size: 10px;
-}
-
-/* 表单卡片及顶部品牌强调线。 */
-.login-card {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-  width: 472px;
-  min-height: 624px;
-  padding: 46px 48px 34px;
-  border: 1px solid #dde4ee;
-  border-radius: 22px;
-  background: white;
-  box-shadow: 0 28px 84px rgba(21, 50, 90, 0.16);
-}
-
-.login-accent {
-  position: absolute;
-  top: -1px;
-  left: 48px;
-  width: 52px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--rs-primary);
-}
-
-.login-card-heading h2 {
-  margin: 0;
-  font-size: 27px;
-  line-height: 1.45;
-}
-
-.login-card-heading p {
-  margin: 4px 0 27px;
-  color: #65748a;
-  font-size: 13px;
-}
-
-/* 会话过期为普通提示，登录失败使用警告语义。 */
-.session-notice,
-.login-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  margin-bottom: 15px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  font-size: 11px;
-}
-
-.session-notice {
-  color: var(--rs-warning);
-  border: 1px solid #f0d9b8;
-  background: var(--rs-warning-soft);
-}
-
-.session-notice > span {
-  display: grid;
-  gap: 1px;
-}
-
-.session-notice small {
-  color: #73502b;
-  font-size: 9px;
-}
-
-.login-error {
-  color: var(--rs-danger);
-  border: 1px solid #efcece;
-  background: var(--rs-danger-soft);
-}
-
-/* 字段、密码可见性开关与登录选项。 */
-.auth-field {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 17px;
-  color: #35445b;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.auth-control {
-  display: grid;
-  min-height: 50px;
-  align-items: center;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  padding: 0 12px;
-  border: 1px solid var(--rs-border-strong);
-  border-radius: 8px;
-  color: #718197;
-  background: #fbfcfe;
-}
-
-.auth-control:focus-within {
-  border-color: var(--rs-primary);
-  box-shadow: 0 0 0 3px rgba(33,87,213,0.12);
-}
-
-.auth-control.invalid {
-  border-color: var(--rs-danger);
-  background: #fffafa;
-}
-
-.auth-control input {
-  width: 100%;
-  min-width: 0;
-  height: 48px;
-  padding: 0 6px;
-  border: 0;
-  outline: 0;
+  isolation: isolate;
+  overflow: auto;
+  overscroll-behavior: contain;
   color: var(--rs-text);
-  background: transparent;
-  font-size: 13px;
+  background: #fff;
+  font-family: "Geist", "Geist Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-.auth-control input::placeholder {
-  color: #7d8a9d;
-}
+.business-login *,
+.business-login *::before,
+.business-login *::after { box-sizing: border-box; }
 
-.password-toggle {
-  display: inline-grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: #718197;
-  background: transparent;
-}
+.business-brand { display: flex; align-items: center; width: fit-content; }
+.business-brand-mark { display: block; width: 136px; height: auto; object-fit: contain; }
 
-.password-toggle:hover {
-  color: var(--rs-primary);
-  background: var(--rs-primary-soft);
-}
-
-.login-options {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 4px 0 22px;
-}
-
-.login-options label {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 9px;
-  color: #526176;
-  font-size: 12px;
-}
-
-.login-options input {
-  width: 17px;
-  height: 17px;
-  accent-color: var(--rs-primary);
-}
-
-.login-options button {
-  min-height: 32px;
-  padding: 0 2px;
-  border: 0;
-  color: var(--rs-primary);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-/* 主提交按钮与提交中的旋转反馈。 */
-.login-submit {
-  display: flex;
-  width: 100%;
-  min-height: 50px;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 0 22px;
-  border: 0;
-  border-radius: 8px;
-  color: white;
-  background: var(--rs-primary);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.login-submit:hover {
-  background: var(--rs-primary-hover);
-}
-
-.login-submit:active {
-  background: var(--rs-primary-pressed);
-}
-
-.login-submit:disabled {
-  color: #f7f9fc;
-  background: #9eb2dd;
-}
-
-.submit-spinner {
-  width: 17px;
-  height: 17px;
-  border: 2px solid rgba(255,255,255,0.45);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: login-spin 800ms linear infinite;
-}
-
-/* 强调重要角色的 MFA 要求和生产环境安全拒绝策略。 */
-.mfa-notice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 23px;
-  padding: 11px 14px;
-  border: 1px solid #d9ece6;
-  border-radius: 10px;
-  color: var(--rs-secondary);
-  background: #f1f7f5;
-}
-
-.mfa-notice > span {
-  display: inline-grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: #ddf1eb;
-}
-
-.mfa-notice p {
+/* 借用左右等宽的登录布局，不把后台内容卡片或第三方登录入口带到认证界面。 */
+.business-stage {
+  position: relative;
   display: grid;
-  gap: 1px;
-  margin: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  min-height: 100dvh;
+  flex: 1 0 auto;
+  align-items: stretch;
+}
+.business-portal { position: relative; display: flex; min-width: 0; min-height: 100dvh; flex-direction: column; padding: 40px; background: #fff; }
+.business-form-panel { width: 100%; max-width: 352px; min-width: 0; align-self: center; margin-block: auto; padding-block: 64px; }
+.business-form-heading { margin-bottom: 32px; text-align: center; }
+.business-form-heading h1 { margin: 0; color: var(--rs-text); font-size: 24px; font-weight: 600; line-height: 1.5; letter-spacing: -.7px; }
+
+/* 静态弧线构成黑白光影，不添加动画负担，也不与密码输入、验证状态争夺注意力。 */
+.business-art { position: relative; min-width: 0; overflow: hidden; isolation: isolate; background: radial-gradient(ellipse at 80% 16%, #313131 0, #161616 34%, #090909 74%); }
+.business-art::before { position: absolute; inset: 0; z-index: 2; background: linear-gradient(180deg, #09090900 15%, #09090900 65%, #090909bd), linear-gradient(90deg, #09090952, transparent 25%); content: ""; pointer-events: none; }
+.business-art::after { position: absolute; inset: 0; z-index: 3; background: linear-gradient(125deg, #ffffff04, transparent 45%, #ffffff05); content: ""; pointer-events: none; }
+.business-art-rings { position: absolute; top: 12%; left: -39%; width: 160%; height: 114%; border-radius: 50%; background: repeating-radial-gradient(ellipse at center, #0c0c0c 0 17px, #303030 18px, #b6b6b6 19px, #e5e5e5 20px, #6a6a6a 21px, #101010 24px, #0c0c0c 27px); transform: rotate(-31deg) scaleX(.72); box-shadow: inset 0 0 100px #000, 0 0 70px #0007; }
+.business-art-light { position: absolute; inset: 0; z-index: 1; background: linear-gradient(130deg, #050505b3 8%, transparent 30%, transparent 53%, #080808cc 78%), radial-gradient(ellipse at 48% 35%, #ffffff20, transparent 54%); mix-blend-mode: screen; pointer-events: none; }
+.business-field { margin-bottom: 20px; }
+.business-field label { display: block; margin-bottom: 8px; color: var(--rs-text); font-size: 13px; font-weight: 500; line-height: 1.5; }
+.business-input { display: flex; min-height: 46px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--rs-border-strong); border-radius: 6px; background: var(--rs-surface); transition: border-color 150ms, box-shadow 150ms; }
+.business-input:focus-within { border-color: #171717; box-shadow: 0 0 0 3px #17171712; }
+.business-input input { width: 100%; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; color: var(--rs-text); background: transparent; font: inherit; font-size: 14px; line-height: normal; }
+.business-input input:focus-visible { outline: none; }
+.business-input input::placeholder { color: var(--rs-text-faint); opacity: 1; }
+.business-login button { cursor: pointer; font-family: inherit; transition: background-color 150ms, border-color 150ms, color 150ms, box-shadow 150ms; }
+.business-login button:disabled { cursor: not-allowed; }
+.business-login button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.business-login :focus-visible { outline: 2px solid #0070f3; outline-offset: 3px; }
+.business-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.business-icon-button { display: inline-grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 4px; color: var(--rs-text-secondary); background: transparent; }
+.business-password-toggle { margin-right: -8px; }
+.business-verification-trigger { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--rs-border-strong); border-radius: 6px; color: var(--rs-text); background: var(--rs-surface-subtle); font-size: 13px; line-height: 1.6; text-align: left; }
+.business-verification-icon { flex: 0 0 auto; color: var(--rs-text-secondary); }
+.business-login .business-verification-arrow { width: 14px; height: 14px; flex: 0 0 auto; margin-left: auto; }
+.business-verification-trigger.verified { border-color: #b8ddc7; color: var(--rs-success); background: var(--rs-success-soft); }
+.business-verification-trigger.verified .business-verification-icon { color: inherit; }
+.business-form-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 20px; }
+.business-remember { display: flex; min-height: 40px; align-items: center; gap: 8px; color: var(--rs-text-secondary); font-size: 13px; cursor: pointer; }
+.business-remember input { width: 15px; height: 15px; margin: 0; accent-color: #171717; }
+.business-text-button { min-height: 40px; padding: 4px 0; border: 0; color: var(--rs-text-secondary); background: transparent; font-size: 13px; }
+.business-submit { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; padding: 10px 16px; border: 1px solid #171717; border-radius: 6px; color: #fff; background: #171717; font-size: 14px; font-weight: 500; line-height: 1.5; scroll-margin-block: 16px; }
+.business-submit:disabled { border-color: #666; color: #fff; background: #666; box-shadow: none; }
+
+/* 提示仍遵循实际认证状态；色彩与文字共同区分会话提示、失败和服务端校验成功。 */
+.business-notice,
+.business-error { margin: 0 0 20px; padding: 11px 12px; border: 1px solid var(--rs-border); border-radius: 6px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.business-error { border-color: #f2c6c7; color: var(--rs-danger); background: var(--rs-danger-soft); }
+
+/* 拼图图像沿用服务端 320×140 坐标系；样式缩放不改变滑块提交范围和票据校验。 */
+.business-puzzle-dialog { width: min(390px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 24px; overflow: auto; border: 1px solid var(--rs-border); border-radius: 10px; color: var(--rs-text); background: var(--rs-surface); box-shadow: 0 16px 48px #0000001f; }
+.business-puzzle-dialog::backdrop { background: #0006; }
+.business-puzzle-dialog.business-puzzle-animated { opacity: 0; transform: translateY(5px) scale(.99); pointer-events: none; transition: opacity 140ms ease, transform 140ms var(--login-ease), display 140ms allow-discrete, overlay 140ms allow-discrete !important; }
+.business-puzzle-dialog.business-puzzle-animated[open] { opacity: 1; transform: none; pointer-events: auto; }
+@starting-style { .business-puzzle-dialog.business-puzzle-animated[open] { opacity: 0; transform: translateY(8px) scale(.99); } }
+.business-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.business-dialog-heading h2 { margin: 0; color: var(--rs-text); font-size: 16px; font-weight: 600; line-height: 1.5; }
+.business-dialog-heading .business-icon-button { margin-right: -8px; }
+.business-puzzle-image { position: relative; overflow: hidden; aspect-ratio: 320 / 140; margin: 18px 0; border: 1px solid var(--rs-border); border-radius: 5px; background: var(--rs-surface-subtle); }
+.business-puzzle-background { display: block; width: 100%; height: 100%; }
+.business-puzzle-piece { position: absolute; width: 14.375%; height: 32.857%; }
+.business-puzzle-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: var(--rs-text-secondary); background: #fafafaed; font-size: 12px; text-align: center; }
+.business-puzzle-control > label { display: block; color: var(--rs-text); font-size: 12px; line-height: 1.6; }
+.business-puzzle-control input[type="range"] { width: 100%; height: 40px; margin: 12px 0 0; appearance: none; border: 1px solid var(--rs-border); border-radius: 6px; background: #f2f2f2; cursor: ew-resize; touch-action: pan-y; }
+.business-puzzle-control input[type="range"]:disabled { cursor: default; opacity: .6; }
+.business-puzzle-control input::-webkit-slider-thumb { width: 42px; height: 38px; appearance: none; border: 2px solid #fff; border-radius: 5px; background: #171717; }
+.business-puzzle-control input::-moz-range-thumb { width: 40px; height: 36px; border: 2px solid #fff; border-radius: 5px; background: #171717; }
+.business-puzzle-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; }
+.business-puzzle-confirm { min-height: 40px; padding: 8px 16px; border: 1px solid #171717; border-radius: 6px; color: #fff; background: #171717; font-size: 13px; }
+.business-puzzle-confirm:disabled { border-color: #eaeaea; color: #767676; background: #f2f2f2; }
+.business-text-button:disabled { color: var(--rs-text-faint); }
+
+/* 成功动效仅用于可感知反馈；停留、票据立即可用、取消及卸载清理由原有脚本负责。 */
+.business-puzzle-success { flex-direction: column; gap: 10px; color: var(--rs-success); background: #f0faf4f5; font-weight: 600; }
+.business-puzzle-success strong { font-size: 14px; }
+.business-login .business-success-mark { width: 54px; height: 54px; overflow: visible; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; animation: business-success-in 350ms var(--login-ease) both !important; }
+.business-success-mark circle { stroke-dasharray: 1; animation: business-success-stroke 350ms ease-out both !important; }
+.business-success-mark path { stroke-dasharray: 1; animation: business-success-stroke 280ms 200ms ease-out both !important; }
+@keyframes business-success-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+@keyframes business-success-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* 加载遮罩只反映真实请求，不增加认证等待；原生 dialog 的焦点边界不依赖任何动画。 */
+.business-transition { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 20px; background: #ffffffef; }
+.business-transition h2 { margin: 0; color: var(--rs-text); font-size: 16px; font-weight: 500; }
+.business-spinner { display: inline-block; width: 28px; height: 28px; border: 2px solid #eaeaea; border-top-color: #171717; border-radius: 50%; animation: business-login-spin .8s linear infinite !important; }
+.business-spinner.small { width: 16px; height: 16px; }
+.business-feedback-enter-active { transition: opacity 140ms ease !important; }
+.business-feedback-leave-active { transition: opacity 100ms ease !important; pointer-events: none; }
+.business-feedback-enter-from,
+.business-feedback-leave-to { opacity: 0; }
+@keyframes business-login-spin { to { transform: rotate(360deg); } }
+
+@media (hover: hover) and (pointer: fine) {
+  .business-icon-button:hover { color: var(--rs-text); background: #f5f5f5; }
+  .business-input:hover:not(:focus-within) { border-color: #a3a3a3; }
+  .business-verification-trigger:hover:not(:disabled) { border-color: #a3a3a3; background: #f5f5f5; }
+  .business-verification-trigger.verified:hover:not(:disabled) { border-color: #83b99b; background: var(--rs-success-soft); }
+  .business-submit:hover:not(:disabled),
+  .business-puzzle-confirm:hover:not(:disabled) { border-color: var(--rs-primary-hover); background: var(--rs-primary-hover); }
+  .business-text-button:hover:not(:disabled) { color: var(--rs-text); text-decoration: underline; text-underline-offset: 3px; }
 }
 
-.mfa-notice strong {
-  color: #275d54;
-  font-size: 10px;
+/* 认证表单的宽度优先于装饰：平板和小屏回到单列，短屏仍可自然滚动。 */
+@media (max-width: 959px) {
+  .business-stage { grid-template-columns: minmax(0, 1fr); }
+  .business-art { display: none; }
 }
-
-.mfa-notice small {
-  color: #526b66;
-  font-size: 9px;
-}
-
-.login-policy {
-  margin: 25px 0 0;
-  padding-top: 18px;
-  border-top: 1px solid #e6ebf2;
-  color: var(--rs-text-secondary);
-  font-size: 9px;
-}
-
-/* 页面底部集中陈述内部系统安全边界。 */
-.login-security-footer {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 17px;
-  margin-top: auto;
-  padding-top: 28px;
-  color: var(--rs-text-secondary);
-  font-size: 11px;
-}
-
-.login-security-footer span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.login-security-footer span:first-child .app-icon {
-  color: var(--rs-secondary);
-}
-
-.login-security-footer > i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #b9c4d1;
-}
-
-.help-copy {
-  color: var(--rs-text-secondary);
-  font-size: 13px;
-  line-height: 1.8;
-}
-
-.help-copy p {
-  margin: 0 0 10px;
-}
-
-@keyframes login-spin {
-  to { transform: rotate(360deg); }
-}
-
-/* 中等桌面压缩左右区域宽度。 */
-@media (max-width: 1180px) {
-  .login-page {
-    padding-inline: 36px;
-  }
-
-  .login-stage {
-    width: min(980px, calc(100vw - 72px));
-  }
-
-  .workspace-visual {
-    width: calc(100% - 250px);
-  }
-}
-
-/* 平板及以下移除装饰性左栏，保留完整登录能力。 */
-@media (max-width: 960px) {
-  .login-page {
-    overflow: auto;
-    padding: 28px;
-  }
-
-  .login-stage {
-    display: grid;
-    width: min(720px, 100%);
-    min-height: 0;
-    gap: 0;
-    margin-top: 42px;
-  }
-
-  .workspace-visual {
-    width: 100%;
-    min-height: 300px;
-    margin: 0;
-    padding: 38px;
-    border-radius: 20px 20px 0 0;
-  }
-
-  .visual-copy h1 {
-    font-size: 28px;
-  }
-
-  .project-pulse,
-  .next-milestone {
-    display: none;
-  }
-
-  .login-card {
-    position: relative;
-    width: 100%;
-    min-height: 0;
-    padding: 40px 56px 34px;
-    border-radius: 0 0 20px 20px;
-    box-shadow: 0 24px 60px rgba(21,50,90,0.14);
-  }
-}
-
-/* 手机端让表单卡片贴合窄屏并精简非必要信息。 */
 @media (max-width: 600px) {
-  .login-page {
-    display: block;
-    padding: 20px 16px 24px;
-  }
-
-  .login-brand .logo-mark {
-    width: 40px;
-    height: 40px;
-    font-size: 21px;
-  }
-
-  .internal-system-chip,
-  .login-help {
-    display: none;
-  }
-
-  .login-stage {
-    margin-top: 24px;
-  }
-
-  .workspace-visual {
-    min-height: 180px;
-    padding: 28px 24px;
-    border-radius: 14px 14px 0 0;
-  }
-
-  .visual-copy > span {
-    font-size: 9px;
-  }
-
-  .visual-copy h1 {
-    margin-top: 13px;
-    font-size: 23px;
-  }
-
-  .visual-copy p {
-    display: none;
-  }
-
-  .login-card {
-    padding: 34px 24px 26px;
-    border-radius: 0 0 14px 14px;
-  }
-
-  .login-card-heading h2 {
-    font-size: 24px;
-  }
-
-  .auth-control input {
-    font-size: 16px;
-  }
-
-  .login-security-footer {
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 24px 16px 0;
-    font-size: 9px;
-  }
-
-  .login-security-footer span:nth-of-type(2),
-  .login-security-footer i:nth-of-type(2),
-  .login-security-footer span:nth-of-type(3),
-  .login-security-footer i:nth-of-type(3) {
-    display: none;
-  }
+  .business-portal { padding: 28px 24px; }
+  .business-brand-mark { width: 124px; }
+  .business-form-panel { padding-block: 48px; }
+  .business-form-heading { margin-bottom: 28px; }
+  .business-input input { font-size: 16px; }
 }
+@media (max-width: 360px) {
+  .business-portal { padding-inline: 20px; }
+  .business-form-options { gap: 8px; }
+  .business-text-button,
+  .business-remember { font-size: 12px; }
+  .business-puzzle-dialog { padding: 20px; }
+}
+@media (max-height: 760px) {
+  .business-portal { padding-block: 28px; }
+  .business-form-panel { padding-block: 32px; }
+}
+
+/* 减少动态和站内关闭动效时保留静态状态，不影响服务端验证、窗口开关与文字反馈。 */
+@media (prefers-reduced-motion: reduce) {
+  .business-login *,
+  .business-login *::before,
+  .business-login *::after { animation: none !important; transition: none !important; }
+}
+.business-login[data-motion="off"] *,
+.business-login[data-motion="off"] *::before,
+.business-login[data-motion="off"] *::after { animation: none !important; transition: none !important; }

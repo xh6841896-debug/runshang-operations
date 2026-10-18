@@ -18,4 +18,13 @@ const returnTo = typeof previousPath === "string" && /^\/(registration|participa
 /* 失败页给出可执行的恢复方式；没有可信前页时不构造包含活动凭证的返回地址。 */
 .wechat-error { display:grid; gap:20px; padding:24px 0; color:#9f2f2d; }.wechat-error h1 { color:var(--rs-text); font-size:28px; font-weight:600; letter-spacing:-.03em; line-height:1.3; margin:0; }.wechat-error p { color:var(--rs-text); margin:0; font-size:15px; line-height:1.8; }.wechat-error .wechat-error-help { color:var(--rs-text-secondary); font-size:14px; }.wechat-error a { display:inline-flex; align-items:center; justify-content:center; min-height:48px; margin-top:8px; padding:12px 16px; background:var(--rs-primary); border-radius:5px; color:#fff; font-size:14px; text-decoration:none; }.wechat-error a:focus-visible { outline:3px solid var(--rs-primary); outline-offset:3px; }
 @media(max-width:420px) { .wechat-error h1 { font-size:25px; } }
+/* 授权异常保留红色语义和已有可信返回链接，恢复按钮与公开表单采用同一黑白视觉。 */
+.wechat-error { gap:16px; color:#c62828; }
+.wechat-error h1 { font-size:26px; letter-spacing:-.025em; }
+.wechat-error p { font-size:14px; line-height:1.8; }
+.wechat-error .wechat-error-help { padding:16px; border:1px solid var(--rs-border); border-radius:6px; background:#fafafa; font-size:13px; }
+.wechat-error a { background:#171717; border-radius:6px; }
+.wechat-error a:hover { background:#333; }
+.wechat-error a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }
+@media(max-width:420px) { .wechat-error h1 { font-size:24px; } }
 </style>

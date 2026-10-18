@@ -105,8 +105,10 @@ for (const width of [1440, 768, 390]) test(`全站简约设计在 ${width}px 的
   await expect(page.getByRole("button", { name: "批量添加成员", exact: true })).toBeVisible();
   for(const [tab,name] of [["indicators","project-indicators"],["stages","project-stages"],["resources","project-resource-snapshots"],["communications","project-communications"]])await scene("/projects/taste-project?tab="+tab,project.name,name!);
   await scene("/settings", "系统设置", "settings");
-  await page.getByRole("radio", { name: "经典外观", exact: true }).check(); await expect(page.locator("html")).toHaveAttribute("data-appearance", "classic");
-  await capture(page, info, "settings-classic-" + width); await page.getByRole("radio", { name: "简约外观", exact: true }).check();
+  // 全站只保留统一黑白外观，历史截图旅程不再操作已经移除的主题切换控件。
+  await expect(page.locator("html")).toHaveAttribute("data-appearance", "vercel");
+  await expect(page.getByRole("heading", { name: "简约黑白", exact: true })).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
   await scene("/settings?section=workspace", "系统设置", "settings-workspace");
   await expect(page.getByRole("checkbox", { name: "日程日历", exact: true })).toBeVisible();
   await scene("/settings/security", "系统设置", "settings-security");

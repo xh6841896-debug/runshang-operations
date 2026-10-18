@@ -57,7 +57,7 @@ onMounted(() => load());
 
 <template>
   <div class="project-page" :class="{'collection-page':linear}">
-    <WorkspacePageHeader v-if="linear" title="项目管理" subtitle="查看项目状态、负责人和交付进度。"><template #actions><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />新建项目</button></template></WorkspacePageHeader>
+    <WorkspacePageHeader v-if="linear" title="项目管理"><template #actions><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />新建项目</button></template></WorkspacePageHeader>
     <header v-else class="page-heading"><h1>项目管理</h1><button v-if="(auth.can('project:manage') || auth.can('project:assigned-manage'))" class="primary-action project-create-action" @click="creating = true"><AppIcon name="plus" :size="16" />新建项目</button></header>
     <section class="identity-panel">
       <div class="identity-panel-body">

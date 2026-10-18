@@ -2,8 +2,9 @@ import { createPinia, setActivePinia } from "pinia";
 import { ElSelect } from "element-plus";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resourceApi } from "../src/api/resources";
+import { emptyProfile, resourceApi } from "../src/api/resources";
 import ResourcePicker from "../src/components/projects/ResourcePicker.vue";
+import ResourceFields from "../src/components/projects/ResourceFields.vue";
 
 vi.mock("../src/api/resources", async original => ({ ...await original<typeof import("../src/api/resources")>(), resourceApi: { list: vi.fn(), projectOptions: vi.fn() } }));
 
@@ -20,5 +21,32 @@ describe("项目资源选择的授权边界", () => {
     const wrapper = mount(ResourcePicker, { props: { kind: "ENTERPRISE", label: "目标企业", modelValue: null } });
     wrapper.getComponent(ElSelect).vm.$emit("visible-change", true); await flushPromises();
     expect(resourceApi.list).toHaveBeenCalledWith("ENTERPRISE", "", 0, 25); expect(resourceApi.projectOptions).not.toHaveBeenCalled(); wrapper.unmount();
+  });
+});
+
+/** 主档和流程内新增共享字段：简化显示时不丢弃未展开资料，也不隐藏必须填写的类型约束。 */
+describe("资源字段的常用资料与补充资料", () => {
+  it("企业联系方式直接可填，未展开的旧资料在编辑常用字段时保持原值", async () => {
+    const draft = { name:"历史企业", region:"福建省", profile:{ ...emptyProfile(), contact:"原联系人", address:"旧地址", businessStatus:"正常经营", notes:"历史备注", resourceType:"旧分类" }, status:"DISABLED", duplicateReviewed:false };
+    const wrapper = mount(ResourceFields, { props:{ kind:"ENTERPRISE", modelValue:draft }, global:{ stubs:{RegionPicker:true} } });
+    expect(wrapper.findAll("details")).toHaveLength(1);
+    expect(wrapper.get("summary").text()).toBe("更多资料（选填）");
+    expect(wrapper.get("details").attributes("open")).toBeUndefined();
+    const contact = wrapper.get('input[name="profile.contact"]');
+    expect(contact.element.closest("details")).toBeNull();
+    expect(wrapper.get('input[name="profile.phone"]').element.closest("details")).toBeNull();
+    await contact.setValue("新联系人");
+    expect(draft).toMatchObject({ status:"DISABLED", duplicateReviewed:false, profile:{contact:"新联系人",address:"旧地址",businessStatus:"正常经营",notes:"历史备注",resourceType:"旧分类"} });
+    wrapper.unmount();
+  });
+  it("场地地址与类型、讲师类型始终可见并保留必填约束", () => {
+    for (const kind of ["VENUE", "LECTURER"] as const) {
+      const wrapper = mount(ResourceFields, { props:{ kind, modelValue:{name:"",region:"",profile:emptyProfile(),status:"ACTIVE",duplicateReviewed:false} }, global:{stubs:{RegionPicker:true,VenueSketch:true}} });
+      const required = kind === "VENUE" ? wrapper.findAll('input[name="profile.address"],input[name="profile.resourceType"]') : wrapper.findAll('input[name="profile.resourceType"]');
+      expect(required).toHaveLength(2);
+      for (const input of required) { expect((input.element as HTMLInputElement).required).toBe(true); expect(input.element.closest("details")).toBeNull(); }
+      expect(wrapper.findAll("details")).toHaveLength(1);
+      wrapper.unmount();
+    }
   });
 });

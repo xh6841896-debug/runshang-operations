@@ -1,0 +1,500 @@
+/*
+ * 全站简洁主题的后台层：借鉴 Geist 的中性尺度，保留润商品牌和既有业务组件。
+ * 所有规则显式匹配 vercel 外观；工作区与传送浮层额外检查 workspace-shell，
+ * 公开报名、微信授权和独立赛事画面不会误套后台的导航、表单或容器布局。
+ */
+html[data-appearance="vercel"] body:has(.workspace-shell) {
+  --rs-font: "Geist", "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --rs-primary: #171717;
+  --rs-primary-hover: #333;
+  --rs-primary-pressed: #000;
+  --rs-primary-soft: #f5f5f5;
+  --rs-brand-action: #171717;
+  --rs-brand-action-hover: #333;
+  --rs-brand-action-pressed: #000;
+  --rs-canvas: #fff;
+  --rs-surface: #fff;
+  --rs-surface-subtle: #fafafa;
+  --rs-text: #171717;
+  --rs-text-secondary: #666;
+  --rs-text-faint: #737373;
+  --rs-border: #eaeaea;
+  --rs-border-strong: #d4d4d4;
+  --rs-success: #18804b;
+  --rs-success-soft: #edf8f1;
+  --rs-warning: #946100;
+  --rs-warning-soft: #fff7e6;
+  --rs-danger: #c42b31;
+  --rs-danger-soft: #fff1f2;
+  --rs-radius-sm: 6px;
+  --rs-radius-md: 6px;
+  --rs-radius-lg: 8px;
+  --el-font-family: var(--rs-font);
+  --el-font-size-base: 14px;
+  --el-color-primary: #171717;
+  --el-color-primary-dark-2: #000;
+  --el-color-primary-light-3: #555;
+  --el-color-primary-light-5: #8a8a8a;
+  --el-color-primary-light-7: #c2c2c2;
+  --el-color-primary-light-8: #ddd;
+  --el-color-primary-light-9: #f5f5f5;
+  --el-color-success: var(--rs-success);
+  --el-color-warning: var(--rs-warning);
+  --el-color-danger: var(--rs-danger);
+  --el-text-color-primary: #171717;
+  --el-text-color-regular: #444;
+  --el-text-color-secondary: #666;
+  --el-text-color-placeholder: #888;
+  --el-border-color: #d4d4d4;
+  --el-border-color-light: #eaeaea;
+  --el-border-color-lighter: #eaeaea;
+  --el-fill-color-light: #fafafa;
+  --el-fill-color-blank: #fff;
+  --el-bg-color: #fff;
+  --el-bg-color-page: #fff;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-box-shadow-light: 0 5px 24px #00000010;
+  font-family: var(--rs-font);
+  font-size: 14px;
+  color: var(--rs-text);
+  background: #fff;
+}
+
+/* 框架沿用真实路由、授权与折叠状态，只调整页面的尺度和信息层次。 */
+html[data-appearance="vercel"] .workspace-shell {
+  grid-template-columns: 224px minmax(0, 1fr);
+  background: #fff;
+  font-size: 14px;
+  line-height: 1.6;
+}
+html[data-appearance="vercel"] .workspace-shell .workspace-sidebar {
+  padding: 25px 14px 16px;
+  background: #fff;
+  color: var(--rs-text);
+  border-right: 1px solid var(--rs-border);
+}
+html[data-appearance="vercel"] .workspace-brand-compact {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 9px 22px;
+  min-width: 0;
+}
+/* 展开时完整显示公司的正式横版标志，不把文字部分挤进方形图标槽。 */
+html[data-appearance="vercel"] .workspace-shell .workspace-brand-compact .workspace-brand-logo { width: 160px; max-width: 100%; height: auto; object-fit: contain; flex: none; }
+html[data-appearance="vercel"] .workspace-brand-compact > span { display: grid; gap: 4px; min-width: 0; }
+html[data-appearance="vercel"] .workspace-brand-compact strong { font-size: 16px; font-weight: 600; letter-spacing: .3px; color: var(--rs-text); }
+html[data-appearance="vercel"] .workspace-brand-compact small { font-size: 11px; line-height: 1.6; color: var(--rs-text-secondary); }
+/* 全局搜索改由顶部提供；侧栏从品牌直接进入业务模块，不重复设置和快捷键说明。 */
+html[data-appearance="vercel"] .workspace-shell .sidebar-nav { margin-top: 12px; gap: 4px; }
+html[data-appearance="vercel"] .workspace-shell .nav-section { padding: 0 11px 12px; color: #737373; font-size: 12px; font-weight: 400; }
+html[data-appearance="vercel"] .workspace-shell .sidebar-nav a {
+  min-height: 41px;
+  margin: 0;
+  padding: 9px 11px;
+  gap: 10px;
+  border-radius: 6px;
+  color: #666;
+  font-size: 14px;
+  font-weight: 400;
+  box-shadow: none;
+}
+html[data-appearance="vercel"] .workspace-shell .sidebar-nav a:hover { background: #fafafa; color: #171717; }
+html[data-appearance="vercel"] .workspace-shell .sidebar-nav a.active { background: #f3f3f3; color: #171717; font-weight: 600; box-shadow: none; }
+html[data-appearance="vercel"] .workspace-shell .sidebar-bottom { display: grid; gap: 10px; margin-top: auto; padding-top: 25px; }
+html[data-appearance="vercel"] .sidebar-account { padding-top: 14px; border-top: 1px solid var(--rs-border); }
+html[data-appearance="vercel"] .sidebar-account .account-control { width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 6px; color: #171717; }
+html[data-appearance="vercel"] .sidebar-account .account-control:is(:hover, [aria-expanded="true"]) { background: #f5f5f5; }
+html[data-appearance="vercel"] .sidebar-account .account-copy { flex: 1; max-width: 150px; }
+html[data-appearance="vercel"] .sidebar-account .account-copy strong { color: #171717; font-size: 13px; font-weight: 600; }
+html[data-appearance="vercel"] .sidebar-account .account-copy small { display: block; color: #737373; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .account-avatar { width: 30px; height: 30px; border-radius: 50%; color: #333; background: #eee; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .sidebar-collapse { min-height: 36px; padding: 6px 10px; border-radius: 5px; font-size: 12px; color: #737373; }
+html[data-appearance="vercel"] .workspace-shell .sidebar-collapse:hover { color: #171717; background: #f5f5f5; }
+html[data-appearance="vercel"] .workspace-shell.sidebar-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+html[data-appearance="vercel"] .sidebar-collapsed .workspace-brand-compact { padding: 0 5px 26px; }
+/* 收起导航时同一张正式标志仅取左侧图形，名称仍由链接的可访问名称提供。 */
+html[data-appearance="vercel"] .workspace-shell.sidebar-collapsed .workspace-brand-compact .workspace-brand-logo { width: 34px; height: 34px; object-fit: cover; object-position: left center; }
+html[data-appearance="vercel"] .sidebar-collapsed .workspace-brand-compact > span,
+html[data-appearance="vercel"] .sidebar-collapsed .sidebar-account .account-copy,
+html[data-appearance="vercel"] .sidebar-collapsed .sidebar-account .account-control > .app-icon { display: none; }
+html[data-appearance="vercel"] .sidebar-collapsed .sidebar-account .account-control { justify-content: center; padding: 6px 0; }
+html[data-appearance="vercel"] .workspace-shell .workspace-header { min-height: 64px; height: 64px; padding: 0 32px; border-bottom: 1px solid var(--rs-border); background: #fff; backdrop-filter: none; }
+html[data-appearance="vercel"] .workspace-shell .header-leading { gap: 12px; font-size: 13px; color: #737373; }
+html[data-appearance="vercel"] .workspace-shell .header-leading strong { font-size: 14px; font-weight: 400; color: #171717; }
+html[data-appearance="vercel"] .workspace-shell .header-home-link { color: #666; }
+html[data-appearance="vercel"] .workspace-shell .breadcrumb-divider { color: #999; }
+html[data-appearance="vercel"] .workspace-shell .header-account { display: none; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content { padding: 24px 32px 40px; min-height: calc(100dvh - 64px); background: #fff; font-variant-numeric: tabular-nums; }
+html[data-appearance="vercel"] .workspace-shell .icon-control { width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: #666; }
+html[data-appearance="vercel"] .workspace-shell .icon-control:hover { background: #f5f5f5; color: #171717; }
+html[data-appearance="vercel"] .workspace-shell .workspace-search-trigger { padding: 8px 11px; border-color: var(--rs-border); border-radius: 6px; color: #666; background: #fff; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-search-trigger:hover { background: #fafafa; border-color: #aaa; }
+html[data-appearance="vercel"] .workspace-shell .app-icon { stroke-width: 1.8; }
+/* 业务页标题只保留一层间隔，避免组件 padding 与主题 margin 叠加吞掉首屏。 */
+html[data-appearance="vercel"] .workspace-shell :is(.workspace-page-heading, .page-heading) { padding: 0; margin-bottom: 24px; align-items: center; flex-wrap: wrap; gap: 16px; }
+html[data-appearance="vercel"] .workspace-shell :is(.workspace-page-title, .page-heading) h1 { margin: 0; color: #171717; font-size: 26px; line-height: 1.4; font-weight: 600; letter-spacing: -.5px; }
+html[data-appearance="vercel"] .workspace-shell :is(.workspace-page-title, .page-heading) p { margin-top: 8px; color: #666; font-size: 14px; line-height: 1.7; }
+html[data-appearance="vercel"] .workspace-shell .eyebrow { color: #737373; font-size: 12px; letter-spacing: 1px; font-weight: 400; }
+html[data-appearance="vercel"] .workspace-shell :is(button, a, summary):focus-visible { outline: 2px solid #0070f3; outline-offset: 3px; }
+
+/* 控件不改变校验、权限与焦点机制；传送浮层通过当前后台壳的存在安全隔离。 */
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer, .el-message-box) :is(.primary-action, .secondary-action) {
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  box-shadow: none;
+  transform: none;
+}
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer, .el-message-box) .primary-action { background: #171717; border-color: #171717; color: #fff; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer, .el-message-box) .primary-action:hover:not(:disabled) { background: #333; border-color: #333; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer, .el-message-box) .secondary-action { background: #fff; border-color: #d4d4d4; color: #333; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer, .el-message-box) .secondary-action:hover:not(:disabled) { background: #fafafa; border-color: #aaa; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) :is(.primary-action, .secondary-action):disabled { opacity: .5; cursor: not-allowed; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-link { min-height: 32px; padding: 5px 7px; border-radius: 4px; color: #0070f3; font-size: 13px; font-weight: 400; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-link:hover:not(:disabled) { color: #005bc4; background: #f5f8ff; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-link.danger { color: var(--rs-danger); }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-content .identity-table td > .identity-link,
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-content .identity-table .identity-row-actions > .identity-link { padding-inline: 0; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-form { gap: 20px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-form label { min-width: 0; gap: 8px; font-size: 14px; font-weight: 400; color: #333; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-form :is(input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input):not(.el-input__inner), select:not([multiple]), textarea),
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-filters :is(input, select) { min-height: 38px; padding: 8px 11px; border: 1px solid #d4d4d4; border-radius: 6px; color: #171717; background: #fff; font-size: 14px; box-shadow: none; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-form :is(input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input):not(.el-input__inner), select:not([multiple])),
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-filters :is(input, select:not([multiple])) { height: 38px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form textarea { min-height: 96px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.identity-form, .identity-filters) :is(input, textarea)::placeholder { color: #888; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-form :is(input, select, textarea):disabled { background: #fafafa; color: #737373; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-shell, .el-dialog, .el-drawer) .identity-form :is(input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input):not(.el-input__inner), select, textarea):focus-visible,
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-filters :is(input, select):focus-visible { outline: 2px solid #0070f3; outline-offset: 2px; border-color: #0070f3; box-shadow: none; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form :is(input[type="checkbox"], input[type="radio"]) { accent-color: #171717; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form small { color: #666; font-size: 12px; line-height: 1.7; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form :is(.identity-fields, .execution-form-grid) { gap: 20px 24px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form .el-select__wrapper { min-height: 38px; border-radius: 6px; font-size: 14px; box-shadow: 0 0 0 1px #d4d4d4 inset; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form .el-select__wrapper.is-focused { box-shadow: 0 0 0 1px #0070f3 inset; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form .el-select__input { min-height: 0; height: 24px; padding: 0; border: 0; background: transparent; box-shadow: none; outline: none; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form :is(.el-input__wrapper, .el-textarea__inner) { border-radius: 6px; box-shadow: 0 0 0 1px #d4d4d4 inset; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form .el-input__wrapper.is-focus { box-shadow: 0 0 0 1px #0070f3 inset; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .region-picker { height: 38px; padding-inline: 10px; border-radius: 6px; font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .region-picker input { min-height: 0; height: 100%; }
+html[data-appearance="vercel"] .workspace-shell .project-search input { padding-left: 35px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.identity-notice, .identity-error) { border-radius: 6px; font-size: 13px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-content, .el-dialog) summary { min-height: 36px; padding: 9px 7px; border-radius: 4px; font-size: 14px; cursor: pointer; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.workspace-content, .el-dialog) summary:hover { background: #fafafa; color: #171717; }
+
+/* Element Plus 的传送浮层仍由组件管理焦点与关闭，仅统一表面和阅读尺度。 */
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog { padding: 0; border: 1px solid #eaeaea; border-radius: 8px; overflow: hidden; box-shadow: 0 16px 60px #00000018; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog .el-dialog__header { margin: 0; padding: 22px 58px 22px 24px; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog .el-dialog__title { color: #171717; font-size: 20px; font-weight: 600; line-height: 1.5; letter-spacing: -.2px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog .el-dialog__body { padding: 24px; color: #171717; overflow-y: auto; overscroll-behavior: contain; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog .el-dialog__footer { padding: 16px 24px; border-top: 1px solid #eaeaea; background: #fafafa; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog__body :is(.identity-form-actions, .project-wizard-actions, .identity-form > .identity-actions:last-child) { bottom: -24px; margin: 0 -24px -24px; padding: 16px 24px; border-top: 1px solid #eaeaea; background: #fff; box-shadow: none; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-drawer__header { margin: 0; padding: 23px 26px; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-drawer__title { color: #171717; font-size: 20px; font-weight: 600; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-drawer__body { padding: 24px 26px; color: #171717; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.el-popover.el-popper, .el-select__popper.el-popper, .el-cascader__dropdown.el-popper, .el-picker__popper.el-popper, .el-message-box) { border-color: #eaeaea; border-radius: 6px; background: #fff; box-shadow: 0 5px 24px #00000012; }
+/* 员工及项目类型名称可能很长，选项按内容换行，不能用固定行高裁掉尾部。 */
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-select__popper { max-width: calc(100vw - 24px); }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-select-dropdown__item { height: auto; min-height: 36px; padding-block: 8px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; color: #333; font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-select-dropdown__item.is-hovering { background: #f5f5f5; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-select-dropdown__item.is-selected { color: #171717; font-weight: 600; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-cascader-node { font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-cascader-node:not(.is-disabled):hover { background: #f5f5f5; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-message-box { padding: 24px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-message-box__title { font-size: 18px; color: #171717; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-message-box__content { color: #666; font-size: 14px; line-height: 1.8; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .el-message.operation-toast { border: 1px solid #eaeaea; border-radius: 6px; background: #fff; box-shadow: 0 5px 24px #00000012; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .operation-toast .el-message__content { color: #171717; font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .account-popover :is(a, button) { min-height: 38px; padding: 8px 10px; border-radius: 4px; font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .account-popover a:hover { color: #171717; background: #f5f5f5; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .account-popover button:hover { background: var(--rs-danger-soft); }
+html[data-appearance="vercel"] body:has(.workspace-shell) .notification-dropdown { padding: 18px; border-radius: 6px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .notification-list li { padding-block: 18px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .notification-icon { border-radius: 6px; color: #666; background: #f5f5f5; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .notification-meta { font-size: 12px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) :is(.record-action-popover, .project-more-popover) :is(button, a):hover { background: #f5f5f5; color: #171717; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .mobile-drawer .el-drawer__body { padding: 24px 18px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .drawer-nav a { min-height: 44px; border-radius: 6px; color: #666; font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .drawer-nav a.active { color: #171717; background: #f3f3f3; font-weight: 600; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .drawer-brand { padding-bottom: 20px; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-form .search-input { border-radius: 6px; border-color: #d4d4d4; color: #666; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-form .search-input:focus-within { outline-color: #0070f3; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-form input { font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-scopes :is(button, select) { font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-results a { padding: 15px 8px; border-radius: 4px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-results a:hover { background: #fafafa; transform: none; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .workspace-search-results small { font-size: 12px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .search-result-icon { color: #666; background: #f5f5f5; border-radius: 6px; }
+
+/* 数据表保留原生语义和独立横向滚动；空态、加载与失败不混成“没有数据”。 */
+html[data-appearance="vercel"] .workspace-shell .workspace-content :is(.identity-panel, .content-panel, .project-detail-module, .project-basic-panel, .project-progress-panel, .project-risk-panel) { border: 0; border-radius: 0; box-shadow: none; background: #fff; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-panel-body { padding: 0; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-toolbar { margin-bottom: 20px; gap: 14px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .content-panel > header.identity-toolbar { padding: 16px 0; margin-bottom: 0; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-toolbar h2 { font-size: 17px; font-weight: 600; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-tabs { padding: 0; gap: 26px; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-tabs :is(a, button) { min-height: 46px; color: #666; font-size: 14px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-tabs :is(a, button).selected { color: #171717; border-bottom: 2px solid #171717; font-weight: 600; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-tabs button:hover:not(.selected) { color: #171717; background: transparent; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-filters { gap: 12px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-filters label { gap: 7px; color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table-scroll { border: 0; border-top: 1px solid #eaeaea; border-bottom: 1px solid #eaeaea; border-radius: 0; scrollbar-width: thin; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table { font-size: 14px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table th { padding: 13px 16px; background: #fafafa; color: #666; font-size: 13px; font-weight: 400; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table td { padding: 16px; border-color: #eaeaea; color: #333; font-size: 14px; line-height: 1.65; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table :is(th, td):first-child { padding-left: 16px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table td :is(small, p) { font-size: 12px; color: #666; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-table tbody tr:hover { background: #fafafa; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content :is(.identity-pagination, .execution-pagination) { padding-top: 18px; margin-top: 14px; gap: 12px; border-top: 1px solid #eaeaea; color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-pagination :is(select, .secondary-action) { min-height: 34px; border-radius: 5px; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content :is(.identity-status, .status-tag, .module-status, .project-draft-badge) { border-radius: 4px; font-size: 12px; font-weight: 400; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .identity-row-actions { gap: 8px 12px; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .focused-record { outline: 2px solid #0070f3; outline-offset: -2px; background: #f5f8ff; }
+html[data-appearance="vercel"] .workspace-shell .workspace-content .page-state { min-height: 220px; background: #fafafa; border: 1px solid #eaeaea; border-radius: 6px; }
+html[data-appearance="vercel"] .workspace-shell .page-state h2 { font-size: 17px; font-weight: 600; }
+html[data-appearance="vercel"] .workspace-shell .page-state p { max-width: 42em; font-size: 14px; color: #666; line-height: 1.8; }
+html[data-appearance="vercel"] .workspace-shell .state-symbol { color: #666; background: #f0f0f0; border-radius: 6px; }
+html[data-appearance="vercel"] .workspace-shell .page-state.is-error .state-symbol { color: var(--rs-danger); background: var(--rs-danger-soft); }
+html[data-appearance="vercel"] .workspace-shell .page-state.is-forbidden .state-symbol { color: var(--rs-warning); background: var(--rs-warning-soft); }
+html[data-appearance="vercel"] .workspace-shell .page-state.is-loading .state-symbol { display: none; }
+html[data-appearance="vercel"] .workspace-shell .state-skeleton { display: grid; gap: 10px; width: min(340px, 80%); margin: 0 auto 20px; }
+html[data-appearance="vercel"] .workspace-shell .state-skeleton span { height: 11px; border-radius: 3px; background: #e8e8e8; }
+html[data-appearance="vercel"] .workspace-shell .state-skeleton span:nth-child(2) { width: 84%; }
+html[data-appearance="vercel"] .workspace-shell .state-skeleton span:nth-child(3) { width: 62%; }
+
+/* 工作台优先呈现真实待办与项目，辅助指标和日历维持明确但克制的第二层。 */
+html[data-appearance="vercel"] .home-workspace-columns { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 28px; margin-top: 0; }
+html[data-appearance="vercel"] .home-workspace-main { min-width: 0; }
+html[data-appearance="vercel"] .home-workspace-aside { min-width: 0; padding-left: 24px; border-left: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .home-workspace-main > .execution-section { margin: 0 0 24px; overflow: visible; }
+html[data-appearance="vercel"] .home-projects { padding-top: 20px; border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] :is(.home-projects, .home-updates) > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+html[data-appearance="vercel"] :is(.home-projects, .home-updates) > header h2 { margin: 0; color: #171717; font-size: 16px; font-weight: 600; }
+html[data-appearance="vercel"] .home-workspace-main .project-collection-row { grid-template-columns: 28px minmax(0, 1fr) 130px 16px; padding-inline: 0; }
+html[data-appearance="vercel"] .home-workspace-main .collection-project-owner { display: none; }
+html[data-appearance="vercel"] .home-workspace-aside .report-section { margin-bottom: 24px; }
+html[data-appearance="vercel"] .home-workspace-aside .project-section-heading { margin: 0; padding: 0 0 16px; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .home-workspace-aside .project-section-heading h2 { font-size: 15px; }
+/* 辅助指标采用两列，给日历和主列业务记录留出首屏空间。 */
+html[data-appearance="vercel"] .workspace-insights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; margin: 0; padding: 18px 0 0; }
+html[data-appearance="vercel"] .workspace-insights > div { min-width: 0; display: grid; gap: 8px; }
+html[data-appearance="vercel"] .workspace-insights dt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #666; }
+html[data-appearance="vercel"] .workspace-insights dt > .app-icon { flex: none; }
+html[data-appearance="vercel"] .workspace-insights dd { margin: 0; color: #171717; font-size: 24px; line-height: 1.3; font-variant-numeric: tabular-nums; font-weight: 500; }
+html[data-appearance="vercel"] .workspace-insights dd small { margin-left: 6px; color: #737373; font-size: 12px; font-weight: 400; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-card { margin: 0 0 28px; }
+html[data-appearance="vercel"] .home-workspace-aside .widget-title { padding: 0 0 12px; }
+html[data-appearance="vercel"] .home-workspace-aside .widget-title h2 { font-size: 15px; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-body { padding: 18px 0 0; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-grid { gap: 3px; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-day { min-height: 32px; border-radius: 5px; color: #333; font-size: 13px; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-day:hover { transform: none; background: #f5f5f5; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-day.selected { background: #171717; color: #fff; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-week { color: #737373; font-size: 12px; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-day i { background: #0070f3; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-day.selected i { background: #fff; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-agenda :is(p, small) { color: #666; font-size: 12px; }
+html[data-appearance="vercel"] .home-workspace-aside .calendar-agenda strong { color: #333; font-size: 14px; font-weight: 400; }
+html[data-appearance="vercel"] .home-updates { padding-top: 22px; border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .home-updates .updates-list { padding-top: 10px; }
+html[data-appearance="vercel"] .home-updates .updates-list small { font-size: 12px; color: #737373; }
+html[data-appearance="vercel"] .home-workspace .dashboard-empty { padding: 16px 0; font-size: 13px; color: #666; }
+html[data-appearance="vercel"] .workspace-shell .todo-panel-heading { padding: 0 0 12px; border: 0; }
+html[data-appearance="vercel"] .workspace-shell .todo-panel-heading h2 { font-size: 17px; }
+html[data-appearance="vercel"] .workspace-shell .todo-tabs { padding: 0; gap: 24px; }
+html[data-appearance="vercel"] .workspace-shell .todo-tabs button { min-height: 38px; padding-block: 8px; font-size: 14px; }
+html[data-appearance="vercel"] .workspace-shell .todo-filters { margin: 4px 0; }
+html[data-appearance="vercel"] .workspace-shell .todo-filters > summary { min-height: 32px; padding: 6px 0; }
+html[data-appearance="vercel"] .workspace-shell .todo-content { padding: 0; overflow: visible; }
+html[data-appearance="vercel"] .work-inbox { list-style: none; padding: 0; margin: 0; }
+html[data-appearance="vercel"] .work-inbox .work-inbox-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 100px 28px 26px; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .work-item-kind { display: grid; place-items: center; color: #737373; }
+html[data-appearance="vercel"] .work-item-copy { min-width: 0; display: grid; gap: 3px; }
+html[data-appearance="vercel"] .work-item-title { color: #171717; font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
+html[data-appearance="vercel"] .work-item-title:hover { color: #0070f3; }
+html[data-appearance="vercel"] .work-item-copy > span { color: #666; font-size: 12px; overflow-wrap: anywhere; }
+html[data-appearance="vercel"] .work-item-copy small { margin-left: 10px; color: var(--rs-warning); font-size: 12px; }
+html[data-appearance="vercel"] .work-item-meta { display: grid; justify-items: end; gap: 5px; color: #666; font-size: 12px; }
+html[data-appearance="vercel"] .work-item-high { color: var(--rs-danger); }
+html[data-appearance="vercel"] .work-item-open { display: grid; place-items: center; min-height: 32px; border-radius: 5px; color: #666; }
+html[data-appearance="vercel"] .work-item-open:hover { background: #f5f5f5; color: #171717; }
+html[data-appearance="vercel"] .work-item-more { position: relative; }
+html[data-appearance="vercel"] .work-item-more > summary { display: grid; place-items: center; min-height: 32px; border-radius: 4px; color: #666; font-size: 18px; list-style: none; cursor: pointer; }
+html[data-appearance="vercel"] .work-item-more > summary::-webkit-details-marker { display: none; }
+html[data-appearance="vercel"] .work-item-more[open] > button { position: absolute; right: 0; top: 34px; z-index: 3; min-width: 116px; padding: 10px; border: 1px solid #eaeaea; border-radius: 5px; background: #fff; color: #333; font-size: 13px; box-shadow: 0 5px 18px #00000010; }
+
+/* 项目和资源目录沿用现有列表组件；过滤、切换视图与分页仍由业务代码执行。 */
+html[data-appearance="vercel"] .workspace-shell .collection-page { display: block; }
+html[data-appearance="vercel"] .workspace-shell .collection-page > .identity-panel { border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-list-toolbar { padding: 18px 0; margin: 0; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-search { color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-search input { min-width: 240px; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-toolbar-end { font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-view-group { padding: 3px; border: 1px solid #eaeaea; background: #fff; border-radius: 6px; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-view-group button { border-radius: 4px; color: #666; }
+html[data-appearance="vercel"] .workspace-shell .collection-page .project-view-group button.active { color: #171717; background: #f0f0f0; }
+html[data-appearance="vercel"] .workspace-shell .project-collection-row { padding: 16px 12px; border-radius: 4px; }
+html[data-appearance="vercel"] .workspace-shell .collection-project-icon { border-color: #eaeaea; border-radius: 6px; color: #666; background: #fff; }
+html[data-appearance="vercel"] .workspace-shell .collection-project-copy strong { font-size: 14px; font-weight: 600; }
+html[data-appearance="vercel"] .workspace-shell .collection-project-copy > span { color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .collection-project-owner small { font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .project-preview-card { border-color: #eaeaea; border-radius: 6px; box-shadow: none; background: #fff; }
+html[data-appearance="vercel"] .workspace-shell .project-preview-card:hover { border-color: #aaa; box-shadow: none; transform: none; }
+html[data-appearance="vercel"] .workspace-shell .project-preview-card h2 { color: #171717; font-size: 17px; }
+html[data-appearance="vercel"] .workspace-shell :is(.project-symbol, .recent-project-icon, .resource-initial) { border-radius: 6px; background: #f5f5f5; color: #666; }
+/* 四种资源分类属于当前目录，使用页签而非第二根侧栏，列表直接使用剩余宽度。 */
+html[data-appearance="vercel"] .workspace-shell .resource-directory-layout { display: block; padding: 0; border: 0; }
+html[data-appearance="vercel"] .workspace-shell .resource-directory-nav { display: flex; flex-direction: row; gap: 24px; margin: 0 0 20px; padding: 0; border: 0; border-bottom: 1px solid #eaeaea; overflow-x: auto; scrollbar-width: thin; }
+html[data-appearance="vercel"] .workspace-shell .resource-directory-nav > span { display: none; }
+html[data-appearance="vercel"] .workspace-shell .resource-directory-nav button { display: flex; flex: none; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: #666; text-align: left; font-size: 14px; }
+html[data-appearance="vercel"] .workspace-shell .resource-directory-nav button:hover { background: #fafafa; color: #171717; }
+html[data-appearance="vercel"] .workspace-shell .resource-directory-nav button.selected { background: transparent; color: #171717; border-bottom-color: #171717; font-weight: 600; }
+html[data-appearance="vercel"] .workspace-shell .directory-page .resource-toolbar { padding: 0 0 20px; gap: 10px; }
+html[data-appearance="vercel"] .workspace-shell .directory-page .resource-count { font-size: 13px; color: #666; }
+html[data-appearance="vercel"] .workspace-shell .resource-records { border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .resource-record { display: grid; grid-template-columns: 34px minmax(0, 1fr) 140px 44px 30px; align-items: center; gap: 16px; padding: 16px 6px; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-icon { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #eaeaea; border-radius: 6px; color: #666; background: #fff; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-copy { min-width: 0; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-name { padding: 0; border: 0; background: transparent; color: #171717; font-size: 14px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-name:hover { color: #0070f3; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-copy p { margin: 6px 0; color: #666; font-size: 13px; line-height: 1.7; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-copy > span { color: #737373; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-copy i { margin: 0 8px; font-style: normal; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-contact { display: grid; gap: 5px; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-contact small { color: #737373; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-open { display: grid; place-items: center; min-height: 34px; border: 0; border-radius: 5px; background: transparent; color: #666; }
+html[data-appearance="vercel"] .workspace-shell .resource-record-open:hover { background: #f5f5f5; color: #171717; }
+html[data-appearance="vercel"] .workspace-shell .resource-card { border-color: #eaeaea; border-radius: 6px; background: #fff; box-shadow: none; }
+html[data-appearance="vercel"] .workspace-shell .resource-card:hover { border-color: #aaa; box-shadow: none; transform: none; }
+
+/* 项目分区改为正文上方页签，只保留系统的一根常驻侧栏，避免四列分割业务页面。 */
+html[data-appearance="vercel"] .workspace-shell .project-detail-summary { padding: 0 0 20px; border: 0; border-bottom: 1px solid #eaeaea; border-radius: 0; background: #fff; box-shadow: none; }
+html[data-appearance="vercel"] .workspace-shell .detail-title-row h1 { margin: 0; color: #171717; font-size: 28px; font-weight: 600; letter-spacing: -.5px; }
+html[data-appearance="vercel"] .workspace-shell :is(.detail-meta, .detail-code) { color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .project-back { color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .project-back:hover { color: #0070f3; }
+html[data-appearance="vercel"] .workspace-shell .project-linear .project-detail-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 0; }
+html[data-appearance="vercel"] .workspace-shell .project-module-heading { align-items: center; margin-bottom: 24px; }
+html[data-appearance="vercel"] .workspace-shell .project-module-title { color: #171717; font-size: 20px; line-height: 1.5; font-weight: 600; }
+html[data-appearance="vercel"] .workspace-shell .project-module-title > .app-icon { display: none; }
+html[data-appearance="vercel"] .workspace-shell .project-module-filters { padding: 14px 0 20px; border: 0; border-bottom: 1px solid #eaeaea; border-radius: 0; background: transparent; }
+html[data-appearance="vercel"] .workspace-shell .project-module-filters > label { font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .project-module > .project-preset-row { margin: 0; padding: 22px 0; border: 0; border-bottom: 1px solid #eaeaea; border-radius: 0; background: transparent; }
+html[data-appearance="vercel"] .workspace-shell .project-module > .project-preset-row h3 { margin-bottom: 12px; font-size: 16px; }
+html[data-appearance="vercel"] .workspace-shell .project-module > .project-preset-row p { font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .project-module > .project-preset-row > .identity-actions { border: 0; padding-top: 8px; margin-top: 10px; }
+html[data-appearance="vercel"] .workspace-shell .project-summary-fields { gap: 16px 24px; }
+html[data-appearance="vercel"] .workspace-shell .project-summary-fields dt { font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .project-summary-fields dd { font-size: 14px; }
+/* 属性侧栏仅在主内容有足够宽度时并排，较窄屏幕让数据表和项目记录优先使用全宽。 */
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-main { display: grid; gap: 28px; min-width: 0; }
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-properties { display: block; min-width: 0; padding-top: 24px; border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-heading { padding: 0 0 20px; border: 0; }
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-heading h2 { font-size: 15px; }
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace :is(.project-basic-body, .project-risk-panel) { padding: 0; }
+html[data-appearance="vercel"] .workspace-shell .project-introduction { color: #333; font-size: 14px; line-height: 1.8; }
+html[data-appearance="vercel"] .workspace-shell .project-definition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
+html[data-appearance="vercel"] .workspace-shell .project-definition-grid dt { color: #666; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .project-definition-grid dd { color: #171717; font-size: 14px; }
+html[data-appearance="vercel"] .workspace-shell .project-module-tags > span { padding: 4px 8px; border: 0; border-radius: 4px; background: #f5f5f5; color: #666; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .report-section :is(.report-hero, .report-charts) { border: 0; border-radius: 0; padding-inline: 0; box-shadow: none; }
+html[data-appearance="vercel"] .workspace-shell .report-section .report-hero { padding: 20px 0; background: #fafafa; }
+html[data-appearance="vercel"] .workspace-shell .report-section .report-hero article strong { color: #171717; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat-grid { gap: 0; padding: 20px 0; border-top: 1px solid #eaeaea; border-bottom: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat { padding: 0 22px; border: 0; border-right: 1px solid #eaeaea; border-radius: 0; background: #fff; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat:first-child { padding-left: 0; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat:last-child { border-right: 0; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat > small { color: #666; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat strong { color: #171717; font-size: 28px; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+html[data-appearance="vercel"] .workspace-shell .detail-stat > span { color: #737373; font-size: 12px; }
+html[data-appearance="vercel"] .workspace-shell .project-module .module-attendance-summary { padding: 14px 0; gap: 12px; border-bottom: 1px solid #eaeaea; border-radius: 0; background: transparent; font-size: 13px; }
+html[data-appearance="vercel"] .workspace-shell .project-module .module-attendance-summary > span { padding: 7px 12px; background: #f5f5f5; }
+
+/* 表单沿用上方标签，长选项、帮助与错误信息自然占满字段宽度，不给筛选器强加固定标签列。 */
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form > label > small { font-size: 12px; line-height: 1.7; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form > details { padding-top: 12px; border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form > details > summary { padding: 10px 0; font-size: 14px; font-weight: 600; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .project-wizard-steps { margin: 0; padding: 0 0 24px; border-bottom: 1px solid #eaeaea; border-radius: 0; background: transparent; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .project-choice { padding: 18px; border-color: #d4d4d4; border-radius: 6px; box-shadow: none; text-align: left; transform: none; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .project-choice > strong { font-size: 16px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .project-choice > span { color: #666; font-size: 14px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .project-choice.selected { border-color: #171717; background: #fafafa; box-shadow: inset 0 0 0 1px #171717; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .project-choices { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+/* 新建项目已是直接创建流程，类型采用内容宽度的紧凑选项，数量增加时自然换行。 */
+html[data-appearance="vercel"] body:has(.workspace-shell) .create-choice-group .project-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .create-choice-group .project-choice { display: block; flex: 0 1 auto; min-height: 38px; max-width: 100%; padding: 8px 12px; font-size: 14px; line-height: 1.5; }
+html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form .project-preset-row { padding: 18px; border: 1px solid #eaeaea; border-radius: 6px; background: #fafafa; }
+
+/* 内容决定折叠位置：平板先收拢业务分栏，手机再移出常驻导航，账号入口回到页头。 */
+@media (min-width: 1366px) {
+  html[data-appearance="vercel"] .workspace-shell .project-overview-workspace { grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; }
+  html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-properties { border-top: 0; border-left: 1px solid #eaeaea; padding: 0 0 0 24px; }
+  html[data-appearance="vercel"] .workspace-shell .project-definition-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1200px) {
+  html[data-appearance="vercel"] .home-workspace-columns { grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; }
+  html[data-appearance="vercel"] .home-workspace-aside { padding-left: 22px; }
+  html[data-appearance="vercel"] .workspace-shell .resource-record { grid-template-columns: 30px minmax(0, 1fr) 44px 28px; }
+  html[data-appearance="vercel"] .workspace-shell .resource-record-contact { display: none; }
+}
+@media (max-width: 1024px) {
+  html[data-appearance="vercel"] .workspace-shell { grid-template-columns: 210px minmax(0, 1fr); }
+  html[data-appearance="vercel"] .workspace-shell .workspace-content { padding: 24px; }
+  html[data-appearance="vercel"] .workspace-shell .workspace-header { padding-inline: 24px; }
+  html[data-appearance="vercel"] .home-workspace-columns { grid-template-columns: minmax(0, 1fr); }
+  html[data-appearance="vercel"] .home-workspace-aside { border-left: 0; border-top: 1px solid #eaeaea; padding: 24px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+}
+@media (max-width: 760px) {
+  html[data-appearance="vercel"] .workspace-shell,
+  html[data-appearance="vercel"] .workspace-shell.sidebar-collapsed { display: block; }
+  html[data-appearance="vercel"] .workspace-shell .workspace-sidebar { display: none; }
+  html[data-appearance="vercel"] .workspace-shell .workspace-header { padding-inline: 16px; gap: 8px; }
+  html[data-appearance="vercel"] .workspace-shell .workspace-content { padding: 24px 16px 32px; }
+  html[data-appearance="vercel"] .workspace-shell .mobile-nav-trigger { display: inline-grid; }
+  html[data-appearance="vercel"] .workspace-shell .header-account { display: block; }
+  html[data-appearance="vercel"] .workspace-shell .header-home-link { display: none; }
+  html[data-appearance="vercel"] .workspace-shell .header-leading { gap: 8px; }
+  html[data-appearance="vercel"] .home-workspace-aside { display: block; }
+  html[data-appearance="vercel"] .home-workspace-main .project-collection-row { grid-template-columns: 26px minmax(0, 1fr) 16px; gap: 10px; }
+  html[data-appearance="vercel"] .home-workspace-main .collection-project-state { grid-column: 2; grid-row: 2; }
+  html[data-appearance="vercel"] .home-workspace-main .collection-project-arrow { grid-column: 3; grid-row: 1; }
+  html[data-appearance="vercel"] .workspace-shell .resource-directory-nav { gap: 20px; }
+  html[data-appearance="vercel"] .workspace-shell .resource-record { grid-template-columns: 26px minmax(0, 1fr) 28px; gap: 12px; padding: 18px 0; }
+  html[data-appearance="vercel"] .workspace-shell .resource-record > .resource-status { grid-column: 2; grid-row: 2; }
+  html[data-appearance="vercel"] .workspace-shell .resource-record-open { grid-column: 3; grid-row: 1; }
+  html[data-appearance="vercel"] .workspace-shell .collection-page .project-search input { min-width: 0; width: 100%; }
+  html[data-appearance="vercel"] .work-inbox .work-inbox-row { grid-template-columns: 18px minmax(0, 1fr) 26px; gap: 10px; }
+  html[data-appearance="vercel"] .work-item-meta { grid-column: 2; display: flex; gap: 12px; }
+  html[data-appearance="vercel"] .work-item-open { grid-column: 3; grid-row: 1; }
+  html[data-appearance="vercel"] .work-item-more { grid-column: 3; grid-row: 2; }
+  html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog .el-dialog__header { padding: 20px 54px 20px 18px; }
+  html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog .el-dialog__body,
+  html[data-appearance="vercel"] body:has(.workspace-shell) .el-drawer__body { padding: 20px 18px; }
+  /* 底部操作条的负边距必须跟随正文内边距，否则小屏左右操作会被对话框裁切。 */
+  html[data-appearance="vercel"] body:has(.workspace-shell) .el-dialog__body :is(.identity-form-actions, .project-wizard-actions, .identity-form > .identity-actions:last-child) { bottom: -20px; margin: 0 -18px -20px; padding: 14px 18px; }
+  html[data-appearance="vercel"] body:has(.workspace-shell) :is(.primary-action, .secondary-action) { min-height: 40px; }
+  html[data-appearance="vercel"] .workspace-shell .identity-pagination { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 12px; }
+  html[data-appearance="vercel"] .workspace-shell .race-directory > li { grid-template-columns: 26px minmax(0, 1fr); gap: 12px; }
+  html[data-appearance="vercel"] .workspace-shell .race-directory .module-status,
+  html[data-appearance="vercel"] .workspace-shell .race-directory .record-actions { grid-column: 2; }
+  html[data-appearance="vercel"] .workspace-shell .detail-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html[data-appearance="vercel"] .workspace-shell .detail-stat { padding-inline: 10px; }
+  html[data-appearance="vercel"] .workspace-shell .detail-stat strong { font-size: 22px; }
+  html[data-appearance="vercel"] .workspace-shell .communication-history > li { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 420px) {
+  html[data-appearance="vercel"] .workspace-shell .project-definition-grid { grid-template-columns: minmax(0, 1fr); }
+  html[data-appearance="vercel"] .workspace-shell .detail-stat > small { font-size: 11px; gap: 4px; }
+  html[data-appearance="vercel"] .workspace-shell .detail-stat strong { font-size: 20px; }
+}
+/* 减少动态仅影响后台过渡，不触碰舞台路由独立加载的原版动画。 */
+@media (prefers-reduced-motion: reduce) {
+  html[data-appearance="vercel"] .workspace-shell,
+  html[data-appearance="vercel"] .workspace-shell .workspace-sidebar { transition: none; }
+  html[data-appearance="vercel"] .workspace-shell :is(.state-skeleton, .workspace-page-heading) { animation: none; }
+}

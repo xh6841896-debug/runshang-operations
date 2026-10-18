@@ -39,7 +39,7 @@ test("活动只有一个项目入口，选定第二场后各业务分区保持�
   const seen = await prepare(page);
   await page.goto("/projects/activity-project?tab=activities");
   const projectNav = page.getByRole("navigation", { name: "项目分区", exact: true });
-  await expect(projectNav.getByRole("link", { name: "活动中心", exact: true })).toBeVisible();
+  await expect(projectNav.getByRole("link", { name: "活动", exact: true })).toBeVisible();
   await expect(projectNav.getByRole("link", { name: /^(名单|签到|评价|讲师)$/ })).toHaveCount(0);
   await expect(page.locator(".activity-list tbody tr")).toHaveCount(2);
   await expect(page.locator(".activity-list tbody tr").last().getByRole("button", { name: "议程与讲师", exact: true })).toHaveCount(0);

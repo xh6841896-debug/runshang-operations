@@ -9,7 +9,7 @@ test("深层登录跳转、站内导航与刷新都留在部署目录",async({pa
   await page.route("**/hwpx/api/v1/**",route=>route.fulfill({status:401,json:{code:"AUTHENTICATION_REQUIRED",message:"请先登录"}}));
   await page.goto("/hwpx/projects/sample?tab=activities");
   await expect(page).toHaveURL(/\/hwpx\/login\?redirect=/);
-  await expect(page.getByLabel("员工账号",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("账号",{exact:true})).toBeVisible();
   await page.route("**/hwpx/api/v1/**",route=>{
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith("/auth/me"))return route.fulfill({json:envelope({id:"subpath-user",username:"subpath",displayName:"子目录验证",roles:[],permissions:[],passwordChangeRequired:false,mfaRequired:false})});

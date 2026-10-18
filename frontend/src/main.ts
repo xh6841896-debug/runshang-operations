@@ -21,11 +21,12 @@ import "./styles/shell.css";
 import "./styles/login.css";
 // 账号菜单、搜索和改密共用基础控件，直接访问这些路由时也必须有完整按钮样式。
 import "./styles/identity.css";
-// 业务视觉覆盖最后加载；保留原有类名和组件行为，登录门户继续使用自己的局部样式。
+// 业务基础版式保留既有类名，Vercel 外观在其后统一控件和各业务模块。
 import "./styles/redesign.css";
 import "./styles/form-feedback.css";
-// 新外观严格限定在根元素的主题标记内，经典外观继续使用上述原有样式。
-import "./styles/appearance-linear.css";
+// 黑白主题只匹配 vercel 标记；切换原系统时使用上方基础样式，登录、公众页与赛事舞台由 App 独立确定。
+import "./styles/appearance-vercel.css";
+import "./styles/modules-vercel.css";
 
 const app = createApp(App);
 // 业务表单显式启用字段反馈；请求和授权逻辑保持在原有接口层，不通过全局网络拦截猜测表单。

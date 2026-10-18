@@ -79,4 +79,20 @@ onBeforeUnmount(() => { version++; });
 .participant-state { display:grid; justify-items:start; gap:16px; padding:28px 0; line-height:1.7; }.participant-state h2,.participant-state p { margin:0; }.participant-state h2 { color:var(--rs-text); font-size:26px; font-weight:600; letter-spacing:-.02em; }.participant-success { color:var(--rs-secondary); }.participant-check { display:block; margin-bottom:8px; }.participant-state small { color:var(--rs-text-secondary); font-size:14px; font-variant-numeric:tabular-nums; }.participant-back { display:inline-flex; align-items:center; min-height:44px; margin-top:8px; color:var(--rs-text); font-size:14px; text-underline-offset:4px; }.participant-error { margin:20px 0 0; padding:12px; color:var(--rs-danger); background:#fdebec; border-radius:5px; font-size:14px; line-height:1.7; }.participant-unavailable { margin:28px 0; font-size:25px; line-height:1.4; letter-spacing:-.02em; }
 @media(max-width:420px) { .participant-progress { gap:16px; margin-bottom:24px; font-size:12px; }.participant-event h1 { font-size:23px; }.participant-details { padding:20px 16px; }.participant-state h2 { font-size:23px; } }
 @media(prefers-reduced-motion:reduce) { .participant-button { transition:none; } }
+/* 微信身份确认与签到沿用原判断和确认后提交；黑白层级只区分活动、本人资料及最终回执。 */
+.participant-progress { margin-bottom:24px; gap:16px; }
+.participant-progress a,.participant-back { color:#0070f3; }
+.participant-event { margin-bottom:24px; padding-bottom:24px; border-bottom:1px solid var(--rs-border); }
+.participant-event h1 { font-size:26px; letter-spacing:-.025em; }
+.participant-event>span,.participant-event>p { font-size:13px; }
+.participant-details { padding:24px; border:1px solid var(--rs-border); border-radius:6px; background:#fafafa; }
+.participant-details h2 { margin-top:22px; font-size:22px; }
+.participant-button { border-radius:6px; font-size:14px; }
+.participant-success { color:var(--rs-text); }
+.participant-state { gap:14px; padding:20px 0; }
+.participant-state h2 { font-size:24px; }
+.participant-state small { font-size:13px; }
+.participant-error { border:1px solid #fecaca; background:#fff5f5; border-radius:6px; }
+.participant-button:focus-visible,.participant-back:focus-visible,.participant-progress a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }
+@media(max-width:420px) { .participant-event h1,.participant-state h2 { font-size:23px; }.participant-details { padding:20px 16px; } }
 </style>

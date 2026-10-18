@@ -81,7 +81,7 @@ onBeforeUnmount(() => { contextVersion++; });
     <section class="registration-card" :aria-busy="loading || sending">
       <div v-if="loading" class="registration-state" role="status">正在加载活动…</div>
       <template v-else-if="activity">
-        <!-- 活动信息在桌面独立成栏，手机先读活动再填资料；流程入口能回到当前活动。 -->
+        <!-- 公开报名按活动、资料、回执单列展开；仅调整呈现，不改变微信授权和资料提交边界。 -->
         <nav class="registration-progress" aria-label="报名流程"><a href="#registration-event">活动信息</a><span :aria-current="!receipt ? 'step' : undefined">填写资料</span><span :aria-current="receipt ? 'step' : undefined">提交结果</span></nav>
         <div class="registration-body">
         <header id="registration-event" class="registration-event"><h1>{{ activity.name }}</h1><dl><div><dt>活动时间</dt><dd>{{ date(activity.startsAt) }}<br />至 {{ date(activity.endsAt) }}</dd></div><div v-if="activity.region"><dt>活动地区</dt><dd>{{ activity.region }}</dd></div><div><dt>报名截止</dt><dd>{{ date(activity.deadline) }}</dd></div></dl><p class="registration-privacy">报名资料仅用于本次活动。请填写准确的参会信息，便于工作人员核验。</p></header>
@@ -118,8 +118,8 @@ onBeforeUnmount(() => { contextVersion++; });
 </template>
 
 <style scoped>
-/* 公开报名使用信息栏和资料表单两级结构，移动端自然接续；不读取员工外观或保存个人资料。 */
-.public-registration { --rs-text:#262724; --rs-text-secondary:#777972; --rs-border:#e8e9e5; --rs-border-strong:#d8dad3; --rs-primary:#262724; --rs-primary-hover:#41433e; --rs-primary-soft:#f2f3ef; --rs-danger:#9f2f2d; min-height:100dvh; padding:32px 24px calc(32px + env(safe-area-inset-bottom)); background:#fbfbfa; color:var(--rs-text); font-family:"SF Pro Display","Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif; }
+/* 公开端使用独立黑白令牌，不继承员工偏好；资料仍只用于当前活动且不持久化到浏览器。 */
+.public-registration { --rs-text:#171717; --rs-text-secondary:#666; --rs-border:#eaeaea; --rs-border-strong:#d4d4d4; --rs-primary:#171717; --rs-primary-hover:#333; --rs-primary-soft:#fafafa; --rs-danger:#c62828; min-height:100dvh; padding:32px 24px calc(32px + env(safe-area-inset-bottom)); background:#fff; color:var(--rs-text); font-family:var(--rs-font); font-size:14px; }
 .registration-brand { display:flex; align-items:center; justify-content:space-between; gap:24px; max-width:1040px; margin:0 auto 48px; }.registration-brand img { width:168px; height:auto; max-width:65%; object-fit:contain; }.registration-brand>span { color:var(--rs-text-secondary); font-size:14px; }
 .registration-card { max-width:1040px; margin:auto; }.registration-progress { display:flex; align-items:center; flex-wrap:wrap; gap:24px; margin-bottom:32px; color:var(--rs-text-secondary); font-size:14px; }.registration-progress a { color:inherit; text-decoration:none; }.registration-progress [aria-current] { color:var(--rs-text); font-weight:600; }.registration-progress span+span::before { content:"/"; margin-right:24px; color:#b7bab1; }
 .registration-body { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:clamp(36px,7vw,100px); align-items:start; }.registration-event { padding:4px 0 0; scroll-margin-top:24px; }.registration-event h1 { margin:0 0 32px; font-size:32px; line-height:1.3; font-weight:650; letter-spacing:-.035em; overflow-wrap:anywhere; text-wrap:pretty; }.registration-event dl { display:grid; gap:22px; margin:0; }.registration-event dt { margin-bottom:6px; color:var(--rs-text-secondary); font-size:13px; }.registration-event dd { margin:0; font-size:15px; line-height:1.8; font-variant-numeric:tabular-nums; }.registration-privacy { margin:32px 0 0; max-width:300px; color:var(--rs-text-secondary); font-size:13px; line-height:1.8; }
@@ -133,4 +133,35 @@ button:focus-visible,a:focus-visible { outline:3px solid var(--rs-primary); outl
 @media(max-width:700px) { .public-registration { padding:24px 20px calc(24px + env(safe-area-inset-bottom)); }.registration-brand { margin-bottom:32px; }.registration-brand img { width:150px; }.registration-progress { gap:16px; margin-bottom:24px; font-size:13px; }.registration-progress span+span::before { margin-right:16px; }.registration-body { grid-template-columns:minmax(0,1fr); gap:28px; }.registration-event h1 { margin-bottom:20px; font-size:26px; }.registration-event dl { grid-template-columns:1fr 1fr; gap:16px; }.registration-event dl>div:first-child { grid-column:1/-1; }.registration-event dd { font-size:14px; }.registration-event dd br { display:none; }.registration-privacy { margin-top:20px; max-width:none; }.registration-content { padding:24px 20px; }.registration-footer { margin-top:32px; line-height:1.6; } }
 @media(max-width:420px) { .public-registration { padding-inline:16px; }.registration-person-fields { grid-template-columns:minmax(0,1fr); }.registration-position { grid-column:auto; }.registration-content { padding:24px 16px; }.registration-event h1 { font-size:23px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none !important; } }
+/* 单列同时适配手机微信和桌面预览；活动摘要与办理表单靠边线区分，不依赖大阴影。 */
+.registration-brand,.registration-card,.registration-footer { max-width:640px; }
+.registration-brand { margin-bottom:32px; }
+.registration-brand img { width:150px; }
+.registration-progress { gap:16px; margin-bottom:24px; font-size:13px; }
+.registration-progress a,.registration-back,.registration-binding-links a { color:#0070f3; }
+.registration-progress span+span::before { margin-right:16px; color:#a3a3a3; }
+.registration-body { grid-template-columns:minmax(0,1fr); gap:24px; }
+.registration-event { padding:0 0 24px; border-bottom:1px solid var(--rs-border); }
+.registration-event h1 { margin-bottom:20px; font-size:28px; line-height:1.4; letter-spacing:-.025em; }
+.registration-event dl { gap:16px; grid-template-columns:minmax(0,1fr); }
+.registration-event dd { font-size:14px; line-height:1.7; }
+.registration-privacy { max-width:none; margin-top:20px; }
+.registration-content { padding:24px; border:1px solid var(--rs-border); border-radius:6px; }
+.registration-form { gap:20px; }
+.registration-form-heading h2 { font-size:20px; }
+.registration-person-fields { grid-template-columns:minmax(0,1fr); }
+.registration-position { grid-column:auto; }
+.registration-form input:not([type=checkbox]):not([type=radio]),.registration-add,.registration-submit,.registration-binding-links button { border-radius:6px; }
+.registration-form input:focus { border-color:#0070f3; outline:2px solid #0070f326; outline-offset:2px; }
+.registration-add:hover:not(:disabled) { background:#fafafa; }
+.registration-state { min-height:220px; gap:14px; }
+.registration-state h2 { font-size:22px; }
+.registration-success { color:var(--rs-text); }
+.registration-binding-links>div { background:#fafafa; border:1px solid var(--rs-border); border-radius:6px; }
+.registration-binding-links span { color:#166534; }
+.registration-error { border:1px solid #fecaca; background:#fff5f5; border-radius:6px; }
+button:focus-visible,a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }
+.registration-footer { margin-top:28px; line-height:1.8; }
+@media(max-width:700px) { .registration-event dl { grid-template-columns:minmax(0,1fr); }.registration-event dd br { display:initial; }.registration-content { padding:24px 20px; } }
+@media(max-width:420px) { .registration-event h1 { font-size:24px; }.registration-content { padding:20px 16px; }.registration-form input:not([type=checkbox]):not([type=radio]) { font-size:16px; } }
 </style>

@@ -7,7 +7,6 @@ import AccountMenu from "../components/workspace/AccountMenu.vue";
 import WorkspaceSearch from "../components/workspace/WorkspaceSearch.vue";
 import WorkspaceNotifications from "../components/workspace/WorkspaceNotifications.vue";
 import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import brandIcon from "../assets/brand-logo-transparent.png";
 import brandLogo from "../assets/company-logo.png";
 import { useAuthStore } from "../stores/auth";
 import { useInterfaceMotion } from "../composables/useInterfaceMotion";
@@ -19,16 +18,15 @@ const appearance=useAppearancePreferences(), linear=computed(()=>appearance.valu
 const returningToSettings=computed(()=>['identity','templates','audit','recycle-bin'].includes(String(route.name)) && route.query.fromSettings==='1');
 const drawerOpen = ref(false), sidebarCollapsed = ref(false), searchOpen = ref(false);
 const signingOut = ref(false), logoutError = ref("");
-const searchTrigger = ref<HTMLButtonElement>(), sidebarSearchTrigger = ref<HTMLButtonElement>();
+const searchTrigger = ref<HTMLButtonElement>();
 /** 搜索关闭后把焦点交还触发按钮，键盘用户可以继续导航。 */
-function closeSearch() { searchOpen.value=false; void nextTick(()=>{const trigger=linear.value && window.matchMedia("(min-width:761px)").matches ? sidebarSearchTrigger.value : searchTrigger.value;trigger?.focus();}); }
+function closeSearch() { searchOpen.value=false; void nextTick(()=>searchTrigger.value?.focus()); }
 const { motionEnabled } = useInterfaceMotion();
 const primaryItems = [
   {to:"/",label:"工作台",icon:"grid",permission:""},
   {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
   {to:"/resources",label:"共享资源",icon:"users",permission:"resource:read"},
-  // 沿用现场操作约定：完整授权的导航中赛事大屏位于第五项，各入口仍按权限显示。
-  {to:"/templates",label:"项目类型",icon:"layers",permission:"template:manage"},
+  // 项目类型在新建项目内预设和维护，主导航只保留日常业务入口。
   {to:"/races",label:"赛事大屏",icon:"flag",permission:"race:read"},
 ];
 const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));
@@ -62,15 +60,16 @@ async function signOut() {
   <div v-else class="workspace-shell" :class="{'sidebar-collapsed':sidebarCollapsed,'linear-workspace':linear}" :data-motion="motionEnabled ? 'on' : 'off'">
     <a class="skip-link" href="#mainContent">跳到主要内容</a>
     <aside class="workspace-sidebar" aria-label="系统导航">
-      <div v-if="linear" class="workspace-brand-compact"><img :src="brandIcon" alt="润商网络" width="32" height="32" /><span><strong>润商网络</strong><small>培训及会展项目管理系统</small></span></div><div v-else class="sidebar-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="5398" height="1506" /><span><small>培训及会展项目管理系统</small></span></div>
-      <button v-if="linear && auth.can('project:read')" ref="sidebarSearchTrigger" class="sidebar-search" aria-label="搜索工作空间" @click="searchOpen=true"><AppIcon name="search" :size="16" /><span>搜索工作空间</span><kbd>/</kbd></button>
+      <!-- 两种外观共用公司正式横版标识，避免图形近似版本与拼接文字造成品牌不一致。 -->
+      <div v-if="linear" class="workspace-brand-compact"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="5398" height="1506" /><span><small>项目管理系统</small></span></div><div v-else class="sidebar-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="5398" height="1506" /><span><small>项目管理系统</small></span></div>
       <nav class="sidebar-nav"><span class="nav-section">工作空间</span><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" :aria-label="item.label" :title="item.label" :aria-current="isActive(item.to) ? 'page' : undefined"><AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span></RouterLink></nav>
-      <div class="sidebar-system"><RouterLink to="/settings" class="sidebar-settings" :class="{active:isActive('/settings')}" aria-label="系统设置" title="系统设置" :aria-current="isActive('/settings') ? 'page' : undefined"><AppIcon name="settings" :size="18" /><span>系统设置</span></RouterLink></div><div class="sidebar-bottom"><div v-if="linear" class="sidebar-account"><AccountMenu @logout="signOut" /></div><button class="sidebar-collapse" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed=!sidebarCollapsed"><AppIcon name="chevron" :size="16" /><span>{{ sidebarCollapsed ? '展开导航' : '收起导航' }}</span></button></div>
+      <!-- 侧栏只列业务模块，系统设置统一从账号菜单进入。 -->
+      <div class="sidebar-bottom"><div v-if="linear" class="sidebar-account"><AccountMenu @logout="signOut" /></div><button class="sidebar-collapse" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed=!sidebarCollapsed"><AppIcon name="chevron" :size="16" /><span>{{ sidebarCollapsed ? '展开导航' : '收起导航' }}</span></button></div>
     </aside>
-    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><RouterLink v-if="returningToSettings" class="header-settings-return" :to="{path:'/settings',query:{section:'management'}}">← 返回系统设置</RouterLink><RouterLink v-else-if="linear" to="/" class="header-home-link">工作空间</RouterLink><span v-else class="header-workspace-name">培训及会展项目管理系统</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" :class="{'header-search-secondary':linear}" class="workspace-search-trigger" aria-label="搜索工作空间" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索项目、资源…</span></button><WorkspaceNotifications v-if="auth.can('project:read')" /><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
+    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><RouterLink v-if="returningToSettings" class="header-settings-return" :to="{path:'/settings',query:{section:'management'}}">← 返回系统设置</RouterLink><RouterLink v-else-if="linear" to="/" class="header-home-link">工作空间</RouterLink><span v-else class="header-workspace-name">培训及会展项目管理系统</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" aria-keyshortcuts="/" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索</span></button><WorkspaceNotifications v-if="auth.can('project:read')" /><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
       <main id="mainContent" class="workspace-content" tabindex="-1"><RouterView v-slot="{ Component, route: pageRoute }"><Transition name="workspace-route" mode="out-in"><component :is="Component" :key="pageRoute.path" /></Transition></RouterView></main>
     </div>
-    <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer"><div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="5398" height="1506" /><button class="icon-control" aria-label="关闭导航" @click="drawerOpen=false"><AppIcon name="chevron" :size="18" /></button></div><nav class="drawer-nav" aria-label="移动端导航"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" @click="drawerOpen=false"><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink><RouterLink to="/settings" @click="drawerOpen=false"><AppIcon name="settings" :size="18" />系统设置</RouterLink></nav></el-drawer>
+    <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer"><div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="5398" height="1506" /><button class="icon-control" aria-label="关闭导航" @click="drawerOpen=false"><AppIcon name="chevron" :size="18" /></button></div><nav class="drawer-nav" aria-label="移动端导航"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" @click="drawerOpen=false"><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink></nav></el-drawer>
     <WorkspaceSearch v-if="auth.can('project:read') && searchOpen" :open="searchOpen" @close="closeSearch" />
   </div>
 </template>
@@ -138,10 +137,8 @@ async function signOut() {
   .header-actions { gap:8px; }
   .header-leading { gap:8px; }
 }
-/* 设置紧随业务导航，账号操作留在侧栏尾部；功能入口不再贴在整页最底端。 */
-.sidebar-system{margin-top:16px;padding-top:12px;border-top:1px solid var(--rs-border)}.header-settings-return{font-size:12px;color:var(--rs-primary);white-space:nowrap}
-/* 设置入口和收起导航共用底部区域，收起后保留可访问名称。 */
-.sidebar-settings{display:flex;align-items:center;gap:12px;padding:10px;border-radius:6px;font-size:13px;color:var(--rs-text-secondary)}.sidebar-settings:hover,.sidebar-settings.active{background:var(--rs-primary-soft);color:var(--rs-primary)}.sidebar-settings .app-icon{flex-shrink:0}.sidebar-collapsed .sidebar-settings{justify-content:center}.sidebar-collapsed .sidebar-settings span{display:none}
+/* 管理页面仍提供明确返回路径，个人入口集中在账号菜单而非业务导航。 */
+.header-settings-return{font-size:12px;color:var(--rs-primary);white-space:nowrap}
 /* 完整横向原图按容器等比缩放，收起侧栏也不裁切公司文字。 */
 .sidebar-brand,.logout-brand { flex-direction:column; align-items:flex-start; }
 .sidebar-brand .workspace-brand-logo { width:100%; height:auto; transition:width .28s ease; }

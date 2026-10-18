@@ -7,20 +7,20 @@ test.beforeEach(async ({page})=>{
  await page.route("**/api/v1/auth/slide",r=>r.fulfill({json:{code:"OK",data:r.request().method()==="GET"?{id:"challenge",background:image,piece:image,top:40}:{ticket:"ticket"}}}));
 });
 test("login requires slide verification and protects password",async({page})=>{
- // 标题使用实际操作名称；断言新版文案，保持认证旅程与正式页面一致。
- await page.goto("/login");await expect(page.getByRole("heading",{name:"登录工作空间",exact:true})).toBeVisible();
- await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
+ // 标题只显示产品名；新版简短文案沿用验证通过后才可登录的认证边界。
+ await page.goto("/login");await expect(page.getByRole("heading",{name:"项目管理系统",exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"登录",exact:true})).toBeDisabled();
  await page.locator("#verification-trigger").click();
  await page.locator("#login-slide").focus();await page.locator("#login-slide").press("End");await page.locator("#login-slide").press("Enter");
  await expect(page.locator("#verification-trigger")).toContainText("验证通过");
- await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeEnabled();
+ await expect(page.getByRole("button",{name:"登录",exact:true})).toBeEnabled();
  await expect(page.locator("#password")).toHaveAttribute("type","password");
  await expect(page.getByText("填入演示账号")).toHaveCount(0);
 });
 test("mobile login remains within viewport",async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto("/login");
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"登录",exact:true})).toBeVisible();
 });
 // 失效链接应保留地址并给出返回入口；初始 HTML 和路由后的标签页均只显示产品名称。
 test("unknown pages show 404 and return through the login guard",async({page})=>{
@@ -31,30 +31,29 @@ test("unknown pages show 404 and return through the login guard",async({page})=>
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.getByRole("link",{name:"返回工作台",exact:true}).click();
  await expect(page).toHaveURL(/\/login\?redirect=\/$/);
- await expect(page.getByRole("heading",{name:"登录工作空间",exact:true})).toBeVisible();
+ await expect(page.getByRole("heading",{name:"项目管理系统",exact:true})).toBeVisible();
  await expect(page).toHaveTitle("培训及会展项目管理系统");
 });
 
-// 产品介绍使用真实工作流程说明，不包含假的项目记录，也不占用认证表单的键盘顺序。
-test("workspace introduction preserves authentication input and keyboard order",async({page})=>{
- await page.setViewportSize({width:1440,height:900});await page.goto("/login");await page.getByRole("heading",{name:"登录工作空间",exact:true}).waitFor();
- const visual=page.locator(".login-visual");
- await expect(visual).toHaveAttribute("aria-label","工作空间介绍");
- await expect(visual.getByRole("list",{name:"项目工作流程"})).toBeVisible();
- await expect(visual.locator("button,input,a,[tabindex]")).toHaveCount(0);
+// 品牌与表单位于同一面板；非操作区域不占用键盘顺序，也不能提前触发认证。
+test("login branding preserves authentication input and keyboard order",async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await page.goto("/login");await page.getByRole("heading",{name:"项目管理系统",exact:true}).waitFor();
+ const brand=page.locator(".business-brand");
+ await expect(brand.getByRole("img",{name:"润商网络",exact:true})).toBeVisible();
+ await expect(brand.locator("button,input,a,[tabindex]")).toHaveCount(0);
  await expect(page.locator(".world-canvas,.business-world-map,.business-pointer-glow,.visual-workspace")).toHaveCount(0);
  await page.keyboard.press("Tab");await expect(page.locator("#username")).toBeFocused();
  await page.locator("#username").fill("visual-test-user");await page.locator("#password").fill("Visual-test-password");
  let loginRequests=0;page.on("request",request=>{if(request.url().endsWith("/auth/login"))loginRequests++;});
- await visual.click({position:{x:20,y:20}});
- expect(loginRequests).toBe(0);await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
+ await brand.click({position:{x:20,y:20}});
+ expect(loginRequests).toBe(0);await expect(page.getByRole("button",{name:"登录",exact:true})).toBeDisabled();
  await expect(page.locator("#username")).toHaveValue("visual-test-user");await expect(page.locator("#password")).toHaveValue("Visual-test-password");
 });
 // 减少动态时认证流程不变；成功反馈仍有文字和足够阅读时间，不依赖装饰动画。
 test("reduced motion keeps the focused login form static and usable",async({page})=>{
  await page.setViewportSize({width:545,height:790});await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/login");
  await expect(page.locator(".business-submit")).toHaveCSS("animation-name","none");
- await expect(page.locator("#verification-trigger")).toBeVisible();await expect(page.getByRole("button",{name:"登录工作空间",exact:true})).toBeDisabled();
+ await expect(page.locator("#verification-trigger")).toBeVisible();await expect(page.getByRole("button",{name:"登录",exact:true})).toBeDisabled();
  await page.locator("#verification-trigger").click();await expect(page.locator("#puzzle-dialog")).toBeVisible();
  await page.locator("#login-slide").press("Enter");await expect(page.locator(".business-puzzle-success")).toBeVisible();
  await expect(page.locator(".business-success-mark")).toHaveCSS("animation-name","none");

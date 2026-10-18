@@ -1,3 +1,12 @@
+/* Geist 字体本地提供，内网及共享域名部署不依赖第三方字体服务。许可随字体一同保存。 */
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /*
  * 全局设计令牌：颜色、圆角、间距和字体在此定义语义基线。
  * --el-* 将相同品牌值同步给 Element Plus，避免组件库与自有界面风格分裂。
@@ -72,4 +81,40 @@
   font-family: var(--rs-font);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+/* 全站采用同一中性灰阶；原舞台路由不匹配，避免背景、比分及动效被后台令牌改变。 */
+:root[data-appearance="vercel"] {
+  --rs-font: "Geist", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --rs-primary: #171717;
+  --rs-primary-hover: #383838;
+  --rs-primary-pressed: #000;
+  --rs-primary-soft: #f2f2f2;
+  --rs-brand-action: #171717;
+  --rs-brand-action-hover: #383838;
+  --rs-brand-action-pressed: #000;
+  --rs-secondary: #404040;
+  --rs-secondary-soft: #f5f5f5;
+  --rs-canvas: #fafafa;
+  --rs-surface: #fff;
+  --rs-surface-subtle: #fafafa;
+  --rs-text: #171717;
+  --rs-text-secondary: #606060;
+  --rs-text-faint: #6b6b6b;
+  --rs-border: #eaeaea;
+  --rs-border-strong: #d4d4d4;
+  --rs-success: #067647;
+  --rs-success-soft: #ecfdf3;
+  --rs-warning: #946200;
+  --rs-warning-soft: #fffaeb;
+  --rs-danger: #c21d25;
+  --rs-danger-soft: #fff1f2;
+  --rs-radius-sm: 6px;
+  --rs-radius-md: 8px;
+  --rs-radius-lg: 12px;
+  --el-color-primary-light-3: #666;
+  --el-color-primary-light-5: #999;
+  --el-color-primary-light-7: #ccc;
+  --el-color-primary-light-8: #e5e5e5;
+  --el-box-shadow-light: 0 4px 16px #00000012;
 }

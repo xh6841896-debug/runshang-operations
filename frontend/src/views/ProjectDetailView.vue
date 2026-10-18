@@ -3,7 +3,7 @@ import { useAppearancePreferences } from "../composables/useAppearancePreference
 import { projectActivityKey } from "../composables/useActivitySelection";
 import { useTransientMessage } from "../composables/useTransientMessage";
 import { projectDateTime } from "../api/project-presentation";
-import { computed, nextTick, provide, ref, watch } from "vue";
+import { computed, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "../api/http";
 import { projectApi, moduleLabels, type ProjectDetail } from "../api/projects";
@@ -38,7 +38,7 @@ const project = ref<ProjectDetail>(), busy = ref(true), error = ref(""), denied 
 const common = [{ id: "overview", name: "概览" }, { id: "stages", name: "阶段" }, { id: "tasks", name: "任务" }, { id: "indicators", name: "指标" }, { id: "executions", name: "执行记录" }, { id: "issues", name: "问题" }, { id: "materials", name: "材料" }, { id: "resources", name: "资源快照" }, { id: "communications", name: "沟通" }, { id: "members", name: "成员" }, { id: "audit", name: "日志" }];
 // 活动子模块属于选定场次；项目导航只提供一个活动入口，原模块授权仍决定单场分区。
 const activityModules = ["activities", "lecturers", "roster", "attendance", "evaluation"];
-const tabs = computed(() => [...common, ...(project.value?.enabledModules || []).filter(module => !activityModules.includes(module)).map(module => ({ id: module, name: moduleLabels[module] })), ...(project.value?.enabledModules.some(module => activityModules.includes(module)) ? [{ id: "activities", name: "活动中心" }] : [])]);
+const tabs = computed(() => [...common, ...(project.value?.enabledModules || []).filter(module => !activityModules.includes(module)).map(module => ({ id: module, name: moduleLabels[module] })), ...(project.value?.enabledModules.some(module => activityModules.includes(module)) ? [{ id: "activities", name: "活动" }] : [])]);
 // 页面间共享活动范围，前进后退与复制链接仍能恢复同一场活动。
 const activityContext = computed({get: () => typeof route.query.activity === "string" ? route.query.activity : "", set: value => { if (value !== route.query.activity) void router.replace({query:{...route.query,activity:value || undefined}}); }});
 provide(projectActivityKey, activityContext);
@@ -47,24 +47,15 @@ const tab = computed(() => String(route.query.tab || "overview"));
 watch([() => route.query.tab, () => project.value], ([value]) => {
   if (project.value?.enabledModules.some(module => module === value) && ["lecturers", "roster", "attendance", "evaluation"].includes(String(value))) void router.replace({ query: { ...route.query, tab: "activities", activityTab: value === "lecturers" ? "agenda" : value } });
 }, { immediate: true });
-// 顶部两级导航仅呈现当前组模块；组由原有tab地址推导，直链和浏览器前进后退保持一致。
+// 常用入口保持固定顺序；其余功能只收起入口，不改变 tab 地址、模块门禁或原面板。
+const primaryIds = ["overview", "tasks", "activities", "materials"];
+const primaryTabs = computed(() => primaryIds.flatMap(id => tabs.value.filter(item => item.id === id)));
 const groups = [{ name: "项目概览", ids: ["overview", "indicators", "stages"] }, { name: "日常执行", ids: ["tasks", "executions", "issues", "enterpriseService"] }, { name: "活动安排", ids: ["activities"] }, { name: "材料归档", ids: ["materials"] }, { name: "项目协作", ids: ["members", "resources", "communications", "audit"] }];
-const visibleGroups = computed(() => groups.map(group => ({...group, tabs: group.ids.flatMap(id => tabs.value.filter(item => item.id === id))})).filter(group => group.tabs.length));
-const activeGroup = computed(() => visibleGroups.value.find(group => group.tabs.some(item => item.id === tab.value)) || visibleGroups.value[0]);
-const groupStrip = ref<HTMLElement>(), moduleStrip = ref<HTMLElement>(), linearStrip = ref<HTMLElement>();
-function selectGroup(name: string) {
-  if (name === activeGroup.value?.name) return;
-  const first = visibleGroups.value.find(group => group.name === name)?.tabs[0];
-  if (first) void router.push({ path: route.path, query: { ...route.query, tab: first.id, focus:undefined } });
-}
-// 只滚动导航条自身的横向位置，不移动页面；手机直链打开靠后的分组也能看见当前项。
-function revealSelected(strip?: HTMLElement) {
-  const selected = strip?.querySelector<HTMLElement>(".selected");
-  if (!strip || !selected || strip.scrollWidth <= strip.clientWidth) return;
-  const container = strip.getBoundingClientRect(), item = selected.getBoundingClientRect();
-  strip.scrollTo({ left: strip.scrollLeft + item.left - container.left - (strip.clientWidth - item.width) / 2, behavior: "smooth" });
-}
-watch([activeGroup, tab], async () => { await nextTick(); revealSelected(groupStrip.value); revealSelected(moduleStrip.value); revealSelected(linearStrip.value); }, { flush: "post" });
+const moreGroups = computed(() => groups.map(group => ({ name: group.name, tabs: group.ids.flatMap(id => tabs.value.filter(item => item.id === id && !primaryIds.includes(id))) })).filter(group => group.tabs.length));
+const moreOpen = ref(false);
+// 直达日志等次级页面时，入口本身显示当前位置，不要求用户先展开菜单才能辨认所在模块。
+const activeMoreTab = computed(() => tabs.value.find(item => item.id === tab.value && !primaryIds.includes(item.id)));
+watch(tab, () => { moreOpen.value = false; });
 const tabIcons: Record<string,string> = {overview:"home",indicators:"chart",stages:"flag",tasks:"check-square",executions:"list",issues:"message",enterpriseService:"building",activities:"calendar",lecturers:"user",roster:"users",attendance:"check-square",evaluation:"sparkle",materials:"file",members:"users",resources:"layers",communications:"message",audit:"clock"};
 const allowed = computed(() => tabs.value.some(item => item.id === tab.value));
 // 项目只在取消后提供回收入口，成功后返回项目列表，旧详情地址由服务端拒绝。
@@ -107,16 +98,16 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 
 
       <section ref="contentPanel" class="project-detail-layout" :style="{minHeight: String(panelMinimum)+'px'}">
-        <!-- 分组与模块入口常驻页头下方，长业务内容不再把末尾模块推到页面底部。 -->
-        <!-- 简约外观使用独立的紧凑模块侧栏；项目导航和活动内导航分别服务项目与单场范围。 -->
-        <nav v-if="linear" ref="linearStrip" class="project-section-rail" aria-label="项目分区"><div v-for="group in visibleGroups" :key="group.name" class="project-rail-group"><span>{{ group.name }}</span><RouterLink v-for="item in group.tabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined"><AppIcon :name="tabIcons[item.id] || 'folder'" :size="16" />{{ item.name }}</RouterLink></div></nav>
-        <nav v-else class="project-groups" aria-label="项目工作分组">
-          <div ref="groupStrip" class="project-group-strip" aria-label="项目分组">
-            <button v-for="group in visibleGroups" :key="group.name" type="button" :class="{selected:activeGroup?.name===group.name}" :aria-pressed="activeGroup?.name===group.name" @click="selectGroup(group.name)">{{ group.name }}</button>
-          </div>
-          <div v-if="(activeGroup?.tabs.length || 0) > 1" ref="moduleStrip" class="project-module-strip" :aria-label="activeGroup?.name + '模块'">
-            <RouterLink v-for="item in activeGroup?.tabs || []" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined"><AppIcon :name="tabIcons[item.id] || 'folder'" :size="16" />{{ item.name }}</RouterLink>
-          </div>
+        <!-- 两种外观共用少量常用入口；更多功能保留原授权链接，键盘可展开、逐项访问及关闭。 -->
+        <nav class="project-feature-nav" aria-label="项目分区">
+          <RouterLink v-for="item in primaryTabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="moreOpen=false">{{ item.name }}</RouterLink>
+          <el-popover v-if="moreGroups.length" :key="tab" v-model:visible="moreOpen" placement="bottom-start" trigger="click" :show-after="0" :hide-after="0" :width="280">
+            <!-- 包裹层只承接浮层定位，按钮独立维护披露语义，避免默认 tooltip 覆盖展开状态。 -->
+            <template #reference><span class="project-feature-more-wrap"><button type="button" class="project-feature-more" :class="{selected:!!activeMoreTab}" :aria-expanded="moreOpen" aria-controls="project-feature-menu">更多功能<span v-if="activeMoreTab"> · {{ activeMoreTab.name }}</span><AppIcon name="chevron" :size="14" /></button></span></template>
+            <nav id="project-feature-menu" class="project-feature-menu" aria-label="项目其他功能" @keydown.esc.stop="moreOpen=false">
+              <section v-for="group in moreGroups" :key="group.name"><h2>{{ group.name }}</h2><RouterLink v-for="item in group.tabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="moreOpen=false"><AppIcon :name="tabIcons[item.id] || 'folder'" :size="16" /><span>{{ item.name }}</span><AppIcon v-if="tab===item.id" name="check" :size="14" /></RouterLink></section>
+            </nav>
+          </el-popover>
         </nav>
         <div class="project-detail-content"><RouterLink v-if="tab==='materials' && route.query.fromActivity && activityContext" class="activity-material-back identity-link" :to="{query:{...route.query,tab:'activities',fromActivity:undefined,focus:undefined}}"><AppIcon name="chevron-left" :size="16" />返回本场活动</RouterLink><Transition name="project-tab" mode="out-in" @after-enter="revealModule"><div :key="`${tab}-${route.query.focus || ''}`" class="project-tab-surface" :class="{'project-detail-module':tab!=='overview'}">
           <PageState v-if="!allowed" kind="forbidden" title="此项目未启用该模块" />
@@ -145,30 +136,34 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 </template>
 
 <style scoped>
-/* 白色项目摘要沿用现有布局；两级导航固定在64像素工作空间页头下方，长内容使用页面自身滚动。 */
-.project-detail-summary{padding:24px;background:white;border:1px solid var(--rs-border);border-radius:10px}.detail-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.project-detail-summary h1{font-size:26px;line-height:1.5;margin:18px 0 7px;letter-spacing:-.5px}.detail-code{font-size:12px;color:var(--rs-text-secondary);margin:0 0 20px}.detail-summary-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.detail-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:var(--rs-text-secondary);font-size:12px}.detail-meta>span{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}.detail-meta svg{color:var(--rs-primary);flex-shrink:0}/* 两排入口替代纵向菜单，当前组与当前模块分别标记，切换保留现有淡出和入场反馈。 */
+/* 白色项目摘要沿用现有布局；导航固定在工作空间页头下方，长内容使用页面自身滚动。 */
+.project-detail-summary{padding:24px;background:white;border:1px solid var(--rs-border);border-radius:10px}.detail-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.project-detail-summary h1{font-size:26px;line-height:1.5;margin:18px 0 7px;letter-spacing:-.5px}.detail-code{font-size:12px;color:var(--rs-text-secondary);margin:0 0 20px}.detail-summary-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.detail-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:var(--rs-text-secondary);font-size:12px}.detail-meta>span{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}.detail-meta svg{color:var(--rs-primary);flex-shrink:0}
 .project-detail-layout{display:block;min-width:0}
-.project-detail-layout .project-groups{position:sticky;top:64px;z-index:3;display:block;padding:0;margin:0 0 20px;border:1px solid var(--rs-border);border-radius:10px;background:white;box-shadow:0 5px 16px #172b4206;overflow:hidden}
-/* 常驻导航保持单行并横向滚动，覆盖全局材料标签的换行规则，避免手机短屏被入口占满。 */
-.project-group-strip,.project-module-strip{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0;overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
-.project-group-strip{padding:9px 12px;border-bottom:1px solid var(--rs-border);background:var(--rs-surface-subtle)}
-.project-group-strip button{flex:none;min-height:38px;padding:7px 16px;border:0;border-radius:6px;background:transparent;color:var(--rs-text-secondary);font-size:13px;white-space:nowrap;transition:background-color .18s,color .18s}
-.project-group-strip button:hover{background:var(--rs-primary-soft);color:var(--rs-primary)}
-.project-group-strip button.selected{background:var(--rs-primary);color:white;font-weight:600}
-.project-module-strip{padding:8px 12px}
-.project-detail-layout .project-module-strip a{display:flex;align-items:center;gap:8px;flex:none;min-height:36px;margin:0;padding:7px 12px;border-radius:6px;color:var(--rs-text-secondary);font-size:12px;white-space:nowrap}
-.project-detail-layout .project-module-strip a.selected{background:var(--rs-primary-soft);color:var(--rs-primary);font-weight:600}
-.project-detail-layout .project-module-strip a:hover{background:var(--rs-primary-soft);color:var(--rs-primary)}
+/* 常用入口最多四个；手机仅按需换行，不把所有功能铺成需要横向寻找的长导航。 */
+.project-feature-nav{position:sticky;top:64px;z-index:3;display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-width:0;margin:0 0 24px;border-bottom:1px solid var(--rs-border);background:var(--rs-surface)}
+.project-feature-nav>a,.project-feature-more{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:10px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--rs-text-secondary);font-size:14px;white-space:nowrap}
+.project-feature-more-wrap{display:inline-flex}
+.project-feature-nav>a:hover,.project-feature-more:hover{color:var(--rs-text);background:var(--rs-surface-subtle)}
+.project-feature-nav>.selected,.project-feature-more.selected{border-bottom-color:var(--rs-primary);color:var(--rs-text);font-weight:600}
+.project-feature-more>.app-icon{flex:none;transform:rotate(90deg)}
+.project-feature-more[aria-expanded='true']>.app-icon{transform:rotate(-90deg)}
+/* 更多菜单保持分组和当前位置；Teleported 内容使用自身类名，不依赖页面后代选择器。 */
+.project-feature-menu{display:grid;gap:12px;max-height:min(460px,calc(100dvh - 160px));overflow-y:auto;overscroll-behavior:contain;color:var(--rs-text)}
+.project-feature-menu section{display:grid;gap:2px}
+.project-feature-menu h2{margin:0;padding:4px 10px;font-size:12px;font-weight:400;color:var(--rs-text-secondary)}
+.project-feature-menu a{display:flex;align-items:center;gap:9px;min-height:36px;padding:8px 10px;border-radius:5px;font-size:14px}
+.project-feature-menu a>span{flex:1}
+.project-feature-menu a:hover,.project-feature-menu a.selected{background:var(--rs-surface-subtle);color:var(--rs-text)}
+.project-feature-menu a.selected{font-weight:600}
+.project-feature-menu a:focus-visible,.project-feature-more:focus-visible{outline:2px solid var(--rs-primary);outline-offset:-2px}
 .project-detail-content{min-width:0}
 .project-detail-module{background:white;border:1px solid var(--rs-border);border-radius:10px;padding:24px}
 /* 详情页统一由网格间距控制，空操作组件不再额外占位。 */
 .project-page > .execution-lifecycle{margin:0}
 @media(max-width:700px){
   .project-detail-summary{padding:18px 16px}.project-detail-summary h1{font-size:23px}.detail-meta{gap:12px 16px}
-  .project-detail-layout .project-groups{margin-bottom:16px;border-radius:8px}
-  .project-group-strip,.project-module-strip{gap:4px;padding:7px 8px}
-  .project-group-strip button{min-height:36px;padding:7px 12px;font-size:12px}
-  .project-detail-layout .project-module-strip a{min-height:36px;padding:7px 10px}
+  .project-feature-nav{gap:0 2px;margin-bottom:18px}
+  .project-feature-nav>a,.project-feature-more{min-height:44px;padding:10px 9px;font-size:13px}
   .project-detail-module{padding:16px}.detail-summary-bottom .identity-actions{gap:8px}
 }
 /* 状态与资料操作共享摘要操作栏，不再生成两条独立的生命周期面板。 */
@@ -178,9 +173,8 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 .project-summary-actions :deep(.identity-muted),.project-summary-actions :deep(.identity-error){flex-basis:100%;margin:0;font-size:12px}
 .project-summary-actions :deep(.closure-review){flex-basis:100%;font-size:12px}
 
-/* 简约外观使用平面页头与单层模块侧栏，经典外观继续使用原摘要与横向分组。 */
-.project-linear .project-detail-summary{background:transparent;border:0;border-radius:0;padding:0 0 22px;border-bottom:1px solid var(--rs-border)}.project-linear .project-detail-summary h1{font-size:23px;line-height:1.5;margin:12px 0 4px;letter-spacing:-.6px}.project-linear .detail-code{font-size:11px;margin-bottom:12px}.project-linear .detail-meta{gap:10px 20px;font-size:11px}.project-linear .detail-meta svg{color:var(--rs-text-secondary)}.project-linear .project-detail-layout{display:grid;grid-template-columns:156px minmax(0,1fr);gap:30px;padding-top:22px}.project-linear .project-detail-module{padding:0;border:0;background:transparent;border-radius:0}.project-section-rail{align-self:start;position:sticky;top:82px;display:grid;gap:17px}.project-rail-group{display:grid;gap:3px}.project-rail-group>span{font-size:10px;color:var(--rs-text-muted,var(--rs-text-secondary));padding:0 9px 5px}.project-rail-group>a{display:flex;align-items:center;gap:8px;color:var(--rs-text-secondary);font-size:12px;padding:8px 9px;border-radius:5px;white-space:nowrap}.project-rail-group>a:hover{background:var(--rs-surface-subtle);color:var(--rs-text)}.project-rail-group>a.selected{background:var(--rs-primary-soft);color:var(--rs-text);font-weight:600}.project-overflow{display:grid;place-items:center;width:31px;padding:0}.project-action-menu{display:grid;gap:2px}.project-action-menu button{background:transparent;border:0;color:var(--rs-text);font-size:12px;text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.project-action-menu button:hover{background:var(--rs-surface-subtle)}.project-action-menu .project-danger-action{color:var(--rs-danger,#c43838)}.activity-material-back{display:flex;align-items:center;gap:4px;font-size:12px;margin-bottom:18px}.project-linear .project-summary-actions{gap:7px}
-@media(max-width:900px){.project-linear .project-detail-layout{grid-template-columns:132px minmax(0,1fr);gap:20px}.project-rail-group>a{padding:8px 6px}}
-@media(max-width:700px){.project-linear .project-detail-layout{display:block;padding-top:0}.project-linear .project-detail-summary{padding-bottom:18px}.project-section-rail{position:sticky;top:64px;z-index:3;display:flex;overflow-x:auto;background:var(--rs-surface);border-bottom:1px solid var(--rs-border);padding:8px 0;margin:0 0 20px;gap:6px}.project-rail-group{display:contents}.project-rail-group>span{display:none}.project-rail-group>a{padding:8px 9px;flex-shrink:0;font-size:11px}.project-linear .project-detail-summary h1{font-size:20px}.project-linear .project-summary-actions{justify-content:flex-start}.project-linear .detail-title-row{gap:10px}}
+/* 外观只影响摘要表面和操作密度，常用导航及更多功能始终保持相同位置与操作。 */
+.project-linear .project-detail-summary{background:transparent;border:0;border-radius:0;padding:0 0 22px;border-bottom:1px solid var(--rs-border)}.project-linear .project-detail-summary h1{font-size:23px;line-height:1.5;margin:12px 0 4px;letter-spacing:-.6px}.project-linear .detail-code{font-size:11px;margin-bottom:12px}.project-linear .detail-meta{gap:10px 20px;font-size:11px}.project-linear .detail-meta svg{color:var(--rs-text-secondary)}.project-linear .project-detail-layout{display:block}.project-linear .project-detail-module{padding:0;border:0;background:transparent;border-radius:0}.project-overflow{display:grid;place-items:center;width:31px;padding:0}.project-action-menu{display:grid;gap:2px}.project-action-menu button{background:transparent;border:0;color:var(--rs-text);font-size:12px;text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.project-action-menu button:hover{background:var(--rs-surface-subtle)}.project-action-menu .project-danger-action{color:var(--rs-danger,#c43838)}.activity-material-back{display:flex;align-items:center;gap:4px;font-size:12px;margin-bottom:18px}.project-linear .project-summary-actions{gap:7px}
+@media(max-width:700px){.project-linear .project-detail-summary{padding-bottom:18px}.project-linear .project-detail-summary h1{font-size:20px}.project-linear .project-summary-actions{justify-content:flex-start}.project-linear .detail-title-row{gap:10px}}
 
 </style>

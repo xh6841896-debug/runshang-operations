@@ -4,7 +4,7 @@ import { useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import PersonalSecurityView from "./PersonalSecurityView.vue";
 import { useAuthStore } from "../stores/auth";
-import { useAppearancePreferences, type Appearance } from "../composables/useAppearancePreferences";
+import { useAppearancePreferences } from "../composables/useAppearancePreferences";
 import { useWorkspacePreferences } from "../composables/useWorkspacePreferences";
 
 /** 设置保留分类与上级出口；个人偏好独立保存，管理功能继续由原页面与接口鉴权。 */
@@ -19,13 +19,10 @@ const sections = [
   { id: "security", name: "账号与密码", icon: "lock", to: { path: "/settings/security" } },
 ];
 const titles: Record<Section, string> = { appearance: "外观", workspace: "工作台", security: "账号与密码", management: "系统管理" };
-const themes: { id: Appearance; name: string; description: string; features: string[] }[] = [
-  { id: "linear", name: "简约工作空间", description: "更专注的目录、记录与工作视图", features: ["暖白画布与炭灰操作", "页面分区与连续工作流程", "统一字段、详情与反馈"] },
-  { id: "classic", name: "经典外观", description: "熟悉的蓝白卡片界面", features: ["原有导航和页面层次", "蓝色按钮与卡片容器", "保留当前操作习惯"] },
-];
+// 两个选项沿用原有偏好值，新黑白版兼容紧凑模板；切换不重建业务页面或改动项目数据。
+const appearances = [{ id: "linear", name: "简约黑白" }, { id: "classic", name: "原系统" }] as const;
 const management = computed(() => [
   { to: "/admin/identity", name: "组织与权限", description: "管理部门、员工账号与角色权限。", icon: "users", visible: auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("identity:manage") },
-  { to: "/templates", name: "项目类型", description: "配置项目模块、业务要求与确认角色。", icon: "layers", visible: auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("template:manage") },
   { to: "/audit", name: "审计记录", description: "查询有权限查看的系统操作记录。", icon: "shield", visible: auth.can("audit:read") },
   { to: "/recycle-bin", name: "回收站", description: "查找并恢复有权限管理的已删除记录。", icon: "trash", visible: (auth.can("project:read") && (auth.can("project:manage") || auth.can("project:assigned-manage"))) || (auth.can("resource:read") && auth.can("resource:manage")) || (auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("template:manage")) },
 ].filter(item => item.visible));
@@ -46,21 +43,20 @@ watch(section, async () => { await nextTick(); heading.value?.focus({ preventScr
         <span class="settings-nav-label">个人设置</span>
         <RouterLink v-for="item in sections" :key="item.id" :to="item.to" :class="{selected:section===item.id}" :aria-current="section===item.id ? 'page' : undefined"><AppIcon :name="item.icon" :size="17" />{{ item.name }}</RouterLink>
         <template v-if="management.length"><span class="settings-nav-label settings-group-label">管理设置</span><RouterLink :to="{path:'/settings',query:{section:'management'}}" :class="{selected:section==='management'}" :aria-current="section==='management' ? 'page' : undefined"><AppIcon name="settings" :size="17" />系统管理<span class="settings-nav-count">{{ management.length }}</span></RouterLink></template>
-        <p class="settings-nav-note">个人偏好仅对当前账号生效。</p>
       </nav>
       <section class="settings-content" aria-labelledby="settings-section-title">
         <nav class="settings-breadcrumb" aria-label="设置路径"><RouterLink to="/settings">系统设置</RouterLink><AppIcon name="chevron" :size="12" /><span>{{ titles[section] }}</span></nav>
-        <header class="settings-section-heading"><h2 id="settings-section-title" ref="heading" tabindex="-1">{{ titles[section] }}</h2><p>{{ section==='appearance' ? '选择你的工作空间样式。导航、页面与组件会一起切换。' : section==='workspace' ? '保留重要内容，调整工作台里的辅助信息。' : section==='security' ? '查看本人账号资料并管理登录密码。' : '从这里进入已有的系统管理功能。' }}</p></header>
+        <header class="settings-section-heading"><h2 id="settings-section-title" ref="heading" tabindex="-1">{{ titles[section] }}</h2><p v-if="section!=='appearance'">{{ section==='workspace' ? '保留重要内容，调整工作台里的辅助信息。' : section==='security' ? '查看本人账号资料并管理登录密码。' : '从这里进入已有的系统管理功能。' }}</p></header>
         <template v-if="section==='appearance'">
-          <fieldset class="appearance-options"><legend>界面风格</legend>
-            <label v-for="theme in themes" :key="theme.id" class="appearance-option" :class="{chosen:appearance===theme.id}">
-              <input v-model="appearance" type="radio" name="appearance" :value="theme.id" :aria-label="theme.id === 'linear' ? '简约外观' : theme.name" />
-              <!-- 固定的暖白目录预览与原有蓝白卡片预览同屏比较，不随当前主题改变。 -->
-              <span class="appearance-preview" :data-preview="theme.id" aria-hidden="true"><span class="preview-sidebar"><span class="preview-brand"><i />工作空间</span><span class="preview-nav">工作台</span><span class="preview-nav preview-active">项目管理</span><span class="preview-nav">共享资源</span><span class="preview-settings">系统设置</span></span><span class="preview-main"><span class="preview-header">项目管理<span>＋ 新建</span></span><span class="preview-tabs">全部项目 <b>进行中</b> 已结项</span><template v-if="theme.id==='linear'"><span class="preview-list-title">项目<span>状态</span></span><span class="preview-project"><i />培训项目<span>进行中</span></span><span class="preview-project"><i />会展项目<span>筹备中</span></span><span class="preview-project"><i />专题活动<span>已结项</span></span></template><template v-else><span class="preview-card-grid"><span class="preview-card"><i />培训项目<small>进行中</small><span /></span><span class="preview-card"><i />会展项目<small>筹备中</small><span /></span></span></template></span></span>
-              <span class="appearance-option-copy"><span class="appearance-option-title"><span class="appearance-radio"><AppIcon v-if="appearance===theme.id" name="check" :size="11" /></span>{{ theme.name }}<span v-if="appearance===theme.id" class="appearance-selected">正在使用</span></span><span class="appearance-description">{{ theme.description }}</span><span class="appearance-features"><span v-for="feature in theme.features" :key="feature"><AppIcon name="check" :size="12" />{{ feature }}</span></span></span>
+          <!-- 预览只表达配色和版式，单选框保留键盘操作与清晰的当前选择。 -->
+          <fieldset class="appearance-options appearance-selector" aria-label="界面样式">
+            <label v-for="item in appearances" :key="item.id" class="appearance-option" :class="{chosen:appearance===item.id}">
+              <input v-model="appearance" type="radio" name="appearance" :value="item.id" :aria-label="item.name" />
+              <span class="appearance-preview" :data-preview="item.id==='linear' ? 'vercel' : 'classic'" aria-hidden="true"><span class="preview-sidebar"><span class="preview-brand"><i />工作空间</span><span class="preview-nav">工作台</span><span class="preview-nav preview-active">项目管理</span><span class="preview-nav">共享资源</span><span class="preview-settings">系统设置</span></span><span class="preview-main"><span class="preview-header">项目管理<span>＋ 新建</span></span><span class="preview-tabs">全部项目 <b>进行中</b> 已结项</span><template v-if="item.id==='linear'"><span class="preview-list-title">项目<span>状态</span></span><span class="preview-project"><i />培训项目<span>进行中</span></span><span class="preview-project"><i />会展项目<span>筹备中</span></span><span class="preview-project"><i />专题活动<span>已结项</span></span></template><span v-else class="preview-card-grid"><span class="preview-card"><i />培训项目<small>进行中</small><span /></span><span class="preview-card"><i />会展项目<small>筹备中</small><span /></span></span></span></span>
+              <span class="appearance-option-title"><span class="appearance-radio" aria-hidden="true"><AppIcon v-if="appearance===item.id" name="check" :size="11" /></span>{{ item.name }}<span v-if="appearance===item.id" class="appearance-selected">当前</span></span>
             </label>
           </fieldset>
-          <div class="settings-save-status" role="status"><AppIcon name="check" :size="15" /><span>当前使用{{ themes.find(theme=>theme.id===appearance)?.name }} · 已自动应用<small>切换即时生效，刷新后保留。此偏好按账号保存在当前浏览器。</small></span></div>
+          <div class="settings-save-status" role="status"><AppIcon name="check" :size="15" /><span>已自动保存</span></div>
         </template>
         <template v-else-if="section==='workspace'"><div class="settings-widget-options"><label v-for="widget in widgetOptions" :key="widget.id"><span class="settings-widget-icon"><AppIcon :name="widget.icon" :size="20" /></span><span class="settings-widget-copy"><strong>{{ widget.name }}</strong><small>{{ widget.description }}</small></span><span class="settings-switch"><input v-model="widgets[widget.id]" type="checkbox" :aria-label="widget.name" /><span aria-hidden="true" /></span></label></div><div class="settings-save-status" role="status"><AppIcon name="check" :size="15" /><span>显示设置已自动应用<small>回到工作台即可查看调整后的内容。</small></span><RouterLink to="/">查看工作台<AppIcon name="arrow" :size="14" /></RouterLink></div></template>
         <template v-else-if="section==='security'"><RouterLink class="settings-inline-back" to="/settings"><AppIcon name="chevron" :size="14" />返回外观设置</RouterLink><PersonalSecurityView embedded /></template>
@@ -83,4 +79,15 @@ watch(section, async () => { await nextTick(); heading.value?.focus({ preventScr
 .settings-document{max-width:1160px}.settings-document .settings-page-heading{padding-bottom:28px}.settings-document .settings-page-heading h1{font-size:27px;font-weight:600;letter-spacing:-.7px;margin-top:14px}.settings-document .settings-layout{grid-template-columns:176px minmax(0,1fr);gap:48px;padding-top:28px}.settings-document .settings-content{max-width:800px}.settings-document .settings-section-heading{margin:20px 0 28px}.settings-document .settings-section-heading h2{font-size:22px;font-weight:600}.settings-document .settings-section-heading p{font-size:12px;max-width:56ch}.settings-document .settings-nav a{border-radius:4px;min-height:40px}.settings-document .appearance-options{grid-template-columns:1fr;gap:16px}.settings-document .appearance-options legend{margin-bottom:18px;color:var(--rs-text-secondary);font-weight:500}.settings-document .appearance-option{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:24px;padding:16px;border-radius:6px;box-shadow:none;align-items:center}.settings-document .appearance-option.chosen{border-color:var(--rs-text);box-shadow:none}.settings-document .appearance-option-copy{display:block;min-width:0}.settings-document .appearance-option-title{margin:0;font-size:14px;gap:8px;flex-wrap:wrap}.settings-document .appearance-selected{font-size:9px;margin-left:0;padding:3px 6px;background:var(--rs-surface-subtle);color:var(--rs-text-secondary);border-radius:3px}.settings-document .appearance-description{margin:10px 0 16px;font-size:12px}.settings-document .appearance-features{padding:0;border:0;gap:9px}.settings-document .appearance-features>span{font-size:11px}.settings-document .appearance-preview{height:168px}.settings-document .settings-save-status{border:0;padding-top:8px;font-size:11px}.settings-document .settings-save-status small{font-size:10px;margin-top:6px}.settings-document .settings-widget-icon{background:transparent;border:0;width:28px}.settings-document .settings-widget-options label,.settings-document .settings-management>a{gap:18px;padding:22px 0}.settings-document .settings-widget-options strong,.settings-document .settings-management strong{font-size:14px;font-weight:500}.settings-document .settings-management>a:hover{background:var(--rs-surface-subtle)}.settings-document .settings-widget-options label:first-child,.settings-document .settings-management>a:first-child{border-top:0}
 @media(max-width:1100px){.settings-document .settings-layout{grid-template-columns:152px minmax(0,1fr);gap:28px}.settings-document .appearance-option{grid-template-columns:minmax(0,1fr);gap:20px}.settings-document .appearance-preview{height:188px}.settings-document .appearance-option-title{flex-wrap:nowrap}}
 @media(max-width:780px){.settings-document .settings-layout{grid-template-columns:minmax(0,1fr);gap:20px}.settings-document .settings-nav .settings-group-label{margin:0}.settings-document .settings-page-heading h1{font-size:24px}.settings-document .settings-section-heading{margin-top:16px}.settings-document .settings-content{max-width:none}.settings-document .appearance-options{gap:20px}.settings-document .appearance-option{grid-template-columns:minmax(0,1fr);padding:14px;gap:20px}.settings-document .appearance-preview{height:196px}}
+/* 两种外观并排比较，选项只保留预览和名称；窄屏折为单列，避免裁切缩略图和单选状态。 */
+.settings-document .appearance-selector{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.settings-document .appearance-selector .appearance-option{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:12px 12px 16px}
+.settings-document .appearance-selector .appearance-option-title{margin-top:16px}
+.appearance-selector .appearance-selected{margin-left:auto}
+.settings-document .appearance-selector .appearance-preview{height:200px}
+.appearance-preview[data-preview="vercel"] .preview-sidebar{background:#fafafa;border-color:#e5e5e5}
+.appearance-preview[data-preview="vercel"] .preview-brand{color:#171717}
+.appearance-preview[data-preview="vercel"] .preview-brand i{background:#171717}
+.appearance-preview[data-preview="vercel"] .preview-active{background:#ededed;color:#171717}
+@media(max-width:600px){.settings-document .appearance-selector{grid-template-columns:minmax(0,1fr)}}
 </style>

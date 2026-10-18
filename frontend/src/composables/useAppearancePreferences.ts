@@ -1,38 +1,35 @@
 import { computed, ref, type Ref } from "vue";
 import { useAuthStore } from "../stores/auth";
 
+// linear 延续既有紧凑模板的标识，由 App 映射为新黑白主题；classic 保留原系统基础样式。
 export type Appearance = "classic" | "linear";
 const preferences = new Map<string, Ref<Appearance>>();
-const anonymous = ref<Appearance>("linear");
 const storageKey = (id: string) => "runshang.appearance.v1:" + id;
 
-/** 外观只保存一个允许的样式标识，按员工隔离；不写入项目数据或修改任何授权。 */
-function forAccount(id: string | undefined): Ref<Appearance> {
-  if (!id) return anonymous;
+/** 偏好按员工隔离，仅接受既有的两个样式值；未知或损坏的历史配置默认使用新黑白主题。 */
+function forAccount(id: string): Ref<Appearance> {
   const existing = preferences.get(id);
   if (existing) return existing;
   let saved: Appearance = "linear";
   try {
     if (localStorage.getItem(storageKey(id)) === "classic") saved = "classic";
-  } catch { /* 存储不可用时仍可在当前会话切换外观。 */ }
+  } catch { /* 浏览器禁止本地存储时仍允许在当前会话切换，不影响员工登录。 */ }
   const state = ref(saved);
   preferences.set(id, state);
   return state;
 }
 
-/** 根组件与设置页共享同一偏好；新账号默认使用简约外观，经典外观可随时恢复。 */
+/** 根组件和业务页面共享当前账号偏好；登出不继承上一账号的外观，也不写入任何业务或身份数据。 */
 export function useAppearancePreferences() {
   const auth = useAuthStore();
-  const appearance = computed<Appearance>({
-    get: () => forAccount(auth.user?.id).value,
+  return computed<Appearance>({
+    get: () => auth.user?.id ? forAccount(auth.user.id).value : "linear",
     set: value => {
-      if (value !== "classic" && value !== "linear") return;
       const id = auth.user?.id;
+      if (!id || (value !== "classic" && value !== "linear")) return;
       forAccount(id).value = value;
-      if (!id) return;
       try { localStorage.setItem(storageKey(id), value); }
-      catch { /* 禁止本地存储不阻断即时切换，刷新后会回到默认外观。 */ }
+      catch { /* 存储不可用只影响刷新后的保留，不阻断当前界面的即时切换。 */ }
     },
   });
-  return appearance;
 }

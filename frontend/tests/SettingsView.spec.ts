@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import App from "../src/App.vue";
 import SettingsView from "../src/views/SettingsView.vue";
 
 const state = vi.hoisted(() => ({ auth: undefined as any }));
@@ -13,17 +14,20 @@ describe("设置中心", () => {
   let account = 0;
   beforeEach(() => {
     account++;
-    state.auth = reactive({ user: { id: `settings-test-${account}`, displayName: "设置测试", roles: ["PROJECT_MEMBER"] }, can: (permission: string) => ["workspace:view", "project:read"].includes(permission) });
+    state.auth = reactive({ user: { id: `settings-test-${account}`, displayName: "设置测试", roles: ["PROJECT_MEMBER"] }, authenticated: true, can: (permission: string) => ["workspace:view", "project:read"].includes(permission) });
   });
   async function render(path = "/settings") {
     const router = createRouter({ history: createMemoryHistory(), routes: [
       { path: "/settings", name: "settings", component: SettingsView },
       { path: "/settings/security", name: "settings-security", component: SettingsView },
       { path: "/admin/identity", component: { template: "<div>身份管理</div>" } },
+      { path: "/login", name: "login", meta: { public: true }, component: { template: "<div>登录</div>" } },
+      { path: "/registration/:token", meta: { public: true }, component: { template: "<div>报名</div>" } },
+      { path: "/race-display/:id", name: "race-display", component: { template: "<div>赛事舞台</div>" } },
       { path: "/:all(.*)*", component: { template: "<div />" } },
     ] });
     await router.push(path); await router.isReady();
-    const wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+    const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body });
     await flushPromises();
     return { wrapper, router };
   }
@@ -43,19 +47,53 @@ describe("设置中心", () => {
     wrapper.unmount();
   });
 
-  it("个人外观即时切换，账号往返保持隔离，两个预览包含不同页面结构", async () => {
+  // 恢复用户原有 classic 偏好，切换只更新当前员工的本地样式，不改变管理权限。
+  it("原系统与黑白外观可即时切换，并保存当前员工的选择", async () => {
+    localStorage.setItem(`runshang.appearance.v1:${state.auth.user.id}`, "classic");
     const { wrapper } = await render();
-    expect(wrapper.find('.appearance-preview[data-preview="linear"] .preview-project').exists()).toBe(true);
-    expect(wrapper.find('.appearance-preview[data-preview="linear"] .preview-card').exists()).toBe(false);
+    expect(document.documentElement.dataset.appearance).toBe("classic");
+    expect(wrapper.findAll('input[name="appearance"]')).toHaveLength(2);
+    expect((wrapper.get('input[value="classic"]').element as HTMLInputElement).checked).toBe(true);
+    expect(wrapper.find('.appearance-preview[data-preview="vercel"] .preview-project').exists()).toBe(true);
     expect(wrapper.find('.appearance-preview[data-preview="classic"] .preview-card').exists()).toBe(true);
+    await wrapper.get('input[value="linear"]').setValue();
+    expect(wrapper.find('.settings-document').exists()).toBe(true);
+    expect(document.documentElement.dataset.appearance).toBe("vercel");
+    expect(localStorage.getItem(`runshang.appearance.v1:${state.auth.user.id}`)).toBe("linear");
+    expect(wrapper.get('[role="status"]').text()).toBe("已自动保存");
+    expect(wrapper.find('.settings-management').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("账号切换及退出不串用外观，未知旧值默认黑白主题", async () => {
+    const first = { ...state.auth.user };
+    localStorage.setItem(`runshang.appearance.v1:${first.id}`, "unknown-theme");
+    const { wrapper } = await render();
+    expect(document.documentElement.dataset.appearance).toBe("vercel");
     await wrapper.get('input[value="classic"]').setValue();
-    expect(wrapper.get('[role="status"]').text()).toContain("经典外观");
-    expect(localStorage.getItem(`runshang.appearance.v1:${state.auth.user.id}`)).toBe("classic");
-    const id = state.auth.user.id;
-    state.auth.user.id = `${id}-other`; await flushPromises();
-    expect(wrapper.get<HTMLInputElement>('input[value="linear"]').element.checked).toBe(true);
-    state.auth.user.id = id; await flushPromises();
-    expect(wrapper.get<HTMLInputElement>('input[value="classic"]').element.checked).toBe(true);
+    state.auth.user = { ...first, id: first.id + "-other" }; await flushPromises();
+    expect(document.documentElement.dataset.appearance).toBe("vercel");
+    expect(localStorage.getItem(`runshang.appearance.v1:${state.auth.user.id}`)).toBeNull();
+    state.auth.user = first; await flushPromises();
+    expect(document.documentElement.dataset.appearance).toBe("classic");
+    state.auth.user = null; state.auth.authenticated = false; await flushPromises();
+    expect(document.documentElement.dataset.appearance).toBe("vercel");
+    wrapper.unmount();
+  });
+
+  it("登录和公众页面保持新设计，赛事舞台与员工外观互不影响", async () => {
+    localStorage.setItem(`runshang.appearance.v1:${state.auth.user.id}`, "classic");
+    const { wrapper, router } = await render();
+    for (const path of ["/login", "/registration/example"]) {
+      await router.push(path); await flushPromises();
+      expect(document.documentElement.dataset.appearance).toBe("vercel");
+    }
+    await router.push("/settings"); await flushPromises();
+    await wrapper.get('input[value="linear"]').setValue();
+    await router.push("/race-display/example"); await flushPromises();
+    expect(document.documentElement.dataset.appearance).toBe("classic");
+    await router.push("/settings"); await flushPromises();
+    expect(document.documentElement.dataset.appearance).toBe("vercel");
     wrapper.unmount();
   });
 
@@ -69,7 +107,7 @@ describe("设置中心", () => {
 
   it("有权限的管理入口携带固定设置上下文，工作台偏好复用当前账号开关", async () => {
     state.auth.user.roles = ["SYSTEM_ADMIN"];
-    state.auth.can = (permission: string) => permission === "identity:manage";
+    state.auth.can = (permission: string) => ["identity:manage", "template:manage"].includes(permission);
     const { wrapper, router } = await render("/settings?section=management");
     expect(wrapper.get('a[href="/admin/identity?fromSettings=1"]').text()).toContain("组织与权限");
     expect(wrapper.find('a[href*="/templates"]').exists()).toBe(false);
