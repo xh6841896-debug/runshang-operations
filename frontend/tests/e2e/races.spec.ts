@@ -8,6 +8,8 @@ function fixture() {
   let race:RaceSession={id:"race-1",name:"福建国际贸易单一窗口知识竞赛",projectId:null,projectName:null,revision:0,canManage:true,updatedAt:"2026-10-12T00:00:00Z",state:{phase:"ROUND2",teams:Array.from({length:10},(_,i)=>({no:i+1,name:["海峡先锋","闽江竞锋","凌云报关","丝路领航","逐浪精英","远航通关","榕城奋进","同心致远","蓝海破浪","卓越同行"][i]!,round2Score:i<5?(5-i)*10:0,round3Score:0})),finalists:[],finishers:[],leftBackground:"left-file",rightBackground:"right-file",reducedMotion:true}};
   const commands:Record<string,unknown>[]=[]; const projectQueries:string[]=[]; let created:Record<string,unknown>|undefined, empty=false, disconnected=false, forbidden=false, deleted=false, viewers:string[]=[];
   async function prepare(context:BrowserContext,readOnly=false,administrator=false) {
+    // 每个写后快照都返回该浏览器账号的权限，避免计分后因模拟数据缺字段误隐藏管理员菜单。
+    const responseRace=()=>({...race,canManage:!readOnly,canManageViewers:administrator&&!readOnly});
     await context.route("**/api/v1/**",async route=>{
       const request=route.request(),url=new URL(request.url()),path=url.pathname;
       if(path.endsWith("/auth/me")) return route.fulfill({json:ok({id:"employee-1",username:"operator",displayName:"现场工作人员",roles:[administrator?"SYSTEM_ADMIN":"PROJECT_MEMBER"],permissions:readOnly?["race:read"]:["race:read","race:manage","project:read","resource:read","template:manage"],passwordChangeRequired:false})});
@@ -27,7 +29,7 @@ function fixture() {
         expect(readOnly).toBe(false);expect(request.postDataJSON().revision).toBe(race.revision);deleted=true;empty=true;return route.fulfill({json:ok(null)});
       }
       if(path==="/api/v1/races/race-1" && request.method()==="PUT") {
-        const input=request.postDataJSON();race.name=input.name;race.state.teams=input.teams.map((name:string,i:number)=>({no:i+1,name,round2Score:race.state.teams[i]?.round2Score||0,round3Score:race.state.teams[i]?.round3Score||0}));race.revision++;return route.fulfill({json:ok(race)});
+        const input=request.postDataJSON();race.name=input.name;race.state.teams=input.teams.map((name:string,i:number)=>({no:i+1,name,round2Score:race.state.teams[i]?.round2Score||0,round3Score:race.state.teams[i]?.round3Score||0}));race.revision++;return route.fulfill({json:ok(responseRace())});
       }
       if(path.endsWith("/history")) return route.fulfill({json:ok([])});
       if(path.endsWith("/preview")) {
@@ -44,17 +46,17 @@ function fixture() {
         if(body.action==="START_FINAL") race.state.phase="ROUND3";
         if(body.action==="RESET_FINAL") {race.state.phase="ROUND3";race.state.finishers=[];race.state.teams.forEach(t=>t.round3Score=0);}
         if(body.action==="MOTION") race.state.reducedMotion=body.reducedMotion;
-        race.revision++; return route.fulfill({json:ok(race)});
+        race.revision++; return route.fulfill({json:ok(responseRace())});
       }
       if(path.endsWith("/backgrounds/left") && request.method()==="POST") {
         expect(request.headers()["content-type"]).toContain("multipart/form-data; boundary=");
         expect(request.postDataBuffer()?.toString()).toContain('name="revision"');
-        race.state.leftBackground="new-left-file";race.revision++;return route.fulfill({json:ok(race)});
+        race.state.leftBackground="new-left-file";race.revision++;return route.fulfill({json:ok(responseRace())});
       }
       if(path==="/api/v1/races/race-1") {
         if(disconnected) return route.abort("failed");
         if(forbidden) return route.fulfill({status:403,json:{code:"FORBIDDEN",message:"比赛权限已撤销"}});
-        return route.fulfill({json:ok({...race,canManage:!readOnly,canManageViewers:administrator&&!readOnly})});
+        return route.fulfill({json:ok(responseRace())});
       }
       return route.fulfill({json:ok({items:[],total:0})});
     });
@@ -200,10 +202,8 @@ test("列表与逐队控制台在常见窗口尺寸下无横向溢出",async({pa
   await page.screenshot({path:test.info().outputPath('race-control-direct-scoring.png'),fullPage:true});
 });
 
-test("旧经典偏好仍使用统一控制台分区，更多菜单保留查看授权与删除确认",async({page,context})=>{
+test("黑白控制台分区保留现场上下文，更多菜单保留查看授权与删除确认",async({page,context})=>{
   const server=fixture();await server.prepare(context,false,true);
-  // 只保留一个历史 classic 偏好场景，确认升级后的员工仍进入统一控制台。
-  await context.addInitScript(()=>localStorage.setItem('runshang.appearance.v1:employee-1','classic'));
   await page.goto('/races/race-1');await expect(page.locator('html')).toHaveAttribute('data-appearance','vercel');
   await expect(page.locator('.race-score-row')).toHaveCount(10);await expect(page.locator('.race-wall')).toHaveCount(0);
   const partitions=page.getByRole('navigation',{name:'比赛控制分区'});
@@ -221,4 +221,15 @@ test("旧经典偏好仍使用统一控制台分区，更多菜单保留查看�
   await page.getByRole('button',{name:'比赛场次的更多操作'}).click();page.once('dialog',confirmation=>confirmation.accept());
   await page.locator('.record-action-popover:visible').getByRole('button',{name:'删除比赛场次',exact:true}).click();
   await expect(page).toHaveURL(/\/races$/);await expect(page.getByText('暂无可查看的比赛场次',{exact:true})).toBeVisible();
+});
+
+test("经典偏好保留同页计分和预览，计分后仍可管理查看授权",async({page,context})=>{
+  const server=fixture();await server.prepare(context,false,true);
+  // 原系统外观仍使用同页布局，单独验证历史偏好，避免将新分区结构强加给经典界面。
+  await context.addInitScript(()=>localStorage.setItem('runshang.appearance.v1:employee-1','classic'));
+  await page.goto('/races/race-1');await expect(page.locator('html')).toHaveAttribute('data-appearance','classic');
+  await expect(page.locator('.race-score-row')).toHaveCount(10);await expect(page.locator('.race-wall')).toBeVisible();
+  await expect(page.getByRole('navigation',{name:'比赛控制分区'})).toHaveCount(0);
+  await scoreButton(page,1,10).click();expect(server.commands).toHaveLength(1);
+  await page.getByRole('button',{name:'指定查看员工',exact:true}).click();await expect(page.getByRole('dialog',{name:'指定查看员工'})).toBeVisible();
 });
