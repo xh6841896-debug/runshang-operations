@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import AppIcon from "../AppIcon.vue";
+import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
 import PaginationControl from "../PaginationControl.vue";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { ElDialog, ElDrawer } from "element-plus";
 import { identityApi, type IdentityLog } from "../../api/identity";
 import { ApiError } from "../../api/http";
 import PageState from "../PageState.vue";
 
 /** 审计只读分页查询；展示操作者、原因、时间和脱敏前后值，不提供修改或删除入口。 */
+const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
 const logs = ref<IdentityLog[]>([]), selected = ref<IdentityLog>();
 const page = ref(0), pageSize = ref(10), hasNext = ref(false), loading = ref(true), error = ref("");
 const actions: Record<string, string> = { DEPARTMENT_CREATE: "新建部门", DEPARTMENT_UPDATE: "调整部门", EMPLOYEE_CREATE: "创建员工", EMPLOYEE_UPDATE: "调整员工", ROLE_CREATE: "创建角色", ROLE_UPDATE: "调整角色", PASSWORD_RESET: "重置密码", PASSWORD_CHANGE: "本人修改密码", SESSIONS_REVOKE: "撤销会话", MFA_RESET: "重置验证器", MFA_ENROLL: "绑定验证器", MFA_RECOVERY_USED: "使用恢复码", MFA_RECOVERY_REGENERATE: "更换恢复码" };
@@ -23,6 +27,7 @@ onMounted(() => load());
 </script>
 
 <template>
+  <header v-if="linear" class="identity-audit-heading"><div><h2>操作记录</h2><p>查看组织、员工与角色的调整记录。</p></div><button class="secondary-action" :disabled="loading" @click="load()"><AppIcon name="refresh" :size="14" />刷新</button></header>
   <PageState v-if="loading" kind="loading" title="正在读取操作记录" compact />
   <PageState v-else-if="error" kind="error" title="未能加载操作记录" :description="error" compact><button class="secondary-action" @click="load()">重试</button></PageState>
   <template v-else>
@@ -30,9 +35,16 @@ onMounted(() => load());
     <div v-else class="identity-table-scroll" tabindex="0" role="region" aria-label="身份操作记录，可横向滚动"><table class="identity-table"><thead><tr><th scope="col">操作时间</th><th scope="col">操作</th><th scope="col">操作者</th><th scope="col">原因</th><th scope="col">详情</th></tr></thead><tbody><tr v-for="entry in logs" :key="entry.id"><td>{{ new Date(entry.occurredAt).toLocaleString('zh-CN', { hour12: false }) }}</td><td>{{ actions[entry.action] || entry.action }}</td><td>{{ entry.actorName || '系统' }}</td><td>{{ entry.reason }}</td><td><button class="identity-link" @click="selected = entry" :aria-label="`查看${actions[entry.action] || entry.action}详情`">查看</button></td></tr></tbody></table></div>
     <PaginationControl :page="page" :page-size="pageSize" :has-next="hasNext" :busy="loading" @change="paginate" />
   </template>
-  <el-dialog v-if="selected" :model-value="true" title="操作详情" width="min(760px, calc(100vw - 32px))" @close="selected = undefined">
+  <!-- 侧边检查保留名单与分页位置；经典外观继续使用原有对话框。 -->
+  <component :is="linear ? ElDrawer : ElDialog" v-if="selected" :model-value="true" title="操作详情" width="min(760px, calc(100vw - 32px))" size="min(560px, 100vw)" :class="{'identity-audit-inspector':linear}" @close="selected = undefined">
     <p>{{ actions[selected.action] }} · {{ selected.actorName }} · {{ selected.reason }}</p>
-    <div class="identity-audit-snapshots"><section v-for="(raw, index) in [selected.beforeData, selected.afterData]" :key="index"><h3>{{ index ? '变更后' : '变更前' }}</h3><p v-if="!Object.keys(snapshot(raw)).length">无记录</p><dl v-else><template v-for="(value, key) in snapshot(raw)" :key="key"><dt>{{ fields[key] || key }}</dt><dd>{{ display(value) }}</dd></template></dl></section></div>
+    <div class="identity-audit-snapshots" :class="{'identity-audit-documents':linear}"><section v-for="(raw, index) in [selected.beforeData, selected.afterData]" :key="index"><h3>{{ index ? '变更后' : '变更前' }}</h3><p v-if="!Object.keys(snapshot(raw)).length">无记录</p><dl v-else><template v-for="(value, key) in snapshot(raw)" :key="key"><dt>{{ fields[key] || key }}</dt><dd>{{ display(value) }}</dd></template></dl></section></div>
     <p class="identity-muted">请求编号：{{ selected.requestId }}</p>
-  </el-dialog>
+  </component>
 </template>
+
+<style scoped>
+/* 操作记录作为组织目录的连续分区，前后快照在侧栏按文档顺序展示。 */
+.identity-audit-heading{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;padding:4px 0 24px}.identity-audit-heading h2{font-size:16px;font-weight:500;margin:0}.identity-audit-heading p{font-size:12px;color:var(--rs-text-secondary);margin:8px 0 0}.identity-audit-documents{grid-template-columns:minmax(0,1fr);gap:28px;margin:28px 0}.identity-audit-documents section{background:transparent;border-radius:0;padding:0}.identity-audit-documents h3{font-size:14px;font-weight:500;margin:0;padding-bottom:16px;border-bottom:1px solid var(--rs-border)}.identity-audit-documents dl{display:grid;grid-template-columns:112px minmax(0,1fr);font-size:12px;gap:16px;margin:20px 0}.identity-audit-documents dt{font-weight:400;color:var(--rs-text-secondary);margin:0}.identity-audit-documents dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:600px){.identity-audit-documents dl{grid-template-columns:88px minmax(0,1fr);gap:12px}.identity-audit-heading{gap:12px}.identity-audit-heading p{max-width:28ch}}
+</style>

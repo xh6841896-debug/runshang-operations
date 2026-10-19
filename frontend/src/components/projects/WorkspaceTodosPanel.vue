@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
 import PaginationControl from "../PaginationControl.vue";
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { ApiError, apiRequest } from "../../api/http";
 import { projectApi, type Project } from "../../api/projects";
 import { executionApi, priorityLabels, riskLabels, workTab, type Workspace, type Todo } from "../../api/execution";
@@ -11,6 +12,7 @@ import AppIcon from "../AppIcon.vue";
 const props=withDefaults(defineProps<{ projectId?: string; initialPageSize?: number }>(),{initialPageSize:10});
 // 工作台首屏显示较短的待办分页，项目内部面板仍保留原有默认条数。
 const pageSize=ref(props.initialPageSize);
+const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
 const data=ref<Workspace>(),busy=ref(false),error=ref("");
 const filters=reactive({status:"",priority:"",deadline:"",projectId:props.projectId || "",page:0});
 const search=ref(""),projects=ref<Project[]>([]),projectBusy=ref(false),projectError=ref(""),projectTotal=ref(0);
@@ -53,7 +55,7 @@ onMounted(()=>{void load();if(!props.projectId)void findProjects();});
   <div class="todo-content">
    <PageState v-if="busy" kind="loading" title="正在读取待办" />
    <PageState v-else-if="error" kind="error" title="待办加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
-   <template v-else-if="data"><p v-if="!data.todos.items.length" class="project-empty-inline">暂无待办</p><ul v-else class="todo-list"><li v-for="item in data.todos.items" :key="item.kind+'-'+item.id" class="task-row" :class="{'todo-read':item.read}"><span class="task-kind" aria-hidden="true"><AppIcon :name="itemIcon(item.kind)" :size="17" /></span><div class="task-copy"><RouterLink class="task-title" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind)}}">{{ item.name }}</RouterLink><small>{{ item.projectName }}</small><span v-if="item.risk!=='TODO'" class="task-risk">{{ riskLabels[item.risk] }}</span></div><div class="task-meta"><span class="task-priority" :class="(item.priority || 'NORMAL').toLowerCase()">{{ priorityLabels[item.priority] || '普通' }}优先级</span><time>{{ item.dueDate || '未设截止日期' }}</time><button class="identity-link task-read-action" :disabled="busy" @click="mark(item)">{{ item.read?'标为未读':'标为已读' }}</button></div></li></ul>
+   <template v-else-if="data"><p v-if="!data.todos.items.length" class="project-empty-inline">暂无待办</p><ul v-else-if="linear" class="work-inbox"><li v-for="item in data.todos.items" :key="item.kind+'-'+item.id" class="task-row work-inbox-row" :class="{'todo-read':item.read}"><span class="work-item-kind"><AppIcon :name="itemIcon(item.kind)" :size="18" /></span><div class="work-item-copy"><RouterLink class="work-item-title" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind),focus:item.id,...(item.kind==='ACTIVITY'?{activity:item.id}:{})}}">{{ item.name }}</RouterLink><span>{{ item.projectName }}<small v-if="item.risk!=='TODO'">{{ riskLabels[item.risk] }}</small></span></div><div class="work-item-meta"><span :class="{'work-item-high':item.priority==='HIGH'}">{{ priorityLabels[item.priority] || '普通' }}</span><time>{{ item.dueDate || '未设期限' }}</time></div><RouterLink class="work-item-open" :aria-label="'处理'+item.name" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind),focus:item.id,...(item.kind==='ACTIVITY'?{activity:item.id}:{})}}"><AppIcon name="arrow" :size="16" /></RouterLink><details class="work-item-more"><summary :aria-label="item.name+'的更多操作'">⋯</summary><button type="button" class="identity-link" :disabled="busy" @click="mark(item)">{{ item.read?'标为未读':'标为已读' }}</button></details></li></ul><ul v-else class="todo-list"><li v-for="item in data.todos.items" :key="item.kind+'-'+item.id" class="task-row" :class="{'todo-read':item.read}"><span class="task-kind" aria-hidden="true"><AppIcon :name="itemIcon(item.kind)" :size="17" /></span><div class="task-copy"><RouterLink class="task-title" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind),focus:item.id,...(item.kind==='ACTIVITY'?{activity:item.id}:{})}}">{{ item.name }}</RouterLink><small>{{ item.projectName }}</small><span v-if="item.risk!=='TODO'" class="task-risk">{{ riskLabels[item.risk] }}</span></div><div class="task-meta"><span class="task-priority" :class="(item.priority || 'NORMAL').toLowerCase()">{{ priorityLabels[item.priority] || '普通' }}优先级</span><time>{{ item.dueDate || '未设截止日期' }}</time><RouterLink class="identity-link" :to="{path:'/projects/'+item.projectId,query:{tab:workTab(item.kind),focus:item.id,...(item.kind==='ACTIVITY'?{activity:item.id}:{})}}">去处理</RouterLink><button class="identity-link task-read-action" :disabled="busy" @click="mark(item)">{{ item.read?'标为未读':'标为已读' }}</button></div></li></ul>
     <PaginationControl :page="filters.page" :page-size="pageSize" :total="data.todos.total" :busy="busy" @change="changePageSize" />
    </template>
   </div>

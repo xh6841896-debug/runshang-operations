@@ -1,4 +1,5 @@
 import { apiRequest } from "./http";
+import { appPath } from "../app-path";
 
 /** 参会身份由后端微信回调验证；浏览器不提交 OpenID，也不获得员工权限或其他人员名单。 */
 export interface BindingCard { rosterId: string; name: string; url: string; bound: boolean }
@@ -18,7 +19,7 @@ export function inWechat() { return /MicroMessenger/i.test(navigator.userAgent);
 export function beginWechat(kind: "registration" | "binding" | "checkin", token: string) {
   // 浏览器只保留是否已经跳转的布尔值；Cookie 不可用时提示重试，避免无限授权循环，不保存个人信息。
   try { sessionStorage.setItem("runshang-wechat-redirected", "1"); } catch { /* 不依赖持久存储验证微信身份。 */ }
-  window.location.replace(`/api/v1/public/wechat/start?${new URLSearchParams({ kind, token })}`);
+  window.location.replace(appPath(`api/v1/public/wechat/start?${new URLSearchParams({ kind, token })}`));
 }
 export function mayAutoAuthorize() { try { return sessionStorage.getItem("runshang-wechat-redirected") !== "1"; } catch { return false; } }
 export function authorized() { try { sessionStorage.removeItem("runshang-wechat-redirected"); } catch { /* 服务端会话是唯一身份依据。 */ } }

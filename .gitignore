@@ -2,6 +2,8 @@
 **/node_modules/
 **/target/
 **/dist/
+# 子目录生产包用于真实路径回归，与默认根目录包分开且不提交构建产物。
+frontend/dist-hwpx/
 **/coverage/
 **/playwright-report/
 **/test-results/
@@ -13,6 +15,9 @@
 .DS_Store
 Thumbs.db
 *.log
+# Python 镜像审计与恢复测试的本机字节码不是发布源码。
+**/__pycache__/
+*.pyc
 # 示例配置只含占位值，真实凭据一律忽略。
 **/.env
 **/.env.*

@@ -9,7 +9,11 @@ export function useRaceSession(id: Ref<string>) {
   function accept(next: RaceSession) {
     if (next.id !== id.value || stopped) return;
     if (!session.value || next.revision > session.value.revision) session.value = next;
-    else if (next.revision === session.value.revision) session.value.canManage = next.canManage;
+    else if (next.revision === session.value.revision) {
+      // 成绩版本不变时也要刷新授权与撤权标记，保留已确认的成绩快照。
+      session.value.canManage = next.canManage;
+      session.value.canManageViewers = next.canManageViewers;
+    }
   }
   async function refresh() {
     const current = generation, raceId = id.value;

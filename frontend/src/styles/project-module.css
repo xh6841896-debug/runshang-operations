@@ -62,3 +62,6 @@
 /* 手机端操作按内容宽度换行，避免通用等分按钮把中文标题挤成竖排。 */
 .project-module-heading > .identity-actions > button { flex: 0 0 auto; white-space: nowrap; }
 .project-module-heading .identity-actions .app-icon { flex: none; }
+
+/* 待办与风险跳转到对应记录，淡色边框标明来源且不覆盖状态颜色。 */
+.focused-record{outline:2px solid var(--rs-primary);outline-offset:-2px;scroll-margin-top:180px}

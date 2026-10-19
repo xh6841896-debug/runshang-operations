@@ -13,7 +13,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,9 +35,10 @@ import org.testcontainers.utility.DockerImageName;
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker=true)
 class RaceIntegrationTest {
-    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"))
-        .withInitScript("sql/project_runtime_defaults.sql");
-    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    // 默认使用发布加固镜像；显式覆盖仅用于本机功能回归，不能作为生产镜像安全验收。
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"))
+        .withInitScript("sql/project_runtime_defaults.sql").withStartupTimeout(java.time.Duration.ofMinutes(3));
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url",POSTGRES::getJdbcUrl); r.add("spring.datasource.username",POSTGRES::getUsername); r.add("spring.datasource.password",POSTGRES::getPassword);
         r.add("spring.flyway.user",POSTGRES::getUsername); r.add("spring.flyway.password",POSTGRES::getPassword);
@@ -58,6 +59,9 @@ class RaceIntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','race_session','UPDATE')",Boolean.class)).isTrue();
         for(String table:List.of("race_command","race_background")) assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,'UPDATE')",Boolean.class,table)).isFalse();
+        // 名单可撤销不意味着比赛和审计可删除；新增表只开放读取、追加及撤销名单所需的权限。
+        for(String privilege:List.of("SELECT","INSERT","DELETE")) assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','race_viewer',?)",Boolean.class,privilege)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','race_viewer','UPDATE,TRUNCATE')",Boolean.class)).isFalse();
     }
 
     /** 创建和后设队伍经过真实 HTTP 校验、权限及事务，空场次不能提前计分或晋级。 */
@@ -108,6 +112,77 @@ class RaceIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM race_command WHERE race_id=?",Long.class,race)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND action='RACE_SCORE'",Long.class,race.toString())).isEqualTo(2);
         getAs(url+"/history",owner).andExpect(jsonPath("$.data[0].delta").value(-30)).andExpect(jsonPath("$.data[1].delta").value(30));
+    }
+    /** 管理员跨会话共享服务端场次；跨部门员工须被点名授权，授权只读且撤销立即生效。 */
+    @Test void administratorSharesWithNamedEmployeeAcrossIndependentSessions() throws Exception {
+        User admin=user("SYSTEM_ADMIN",department()), second=signIn(admin.id());
+        UUID race=UUID.fromString(data(write(post("/api/v1/races"),input(null),admin)).asText()); String url="/api/v1/races/"+race;
+        UUID file=backgroundFixture(race,admin); String preview=url+"/backgrounds/"+file+"/preview";
+        org.mockito.Mockito.when(objects.preview(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenReturn("https://private.example.test/shared-background?short-lived-signature");
+        assertThat(second.session().getValue()).isNotEqualTo(admin.session().getValue());
+        getAs(url,second).andExpect(status().isOk());
+        getAs(url,owner).andExpect(status().isNotFound());
+        write(post(preview),Map.of(),owner).andExpect(status().isNotFound());
+        getAs("/api/v1/races",owner).andExpect(jsonPath("$.data.items[?(@.id=='"+race+"')]").isEmpty());
+        getAs(url+"/viewers",owner).andExpect(status().isForbidden());
+        write(put(url+"/viewers"),Map.of("revision",0,"employeeIds",List.of(owner.id())),second).andExpect(status().isOk());
+        getAs(url+"/viewers",admin).andExpect(jsonPath("$.data.employeeIds[0]").value(owner.id().toString()));
+        getAs("/api/v1/races",owner).andExpect(jsonPath("$.data.items[?(@.id=='"+race+"')]").isNotEmpty());
+        getAs(url,owner).andExpect(jsonPath("$.data.canManage").value(false)).andExpect(jsonPath("$.data.canManageViewers").value(false));
+        write(post(preview),Map.of(),owner).andExpect(status().isOk());
+        write(post(url+"/commands"),command(1,30),owner).andExpect(status().isForbidden());
+        write(put(url+"/viewers"),Map.of("revision",1,"employeeIds",List.of()),owner).andExpect(status().isForbidden());
+        write(post(url+"/commands"),command(1,30),admin).andExpect(status().isOk());
+        for(User reader:List.of(owner,second)) getAs(url,reader).andExpect(jsonPath("$.data.state.teams[0].round2Score").value(30)).andExpect(jsonPath("$.data.revision").value(2));
+        write(put(url+"/viewers"),Map.of("revision",2,"employeeIds",List.of()),second).andExpect(status().isOk());
+        getAs(url,owner).andExpect(status().isNotFound()); getAs(url+"/history",owner).andExpect(status().isNotFound());
+        write(post(preview),Map.of(),owner).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND action='RACE_VIEWERS'",Long.class,race.toString())).isEqualTo(2);
+    }
+
+    /** 过期或不合法的授权整笔回滚，不会先清空原人员；关联项目仍要求当前项目成员资格。 */
+    @Test void viewerValidationAndProjectScopeCannotBeBypassed() throws Exception {
+        User admin=user("SYSTEM_ADMIN",department()), outsider=user("PROJECT_MEMBER",department()), disabled=user("PROJECT_MEMBER",department());
+        UUID race=create(); String url="/api/v1/races/"+race;
+        write(put(url+"/viewers"),Map.of("revision",0,"employeeIds",List.of(outsider.id(),outsider.id())),admin).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_viewer WHERE race_id=?",Long.class,race)).isEqualTo(1);
+        jdbc.update("UPDATE iam_employee SET status='DISABLED',security_version=security_version+1 WHERE id=?",disabled.id());
+        for(Object ids:List.of(List.of(disabled.id()),List.of(UUID.randomUUID()),IntStream.range(0,201).mapToObj(i->UUID.randomUUID()).toList()))
+            write(put(url+"/viewers"),Map.of("revision",1,"employeeIds",ids),admin).andExpect(status().isBadRequest());
+        write(put(url+"/viewers"),Map.of("revision",0,"employeeIds",List.of()),admin).andExpect(status().isConflict());
+        getAs(url+"/viewers",admin).andExpect(jsonPath("$.data.employeeIds.length()").value(1)).andExpect(jsonPath("$.data.employeeIds[0]").value(outsider.id().toString()));
+        UUID type=UUID.randomUUID(),project=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_type(id,code,name,status) VALUES (?,?,?,'ACTIVE')",type,"SHARE_"+type,"共享范围测试类型");
+        jdbc.update("INSERT INTO project_record(id,type_id,template_snapshot,name,department_id,manager_id,created_by) VALUES (?,?,'{\"source\":\"TYPE\",\"definition\":{\"modules\":[]}}','共享范围项目',?,?,?)",project,type,adminDepartment(admin),admin.id(),admin.id());
+        UUID linked=UUID.fromString(data(write(post("/api/v1/races"),input(project),admin)).asText()); String linkedUrl="/api/v1/races/"+linked;
+        write(put(linkedUrl+"/viewers"),Map.of("revision",0,"employeeIds",List.of(outsider.id())),admin).andExpect(status().isBadRequest());
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility) VALUES (?,?,'MEMBER')",project,outsider.id());
+        write(put(linkedUrl+"/viewers"),Map.of("revision",0,"employeeIds",List.of(outsider.id())),admin).andExpect(status().isOk());
+        getAs(linkedUrl,outsider).andExpect(status().isOk());
+        jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=?",project,outsider.id());
+        getAs(linkedUrl,outsider).andExpect(status().isNotFound());
+    }
+
+    /** 删除只隐藏比赛并拒绝旧播放/文件入口，既有成绩和指令审计完整保留。 */
+    @Test void deletionChecksManagementAndRevisionThenClosesEveryEntry() throws Exception {
+        User admin=user("SYSTEM_ADMIN",department()); UUID race=UUID.fromString(data(write(post("/api/v1/races"),input(null),admin)).asText()); String url="/api/v1/races/"+race;
+        UUID file=backgroundFixture(race,admin);
+        write(put(url+"/viewers"),Map.of("revision",0,"employeeIds",List.of(owner.id())),admin).andExpect(status().isOk());
+        write(post(url+"/commands"),command(1,30),admin).andExpect(status().isOk());
+        write(delete(url),Map.of("revision",2),owner).andExpect(status().isForbidden());
+        write(delete(url),Map.of("revision",1),admin).andExpect(status().isConflict());
+        write(delete(url),Map.of("revision",2),admin).andExpect(status().isOk());
+        for(User reader:List.of(admin,owner)) {
+            getAs(url,reader).andExpect(status().isNotFound()); getAs(url+"/history",reader).andExpect(status().isNotFound());
+            getAs("/api/v1/races",reader).andExpect(jsonPath("$.data.items[?(@.id=='"+race+"')]").isEmpty());
+            write(post(url+"/backgrounds/"+file+"/preview"),Map.of(),reader).andExpect(status().isNotFound());
+        }
+        write(post(url+"/commands"),command(3,10),admin).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT deleted_by FROM race_session WHERE id=? AND deleted_at IS NOT NULL",UUID.class,race)).isEqualTo(admin.id());
+        assertThat(jdbc.queryForObject("SELECT (state->'teams'->0->>'round2Score')::int FROM race_session WHERE id=?",Integer.class,race)).isEqualTo(30);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_command WHERE race_id=?",Long.class,race)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_background WHERE race_id=?",Long.class,race)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND action='RACE_DELETE'",Long.class,race.toString())).isEqualTo(1);
     }
     @Test void simultaneousOperatorsCannotOverwriteEachOther() throws Exception {
         UUID race=create(); String url="/api/v1/races/"+race+"/commands"; var start=new CountDownLatch(1);
@@ -171,6 +246,18 @@ class RaceIntegrationTest {
         UUID id=UUID.randomUUID(); String username="race-"+id, password="Race-test-password-2026";
         jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,?,?)",id,dept,username,"赛事测试员工",passwords.encode(password));
         jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code=?",id,role);
+        return signIn(id);
+    }
+    UUID adminDepartment(User admin) { return jdbc.queryForObject("SELECT department_id FROM iam_employee WHERE id=?",UUID.class,admin.id()); }
+    // 仅建立已有私有背景元数据，用于验证授权和删除边界；上传扫描沿用独立的文件集成用例。
+    UUID backgroundFixture(UUID race,User uploader) {
+        UUID file=UUID.randomUUID();
+        jdbc.update("INSERT INTO race_background(id,race_id,screen,object_key,filename,content_type,size_bytes,sha256,uploaded_by) VALUES (?,?,'left',?,'主视觉.png','image/png',100,?,?)",file,race,file.toString(),"0".repeat(64),uploader.id());
+        return file;
+    }
+    // 对同一员工重新执行正式登录，获得互不共享 Cookie 的第二浏览器会话。
+    User signIn(UUID id) throws Exception {
+        String username="race-"+id, password="Race-test-password-2026";
         var login=mvc.perform(SlideFixture.login(mvc,new HashMap<>(Map.of("username",username,"password",password)),redis)).andExpect(status().isOk()).andReturn();
         Cookie session=login.getResponse().getCookie("RUNSHANG_SESSION"); var csrf=mvc.perform(get("/api/v1/auth/csrf").cookie(session)).andExpect(status().isOk()).andReturn();
         return new User(id,session,csrf.getResponse().getCookie("XSRF-TOKEN"),mapper.readTree(csrf.getResponse().getContentAsString()).path("data").path("token").asText());

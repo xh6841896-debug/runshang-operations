@@ -1,0 +1,399 @@
+/* 简洁外观独立覆盖业务工作空间；经典外观不匹配本文件，切换时不重写原设计样式。 */
+/* 令牌仅在工作空间存在时生效，避免个人偏好影响登录、公开报名和独立赛事展示页。 */
+html[data-appearance="linear"] body:has(.workspace-shell) {
+  --rs-font: "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --rs-primary: #292b27;
+  --rs-primary-hover: #40433b;
+  --rs-primary-pressed: #171915;
+  --rs-primary-soft: #f0f1ed;
+  --rs-brand-action: #292b27;
+  --rs-brand-action-hover: #40433b;
+  --rs-brand-action-pressed: #171915;
+  --rs-canvas: #fbfbfa;
+  --rs-surface: #fff;
+  --rs-surface-subtle: #f6f7f3;
+  --rs-text: #262724;
+  --rs-text-secondary: #64675e;
+  --rs-text-faint: #73766d;
+  --rs-border: #e8e9e5;
+  --rs-border-strong: #d6d8d0;
+  --rs-success: #24704f;
+  --rs-success-soft: #eff7f2;
+  --rs-warning: #95651e;
+  --rs-warning-soft: #fbf5e9;
+  --rs-danger: #b34343;
+  --rs-danger-soft: #fcf0f0;
+  --rs-radius-md: 6px;
+  --rs-radius-lg: 6px;
+  --el-color-primary: var(--rs-primary);
+  --el-color-primary-dark-2: var(--rs-primary-hover);
+  --el-color-primary-light-3: #71766a;
+  --el-color-primary-light-5: #9a9e95;
+  --el-color-primary-light-7: #c9ccc3;
+  --el-color-primary-light-8: #e0e2da;
+  --el-color-primary-light-9: var(--rs-primary-soft);
+  --el-color-success: var(--rs-success);
+  --el-color-warning: var(--rs-warning);
+  --el-color-danger: var(--rs-danger);
+  --el-text-color-primary: var(--rs-text);
+  --el-text-color-regular: var(--rs-text-secondary);
+  --el-text-color-secondary: var(--rs-text-faint);
+  --el-border-color: var(--rs-border-strong);
+  --el-border-color-light: var(--rs-border);
+  --el-border-color-lighter: var(--rs-border);
+  --el-fill-color-light: var(--rs-surface-subtle);
+  --el-fill-color-blank: var(--rs-surface);
+  --el-bg-color: var(--rs-surface);
+  --el-bg-color-page: var(--rs-canvas);
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-box-shadow-light: 0 4px 18px #2627240d;
+  background: var(--rs-canvas);
+  color: var(--rs-text);
+}
+
+/* 状态组件默认兼容经典版；新工作区用真实加载骨架，失败与空态保留明确下一步。 */
+.state-skeleton{display:none}
+html[data-appearance="linear"] .linear-workspace .page-state.is-loading .state-symbol{display:none}
+html[data-appearance="linear"] .linear-workspace .state-skeleton{display:grid;gap:10px;width:min(340px,80%);margin:0 auto 20px}
+html[data-appearance="linear"] .linear-workspace .state-skeleton span{height:10px;border-radius:3px;background:#e3e6de}
+html[data-appearance="linear"] .linear-workspace .state-skeleton span:nth-child(2){width:84%}
+html[data-appearance="linear"] .linear-workspace .state-skeleton span:nth-child(3){width:62%}
+html[data-appearance="linear"] .linear-workspace .page-state h2{font-size:16px;font-weight:600}
+html[data-appearance="linear"] .linear-workspace .page-state p{max-width:42em;font-size:13px;line-height:1.8}
+
+/* 表单与业务浮层共用尺度；保留组件库焦点管理和原生校验，搜索输入不重复绘制边框。 */
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer,.el-message-box) :is(.primary-action,.secondary-action) { min-height:36px; padding:7px 13px; border-radius:6px; font-size:13px; font-weight:500; box-shadow:none; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer,.el-message-box) .secondary-action { color:var(--rs-text); border-color:var(--rs-border-strong); background:#fff; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer,.el-message-box) .secondary-action:hover:not(:disabled) { background:#f6f7f3; border-color:#bdbdc8; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-link { min-height:32px; padding:5px 7px; border-radius:5px; font-size:12px; font-weight:400; }
+html[data-appearance="linear"] body:has(.workspace-shell) .workspace-content .identity-table td > .identity-link,
+html[data-appearance="linear"] body:has(.workspace-shell) .workspace-content .identity-table .identity-row-actions > .identity-link { padding-inline:0; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form { gap:16px; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form label { font-size:13px; gap:8px; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form :is(input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input),select:not([multiple]),textarea),
+html[data-appearance="linear"] .workspace-shell .workspace-content .identity-filters :is(input,select) { min-height:36px; padding:7px 10px; border-radius:6px; border-color:var(--rs-border-strong); font-size:13px; color:var(--rs-text); background:var(--rs-surface); }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form :is(input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input),select:not([multiple])),
+html[data-appearance="linear"] .workspace-shell .workspace-content .identity-filters :is(input,select:not([multiple])) { height:36px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form textarea { min-height:88px; }
+html[data-appearance="linear"] .workspace-shell .workspace-content .project-search input { padding-left:35px; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form :is(input,select,textarea):disabled { color:var(--rs-text-secondary); background:var(--rs-surface-subtle); }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form :is(input:not([type="checkbox"]):not([type="radio"]):not(.el-select__input),select,textarea):focus-visible,
+html[data-appearance="linear"] .workspace-shell .workspace-content .identity-filters :is(input,select):focus-visible { border-color:var(--rs-primary); box-shadow:0 0 0 2px var(--rs-primary-soft); outline:none; }
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form .el-select__wrapper { min-height:36px; border-radius:6px; font-size:12px; box-shadow:0 0 0 1px var(--rs-border-strong) inset; }
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form .el-select__wrapper.is-focused { box-shadow:0 0 0 1px var(--rs-primary) inset; }
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form .el-select__input { min-height:0; height:24px; padding:0; border:0; background:transparent; box-shadow:none; outline:none; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .region-picker { height:36px; border-radius:6px; padding-inline:10px; font-size:12px; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) .region-picker input { min-height:0; height:100%; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-content,.el-dialog) summary { min-height:36px; padding:9px 7px; border-radius:5px; font-size:12px; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-content,.el-dialog) summary:hover { background:var(--rs-surface-subtle); color:var(--rs-text); }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.identity-notice,.identity-error) { border-radius:6px; font-size:12px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog { border:1px solid var(--rs-border-strong); border-radius:6px; box-shadow:0 12px 40px #26272414; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog .el-dialog__header { padding:18px 56px 18px 22px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog .el-dialog__title { color:var(--rs-text); font-size:20px; font-weight:600; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog .el-dialog__body { padding:20px 22px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog .el-dialog__footer { padding:14px 22px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog__body :is(.identity-form-actions,.project-wizard-actions,.identity-form > .identity-actions:last-child) { bottom:-20px; margin:0 -22px -20px; padding:14px 22px; background:white; box-shadow:none; }
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.el-popover.el-popper,.el-select__popper.el-popper,.el-cascader__dropdown.el-popper,.el-message-box) { border-radius:6px; border-color:var(--rs-border); box-shadow:0 4px 18px #26272412; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-select-dropdown__item { height:34px; line-height:34px; font-size:12px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-select-dropdown__item.is-selected { font-weight:500; }
+html[data-appearance="linear"] body:has(.workspace-shell) .el-message.operation-toast { border-radius:6px; box-shadow:0 4px 18px #26272412; }
+html[data-appearance="linear"] body:has(.workspace-shell) .operation-toast .el-message__content { font-size:13px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .account-popover :is(a,button) { min-height:36px; padding:7px 10px; border-radius:5px; font-size:12px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .notification-dropdown { padding:16px; border-radius:6px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .notification-list li { padding-block:16px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .notification-icon { border-radius:6px; color:var(--rs-text-secondary); background:#f1f2ee; }
+html[data-appearance="linear"] body:has(.workspace-shell) .drawer-nav a { min-height:40px; border-radius:6px; font-size:13px; }
+html[data-appearance="linear"] body:has(.workspace-shell) .drawer-nav a.active { color:var(--rs-text); background:#eeefea; }
+
+/* Taste 产品界面方向：暖白目录、炭灰主操作和文档式正文；经典外观不匹配本层。 */
+html[data-appearance="linear"] .linear-workspace{grid-template-columns:232px minmax(0,1fr);background:var(--rs-canvas)}
+html[data-appearance="linear"] .linear-workspace .workspace-sidebar{padding:22px 14px 14px;background:#f5f6f2;border-right:1px solid var(--rs-border);color:var(--rs-text)}
+html[data-appearance="linear"] .workspace-brand-compact{display:flex;align-items:center;gap:11px;padding:0 8px 22px;min-width:0}
+html[data-appearance="linear"] .workspace-brand-compact img{width:34px;height:34px;object-fit:contain;flex:none}
+html[data-appearance="linear"] .workspace-brand-compact>span{display:grid;gap:4px;min-width:0}
+html[data-appearance="linear"] .workspace-brand-compact strong{font-size:15px;font-weight:600;letter-spacing:.6px;color:var(--rs-text)}
+html[data-appearance="linear"] .workspace-brand-compact small{font-size:10px;color:var(--rs-text-secondary);line-height:1.6}
+html[data-appearance="linear"] .sidebar-search{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:1px solid var(--rs-border-strong);border-radius:6px;color:var(--rs-text-secondary);background:#fff;font-size:12px;text-align:left}
+html[data-appearance="linear"] .sidebar-search kbd{margin-left:auto;color:var(--rs-text-secondary);font-size:11px}
+html[data-appearance="linear"] .linear-workspace .sidebar-nav{margin-top:22px;gap:4px}
+html[data-appearance="linear"] .linear-workspace .nav-section{padding:0 12px 10px;color:var(--rs-text-secondary);font-size:11px;font-weight:400}
+html[data-appearance="linear"] .linear-workspace .sidebar-nav a{min-height:44px;margin:0;padding:9px 12px;gap:11px;border-radius:6px;color:var(--rs-text-secondary);font-size:13px;font-weight:400}
+html[data-appearance="linear"] .linear-workspace .sidebar-nav a:hover{background:#e9ebe4;color:var(--rs-text)}
+html[data-appearance="linear"] .linear-workspace .sidebar-nav a.active{background:#e4e7de;box-shadow:none;color:var(--rs-text);font-weight:500}
+html[data-appearance="linear"] .linear-workspace .sidebar-system{margin-top:18px;padding-top:14px;border-color:var(--rs-border)}
+html[data-appearance="linear"] .linear-workspace .sidebar-settings{min-height:44px;padding:9px 12px;gap:11px;color:var(--rs-text-secondary);border-radius:6px}
+html[data-appearance="linear"] .linear-workspace .sidebar-settings:is(:hover,.active){background:#e4e7de;color:var(--rs-text)}
+html[data-appearance="linear"] .linear-workspace .sidebar-bottom{display:grid;gap:12px;margin-top:auto;padding-top:28px}
+html[data-appearance="linear"] .sidebar-account{padding-top:14px;border-top:1px solid var(--rs-border)}
+html[data-appearance="linear"] .sidebar-account .account-control{width:100%;padding:6px 8px;color:var(--rs-text);border-radius:6px}
+html[data-appearance="linear"] .sidebar-account .account-control:is(:hover,[aria-expanded="true"]){background:#e9ebe4}
+html[data-appearance="linear"] .sidebar-account .account-copy{flex:1;max-width:150px}
+html[data-appearance="linear"] .sidebar-account .account-copy strong{font-size:12px;font-weight:500;color:var(--rs-text)}
+html[data-appearance="linear"] .sidebar-account .account-copy small{display:block;font-size:10px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .sidebar-account .account-avatar{width:30px;height:30px;background:#e0e3da;color:var(--rs-text);border-radius:7px;font-size:12px}
+html[data-appearance="linear"] .linear-workspace .sidebar-collapse{min-height:44px;padding:6px 10px;color:var(--rs-text-secondary);font-size:11px;border-radius:5px}
+html[data-appearance="linear"] .linear-workspace .sidebar-collapse:hover{background:#e9ebe4;color:var(--rs-text)}
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed{grid-template-columns:72px minmax(0,1fr)}
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .workspace-brand-compact{padding:0 6px 20px}
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .workspace-brand-compact>span,
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .sidebar-search :is(span,kbd),
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .sidebar-account .account-copy,
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .sidebar-account .account-control>.app-icon{display:none}
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .sidebar-search{justify-content:center;padding:9px}
+html[data-appearance="linear"] .linear-workspace.sidebar-collapsed .sidebar-account .account-control{justify-content:center;padding:6px 0}
+/* 顶部保留路径与通知，正文靠边界和阅读节奏分区，不再层层套大卡片。 */
+html[data-appearance="linear"] .linear-workspace .workspace-header{height:64px;min-height:64px;padding:0 32px;background:white;backdrop-filter:none;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .linear-workspace .header-leading{gap:12px;font-size:12px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .linear-workspace .header-leading strong{font-size:13px;font-weight:500;color:var(--rs-text)}
+html[data-appearance="linear"] .linear-workspace .header-home-link{color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .linear-workspace .header-search-secondary,
+html[data-appearance="linear"] .linear-workspace .header-account{display:none}
+html[data-appearance="linear"] .linear-workspace .workspace-content{padding:32px 40px 48px;min-height:calc(100dvh - 64px)}
+html[data-appearance="linear"] .linear-workspace .icon-control{height:34px;width:34px;border:0;border-radius:6px;background:transparent}
+html[data-appearance="linear"] .linear-workspace .icon-control:hover{background:var(--rs-surface-subtle)}
+html[data-appearance="linear"] .linear-workspace .page-heading{margin-bottom:22px;align-items:center}
+html[data-appearance="linear"] .linear-workspace .page-heading h1{font-size:25px;font-weight:600;letter-spacing:-.5px}
+html[data-appearance="linear"] .linear-workspace .page-heading p{font-size:13px}
+html[data-appearance="linear"] .linear-workspace .workspace-content :is(.identity-panel,.content-panel,.project-detail-module,.project-basic-panel,.project-progress-panel,.project-risk-panel){border:0;border-radius:0;box-shadow:none;background:white}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-panel-body{padding:0}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-toolbar{margin-bottom:18px;gap:14px}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-tabs{padding:0;gap:22px;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-tabs :is(a,button){min-height:46px;font-size:13px}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-tabs :is(a,button).selected{color:var(--rs-text);border-bottom:2px solid var(--rs-primary);font-weight:500}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-table-scroll{border:0;border-top:1px solid var(--rs-border);border-radius:0}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-table{font-size:13px}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-table th{padding:12px 16px;background:#fbfbfa;color:var(--rs-text-secondary);font-size:12px;font-weight:500}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-table td{padding:16px;line-height:1.65;border-color:var(--rs-border)}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-table tbody tr:hover{background:#f7f8f4}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-table td small{font-size:11px}
+html[data-appearance="linear"] .linear-workspace .workspace-content .identity-pagination{border-top:1px solid var(--rs-border);padding-top:18px;margin-top:12px;font-size:12px}
+html[data-appearance="linear"] .linear-workspace .workspace-content :is(.identity-status,.status-tag,.module-status){border-radius:4px;font-size:11px}
+html[data-appearance="linear"] .linear-workspace .workspace-content .page-state{min-height:220px;background:var(--rs-surface-subtle);border:0;border-radius:8px}
+html[data-appearance="linear"] .linear-workspace .workspace-content .focused-record{outline:2px solid var(--rs-primary);outline-offset:-2px;background:var(--rs-primary-soft)}
+/* 待办与近期项目占主列，运营指标和日程放在辅助栏，避免首页先被统计卡片占满。 */
+html[data-appearance="linear"] .home-workspace-columns{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:36px;margin-top:8px}
+html[data-appearance="linear"] .home-workspace-main{min-width:0}
+html[data-appearance="linear"] .home-workspace-aside{min-width:0;border-left:1px solid var(--rs-border);padding-left:28px}
+html[data-appearance="linear"] .home-workspace-main>.execution-section{margin:0 0 36px;overflow:visible}
+html[data-appearance="linear"] .home-projects{padding-top:24px;border-top:1px solid var(--rs-border)}
+html[data-appearance="linear"] :is(.home-projects,.home-updates)>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+html[data-appearance="linear"] :is(.home-projects,.home-updates)>header h2{font-size:15px;font-weight:600;margin:0}
+html[data-appearance="linear"] .home-workspace-main .project-collection-row{grid-template-columns:28px minmax(0,1fr) 130px 16px;padding-inline:0}
+html[data-appearance="linear"] .home-workspace-main .collection-project-owner{display:none}
+html[data-appearance="linear"] .home-workspace-aside .report-section{margin-bottom:28px}
+html[data-appearance="linear"] .home-workspace-aside .project-section-heading{padding:0 0 16px;margin:0;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .home-workspace-aside .project-section-heading h2{font-size:14px}
+html[data-appearance="linear"] .workspace-insights{margin:0;padding:6px 0}
+html[data-appearance="linear"] .workspace-insights>div{display:flex;align-items:center;justify-content:space-between;padding:12px 0}
+html[data-appearance="linear"] .workspace-insights dt{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .workspace-insights dd{margin:0;font-size:19px;line-height:1.3;font-variant-numeric:tabular-nums;font-weight:500}
+html[data-appearance="linear"] .workspace-insights dd small{margin-left:6px;font-size:10px;color:var(--rs-text-secondary);font-weight:400}
+html[data-appearance="linear"] .home-workspace-aside .calendar-card{margin:0 0 28px}
+html[data-appearance="linear"] .home-workspace-aside .widget-title{padding:0 0 12px}
+html[data-appearance="linear"] .home-workspace-aside .widget-title h2{font-size:14px}
+html[data-appearance="linear"] .home-workspace-aside .calendar-body{padding:18px 0 0}
+html[data-appearance="linear"] .home-workspace-aside .calendar-grid{gap:3px}
+html[data-appearance="linear"] .home-workspace-aside .calendar-day{min-height:30px}
+html[data-appearance="linear"] .home-updates{border-top:1px solid var(--rs-border);padding-top:22px}
+html[data-appearance="linear"] .home-updates .updates-list{padding-top:10px}
+html[data-appearance="linear"] .home-workspace .dashboard-empty{padding:16px 0;font-size:12px}
+/* 收件箱记录直接进入业务，阅读标记放进次要菜单。 */
+html[data-appearance="linear"] .linear-workspace .todo-panel-heading{padding:0 0 14px;border:0}
+html[data-appearance="linear"] .linear-workspace .todo-panel-heading h2{font-size:16px}
+html[data-appearance="linear"] .linear-workspace .todo-tabs{padding:0;gap:24px}
+html[data-appearance="linear"] .linear-workspace .todo-tabs button{font-size:12px;min-height:40px}
+html[data-appearance="linear"] .linear-workspace .todo-filters{margin:8px 0}
+html[data-appearance="linear"] .linear-workspace .todo-content{padding:0;overflow:visible}
+html[data-appearance="linear"] .work-inbox{padding:0;margin:0;list-style:none}
+html[data-appearance="linear"] .work-inbox .work-inbox-row{display:grid;grid-template-columns:20px minmax(0,1fr) 100px 28px 26px;gap:12px;padding:17px 4px;align-items:center}
+html[data-appearance="linear"] .work-item-kind{color:var(--rs-text-faint);display:grid;place-items:center}
+html[data-appearance="linear"] .work-item-copy{min-width:0;display:grid;gap:5px}
+html[data-appearance="linear"] .work-item-title{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+html[data-appearance="linear"] .work-item-title:hover{color:var(--rs-primary)}
+html[data-appearance="linear"] .work-item-copy>span{font-size:11px;color:var(--rs-text-secondary);overflow-wrap:anywhere}
+html[data-appearance="linear"] .work-item-copy small{margin-left:10px;color:var(--rs-warning);font-size:11px}
+html[data-appearance="linear"] .work-item-meta{display:grid;justify-items:end;gap:5px;font-size:11px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .work-item-high{color:var(--rs-danger)}
+html[data-appearance="linear"] .work-item-open{display:grid;place-items:center;min-height:30px;color:var(--rs-text-secondary);border-radius:5px}
+html[data-appearance="linear"] .work-item-open:hover{color:var(--rs-primary);background:var(--rs-primary-soft)}
+html[data-appearance="linear"] .work-item-more{position:relative}
+html[data-appearance="linear"] .work-item-more>summary{display:grid;place-items:center;list-style:none;font-size:18px;cursor:pointer;min-height:30px;border-radius:4px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .work-item-more>summary::-webkit-details-marker{display:none}
+html[data-appearance="linear"] .work-item-more[open]>button{position:absolute;right:0;top:32px;z-index:3;min-width:105px;border:1px solid var(--rs-border);background:white;box-shadow:0 5px 20px #1c1d2214}
+/* 项目集合采用完整记录行，经典模式仍保留表格；资源目录与记录主区明确分开。 */
+html[data-appearance="linear"] .collection-page{display:block}
+html[data-appearance="linear"] .collection-page>.identity-panel{border-top:1px solid var(--rs-border)}
+html[data-appearance="linear"] .collection-page .project-list-toolbar{padding:16px 0;margin:0;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .collection-page .project-search{font-size:11px}
+html[data-appearance="linear"] .collection-page .project-search input{min-width:240px}
+html[data-appearance="linear"] .collection-page .project-toolbar-end{font-size:12px}
+html[data-appearance="linear"] .collection-page .project-view-group{border:0;background:var(--rs-surface-subtle);padding:3px}
+html[data-appearance="linear"] .collection-page .project-preview-card{border-radius:7px;box-shadow:none;background:#fbfbfa}
+html[data-appearance="linear"] .resource-directory-layout{display:grid;grid-template-columns:180px minmax(0,1fr);gap:30px;border-top:1px solid var(--rs-border);padding-top:20px}
+html[data-appearance="linear"] .resource-directory-nav{display:flex;flex-direction:column;gap:5px;border-right:1px solid var(--rs-border);padding-right:20px}
+html[data-appearance="linear"] .resource-directory-nav>span{padding:6px 10px 12px;font-size:11px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .resource-directory-nav button{display:flex;align-items:center;gap:10px;padding:10px;border:0;border-radius:5px;background:transparent;color:var(--rs-text-secondary);text-align:left;font-size:13px}
+html[data-appearance="linear"] .resource-directory-nav button.selected{background:var(--rs-primary-soft);color:var(--rs-primary);font-weight:500}
+html[data-appearance="linear"] .directory-page .resource-toolbar{padding:0 0 20px;gap:10px}
+html[data-appearance="linear"] .directory-page .resource-count{font-size:12px}
+html[data-appearance="linear"] .resource-records{border-top:1px solid var(--rs-border)}
+html[data-appearance="linear"] .resource-record{display:grid;grid-template-columns:34px minmax(0,1fr) 140px 44px 30px;align-items:center;gap:16px;padding:20px 6px;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .resource-record-icon{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--rs-border);border-radius:7px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .resource-record-copy{min-width:0}
+html[data-appearance="linear"] .resource-record-name{padding:0;border:0;background:transparent;color:var(--rs-text);font-size:14px;font-weight:550;overflow-wrap:anywhere;text-align:left}
+html[data-appearance="linear"] .resource-record-name:hover{color:var(--rs-primary)}
+html[data-appearance="linear"] .resource-record-copy p{font-size:12px;line-height:1.7;margin:5px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .resource-record-copy>span{font-size:11px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .resource-record-copy i{font-style:normal;margin:0 8px}
+html[data-appearance="linear"] .resource-record-contact{display:grid;gap:5px;font-size:12px}
+html[data-appearance="linear"] .resource-record-contact small{font-size:11px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .resource-record-open{display:grid;place-items:center;min-height:32px;background:transparent;border:0;border-radius:5px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .resource-record-open:hover{background:var(--rs-surface-subtle)}
+/* 分区表单在桌面使用标签与字段对齐，说明留在字段下方，手机恢复纵向阅读。 */
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form>label:not(.project-check):not(:has(input[type="checkbox"])):not(:has(input[type="radio"])){grid-template-columns:140px minmax(0,1fr);align-items:center;column-gap:20px}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form>label>small{grid-column:2;font-size:11px;line-height:1.7}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form>details{border-top:1px solid var(--rs-border);padding-top:12px}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form>details>summary{font-size:13px;font-weight:500;padding:10px 0;cursor:pointer}
+@media(max-width:1200px){
+  html[data-appearance="linear"] .home-workspace-columns{grid-template-columns:minmax(0,1fr) 260px;gap:24px}
+  html[data-appearance="linear"] .home-workspace-aside{padding-left:22px}
+  html[data-appearance="linear"] .resource-record{grid-template-columns:30px minmax(0,1fr) 44px 28px}
+  html[data-appearance="linear"] .resource-record-contact{display:none}
+}
+@media(max-width:1024px){
+  html[data-appearance="linear"] .linear-workspace{grid-template-columns:210px minmax(0,1fr)}
+  html[data-appearance="linear"] .linear-workspace .workspace-content{padding:24px}
+  html[data-appearance="linear"] .linear-workspace .workspace-header{padding-inline:24px}
+  html[data-appearance="linear"] .home-workspace-columns{grid-template-columns:minmax(0,1fr)}
+  html[data-appearance="linear"] .home-workspace-aside{border-left:0;border-top:1px solid var(--rs-border);padding:24px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+  html[data-appearance="linear"] .resource-directory-layout{grid-template-columns:140px minmax(0,1fr);gap:20px}
+  html[data-appearance="linear"] .resource-directory-nav{padding-right:14px}
+}
+@media(max-width:760px){
+  html[data-appearance="linear"] .linear-workspace,html[data-appearance="linear"] .linear-workspace.sidebar-collapsed{display:block}
+  html[data-appearance="linear"] .linear-workspace .workspace-header{height:64px;min-height:64px;padding:0 16px;gap:8px}
+  html[data-appearance="linear"] .linear-workspace .header-account,html[data-appearance="linear"] .linear-workspace .header-search-secondary{display:block}
+  html[data-appearance="linear"] .linear-workspace .header-home-link{display:none}
+  html[data-appearance="linear"] .linear-workspace .header-leading{gap:8px}
+  html[data-appearance="linear"] .linear-workspace .workspace-content{padding:24px 16px}
+  html[data-appearance="linear"] .home-workspace-aside{display:block}
+  html[data-appearance="linear"] .home-workspace-main .project-collection-row{grid-template-columns:26px minmax(0,1fr) 16px;gap:10px}
+  html[data-appearance="linear"] .home-workspace-main .collection-project-state{grid-column:2;grid-row:2}
+  html[data-appearance="linear"] .home-workspace-main .collection-project-arrow{grid-column:3;grid-row:1}
+  html[data-appearance="linear"] .resource-directory-layout{display:block;padding-top:12px}
+  html[data-appearance="linear"] .resource-directory-nav{flex-direction:row;flex-wrap:wrap;border:0;padding:0;margin-bottom:20px;gap:4px}
+  html[data-appearance="linear"] .resource-directory-nav>span{display:none}
+  html[data-appearance="linear"] .resource-directory-nav button{padding:9px;font-size:12px}
+  html[data-appearance="linear"] .resource-record{grid-template-columns:26px minmax(0,1fr) 28px;gap:12px;padding:18px 0}
+  html[data-appearance="linear"] .resource-record>.resource-status{grid-column:2;grid-row:2}
+  html[data-appearance="linear"] .resource-record-open{grid-column:3;grid-row:1}
+  html[data-appearance="linear"] .collection-page .project-search input{min-width:0;width:100%}
+  html[data-appearance="linear"] .work-inbox .work-inbox-row{grid-template-columns:18px minmax(0,1fr) 26px;gap:10px}
+  html[data-appearance="linear"] .work-item-meta{grid-column:2;display:flex;justify-items:start;gap:12px}
+  html[data-appearance="linear"] .work-item-open{grid-column:3;grid-row:1}
+  html[data-appearance="linear"] .work-item-more{grid-column:3;grid-row:2}
+  html[data-appearance="linear"] body:has(.workspace-shell) .identity-form>label:not(.project-check):not(:has(input[type="checkbox"])):not(:has(input[type="radio"])){grid-template-columns:minmax(0,1fr)}
+  html[data-appearance="linear"] body:has(.workspace-shell) .identity-form>label>small{grid-column:1}
+  html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog .el-dialog__header{padding:20px 54px 20px 18px}
+  html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog .el-dialog__body{padding:20px 18px}
+  html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog__body :is(.identity-form-actions,.project-wizard-actions,.identity-form>.identity-actions:last-child){margin:0 -18px -20px;padding:14px 18px;bottom:-20px}
+  html[data-appearance="linear"] body:has(.workspace-shell) :is(.workspace-shell,.el-dialog,.el-drawer) :is(.primary-action,.secondary-action){min-height:40px}
+}
+@media(max-width:380px){
+  html[data-appearance="linear"] .linear-workspace .workspace-content{padding-inline:12px}
+  html[data-appearance="linear"] .linear-workspace .workspace-header{padding-inline:10px}
+  html[data-appearance="linear"] .home-workspace-main .project-collection-row{grid-template-columns:24px minmax(0,1fr) 16px}
+}
+
+/* 页面、业务模块和浮层使用同一排版层级，不靠嵌套边框建立信息层次。 */
+html[data-appearance="linear"] .linear-workspace .workspace-content{background:#fff;font-variant-numeric:tabular-nums}
+html[data-appearance="linear"] .linear-workspace .workspace-page-title h1{font-size:29px;font-weight:600;letter-spacing:-.5px}
+html[data-appearance="linear"] .linear-workspace .workspace-page-title p{font-size:13px;line-height:1.8;max-width:65ch}
+html[data-appearance="linear"] .linear-workspace .app-icon{stroke-width:2}
+html[data-appearance="linear"] .linear-workspace :is(.sidebar-nav,.sidebar-system) .app-icon{stroke-width:2.2}
+html[data-appearance="linear"] .linear-workspace .project-detail-layout{gap:32px}
+html[data-appearance="linear"] .linear-workspace .project-section-rail{border-right:1px solid var(--rs-border);padding-right:18px}
+html[data-appearance="linear"] .linear-workspace .project-module-heading{margin-bottom:24px;align-items:center}
+html[data-appearance="linear"] .linear-workspace .project-module-title{font-size:19px;line-height:1.5;font-weight:600}
+html[data-appearance="linear"] .linear-workspace .project-module-title>.app-icon{display:none}
+html[data-appearance="linear"] .linear-workspace .project-module-filters{padding:14px 0 20px;border:0;border-radius:0;background:transparent;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .linear-workspace .project-module>.project-preset-row{border:0;border-bottom:1px solid var(--rs-border);border-radius:0;padding:22px 0;margin:0;background:transparent}
+html[data-appearance="linear"] .linear-workspace .project-module>.project-preset-row h3{font-size:15px;margin-bottom:12px}
+html[data-appearance="linear"] .linear-workspace .project-module>.project-preset-row>.identity-actions{border:0;padding-top:8px;margin-top:10px}
+html[data-appearance="linear"] .linear-workspace .project-summary-fields{gap:14px 24px}
+html[data-appearance="linear"] .linear-workspace .project-module .module-attendance-summary{padding:14px 0;background:transparent;border-bottom:1px solid var(--rs-border);border-radius:0;gap:12px}
+html[data-appearance="linear"] .linear-workspace .project-module .module-attendance-summary>span{background:var(--rs-surface-subtle);padding:7px 12px}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace{grid-template-columns:minmax(0,1fr) 260px;gap:32px;align-items:start}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-overview-main{display:grid;gap:28px;min-width:0}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-overview-properties{display:block;border-left:1px solid var(--rs-border);padding-left:24px;min-width:0}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-definition-grid{grid-template-columns:minmax(0,1fr);gap:20px}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-overview-heading{padding:0 0 20px;border:0}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-overview-heading h2{font-size:14px}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-basic-body{padding:0}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-risk-panel{padding:0}
+html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-introduction{color:var(--rs-text);font-size:13px}
+html[data-appearance="linear"] .linear-workspace .report-section :is(.report-hero,.report-charts){border:0;border-radius:0;padding-inline:0}
+html[data-appearance="linear"] .linear-workspace .report-section .report-hero{background:var(--rs-surface-subtle);padding:20px 0}
+html[data-appearance="linear"] .linear-workspace .project-module-tags>span{border:0;background:var(--rs-surface-subtle)}
+/* 选择、填写、确认的表单层级统一；标题不挤占正文，动作固定在可见的底部。 */
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog{padding:0;border-radius:10px;overflow:hidden}
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog__header{border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog__title{line-height:1.5;letter-spacing:-.2px}
+html[data-appearance="linear"] body:has(.workspace-shell) .el-dialog__body{overflow-y:auto;overscroll-behavior:contain}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form :is(.identity-fields,.execution-form-grid){gap:18px 24px}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form :is(.identity-fields,.execution-form-grid)>label{min-width:0}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form .identity-fields input{width:100%}
+html[data-appearance="linear"] body:has(.workspace-shell) .project-wizard-steps{margin:0;padding:0 0 24px;border-bottom:1px solid var(--rs-border);border-radius:0;background:transparent}
+html[data-appearance="linear"] body:has(.workspace-shell) .project-choice{border-radius:6px;box-shadow:none;padding:18px;text-align:left}
+html[data-appearance="linear"] body:has(.workspace-shell) .project-choice.selected{background:var(--rs-surface-subtle);border-color:var(--rs-primary);box-shadow:inset 3px 0 var(--rs-primary)}
+html[data-appearance="linear"] body:has(.workspace-shell) .project-choices{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+html[data-appearance="linear"] body:has(.workspace-shell) .identity-form .project-preset-row{border:0;background:var(--rs-surface-subtle);border-radius:6px;padding:18px}
+html[data-appearance="linear"] body:has(.workspace-shell) .el-drawer__header{border-bottom:1px solid var(--rs-border);padding:22px 26px;margin:0}
+html[data-appearance="linear"] body:has(.workspace-shell) .el-drawer__title{font-size:20px;font-weight:600}
+html[data-appearance="linear"] body:has(.workspace-shell) .el-drawer__body{padding:24px 26px}
+html[data-appearance="linear"] body:has(.workspace-shell) :is(.record-action-popover,.project-more-popover) :is(button,a):hover{background:var(--rs-surface-subtle);color:var(--rs-text)}
+html[data-appearance="linear"] .linear-workspace :is(button,a){transition:background-color .16s,color .16s,border-color .16s}
+html[data-appearance="linear"] .linear-workspace button:active:not(:disabled){transform:translateY(1px)}
+html[data-appearance="linear"] .linear-workspace :is(button,a,summary):focus-visible{outline:2px solid #53624c;outline-offset:3px}
+/* 动效只帮助确认切换，减少动态设置下内容直接显示，不让工作记录反复飘动。 */
+@media(prefers-reduced-motion:no-preference){
+  html[data-appearance="linear"] .linear-workspace[data-motion="on"] .state-skeleton{animation:workspace-wait 1.4s ease-in-out infinite alternate}
+  html[data-appearance="linear"] .linear-workspace[data-motion="on"] .workspace-page-heading{animation:workspace-enter .22s ease-out}
+}
+@keyframes workspace-wait{from{opacity:.45}to{opacity:1}}
+@keyframes workspace-enter{from{opacity:.7;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){html[data-appearance="linear"] .linear-workspace :is(.state-skeleton,.workspace-page-heading){animation:none}}
+@media(max-width:1200px){html[data-appearance="linear"] .linear-workspace .project-overview-workspace{grid-template-columns:minmax(0,1fr)}html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-overview-properties{border-left:0;border-top:1px solid var(--rs-border);padding:24px 0 0}html[data-appearance="linear"] .linear-workspace .project-overview-workspace .project-definition-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){html[data-appearance="linear"] .linear-workspace .workspace-page-title h1{font-size:25px}html[data-appearance="linear"] .linear-workspace .project-detail-layout{gap:24px}html[data-appearance="linear"] .linear-workspace .project-section-rail{border-right:0;padding-right:0}html[data-appearance="linear"] .linear-workspace .project-module-title{font-size:18px}html[data-appearance="linear"] body:has(.workspace-shell) .el-drawer__body{padding:20px 16px}}
+
+/* 赛事控制按现场任务分区；比赛画面本身继续使用负责人配置的背景，不被后台主题染色。 */
+html[data-appearance="linear"] .race-directory{list-style:none;margin:0;padding:0;border-top:1px solid var(--rs-border)}
+html[data-appearance="linear"] .race-directory>li{display:grid;grid-template-columns:32px minmax(0,1fr) 100px auto;align-items:center;gap:20px;padding:22px 4px;border-bottom:1px solid var(--rs-border)}
+html[data-appearance="linear"] .race-directory-symbol{color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .race-directory-name{font-size:15px;font-weight:600}
+html[data-appearance="linear"] .race-directory p{margin:7px 0 0;font-size:12px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .race-console-tabs{display:flex;gap:28px;border-bottom:1px solid var(--rs-border);margin:0 0 28px;overflow:auto}
+html[data-appearance="linear"] .race-console-tabs a{padding:12px 0;white-space:nowrap;border-bottom:2px solid transparent;color:var(--rs-text-secondary);font-size:13px}
+html[data-appearance="linear"] .race-console-tabs a[aria-current="page"]{color:var(--rs-text);font-weight:600;border-color:var(--rs-primary)}
+html[data-appearance="linear"] .race-page :is(.race-preview-panel,.race-score-panel,.race-background-panel,.race-history){padding:24px 0;border:0;border-radius:0}
+html[data-appearance="linear"] .race-round-controls{padding:20px 24px;background:var(--rs-surface-subtle);border-radius:6px}
+html[data-appearance="linear"] .race-score-value{font-size:28px;font-weight:500}
+html[data-appearance="linear"] .race-score-buttons button{font-family:inherit;font-weight:500;min-height:42px;border-radius:5px}
+html[data-appearance="linear"] .race-score-row{padding:16px 0}
+/* 议程用顺序、名称与类型建立时间线，不再重复场次标题；长说明仍完整可读。 */
+.agenda-row-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.agenda-row-title>small{color:var(--rs-text-secondary);font-size:12px}
+html[data-appearance="linear"] .agenda-row-title>span{display:grid;place-items:center;min-width:26px;min-height:26px;border-radius:5px;background:var(--rs-surface-subtle);font-size:12px;color:var(--rs-text-secondary)}
+html[data-appearance="linear"] .agenda-record-list>li{padding:22px 0}
+html[data-appearance="linear"] .agenda-record-list .record-actions{margin-top:12px}
+/* 历史记录以时间与正文两列阅读；手机保持时间在对应记录内，不需要拖动宽表格。 */
+.communication-history,.resource-usage-records{list-style:none;margin:0;padding:0}
+.communication-history>li{display:grid;grid-template-columns:145px minmax(0,1fr);gap:28px;padding:24px 0;border-bottom:1px solid var(--rs-border)}
+.communication-history time{font-size:12px;color:var(--rs-text-secondary);font-variant-numeric:tabular-nums}.communication-history time small{display:block;margin-top:7px}
+.communication-history h3{font-size:15px;font-weight:600;margin:0 0 12px}.communication-history h3 span{margin-left:12px;color:var(--rs-text-secondary);font-weight:400;font-size:12px}.communication-history p{font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.communication-note{color:var(--rs-text-secondary)}
+.resource-usage-records>li{padding:24px 0;border-bottom:1px solid var(--rs-border)}.resource-usage-records header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.resource-usage-records h3{margin:0;font-size:15px;font-weight:600}.resource-usage-records header>span{font-size:11px;background:var(--rs-surface-subtle);padding:4px 8px;border-radius:4px}.resource-usage-records time{margin-left:auto;color:var(--rs-text-secondary);font-size:12px}.resource-usage-records p{font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.resource-usage-records details{font-size:12px;color:var(--rs-text-secondary)}.resource-usage-records .usage-review{padding:12px 16px;background:var(--rs-surface-subtle);border-radius:5px}
+html[data-appearance="linear"] .stage-document{padding:16px 0 0}.stage-document .project-stage-track{display:grid;gap:0;overflow:visible}.stage-document .project-stage-track li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;column-gap:12px;padding:14px 0;border-top:1px solid var(--rs-border)}.stage-document .project-stage-track li::before{display:none}.stage-document .stage-mark{margin:0;grid-row:1/3;border-radius:5px;box-shadow:none}.stage-document .project-stage-track a{font-size:13px;font-weight:500}.stage-document .project-stage-track a:hover{text-decoration:underline}.stage-document .project-stage-track small{font-size:11px}.stage-document .project-stage-track time{grid-column:2;font-size:11px}
+html[data-appearance="linear"] .linear-workspace .header-account .account-avatar{background:#e5e8df;color:var(--rs-text);border-radius:7px}
+@media(max-width:760px){html[data-appearance="linear"] .linear-workspace .identity-pagination{display:grid;grid-template-columns:auto 1fr;justify-content:stretch;align-items:center;gap:12px;font-size:11px}html[data-appearance="linear"] .linear-workspace .identity-pagination>span:not(.pagination-buttons){text-align:right}html[data-appearance="linear"] .linear-workspace .identity-pagination>.pagination-buttons{grid-column:1/-1;justify-content:flex-end}.communication-history>li{grid-template-columns:minmax(0,1fr);gap:12px}.communication-history time small{display:inline;margin-left:12px}.resource-usage-records time{margin-left:0}}
+@media(max-width:760px){html[data-appearance="linear"] .race-directory>li{grid-template-columns:26px minmax(0,1fr);gap:12px}html[data-appearance="linear"] .race-directory .module-status{grid-column:2;justify-self:start}html[data-appearance="linear"] .race-directory .record-actions{grid-column:2}html[data-appearance="linear"] .race-console-tabs{gap:24px}html[data-appearance="linear"] .race-round-controls{padding:16px}}

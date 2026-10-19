@@ -1,3 +1,4 @@
+import { appPath } from "../app-path";
 /** 后端统一响应外壳；业务数据位于 data，requestId 用于关联服务端日志。 */
 export interface ApiEnvelope<T> {
   code: string;
@@ -79,7 +80,7 @@ async function parseEnvelope<T>(response: Response): Promise<ApiEnvelope<T>> {
 
 /** 从服务端刷新当前登录会话的 CSRF 令牌。 */
 export async function refreshCsrf(): Promise<void> {
-  const response = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+  const response = await fetch(appPath("api/v1/auth/csrf"), { credentials: "include" });
   const envelope = await parseEnvelope<CsrfView>(response);
   csrf = envelope.data;
 }
@@ -101,7 +102,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     if (csrf) headers.set(csrf.headerName, csrf.token);
   }
 
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(appPath(`api/v1${path}`), {
     ...init,
     headers,
     credentials: "include",
@@ -128,7 +129,7 @@ export async function downloadArchive(path: string, filename: string): Promise<v
   if (!csrf) await refreshCsrf();
   const headers = new Headers();
   if (csrf) headers.set(csrf.headerName, csrf.token);
-  const response = await fetch(`/api/v1${path}`, { method: "POST", credentials: "include", headers });
+  const response = await fetch(appPath(`api/v1${path}`), { method: "POST", credentials: "include", headers });
   if (!response.ok) { await parseEnvelope(response); return; }
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();

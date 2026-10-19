@@ -54,7 +54,7 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
     await expect(dialog.getByRole("checkbox")).toHaveCount(32);
     expect(await body.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(250);
     await expect(dialog).toHaveCSS("overflow-y","hidden");
-    // 账号菜单也持有未展开的设置弹窗；滚动断言只针对当前可见的员工弹窗遮罩。
+    // 滚动断言只针对当前可见的员工弹窗遮罩。
     await expect(page.locator(".el-overlay-dialog:visible")).toHaveCSS("overflow-y","hidden");
     // 外层壳没有可滚动高度，只有正文负责长内容，选项组也不能再套竖向滚动。
     expect(await dialog.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
@@ -134,9 +134,10 @@ test("route and organization tabs animate by default and owners use first charac
   })).toBe(true);
   await page.screenshot({path:info.outputPath("organization-owner-first-character.png"),fullPage:false});
   await page.getByRole("button",{name:"账号菜单",exact:true}).click();
-  await page.getByRole("link",{name:"账号与密码",exact:true}).click();
+  await page.getByRole("menuitem",{name:"系统设置",exact:true}).click();
+  await page.getByRole("navigation",{name:"设置分类"}).getByRole("link",{name:"账号与密码",exact:true}).click();
   await expect(page.getByRole("heading",{name:"账号与密码",exact:true})).toBeVisible();
-  await expect(page).toHaveURL(/\/account\/security$/);
+  await expect(page).toHaveURL(/\/settings\/security$/);
   await expect.poll(()=>page.evaluate(()=>{
     const events=(window as typeof window & {interactionTransitions:{kind:string;phase:string;duration:string}[]}).interactionTransitions;
     return events.some(e=>e.kind==="route"&&e.phase==="leave"&&parseFloat(e.duration)>0)

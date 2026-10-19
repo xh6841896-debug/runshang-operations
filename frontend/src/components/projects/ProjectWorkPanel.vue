@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { focusedPage } from "../../api/focused-page";
+import { useRecordFocus } from "../../composables/useRecordFocus";
 import PaginationControl from "../PaginationControl.vue";
 
 import { useTransientMessage } from "../../composables/useTransientMessage";
 import AppIcon from "../AppIcon.vue";
+import ActionMenu from "../ActionMenu.vue";
 import "../../styles/project-module.css";
 import OwnerBadge from "./OwnerBadge.vue";
 import ProjectProgress from "./ProjectProgress.vue";
@@ -20,11 +23,13 @@ const props = defineProps<{ project: ProjectDetail; kind: WorkKind }>();
 const data = ref<PageResult<WorkRecord>>(), busy = ref(false), error = ref(""), page = ref(0), pageSize = ref(10), notice = useTransientMessage();
 const selected = ref<WorkRecord>(), source = ref<WorkRecord>(), dialog = ref<"edit" | "progress" | "logs">(), editorKind = ref<WorkKind>(props.kind);
 const completing = ref("");
+const focusId = useRecordFocus(busy);
+let focusPending = true;
 const managing = computed(() => props.project.canManage && props.project.status === "ACTIVE");
 let request = 0;
 async function load() {
   const current = ++request; busy.value = true; error.value = ""; data.value = undefined;
-  try { const response = await executionApi.work(props.project.id, props.kind, page.value, pageSize.value); if (request === current) data.value = response; }
+  try { const result = await focusedPage(index=>executionApi.work(props.project.id,props.kind,index,pageSize.value),page.value,pageSize.value,focusPending?focusId():undefined); if (request === current) {data.value=result.data;page.value=result.page;focusPending=false;} }
   catch (cause) { if (request === current) error.value = cause instanceof ApiError ? cause.message : "执行记录读取失败。"; }
   finally { if (request === current) busy.value = false; }
 }
@@ -51,11 +56,11 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
     <PageState v-else-if="error" kind="error" title="执行记录加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
     <PageState v-else-if="data && !data.items.length" kind="empty" :title="`暂无${kindLabels[kind]}记录`" />
     <template v-else-if="data">
-      <div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>名称 / 说明</th><th>负责人 / 期限</th><th>状态 / 进度</th><th>操作</th></tr></thead><tbody><tr v-for="row in data.items" :key="row.id">
+      <div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>名称 / 说明</th><th>负责人 / 期限</th><th>状态 / 进度</th><th>操作</th></tr></thead><tbody><tr v-for="row in data.items" :key="row.id" :id="'record-'+row.id" :class="{'focused-record':focusId()===row.id}">
         <td><strong>{{ row.name }}</strong><small v-if="row.description">{{ row.description }}</small><small v-if="row.executionType">类型：{{ row.executionType }}</small><small v-if="row.location">地点：{{ row.location }}</small><small v-if="row.participants">参与情况：{{ row.participants }}</small><small v-if="row.stageName">阶段：{{ row.stageName }}</small><RouterLink v-if="row.serviceId" class="identity-link" :to="{ path: `/projects/${project.id}`, query: { tab: 'enterpriseService', service: row.serviceId } }">查看来源企业服务</RouterLink><small v-if="row.executionName">来源事项：{{ row.executionName }}</small><small v-if="row.activityName">关联活动：{{ row.activityName }}</small><small v-if="row.enterpriseName">关联企业：{{ row.enterpriseName }}</small><small v-if="row.materialName">关联材料：{{ row.materialName }}</small><details v-if="row.result"><summary>查看执行结果</summary><p class="execution-text">{{ row.result }}</p></details></td>
         <td><OwnerBadge :name="row.ownerName" /><small v-if="row.collaboratorNames">协作：{{ row.collaboratorNames }}</small><small>{{ row.startDate || '未设开始日' }} → {{ row.dueDate || '未设截止日' }}</small><small>{{ priorityLabels[row.priority] }}优先级</small></td>
         <td><span class="module-status" :data-state="row.status">{{ stateLabels[row.status] }}</span><ProjectProgress :value="row.progress" :label="kindLabels[kind] + '进度'" /><small v-if="row.overdue" class="execution-risk">已逾期</small><small v-else-if="row.dueSoon" class="execution-risk">3天内到期</small></td>
-        <td><div class="identity-row-actions"><button v-if="managing" class="identity-link" @click="open('edit', row)">编辑计划</button><button v-if="row.canExecute && (!['COMPLETED','CANCELLED'].includes(row.status) || managing)" class="identity-link" @click="open('progress', row)">{{ ['COMPLETED','CANCELLED'].includes(row.status) ? '重新开启' : '更新进度' }}</button><button v-if="kind === 'TASK' && row.canExecute && !['COMPLETED','CANCELLED'].includes(row.status)" class="identity-link" :disabled="!!completing" @click="complete(row)">{{ completing === row.id ? '保存中…' : '标记完成' }}</button><button class="identity-link" @click="open('logs', row)">过程日志</button><button v-if="managing && kind === 'EXECUTION'" class="identity-link" @click="followup(row)">生成后续任务</button></div></td>
+        <td><ActionMenu :label="row.name+'的更多操作'"><template #primary><button v-if="row.canExecute && (!['COMPLETED','CANCELLED'].includes(row.status) || managing)" class="identity-link" @click="open('progress', row)">{{ ['COMPLETED','CANCELLED'].includes(row.status) ? '重新开启' : '更新进度' }}</button><button v-if="kind === 'TASK' && row.canExecute && !['COMPLETED','CANCELLED'].includes(row.status)" class="identity-link" :disabled="!!completing" @click="complete(row)">{{ completing === row.id ? '保存中…' : '标记完成' }}</button></template><button v-if="managing" class="identity-link" @click="open('edit', row)">编辑计划</button><button class="identity-link" @click="open('logs', row)">过程日志</button><button v-if="managing && kind === 'EXECUTION'" class="identity-link" @click="followup(row)">生成后续任务</button></ActionMenu></td>
       </tr></tbody></table></div>
       <PaginationControl :page="page" :page-size="pageSize" :total="data.total" :busy="busy" @change="changePageSize" />
     </template>

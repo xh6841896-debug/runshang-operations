@@ -10,25 +10,29 @@ async function prepare(page:Page) {
   const items=Array.from({length:20},(_,index)=>({id:"todo-"+index,projectId:"layout-project",projectName:"大屏布局回归项目",name:"核对交付材料 "+(index+1),kind:"TASK",status:"IN_PROGRESS",priority:"NORMAL",risk:"TODO",dueDate:null,read:false}));
   await page.route("**/api/v1/projects/notices?**",route=>route.fulfill({json:envelope({counts:[],todos:{items,page:0,total:20}})}));
   await page.route("**/api/v1/projects/reports",route=>route.fulfill({json:envelope({summary:{projects:1}})}));
-  await page.addInitScript(()=>localStorage.setItem("runshang.workspace-widgets.v1:layout-employee",JSON.stringify({weather:false,calendar:true,updates:true})));
+  await page.addInitScript(()=>{const key="runshang.workspace-widgets.v1:layout-employee";if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({weather:false,calendar:true,updates:true}));});
 }
 
-test("opening a dialog at page bottom preserves navigation and background scroll position",async({page})=>{
+test("settings remain reachable from page bottom and preserve workspace preferences",async({page})=>{
   await prepare(page); await page.setViewportSize({width:1440,height:900}); await page.goto("/account/security");
   // 用额外正文高度稳定复现长页面，避免测试依赖某个业务表单是否恰好超过视口。
   await page.locator("main").evaluate(el=>{el.style.minHeight="2800px";});
   await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-  const previous=await page.evaluate(()=>scrollY); expect(previous).toBeGreaterThan(1000);
+  expect(await page.evaluate(()=>scrollY)).toBeGreaterThan(1000);
   const sidebar=page.locator(".workspace-sidebar"), header=page.locator(".workspace-header");
   expect((await sidebar.boundingBox())!.y).toBe(0);
-  await page.getByRole("button",{name:"账号菜单",exact:true}).click(); await page.getByRole("button",{name:"工作台设置",exact:true}).click();
-  const dialog=page.getByRole("dialog",{name:"工作台设置",exact:true}); await expect(dialog).toBeVisible();
+  // 设置改为独立分类页，不再保留重复弹窗；长页面底部仍可从固定页头进入。
+  await page.getByRole("button",{name:"账号菜单",exact:true}).click(); await page.getByRole("menuitem",{name:"系统设置",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"外观",exact:true})).toBeVisible();
   expect((await sidebar.boundingBox())!.y).toBe(0); expect((await header.boundingBox())!.y).toBe(0);
-  await page.mouse.move(40,300); await page.mouse.wheel(0,-700); await page.waitForTimeout(250);
-  expect(await page.evaluate(()=>scrollY)).toBe(previous);
-  await dialog.getByRole("button",{name:"完成",exact:true}).click(); await expect(dialog).toBeHidden();
+  await page.getByRole("navigation",{name:"设置分类"}).getByRole("link",{name:"工作台",exact:true}).click();
+  await expect(page.getByRole("checkbox",{name:"天气",exact:true})).not.toBeChecked();
+  await page.getByRole("checkbox",{name:"日程日历",exact:true}).uncheck();
+  await page.goto("/"); await page.reload();
+  await expect(page.getByRole("heading",{name:"日程日历",exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("runshang.workspace-widgets.v1:layout-employee")!))).toEqual({weather:false,calendar:false,updates:true});
   await expect(page.locator("body")).not.toHaveClass(/el-popup-parent--hidden/);
-  expect(await page.evaluate(()=>scrollY)).toBe(previous); expect((await sidebar.boundingBox())!.y).toBe(0);
+  expect((await sidebar.boundingBox())!.y).toBe(0);
 });
 
 for(const width of [1440,1920,2560,3840,390]) {

@@ -52,10 +52,16 @@ spring:
     password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD:}}
   # 浏览器仅持有不透明 Cookie，完整会话状态存放在 Redis。
   session:
-    store-type: redis
-    redis:
-      namespace: runshang:session
-      repository-type: indexed
+    timeout: 30m
+    # Boot 4 的 Redis 会话配置已移至 data，继续使用原命名空间和索引仓库，避免登录状态退化。
+    data:
+      redis:
+        namespace: runshang:session
+        repository-type: indexed
+  # 兼容现有接口日期、自定义反序列化与审计 JSON；升级框架不改变对外 JSON 契约。
+  http:
+    converters:
+      preferred-json-mapper: jackson2
 
 # 运维端点默认不暴露健康详情，敏感端点另由安全配置限制为系统管理员。
 management:

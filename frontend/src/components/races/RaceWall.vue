@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { RaceState } from "../../api/races";
+import { appPath } from "../../app-path";
 import "../../styles/race-display.css";
 
 /** 原仓库渲染器在同一个隔离页面中输出两侧，共用原动画时钟；这里仅传递已授权的快照。 */
@@ -22,4 +23,4 @@ watch(()=>[props.state,props.backgrounds],publish,{deep:true,flush:'post'});
 onMounted(()=>window.addEventListener('message',message));
 onBeforeUnmount(()=>window.removeEventListener('message',message));
 </script>
-<template><div class="race-wall" aria-label="1、3号屏组合画面"><iframe v-if="state.teams.length" :key="engineKey" ref="frame" class="race-engine" src="/race-engine/index.html" title="原版赛事动效 · 1号屏与3号屏" tabindex="-1" @load="publish" /><div v-else class="race-wall-empty"><strong>{{ name }}</strong><span>等待设置参赛队伍</span></div><p v-if="error" class="race-engine-error" role="alert">{{ error }}</p></div></template>
+<template><div class="race-wall" aria-label="1、3号屏组合画面"><iframe v-if="state.teams.length" :key="engineKey" ref="frame" class="race-engine" :src="appPath('race-engine/index.html')" title="原版赛事动效 · 1号屏与3号屏" tabindex="-1" @load="publish" /><div v-else class="race-wall-empty"><strong>{{ name }}</strong><span>等待设置参赛队伍</span></div><p v-if="error" class="race-engine-error" role="alert">{{ error }}</p></div></template>
