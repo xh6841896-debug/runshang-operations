@@ -1,0 +1,56 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.registration-field[data-v-90e0b80a] {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--form-font, 15px);
+}
+.registration-field > label[data-v-90e0b80a] {
+  display: block;
+  font-weight: 500;
+}
+.registration-field input[data-v-90e0b80a]:not([type="radio"]):not([type="checkbox"]),
+.registration-field textarea[data-v-90e0b80a],
+.registration-field select[data-v-90e0b80a] {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 11px 12px;
+  border: 1px solid #cbd5df;
+  background: #fff;
+  color: #202b3c;
+  border-radius: var(--form-radius, 8px);
+  font: inherit;
+}
+.registration-field[data-v-90e0b80a] :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--form-primary, #1267a7);
+  outline-offset: 2px;
+}
+.registration-field fieldset[data-v-90e0b80a] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.registration-field legend[data-v-90e0b80a] {
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+.registration-option[data-v-90e0b80a] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+}
+.registration-option input[data-v-90e0b80a] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--form-primary, #1267a7);
+}
+.registration-field span[data-v-90e0b80a] {
+  color: #a33232;
+}
+.registration-field[data-v-90e0b80a] :disabled {
+  opacity: 0.85;
+}

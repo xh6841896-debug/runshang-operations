@@ -1,127 +1,810 @@
-<script setup lang="ts">
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import { useTransientMessage } from "../composables/useTransientMessage";
-// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
-const notice = useTransientMessage();
-import { useFormExit } from "../composables/useFormExit";
-import { useFormFeedback } from "../composables/useFormFeedback";
-import PaginationControl from "../components/PaginationControl.vue";
-
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
-import { apiRequest } from "../api/http";
-import { resourceApi, resourceLabels, resourceCategory, emptyProfile, type Resource, type ResourceKind } from "../api/resources";
-import { useAuthStore } from "../stores/auth";
-import PageState from "../components/PageState.vue";
-import AppIcon from "../components/AppIcon.vue";
-import RecycleActionDialog from "../components/RecycleActionDialog.vue";
+<script>
+/** ResourcesView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/ResourcesView.css";
+import {
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  createElementVNode,
+  unref,
+  Fragment,
+  renderList,
+  toDisplayString,
+  watch,
+  createBlock,
+  withCtx,
+  ref,
+  resolveComponent,
+  createVNode,
+  normalizeClass,
+  createCommentVNode,
+  createTextVNode,
+  computed,
+  apiRequest,
+  withDirectives,
+  withModifiers,
+  useFormFeedback,
+  resolveDirective,
+  useAuthStore,
+  usePreferredPageSize,
+  onMounted,
+  vModelText,
+  useRoute,
+  nextTick,
+} from "../modules/runtime.js";
+import { u as we } from "../modules/appearance.js";
+import { W as Me } from "../modules/workspace-page-header.js";
+import { u as Ae } from "../modules/operation-message.js";
+import { u as Be } from "../modules/form-exit.js";
+import { P as qe } from "../modules/pagination-control.js";
+import { r as W, b as te, e as Le, a as Fe } from "../modules/resource-api.js";
+import { _ as ie } from "../modules/page-state.js";
+import { _ as T } from "../modules/app-icon.js";
+import { _ as Oe } from "../modules/recycle-action.js";
+import { _ as We, R as He } from "../modules/resource-files-dialog.js";
+import { _ as ve } from "../modules/component-options.js";
+import { a as Ye } from "../modules/resource-picker.js";
 import ResourceDetailDrawer from "../components/projects/ResourceDetailDrawer.vue";
-import ResourceFields from "../components/projects/ResourceFields.vue";
-import ResourceFilesDialog from "../components/projects/ResourceFilesDialog.vue";
-import ExcelImportDialog from "../components/projects/ExcelImportDialog.vue";
 import EnterpriseMergeDialog from "../components/projects/EnterpriseMergeDialog.vue";
-import "../styles/identity.css";
-import "../styles/projects.css";
+import {
+  shared_Os,
+  shared_Ks,
+  shared_Gs,
+  shared_js,
+  shared_Ws,
+  shared_Hs,
+  shared_Js,
+  shared_Ys,
+  shared_Zs,
+  shared_Qs,
+  shared_Xs,
+  shared_et,
+  shared_st,
+  shared_tt,
+  shared_lt,
+  shared_at,
+  shared_rt,
+  shared_ot,
+  shared_nt,
+  shared_ut,
+  shared_it,
+  shared_dt,
+  shared_ct,
+  shared_vt,
+  shared_ft,
+  shared_yt,
+  shared_mt,
+  shared_kt,
+  shared_pt,
+  shared_bt,
+  shared_gt,
+  shared_Et,
+} from "../modules/resources-view.js";
+const ResourcesViewDefinition = defineComponent({
+  __name: "ResourcesView",
+  setup(n) {
+    const q = Ae(),
+      p = useFormFeedback(),
+      m = useAuthStore(),
+      E = computed(() => !!m.user?.roles.includes("SYSTEM_ADMIN")),
+      x = we(),
+      b = computed(() => x.value === "linear"),
+      k = computed(() => m.can("resource:manage")),
+      $ = useRoute(),
+      _ = () => (typeof $.query.kind == "string" && $.query.kind in W ? $.query.kind : "ENTERPRISE"),
+      f = ref(_()),
+      I = ref(typeof $.query.search == "string" ? $.query.search : ""),
+      R = ref(0),
+      L = usePreferredPageSize(),
+      w = ref(0),
+      j = ref([]),
+      h = ref(!1),
+      y = ref(""),
+      A = ref(!1),
+      J = ref(),
+      Y = ref(!1),
+      N = ref(!1),
+      F = ref(),
+      H = ref(),
+      O = ref(pe()),
+      { requestClose: ae, reset: ee } = Be(
+        () => O.value,
+        () => {
+          A.value = !1;
+        },
+      ),
+      d = ref(),
+      l = ref(),
+      V = ref(0);
+    let i;
+    function Z(u, s) {
+      ((l.value = u), (i = s.currentTarget));
+    }
+    function fe() {
+      ((l.value = void 0),
+        nextTick(() => {
+          i?.isConnected && i.focus();
+        }));
+    }
+    function re(u) {
+      return { ENTERPRISE: "building", LECTURER: "user", PARTNER: "briefcase", VENUE: "pin" }[u];
+    }
+    function ye(u) {
+      const s = u.profile;
+      return u.kind === "ENTERPRISE"
+        ? s.businessStatus || s.industry
+        : u.kind === "VENUE"
+          ? s.facilities.replace(/^布局：[^；]+；/, "") || s.address
+          : s.expertise || s.organization;
+    }
+    function me(u) {
+      return u.kind === "VENUE"
+        ? u.profile.capacity + " 人"
+        : u.kind === "LECTURER"
+          ? u.profile.organization || u.profile.resourceType
+          : te(u);
+    }
+    function ke(u) {
+      return { ACTIVE: "启用", DISABLED: "停用", REVIEW: "待复核", MERGED: "已合并" }[u.status] || u.status;
+    }
+    function pe() {
+      return {
+        kind: f.value,
+        name: "",
+        region: "",
+        creditCode: "",
+        profile: Le(),
+        status: "ACTIVE",
+        revision: 0,
+        duplicateReviewed: !1,
+        reason: "",
+      };
+    }
+    let se = 0;
+    watch(
+      () => [$.query.search, $.query.kind],
+      () => {
+        ((f.value = _()), (I.value = typeof $.query.search == "string" ? $.query.search : ""), (R.value = 0), P());
+      },
+    );
+    async function P() {
+      const u = ++se;
+      ((h.value = !0), (y.value = ""), (j.value = []), (w.value = 0));
+      try {
+        const s = await Fe.list(f.value, I.value, R.value, L.value);
+        u === se &&
+          ((j.value = s.items),
+          (w.value = s.total),
+          l.value && (l.value = s.items.find((ne) => ne.id === l.value?.id) || l.value));
+      } catch (s) {
+        u === se && (y.value = p.message(s, "资源读取失败。"));
+      } finally {
+        u === se && (h.value = !1);
+      }
+    }
+    function oe(u) {
+      ((J.value = u?.id),
+        (O.value = u
+          ? {
+              ...u,
+              creditCode: u.creditCode || "",
+              profile: { ...u.profile },
+              status: u.status === "DISABLED" ? "DISABLED" : "ACTIVE",
+              duplicateReviewed: !1,
+              reason: "",
+            }
+          : pe()),
+        (N.value = !1),
+        ee(),
+        (A.value = !0),
+        (y.value = ""));
+    }
+    async function Ce() {
+      if (!h.value) {
+        ((h.value = !0), (y.value = ""));
+        try {
+          const u = await apiRequest(`/resources${J.value ? `/${J.value}` : ""}`, {
+            method: J.value ? "PUT" : "POST",
+            body: JSON.stringify({ ...O.value, reason: O.value.reason.trim() }),
+          });
+          ((A.value = !1), (q.value = "资源已保存。"));
+          const s = { ...O.value, id: u };
+          (await P(), N.value && (F.value = s));
+        } catch (u) {
+          y.value = p.message(u, "资源保存失败。");
+        } finally {
+          h.value = !1;
+        }
+      }
+    }
+    function be(u) {
+      ((f.value = u), (R.value = 0), P());
+    }
+    onMounted(P);
+    function xe(u, s) {
+      ((R.value = u), (L.value = s), P());
+    }
+    return (u, s) => {
+      const ne = resolveComponent("el-dialog"),
+        ge = resolveDirective("field-errors");
+      return (
+        openBlock(),
+        createElementBlock(
+          "div",
+          { class: normalizeClass(["page-wrap identity-page resource-page", { "directory-page": b.value }]) },
+          [
+            b.value
+              ? (openBlock(),
+                createBlock(
+                  Me,
+                  { key: 0, title: "共享资源" },
+                  {
+                    actions: withCtx(() => [
+                      E.value && k.value && f.value === "ENTERPRISE"
+                        ? (openBlock(),
+                          createElementBlock(
+                            "button",
+                            {
+                              key: 0,
+                              class: "secondary-action",
+                              disabled: h.value,
+                              onClick: s[0] || (s[0] = (a) => (Y.value = !0)),
+                            },
+                            [
+                              createVNode(T, { name: "file", size: 16 }),
+                              s[21] || (s[21] = createTextVNode("导入企业", -1)),
+                            ],
+                            8,
+                            shared_Os,
+                          ))
+                        : createCommentVNode("", !0),
+                      k.value
+                        ? (openBlock(),
+                          createElementBlock(
+                            "button",
+                            { key: 1, class: "primary-action", onClick: s[1] || (s[1] = (a) => oe()) },
+                            [
+                              createVNode(T, { name: "plus", size: 16 }),
+                              createTextVNode("新增" + toDisplayString(unref(W)[f.value]), 1),
+                            ],
+                          ))
+                        : createCommentVNode("", !0),
+                    ]),
+                    _: 1,
+                  },
+                ))
+              : (openBlock(),
+                createElementBlock("header", shared_Ks, [
+                  s[23] || (s[23] = createElementVNode("div", null, [createElementVNode("h1", null, "共享资源")], -1)),
+                  createElementVNode("div", shared_Gs, [
+                    E.value && k.value && f.value === "ENTERPRISE"
+                      ? (openBlock(),
+                        createElementBlock(
+                          "button",
+                          {
+                            key: 0,
+                            class: "secondary-action",
+                            disabled: h.value,
+                            onClick: s[2] || (s[2] = (a) => (Y.value = !0)),
+                          },
+                          [
+                            createVNode(T, { name: "file", size: 16 }),
+                            s[22] || (s[22] = createTextVNode("Excel 导入企业", -1)),
+                          ],
+                          8,
+                          shared_js,
+                        ))
+                      : createCommentVNode("", !0),
+                    k.value
+                      ? (openBlock(),
+                        createElementBlock(
+                          "button",
+                          { key: 1, class: "primary-action", onClick: s[3] || (s[3] = (a) => oe()) },
+                          [
+                            createVNode(T, { name: "plus", size: 16 }),
+                            createTextVNode("新增" + toDisplayString(unref(W)[f.value]), 1),
+                          ],
+                        ))
+                      : createCommentVNode("", !0),
+                  ]),
+                ])),
+            createElementVNode("div", shared_Ws, [
+              b.value
+                ? (openBlock(),
+                  createElementBlock("nav", shared_Hs, [
+                    s[24] || (s[24] = createElementVNode("span", null, "资源目录", -1)),
+                    (openBlock(!0),
+                    createElementBlock(
+                      Fragment,
+                      null,
+                      renderList(
+                        unref(W),
+                        (a, S) => (
+                          openBlock(),
+                          createElementBlock(
+                            "button",
+                            {
+                              key: S,
+                              class: normalizeClass({ selected: f.value === S }),
+                              "aria-pressed": f.value === S,
+                              disabled: A.value,
+                              onClick: (ue) => be(S),
+                            },
+                            [
+                              createVNode(T, { name: re(S), size: 17 }, null, 8, ["name"]),
+                              createElementVNode("span", null, toDisplayString(a), 1),
+                            ],
+                            10,
+                            shared_Js,
+                          )
+                        ),
+                      ),
+                      128,
+                    )),
+                  ]))
+                : createCommentVNode("", !0),
+              createElementVNode("section", shared_Ys, [
+                b.value
+                  ? createCommentVNode("", !0)
+                  : (openBlock(),
+                    createElementBlock("nav", shared_Zs, [
+                      (openBlock(!0),
+                      createElementBlock(
+                        Fragment,
+                        null,
+                        renderList(
+                          unref(W),
+                          (a, S) => (
+                            openBlock(),
+                            createElementBlock(
+                              "button",
+                              {
+                                key: S,
+                                class: normalizeClass({ selected: f.value === S }),
+                                "aria-pressed": f.value === S,
+                                disabled: A.value,
+                                onClick: (ue) => be(S),
+                              },
+                              toDisplayString(a),
+                              11,
+                              shared_Qs,
+                            )
+                          ),
+                        ),
+                        128,
+                      )),
+                    ])),
+                createElementVNode("div", shared_Xs, [
+                  withDirectives(
+                    (openBlock(),
+                    createElementBlock(
+                      "form",
+                      {
+                        class: "resource-toolbar",
+                        onSubmit:
+                          s[6] ||
+                          (s[6] = withModifiers(
+                            (a) => {
+                              ((R.value = 0), P());
+                            },
+                            ["prevent"],
+                          )),
+                      },
+                      [
+                        createElementVNode("label", shared_et, [
+                          s[25] ||
+                            (s[25] = createElementVNode("span", { class: "resource-visually-hidden" }, "搜索资源", -1)),
+                          createVNode(T, { name: "search", size: 16 }),
+                          withDirectives(
+                            createElementVNode(
+                              "input",
+                              {
+                                name: "search",
+                                "onUpdate:modelValue": s[4] || (s[4] = (a) => (I.value = a)),
+                                type: "search",
+                                placeholder: "搜索名称、地区…",
+                                maxlength: "160",
+                              },
+                              null,
+                              512,
+                            ),
+                            [[vModelText, I.value]],
+                          ),
+                        ]),
+                        createElementVNode(
+                          "button",
+                          { class: "secondary-action", disabled: h.value },
+                          toDisplayString(h.value ? "搜索中…" : "搜索"),
+                          9,
+                          shared_st,
+                        ),
+                        I.value
+                          ? (openBlock(),
+                            createElementBlock(
+                              "button",
+                              {
+                                key: 0,
+                                type: "button",
+                                class: "identity-link",
+                                disabled: h.value,
+                                onClick:
+                                  s[5] ||
+                                  (s[5] = (a) => {
+                                    ((I.value = ""), (R.value = 0), P());
+                                  }),
+                              },
+                              "清除",
+                              8,
+                              shared_tt,
+                            ))
+                          : createCommentVNode("", !0),
+                        !h.value && !y.value
+                          ? (openBlock(),
+                            createElementBlock(
+                              "span",
+                              shared_lt,
+                              toDisplayString(w.value) + " 个" + toDisplayString(unref(W)[f.value]) + "资源",
+                              1,
+                            ))
+                          : createCommentVNode("", !0),
+                      ],
+                      32,
+                    )),
+                    [[ge, unref(p)]],
+                  ),
+                  h.value
+                    ? (openBlock(), createBlock(ie, { key: 0, kind: "loading", title: "正在读取资源" }))
+                    : y.value
+                      ? (openBlock(),
+                        createBlock(
+                          ie,
+                          { key: 1, kind: "error", title: "资源加载失败", description: y.value },
+                          {
+                            default: withCtx(() => [
+                              createElementVNode("button", { class: "secondary-action", onClick: P }, "重试"),
+                            ]),
+                            _: 1,
+                          },
+                          8,
+                          ["description"],
+                        ))
+                      : j.value.length
+                        ? b.value
+                          ? (openBlock(),
+                            createElementBlock("div", shared_at, [
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  j.value,
+                                  (a) => (
+                                    openBlock(),
+                                    createElementBlock("article", { key: a.id, class: "resource-record" }, [
+                                      createElementVNode("span", shared_rt, [
+                                        createVNode(T, { name: re(a.kind), size: 18 }, null, 8, ["name"]),
+                                      ]),
+                                      createElementVNode("div", shared_ot, [
+                                        createElementVNode(
+                                          "button",
+                                          {
+                                            class: "resource-record-name",
+                                            "aria-label": "查看" + a.name + "详情",
+                                            onClick: (S) => Z(a, S),
+                                          },
+                                          toDisplayString(a.name),
+                                          9,
+                                          shared_nt,
+                                        ),
+                                        createElementVNode("p", null, toDisplayString(ye(a) || unref(te)(a)), 1),
+                                        createElementVNode("span", null, [
+                                          createTextVNode(toDisplayString(a.region || "未填地区"), 1),
+                                          s[26] || (s[26] = createElementVNode("i", null, "·", -1)),
+                                          createTextVNode(toDisplayString(me(a) || unref(W)[f.value]), 1),
+                                        ]),
+                                      ]),
+                                      createElementVNode("div", shared_ut, [
+                                        createElementVNode(
+                                          "span",
+                                          null,
+                                          toDisplayString(a.profile.contact || "未填联系人"),
+                                          1,
+                                        ),
+                                        createElementVNode(
+                                          "small",
+                                          null,
+                                          toDisplayString(a.profile.phone || "未填电话"),
+                                          1,
+                                        ),
+                                      ]),
+                                      createElementVNode(
+                                        "span",
+                                        {
+                                          class: normalizeClass([
+                                            "resource-status",
+                                            { disabled: a.status !== "ACTIVE" },
+                                          ]),
+                                        },
+                                        toDisplayString(ke(a)),
+                                        3,
+                                      ),
+                                      createElementVNode(
+                                        "button",
+                                        {
+                                          class: "resource-record-open",
+                                          "aria-label": "打开" + a.name + "详情",
+                                          onClick: (S) => Z(a, S),
+                                        },
+                                        [createVNode(T, { name: "chevron", size: 16 })],
+                                        8,
+                                        shared_it,
+                                      ),
+                                    ])
+                                  ),
+                                ),
+                                128,
+                              )),
+                            ]))
+                          : (openBlock(),
+                            createElementBlock("div", shared_dt, [
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  j.value,
+                                  (a, S) => (
+                                    openBlock(),
+                                    createElementBlock("article", { key: a.id, class: "resource-card" }, [
+                                      createElementVNode("div", shared_ct, [
+                                        createElementVNode(
+                                          "span",
+                                          { class: normalizeClass(["resource-symbol", { purple: S % 2 === 1 }]) },
+                                          [createVNode(T, { name: re(a.kind) }, null, 8, ["name"])],
+                                          2,
+                                        ),
+                                        createElementVNode("span", shared_vt, toDisplayString(unref(te)(a)), 1),
+                                      ]),
+                                      createElementVNode("h2", null, toDisplayString(a.name), 1),
+                                      createElementVNode("p", shared_ft, toDisplayString(ye(a) || "—"), 1),
+                                      createElementVNode("div", shared_yt, [
+                                        createElementVNode("span", null, [
+                                          createVNode(T, { name: "pin", size: 14 }),
+                                          createElementVNode("span", null, toDisplayString(a.region || "—"), 1),
+                                        ]),
+                                        createElementVNode("span", null, [
+                                          createVNode(T, { name: "user", size: 14 }),
+                                          createElementVNode(
+                                            "span",
+                                            null,
+                                            toDisplayString(a.profile.contact || "—"),
+                                            1,
+                                          ),
+                                        ]),
+                                        createElementVNode("span", null, [
+                                          createVNode(T, { name: "folder", size: 14 }),
+                                          createElementVNode("span", null, toDisplayString(me(a) || "—"), 1),
+                                        ]),
+                                      ]),
+                                      createElementVNode("div", shared_mt, [
+                                        createElementVNode(
+                                          "span",
+                                          {
+                                            class: normalizeClass([
+                                              "resource-status",
+                                              { disabled: a.status !== "ACTIVE" },
+                                            ]),
+                                          },
+                                          toDisplayString(ke(a)),
+                                          3,
+                                        ),
+                                        createElementVNode(
+                                          "button",
+                                          {
+                                            class: "identity-link resource-detail-link",
+                                            "aria-label": "查看" + a.name + "详情",
+                                            onClick: (ue) => Z(a, ue),
+                                          },
+                                          [
+                                            s[27] || (s[27] = createTextVNode("查看详情", -1)),
+                                            createVNode(T, { name: "arrow", size: 15 }),
+                                          ],
+                                          8,
+                                          shared_kt,
+                                        ),
+                                      ]),
+                                    ])
+                                  ),
+                                ),
+                                128,
+                              )),
+                            ]))
+                        : (openBlock(), createBlock(ie, { key: 2, kind: "empty", title: "暂无匹配资源" })),
+                  createVNode(
+                    qe,
+                    { page: R.value, "page-size": unref(L), total: w.value, busy: h.value, onChange: xe },
+                    null,
+                    8,
+                    ["page", "page-size", "total", "busy"],
+                  ),
+                ]),
+              ]),
+            ]),
+            d.value
+              ? (openBlock(),
+                createBlock(
+                  Oe,
+                  {
+                    key: 2,
+                    kind: "RESOURCE",
+                    id: d.value.id,
+                    name: d.value.name,
+                    revision: d.value.revision,
+                    onClose: s[7] || (s[7] = (a) => (d.value = void 0)),
+                    onSaved:
+                      s[8] ||
+                      (s[8] = (a) => {
+                        ((d.value = void 0), fe(), (q.value = "资源已移入回收站。"), P());
+                      }),
+                  },
+                  null,
+                  8,
+                  ["id", "name", "revision"],
+                ))
+              : createCommentVNode("", !0),
+            l.value
+              ? (openBlock(),
+                createBlock(
+                  ResourceDetailDrawer,
+                  {
+                    key: 3,
+                    resource: l.value,
+                    "can-edit": k.value,
+                    "can-merge": E.value && k.value,
+                    "refresh-key": V.value,
+                    onClose: fe,
+                    onEdit: oe,
+                    onFiles: s[9] || (s[9] = (a) => (F.value = a)),
+                    onMerge: s[10] || (s[10] = (a) => (H.value = a)),
+                    onTrash: s[11] || (s[11] = (a) => (d.value = a)),
+                  },
+                  null,
+                  8,
+                  ["resource", "can-edit", "can-merge", "refresh-key"],
+                ))
+              : createCommentVNode("", !0),
+            Y.value && E.value && k.value
+              ? (openBlock(),
+                createBlock(We, {
+                  key: 4,
+                  kind: "ENTERPRISE",
+                  onClose: s[12] || (s[12] = (a) => (Y.value = !1)),
+                  onSaved: P,
+                }))
+              : createCommentVNode("", !0),
+            H.value
+              ? (openBlock(),
+                createBlock(
+                  EnterpriseMergeDialog,
+                  {
+                    key: 5,
+                    source: H.value,
+                    onClose: s[13] || (s[13] = (a) => (H.value = void 0)),
+                    onSaved:
+                      s[14] ||
+                      (s[14] = (a) => {
+                        ((H.value = void 0), (q.value = "企业已合并。"), P());
+                      }),
+                  },
+                  null,
+                  8,
+                  ["source"],
+                ))
+              : createCommentVNode("", !0),
+            F.value
+              ? (openBlock(),
+                createBlock(
+                  He,
+                  {
+                    key: 6,
+                    "resource-id": F.value.id,
+                    "resource-kind": F.value.kind,
+                    "can-edit": k.value,
+                    onUpdated:
+                      s[15] ||
+                      (s[15] = (a) => {
+                        (P(), V.value++);
+                      }),
+                    onClose: s[16] || (s[16] = (a) => (F.value = void 0)),
+                  },
+                  null,
+                  8,
+                  ["resource-id", "resource-kind", "can-edit"],
+                ))
+              : createCommentVNode("", !0),
+            A.value
+              ? (openBlock(),
+                createBlock(
+                  ne,
+                  {
+                    key: 7,
+                    "before-close": unref(ae),
+                    "model-value": !0,
+                    title: `${J.value ? "编辑" : "新增"}${unref(W)[f.value]}`,
+                    width: "min(760px, calc(100vw - 32px))",
+                    "close-on-click-modal": !1,
+                    "close-on-press-escape": !h.value,
+                    "show-close": !h.value,
+                    onClose: s[20] || (s[20] = (a) => (A.value = !1)),
+                  },
+                  {
+                    default: withCtx(() => [
+                      withDirectives(
+                        (openBlock(),
+                        createElementBlock(
+                          "form",
+                          { class: "identity-form", onSubmit: withModifiers(Ce, ["prevent"]) },
+                          [
+                            y.value
+                              ? (openBlock(), createElementBlock("p", shared_pt, toDisplayString(y.value), 1))
+                              : createCommentVNode("", !0),
+                            createVNode(
+                              Ye,
+                              {
+                                modelValue: O.value,
+                                "onUpdate:modelValue": s[17] || (s[17] = (a) => (O.value = a)),
+                                kind: f.value,
+                              },
+                              null,
+                              8,
+                              ["modelValue", "kind"],
+                            ),
+                            createElementVNode("div", shared_bt, [
+                              createElementVNode(
+                                "button",
+                                {
+                                  type: "submit",
+                                  class: "primary-action",
+                                  disabled: h.value,
+                                  onClick: s[18] || (s[18] = (a) => (N.value = !1)),
+                                },
+                                "保存资源",
+                                8,
+                                shared_gt,
+                              ),
+                              createElementVNode(
+                                "button",
+                                {
+                                  type: "submit",
+                                  class: "secondary-action",
+                                  disabled: h.value,
+                                  onClick: s[19] || (s[19] = (a) => (N.value = !0)),
+                                },
+                                "保存并添加附件",
+                                8,
+                                shared_Et,
+                              ),
+                            ]),
+                          ],
+                          32,
+                        )),
+                        [[ge, unref(p)]],
+                      ),
+                    ]),
+                    _: 1,
+                  },
+                  8,
+                  ["before-close", "title", "close-on-press-escape", "show-close"],
+                ))
+              : createCommentVNode("", !0),
+          ],
+          2,
+        )
+      );
+    };
+  },
+});
+const ResourcesView = ve(ResourcesViewDefinition, [["__scopeId", "data-v-d294cbad"]]);
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-
-/** 共享主档按独立权限协作维护；企业合并与导入仍由管理员操作，服务端保留审计和项目使用范围。 */
-const auth = useAuthStore(), admin = computed(() => !!auth.user?.roles.includes("SYSTEM_ADMIN"));
-const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
-const canEdit = computed(() => auth.can("resource:manage"));
-// 搜索跳转仅设置筛选条件，不绕过资源接口授权或改变当前资源资料。
-const route = useRoute();
-const initialKind = () => typeof route.query.kind === "string" && route.query.kind in resourceLabels ? route.query.kind as ResourceKind : "ENTERPRISE";
-const kind = ref<ResourceKind>(initialKind()), search = ref(typeof route.query.search === "string" ? route.query.search : ""), page = ref(0), pageSize = ref(10), total = ref(0), rows = ref<Resource[]>([]), busy = ref(false), error = ref(""), editing = ref(false), id = ref<string>();
-const importing = ref(false), attachAfterSave = ref(false);
-const fileResource = ref<Resource>(), merging = ref<Resource>();
-const form = ref(empty());
-const { requestClose, reset: resetDraft } = useFormExit(()=>form.value,()=>{editing.value=false;});
-// 删除确认与详情各自保留当前记录；成功后关闭详情并读取真实列表。
-const trashResource = ref<Resource>();
-const detailResource = ref<Resource>(), detailRefreshKey = ref(0);
-let detailTrigger: HTMLElement | undefined;
-// 详情保留列表上下文；退出抽屉后把键盘焦点交还原按钮，避免用户重新寻找位置。
-function showDetails(item: Resource, event: Event) { detailResource.value = item; detailTrigger = event.currentTarget as HTMLElement; }
-function closeDetails() { detailResource.value = undefined; void nextTick(() => { if (detailTrigger?.isConnected) detailTrigger.focus(); }); }
-function resourceIcon(value: ResourceKind) { return { ENTERPRISE: "building", LECTURER: "user", PARTNER: "briefcase", VENUE: "pin" }[value]; }
-function resourceIntroduction(item: Resource) {
-  const p = item.profile;
-  if (item.kind === "ENTERPRISE") return p.businessStatus || p.industry;
-  if (item.kind === "VENUE") return p.facilities.replace(/^布局：[^；]+；/, "") || p.address;
-  return p.expertise || p.organization;
-}
-function resourceMeta(item: Resource) {
-  if (item.kind === "VENUE") return item.profile.capacity + " 人";
-  if (item.kind === "LECTURER") return item.profile.organization || item.profile.resourceType;
-  return resourceCategory(item);
-}
-function resourceStatus(item: Resource) { return ({ ACTIVE: "启用", DISABLED: "停用", REVIEW: "待复核", MERGED: "已合并" })[item.status] || item.status; }
-function empty() { return { kind: kind.value, name: "", region: "", creditCode: "", profile: emptyProfile(), status: "ACTIVE", revision: 0, duplicateReviewed: false, reason: "" }; }
-// 分类和搜索可以连续切换；只显示最后一次请求，错误时不残留上一分类的资源。
-let requestNumber = 0;
-watch(() => [route.query.search, route.query.kind], () => { kind.value = initialKind(); search.value = typeof route.query.search === "string" ? route.query.search : ""; page.value = 0; void load(); });
-async function load() {
-  const current = ++requestNumber; busy.value = true; error.value = ""; rows.value = []; total.value = 0;
-  try { const result = await resourceApi.list(kind.value, search.value, page.value, pageSize.value); if (current === requestNumber) { rows.value = result.items; total.value = result.total; if (detailResource.value) detailResource.value = result.items.find(item => item.id === detailResource.value?.id) || detailResource.value; } }
-  catch (cause) { if (current === requestNumber) error.value = formFeedback.message(cause, "资源读取失败。"); }
-  finally { if (current === requestNumber) busy.value = false; }
-}
-function edit(item?: Resource) { id.value = item?.id; form.value = item ? { ...item, creditCode: item.creditCode || "", profile: { ...item.profile }, status: item.status === "DISABLED" ? "DISABLED" : "ACTIVE", duplicateReviewed: false, reason: "" } : empty(); attachAfterSave.value=false; resetDraft(); editing.value = true; error.value = ""; }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { const savedId = await apiRequest<string>(`/resources${id.value ? `/${id.value}` : ""}`, { method: id.value ? "PUT" : "POST", body: JSON.stringify({...form.value,reason:form.value.reason.trim()}) }); editing.value = false; notice.value = "资源已保存。"; const savedResource = { ...form.value, id: savedId }; await load(); if(attachAfterSave.value) fileResource.value=savedResource; } catch (cause) { error.value = formFeedback.message(cause, "资源保存失败。"); } finally { busy.value = false; } }
-function changeKind(value: ResourceKind) { kind.value = value; page.value = 0; void load(); }
-onMounted(load);
-// 换页与调整条数共用加载入口，修改条数时由控件归零页码。
-function changePageSize(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
+export default ResourcesView;
 </script>
-<template>
-  <div class="page-wrap identity-page resource-page" :class="{'directory-page':linear}">
-    <WorkspacePageHeader v-if="linear" title="共享资源"><template #actions><button v-if="admin && canEdit && kind === 'ENTERPRISE'" class="secondary-action" :disabled="busy" @click="importing=true"><AppIcon name="file" :size="16" />导入企业</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />新增{{ resourceLabels[kind] }}</button></template></WorkspacePageHeader>
-    <header v-else class="page-heading"><div><h1>共享资源</h1></div><div class="resource-heading-actions"><button v-if="admin && canEdit && kind === 'ENTERPRISE'" class="secondary-action" :disabled="busy" @click="importing = true"><AppIcon name="file" :size="16" />Excel 导入企业</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />新增{{ resourceLabels[kind] }}</button></div></header>
-    <div class="resource-directory-layout"><nav v-if="linear" class="resource-directory-nav" aria-label="资源分类"><span>资源目录</span><button v-for="(label,value) in resourceLabels" :key="value" :class="{selected:kind===value}" :aria-pressed="kind===value" :disabled="editing" @click="changeKind(value)"><AppIcon :name="resourceIcon(value)" :size="17" /><span>{{ label }}</span></button></nav>
-    <section class="identity-panel resource-library">
-      <nav v-if="!linear" class="identity-tabs" aria-label="资源分类"><button v-for="(label, value) in resourceLabels" :key="value" :class="{ selected: kind === value }" :aria-pressed="kind === value" :disabled="editing" @click="changeKind(value)">{{ label }}</button></nav>
-      <div class="identity-panel-body">
-        <form v-field-errors="formFeedback" class="resource-toolbar" @submit.prevent="page = 0; load()">
-          <label class="resource-search-field"><span class="resource-visually-hidden">搜索资源</span><AppIcon name="search" :size="16" /><input name="search" v-model="search" type="search" placeholder="搜索名称、地区…" maxlength="160" /></label>
-          <button class="secondary-action" :disabled="busy">{{ busy ? '搜索中…' : '搜索' }}</button>
-          <button v-if="search" type="button" class="identity-link" :disabled="busy" @click="search = ''; page = 0; load()">清除</button>
-          <span v-if="!busy && !error" class="resource-count">{{ total }} 个{{ resourceLabels[kind] }}资源</span>
-        </form>
-        <PageState v-if="busy" kind="loading" title="正在读取资源" />
-        <PageState v-else-if="error" kind="error" title="资源加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
-        <PageState v-else-if="!rows.length" kind="empty" title="暂无匹配资源" />
-        <div v-else-if="linear" class="resource-records"><article v-for="item in rows" :key="item.id" class="resource-record"><span class="resource-record-icon"><AppIcon :name="resourceIcon(item.kind)" :size="18" /></span><div class="resource-record-copy"><button class="resource-record-name" :aria-label="'查看'+item.name+'详情'" @click="showDetails(item,$event)">{{ item.name }}</button><p>{{ resourceIntroduction(item) || resourceCategory(item) }}</p><span>{{ item.region || '未填地区' }}<i>·</i>{{ resourceMeta(item) || resourceLabels[kind] }}</span></div><div class="resource-record-contact"><span>{{ item.profile.contact || '未填联系人' }}</span><small>{{ item.profile.phone || '未填电话' }}</small></div><span class="resource-status" :class="{disabled:item.status!=='ACTIVE'}">{{ resourceStatus(item) }}</span><button class="resource-record-open" :aria-label="'打开'+item.name+'详情'" @click="showDetails(item,$event)"><AppIcon name="chevron" :size="16" /></button></article></div>
-        <div v-else class="resource-grid">
-          <article v-for="(item, index) in rows" :key="item.id" class="resource-card">
-            <div class="resource-card-top"><span class="resource-symbol" :class="{ purple: index % 2 === 1 }"><AppIcon :name="resourceIcon(item.kind)" /></span><span class="resource-label">{{ resourceCategory(item) }}</span></div>
-            <h2>{{ item.name }}</h2><p class="resource-introduction">{{ resourceIntroduction(item) || '—' }}</p>
-            <div class="resource-lines"><span><AppIcon name="pin" :size="14" /><span>{{ item.region || '—' }}</span></span><span><AppIcon name="user" :size="14" /><span>{{ item.profile.contact || '—' }}</span></span><span><AppIcon name="folder" :size="14" /><span>{{ resourceMeta(item) || '—' }}</span></span></div>
-            <div class="resource-card-footer"><span class="resource-status" :class="{ disabled: item.status !== 'ACTIVE' }">{{ resourceStatus(item) }}</span><button class="identity-link resource-detail-link" :aria-label="'查看' + item.name + '详情'" @click="showDetails(item, $event)">查看详情<AppIcon name="arrow" :size="15" /></button></div>
-          </article>
-        </div>
-        <PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="changePageSize" />
-      </div>
-    </section></div>
-    <RecycleActionDialog v-if="trashResource" kind="RESOURCE" :id="trashResource.id" :name="trashResource.name" :revision="trashResource.revision" @close="trashResource = undefined" @saved="trashResource = undefined; closeDetails(); notice = '资源已移入回收站。'; load()" />
-    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" @trash="trashResource = $event" />
-    <ExcelImportDialog v-if="importing && admin && canEdit" kind="ENTERPRISE" @close="importing = false" @saved="load" />
-    <EnterpriseMergeDialog v-if="merging" :source="merging" @close="merging = undefined" @saved="merging = undefined; notice = '企业已合并。'; load()" />
-    <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :can-edit="canEdit" @updated="load(); detailRefreshKey++" @close="fileResource = undefined" />
-    <!-- 标题区分新建和编辑；默认提交只保存资料，附件作为次级后续操作，均保留原生表单校验。 -->
-    <el-dialog :before-close="requestClose" v-if="editing" :model-value="true" :title="`${id ? '编辑' : '新增'}${resourceLabels[kind]}`" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><ResourceFields v-model="form" :kind="kind" /><div class="identity-form-actions"><button type="submit" class="primary-action" :disabled="busy" @click="attachAfterSave=false">保存资源</button><button type="submit" class="secondary-action" :disabled="busy" @click="attachAfterSave=true">保存并添加附件</button></div></form></el-dialog>
-
-  </div>
-</template>
-
-
-
-
-<style scoped>
-/* 复刻设计稿的分类、三列卡片和右下详情入口；主档照片与完整业务资料在右侧抽屉查看。 */
-.resource-heading-actions{display:flex;gap:10px;flex-wrap:wrap}.resource-page .identity-tabs{flex-wrap:wrap;overflow:visible}.resource-page .identity-panel-body{padding:0}.resource-toolbar{padding:16px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.resource-search-field{position:relative;display:block;flex:1;max-width:310px;min-width:180px}.resource-search-field>.app-icon{position:absolute;left:12px;top:12px;color:var(--rs-text-secondary)}.resource-search-field input{width:100%;min-height:40px;padding:9px 12px 9px 37px;font:inherit;font-size:12px;border:1px solid var(--rs-border-strong);border-radius:6px;background:var(--rs-surface);color:var(--rs-text)}.resource-count{margin-left:auto;font-size:11px;color:var(--rs-text-secondary)}.resource-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.resource-page .resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:4px 20px 20px;margin:0}.resource-page .resource-card{display:flex;flex-direction:column;min-width:0;background:var(--rs-surface);border:1px solid var(--rs-border);border-radius:8px;padding:20px;transition:border-color .16s,transform .16s}.resource-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.resource-symbol{display:grid;place-items:center;width:32px;height:32px;flex:none;background:var(--rs-primary-soft);color:var(--rs-primary);border-radius:7px}.resource-symbol.purple{background:#f1edf9;color:#7052a5}.resource-label{font-size:10px;color:var(--rs-text-secondary);padding:3px 7px;border-radius:4px;background:var(--rs-surface-subtle);border:1px solid var(--rs-border);overflow-wrap:anywhere}.resource-page .resource-card h2{margin:16px 0 7px;font-size:14px;font-weight:600;line-height:1.6;overflow-wrap:anywhere}.resource-page .resource-card .resource-introduction{font-size:11px;color:var(--rs-text-secondary);line-height:1.8;min-height:20px;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.resource-lines{margin-top:17px;border-top:1px solid var(--rs-border);padding-top:14px;display:grid;gap:8px}.resource-lines>span{display:flex;align-items:flex-start;gap:7px;font-size:11px;color:var(--rs-text-secondary);line-height:1.6}.resource-lines .app-icon{flex:none;margin-top:2px}.resource-lines>span>span{overflow-wrap:anywhere}.resource-card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:20px}.resource-status{font-size:10px;color:var(--rs-success)}.resource-status.disabled{color:var(--rs-text-secondary)}.resource-detail-link{display:inline-flex;align-items:center;gap:7px}.resource-page .resource-detail-link{padding:4px 0;min-height:36px;font-size:11px}.resource-page .identity-pagination{margin:0;padding:14px 20px;border-top:1px solid var(--rs-border);justify-content:flex-end}.resource-card:focus-within{border-color:var(--rs-primary)}
-@media(max-width:1120px){.resource-page .resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:720px){.resource-page .resource-grid{grid-template-columns:1fr;padding:4px 16px 16px}.resource-toolbar{padding:16px;gap:8px}.resource-search-field{min-width:0;max-width:none;flex:1 1 180px}.resource-count{width:100%;margin-left:0}.resource-page .identity-pagination{padding:14px 16px;flex-wrap:wrap;justify-content:space-between}.resource-heading-actions{gap:8px}.resource-page .resource-card{padding:20px}}
-</style>

@@ -1,48 +1,197 @@
-<script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
-import { ApiError } from "../../api/http";
-import { executionApi, stateLabels, type WorkRecord } from "../../api/execution";
-import AppIcon from "../AppIcon.vue";
-import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
+<script>
+/** ProjectStagesTimeline 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  watch,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  createBlock,
+  withCtx,
+  unref,
+  createTextVNode,
+  normalizeClass,
+  createVNode,
+  ApiError,
+  RouterLink,
+} from "../../modules/runtime.js";
+import { u as He } from "../../modules/appearance.js";
+import { _ as be } from "../../modules/app-icon.js";
+import { _ as Oe } from "../../modules/component-options.js";
+import { s as it, e as he } from "../../modules/execution-api.js";
+import {
+  shared_Ks,
+  shared_Ws,
+  shared_Xs,
+  shared_Hs,
+  shared_Ys,
+  shared_Zs,
+  shared_Qs,
+  shared_eo,
+} from "../../modules/project-detail-view.js";
+const ProjectStagesTimelineDefinition = defineComponent({
+  __name: "ProjectStagesTimeline",
+  props: { projectId: {}, executionInitialized: { type: Boolean } },
+  setup(i) {
+    const h = i,
+      g = ref([]),
+      f = ref(0),
+      p = ref(!1),
+      a = ref(""),
+      n = He(),
+      v = computed(() => n.value === "linear");
+    let y = 0;
+    async function I() {
+      const E = ++y;
+      if (((g.value = []), (f.value = 0), (a.value = ""), !h.executionInitialized)) {
+        p.value = !1;
+        return;
+      }
+      p.value = !0;
+      try {
+        const j = await he.work(h.projectId, "STAGE", 0);
+        E === y && ((g.value = j.items), (f.value = j.total));
+      } catch (j) {
+        E === y && (a.value = j instanceof ApiError ? j.message : "阶段计划读取失败。");
+      } finally {
+        E === y && (p.value = !1);
+      }
+    }
+    return (
+      watch(
+        () => [h.projectId, h.executionInitialized],
+        () => {
+          I();
+        },
+        { immediate: !0 },
+      ),
+      (E, j) => (
+        openBlock(),
+        createElementBlock(
+          "div",
+          {
+            class: normalizeClass(["project-stages-timeline", { "stage-document": v.value }]),
+            "aria-label": "项目阶段进展",
+            "aria-busy": p.value,
+          },
+          [
+            p.value
+              ? (openBlock(), createElementBlock("p", shared_Ws, "正在读取阶段计划…"))
+              : a.value
+                ? (openBlock(),
+                  createElementBlock("p", shared_Xs, [
+                    createTextVNode(toDisplayString(a.value) + " ", 1),
+                    createElementVNode("button", { class: "identity-link", onClick: I }, "重试"),
+                  ]))
+                : g.value.length
+                  ? (openBlock(),
+                    createElementBlock(
+                      Fragment,
+                      { key: 3 },
+                      [
+                        createElementVNode("ol", shared_Ys, [
+                          (openBlock(!0),
+                          createElementBlock(
+                            Fragment,
+                            null,
+                            renderList(
+                              g.value,
+                              (d, $) => (
+                                openBlock(),
+                                createElementBlock(
+                                  "li",
+                                  {
+                                    key: d.id,
+                                    class: normalizeClass({
+                                      complete: d.status === "COMPLETED",
+                                      current: d.status === "IN_PROGRESS",
+                                      blocked: d.status === "BLOCKED",
+                                    }),
+                                  },
+                                  [
+                                    createElementVNode("span", shared_Zs, [
+                                      d.status === "COMPLETED"
+                                        ? (openBlock(), createBlock(be, { key: 0, name: "check", size: 12 }))
+                                        : (openBlock(),
+                                          createElementBlock(
+                                            Fragment,
+                                            { key: 1 },
+                                            [createTextVNode(toDisplayString($ + 1), 1)],
+                                            64,
+                                          )),
+                                    ]),
+                                    createVNode(
+                                      unref(RouterLink),
+                                      {
+                                        to: { path: "/projects/" + i.projectId, query: { tab: "stages", focus: d.id } },
+                                      },
+                                      {
+                                        default: withCtx(() => [
+                                          createElementVNode("strong", null, toDisplayString(d.name), 1),
+                                        ]),
+                                        _: 2,
+                                      },
+                                      1032,
+                                      ["to"],
+                                    ),
+                                    createElementVNode("small", null, toDisplayString(unref(it)[d.status]), 1),
+                                    d.dueDate
+                                      ? (openBlock(),
+                                        createElementBlock(
+                                          "time",
+                                          { key: 0, datetime: d.dueDate },
+                                          "截止 " + toDisplayString(d.dueDate),
+                                          9,
+                                          shared_Qs,
+                                        ))
+                                      : (openBlock(), createElementBlock("small", shared_eo, "未设截止日期")),
+                                  ],
+                                  2,
+                                )
+                              ),
+                            ),
+                            128,
+                          )),
+                        ]),
+                        f.value > g.value.length
+                          ? (openBlock(),
+                            createBlock(
+                              unref(RouterLink),
+                              {
+                                key: 0,
+                                class: "stage-all identity-link",
+                                to: { path: "/projects/" + i.projectId, query: { tab: "stages" } },
+                              },
+                              {
+                                default: withCtx(() => [
+                                  createTextVNode("查看全部 " + toDisplayString(f.value) + " 个阶段", 1),
+                                ]),
+                                _: 1,
+                              },
+                              8,
+                              ["to"],
+                            ))
+                          : createCommentVNode("", !0),
+                      ],
+                      64,
+                    ))
+                  : (openBlock(), createElementBlock("p", shared_Hs, "暂无阶段计划")),
+          ],
+          10,
+          shared_Ks,
+        )
+      )
+    );
+  },
+});
+const ProjectStagesTimeline = Oe(ProjectStagesTimelineDefinition, [["__scopeId", "data-v-172794e9"]]);
 
-/** 时间线仅使用当前项目已生成的阶段记录；计划日期不冒充实际完成日期，读取失败不保留旧项目内容。 */
-const props=defineProps<{projectId:string;executionInitialized:boolean}>();
-const stages=ref<WorkRecord[]>([]),total=ref(0),busy=ref(false),error=ref("");
-// 简约版从阶段名称直达执行记录，查询参数携带原记录标识，减少概览与阶段列表间的往返。
-const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
-let request=0;
-async function load() {
-  const current=++request; stages.value=[];total.value=0;error.value="";
-  if(!props.executionInitialized){busy.value=false;return;}
-  busy.value=true;
-  try{const result=await executionApi.work(props.projectId,"STAGE",0);if(current===request){stages.value=result.items;total.value=result.total;}}
-  catch(cause){if(current===request)error.value=cause instanceof ApiError?cause.message:"阶段计划读取失败。";}
-  finally{if(current===request)busy.value=false;}
-}
-watch(()=>[props.projectId,props.executionInitialized],()=>{void load();},{immediate:true});
+export default ProjectStagesTimeline;
 </script>
-<template>
-  <div class="project-stages-timeline" :class="{'stage-document':linear}" aria-label="项目阶段进展" :aria-busy="busy">
-    <p v-if="busy" role="status" class="stage-empty">正在读取阶段计划…</p>
-    <p v-else-if="error" class="stage-error" role="alert">{{ error }} <button class="identity-link" @click="load">重试</button></p>
-    <p v-else-if="!stages.length" class="stage-empty">暂无阶段计划</p>
-    <template v-else>
-      <ol class="project-stage-track">
-        <li v-for="(stage,index) in stages" :key="stage.id" :class="{complete:stage.status==='COMPLETED',current:stage.status==='IN_PROGRESS',blocked:stage.status==='BLOCKED'}">
-          <span class="stage-mark" aria-hidden="true"><AppIcon v-if="stage.status==='COMPLETED'" name="check" :size="12" /><template v-else>{{ index+1 }}</template></span>
-          <RouterLink v-if="linear" :to="{path:'/projects/'+projectId,query:{tab:'stages',focus:stage.id}}">{{ stage.name }}</RouterLink><strong v-else>{{ stage.name }}</strong>
-          <small>{{ stateLabels[stage.status] }}</small>
-          <time v-if="stage.dueDate" :datetime="stage.dueDate">截止 {{ stage.dueDate }}</time>
-          <small v-else>未设截止日期</small>
-        </li>
-      </ol>
-      <RouterLink v-if="total>stages.length" class="stage-all identity-link" :to="{path:'/projects/'+projectId,query:{tab:'stages'}}">查看全部 {{ total }} 个阶段</RouterLink>
-    </template>
-  </div>
-</template>
-<style scoped>
-/* 阶段多时在时间线内部滚动，保留每个真实名称与状态，不挤压整页或裁剪日期。 */
-.project-stages-timeline{padding:0 24px 24px;min-width:0}.project-stage-track{display:flex;gap:0;overflow-x:auto;list-style:none;margin:0;padding:6px 0 0;scrollbar-width:thin}.project-stage-track li{position:relative;flex:1 0 140px;min-width:0;padding:0 18px 4px 0}.project-stage-track li::before{content:"";position:absolute;left:0;right:0;top:10px;height:1px;background:var(--rs-border)}.project-stage-track li:last-child::before{right:calc(100% - 22px)}.stage-mark{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:22px;height:22px;margin-bottom:12px;border:1px solid var(--rs-border-strong);border-radius:50%;background:#fff;color:var(--rs-text-secondary);font-size:10px}.project-stage-track strong{display:block;margin:0 0 5px;color:var(--rs-text);font-size:12px;font-weight:500;line-height:1.6;overflow-wrap:anywhere}.project-stage-track small,.project-stage-track time{display:block;font-size:10px;line-height:1.8;color:var(--rs-text-secondary);white-space:nowrap}.complete .stage-mark{color:white;background:var(--rs-success);border-color:var(--rs-success)}.current .stage-mark{color:white;background:var(--rs-primary);border-color:var(--rs-primary);box-shadow:0 0 0 4px var(--rs-primary-soft)}.blocked .stage-mark{color:var(--rs-danger);background:var(--rs-danger-soft);border-color:var(--rs-danger)}.stage-empty{margin:0;padding:6px 0;color:var(--rs-text-secondary);font-size:12px}.stage-error{margin:0;color:var(--rs-danger);font-size:12px}.stage-all{display:inline-flex;margin-top:12px;font-size:12px}
-@media(max-width:700px){.project-stages-timeline{padding:0 16px 18px}.project-stage-track li{flex-basis:125px}}
-</style>

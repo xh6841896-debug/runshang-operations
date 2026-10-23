@@ -1,11 +1,50 @@
-<script setup lang="ts">
-import { computed } from "vue";
-import { projectStates } from "../../api/execution";
-/** 生命周期状态同时提供中文文字与语义颜色，不能仅靠颜色传达项目状态。 */
-const props=defineProps<{ status: string }>();
-const tone=computed(()=>({DRAFT:"muted",PENDING_CONFIRMATION:"orange",ACTIVE:"blue",PENDING_CLOSE:"purple",CLOSED:"green",CANCELLED:"red"}[props.status] || "muted"));
+<script>
+/** ProjectStatusBadge 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailsFields.css";
+import {
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  createElementVNode,
+  toDisplayString,
+  computed,
+  normalizeClass,
+  createTextVNode,
+  unref,
+} from "../../modules/runtime.js";
+import { _ as y } from "../../modules/component-options.js";
+import { a as U } from "../../modules/execution-api.js";
+const ProjectStatusBadgeDefinition = defineComponent({
+  __name: "ProjectStatusBadge",
+  props: { status: {} },
+  setup(l) {
+    const a = l,
+      r = computed(
+        () =>
+          ({
+            DRAFT: "muted",
+            PENDING_CONFIRMATION: "orange",
+            ACTIVE: "blue",
+            PENDING_CLOSE: "purple",
+            CLOSED: "green",
+            CANCELLED: "red",
+          })[a.status] || "muted",
+      );
+    return (e, t) => (
+      openBlock(),
+      createElementBlock(
+        "span",
+        { class: normalizeClass(["project-status-tag", r.value]) },
+        [
+          t[0] || (t[0] = createElementVNode("i", { "aria-hidden": "true" }, null, -1)),
+          createTextVNode(toDisplayString(unref(U)[l.status] || l.status), 1),
+        ],
+        2,
+      )
+    );
+  },
+});
+const ProjectStatusBadge = y(ProjectStatusBadgeDefinition, [["__scopeId", "data-v-4113b3b0"]]);
+
+export default ProjectStatusBadge;
 </script>
-<template><span class="project-status-tag" :class="tone"><i aria-hidden="true"></i>{{ projectStates[status] || status }}</span></template>
-<style scoped>
-.project-status-tag{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:500;background:#edf1f5;color:var(--rs-text-secondary)}.project-status-tag i{width:4px;height:4px;border-radius:50%;background:currentColor}.blue{background:var(--rs-primary-soft);color:var(--rs-primary)}.orange{background:var(--rs-warning-soft);color:var(--rs-warning)}.purple{background:#f1ecfa;color:#7451a8}.green{background:var(--rs-success-soft);color:var(--rs-success)}.red{background:var(--rs-danger-soft);color:var(--rs-danger)}
-</style>

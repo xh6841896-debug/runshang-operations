@@ -1,0 +1,76 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.participant-page[data-v-9b52cec7] {
+  --rs-text: #262724;
+  --rs-text-secondary: #777972;
+  --rs-primary: #262724;
+  --rs-primary-hover: #41433e;
+  --rs-primary-soft: #f2f3ef;
+  --rs-border: #e8e9e5;
+  --rs-secondary: #346538;
+  --rs-danger: #9f2f2d;
+  min-height: 100dvh;
+  padding: 32px 24px calc(32px + env(safe-area-inset-bottom));
+  background: #fbfbfa;
+  color: var(--rs-text);
+  font-family:
+    SF Pro Display,
+    Helvetica Neue,
+    PingFang SC,
+    Microsoft YaHei,
+    sans-serif;
+}
+.participant-brand[data-v-9b52cec7] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: 640px;
+  margin: 0 auto 48px;
+}
+.participant-brand img[data-v-9b52cec7] {
+  width: 168px;
+  height: auto;
+  max-width: 65%;
+  object-fit: contain;
+}
+.participant-brand > span[data-v-9b52cec7] {
+  color: var(--rs-text-secondary);
+  font-size: 14px;
+}
+.participant-card[data-v-9b52cec7] {
+  max-width: 640px;
+  min-height: 340px;
+  margin: auto;
+  padding: 36px;
+  background: #fff;
+  border-radius: 8px;
+}
+.participant-footer[data-v-9b52cec7] {
+  max-width: 640px;
+  margin: 32px auto 0;
+  color: var(--rs-text-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.participant-footer > span[data-v-9b52cec7] {
+  color: #979a91;
+}
+@media (max-width: 420px) {
+  .participant-page[data-v-9b52cec7] {
+    padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+  .participant-brand[data-v-9b52cec7] {
+    margin-bottom: 32px;
+  }
+  .participant-brand img[data-v-9b52cec7] {
+    width: 150px;
+  }
+  .participant-brand > span[data-v-9b52cec7] {
+    font-size: 13px;
+  }
+  .participant-card[data-v-9b52cec7] {
+    min-height: 320px;
+    padding: 28px 20px;
+  }
+}

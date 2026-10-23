@@ -1,38 +1,209 @@
-<script setup lang="ts">
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import PaginationControl from "../PaginationControl.vue";
+<script>
+/** WorkLogDialog 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelText,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  createVNode,
+  usePreferredPageSize,
+} from "../../modules/runtime.js";
+import { u as Te } from "../../modules/operation-message.js";
+import { _ as ce } from "../../modules/page-state.js";
+import { P as Ve } from "../../modules/pagination-control.js";
+import { e as he } from "../../modules/execution-api.js";
+import { shared_Ln, shared_qn, shared_zn, shared_Bn } from "../../modules/project-detail-view.js";
+const WorkLogDialog = defineComponent({
+  __name: "WorkLogDialog",
+  props: { projectId: {}, work: {} },
+  emits: ["close"],
+  setup(i, { emit: h }) {
+    const g = useFormFeedback(),
+      f = i,
+      p = h,
+      a = ref(),
+      n = ref(0),
+      v = usePreferredPageSize(),
+      y = ref(!1),
+      I = ref(!1),
+      E = ref(""),
+      j = ref(""),
+      d = Te();
+    async function $() {
+      ((y.value = !0), (E.value = ""), (a.value = void 0));
+      try {
+        a.value = await he.logs(f.projectId, f.work.id, n.value, v.value);
+      } catch (k) {
+        E.value = g.message(k, "过程日志加载失败。");
+      } finally {
+        y.value = !1;
+      }
+    }
+    async function x() {
+      if (!I.value) {
+        ((I.value = !0), (E.value = ""));
+        try {
+          (await he.log(f.projectId, f.work.id, j.value),
+            (j.value = ""),
+            (d.value = "过程日志已追加。"),
+            (n.value = 0),
+            await $());
+        } catch (k) {
+          E.value = g.message(k, "日志提交失败。");
+        } finally {
+          I.value = !1;
+        }
+      }
+    }
+    onMounted($);
+    function m(k, c) {
+      ((n.value = k), (v.value = c), $());
+    }
+    return (k, c) => {
+      const w = resolveComponent("el-dialog"),
+        C = resolveDirective("field-errors");
+      return (
+        openBlock(),
+        createBlock(
+          w,
+          {
+            "model-value": !0,
+            title: "过程日志",
+            width: "min(680px, calc(100vw - 32px))",
+            "close-on-click-modal": !1,
+            "close-on-press-escape": !I.value,
+            "show-close": !I.value,
+            onClose: c[1] || (c[1] = (S) => p("close")),
+          },
+          {
+            default: withCtx(() => [
+              createElementVNode("p", null, toDisplayString(i.work.name), 1),
+              E.value
+                ? (openBlock(),
+                  createElementBlock("p", shared_Ln, [
+                    createTextVNode(toDisplayString(E.value) + " ", 1),
+                    createElementVNode("button", { class: "identity-link", onClick: $ }, "重新读取"),
+                  ]))
+                : createCommentVNode("", !0),
+              y.value
+                ? (openBlock(), createBlock(ce, { key: 1, kind: "loading", title: "正在读取过程日志" }))
+                : a.value
+                  ? (openBlock(),
+                    createElementBlock(
+                      Fragment,
+                      { key: 2 },
+                      [
+                        a.value.items.length
+                          ? (openBlock(),
+                            createElementBlock("ol", shared_zn, [
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  a.value.items,
+                                  (S) => (
+                                    openBlock(),
+                                    createElementBlock("li", { key: S.id }, [
+                                      createElementVNode("p", null, toDisplayString(S.content), 1),
+                                      createElementVNode(
+                                        "small",
+                                        null,
+                                        toDisplayString(S.actorName) +
+                                          " · " +
+                                          toDisplayString(new Date(S.occurredAt).toLocaleString("zh-CN")),
+                                        1,
+                                      ),
+                                    ])
+                                  ),
+                                ),
+                                128,
+                              )),
+                            ]))
+                          : (openBlock(), createElementBlock("p", shared_qn, "暂无过程日志。")),
+                        createVNode(
+                          Ve,
+                          { page: n.value, "page-size": unref(v), total: a.value.total, busy: y.value, onChange: m },
+                          null,
+                          8,
+                          ["page", "page-size", "total", "busy"],
+                        ),
+                      ],
+                      64,
+                    ))
+                  : createCommentVNode("", !0),
+              i.work.canExecute && !["COMPLETED", "CANCELLED"].includes(i.work.status)
+                ? withDirectives(
+                    (openBlock(),
+                    createElementBlock(
+                      "form",
+                      { key: 3, class: "identity-form execution-log-form", onSubmit: withModifiers(x, ["prevent"]) },
+                      [
+                        createElementVNode("label", null, [
+                          c[2] || (c[2] = createTextVNode("追加过程记录", -1)),
+                          withDirectives(
+                            createElementVNode(
+                              "textarea",
+                              {
+                                name: "content",
+                                "onUpdate:modelValue": c[0] || (c[0] = (S) => (j.value = S)),
+                                required: "",
+                                maxlength: "3000",
+                                rows: "4",
+                              },
+                              null,
+                              512,
+                            ),
+                            [[vModelText, j.value]],
+                          ),
+                        ]),
+                        c[3] ||
+                          (c[3] = createElementVNode(
+                            "p",
+                            { class: "identity-muted" },
+                            "提交后保留原文；如需更正，请追加说明。",
+                            -1,
+                          )),
+                        createElementVNode(
+                          "button",
+                          { class: "primary-action", disabled: I.value || y.value },
+                          toDisplayString(I.value ? "提交中…" : "追加日志"),
+                          9,
+                          shared_Bn,
+                        ),
+                      ],
+                      32,
+                    )),
+                    [[C, unref(g)]],
+                  )
+                : createCommentVNode("", !0),
+            ]),
+            _: 1,
+          },
+          8,
+          ["close-on-press-escape", "show-close"],
+        )
+      );
+    };
+  },
+});
 
-import { useTransientMessage } from "../../composables/useTransientMessage";
-import { onMounted, ref } from "vue";
-import { executionApi, type WorkLog, type WorkRecord } from "../../api/execution";
-import type { PageResult } from "../../api/projects";
-import PageState from "../PageState.vue";
-
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-
-/** 过程记录按页读取并只允许追加，历史记录不提供编辑或删除入口。 */
-const props = defineProps<{ projectId: string; work: WorkRecord }>();
-const emit = defineEmits<{ close: [] }>();
-const data = ref<PageResult<WorkLog>>(), page = ref(0), pageSize = ref(10), busy = ref(false), saving = ref(false), error = ref(""), content = ref(""), notice = useTransientMessage();
-async function load() { busy.value = true; error.value = ""; data.value = undefined; try { data.value = await executionApi.logs(props.projectId, props.work.id, page.value, pageSize.value); } catch (cause) { error.value = formFeedback.message(cause, "过程日志加载失败。"); } finally { busy.value = false; } }
-async function save() {
-  if (saving.value) return; saving.value = true; error.value = "";
-  try { await executionApi.log(props.projectId, props.work.id, content.value); content.value = ""; notice.value = "过程日志已追加。"; page.value = 0; await load(); }
-  catch (cause) { error.value = formFeedback.message(cause, "日志提交失败。"); }
-  finally { saving.value = false; }
-}
-onMounted(load);
-// 换页与调整条数共用加载入口，修改条数时由控件归零页码。
-function changePageSize(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
+export default WorkLogDialog;
 </script>
-
-<template>
-  <el-dialog :model-value="true" title="过程日志" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" @close="emit('close')">
-    <p>{{ work.name }}</p>
-    <p v-if="error" role="alert" class="identity-error">{{ error }} <button class="identity-link" @click="load">重新读取</button></p>
-    <PageState v-if="busy" kind="loading" title="正在读取过程日志" />
-    <template v-else-if="data"><p v-if="!data.items.length" class="project-empty-inline">暂无过程日志。</p><ol v-else class="execution-logs"><li v-for="entry in data.items" :key="entry.id"><p>{{ entry.content }}</p><small>{{ entry.actorName }} · {{ new Date(entry.occurredAt).toLocaleString('zh-CN') }}</small></li></ol><PaginationControl :page="page" :page-size="pageSize" :total="data.total" :busy="busy" @change="changePageSize" /></template>
-    <form v-field-errors="formFeedback" v-if="work.canExecute && !['COMPLETED','CANCELLED'].includes(work.status)" class="identity-form execution-log-form" @submit.prevent="save"><label>追加过程记录<textarea name="content" v-model="content" required maxlength="3000" rows="4" /></label><p class="identity-muted">提交后保留原文；如需更正，请追加说明。</p><button class="primary-action" :disabled="saving || busy">{{ saving ? '提交中…' : '追加日志' }}</button></form>
-  </el-dialog>
-</template>

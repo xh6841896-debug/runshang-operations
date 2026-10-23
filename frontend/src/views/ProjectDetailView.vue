@@ -1,13 +1,42 @@
-<script setup lang="ts">
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import { projectActivityKey } from "../composables/useActivitySelection";
-import { useTransientMessage } from "../composables/useTransientMessage";
-import { projectDateTime } from "../api/project-presentation";
-import { computed, provide, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { ApiError } from "../api/http";
-import { projectApi, moduleLabels, type ProjectDetail } from "../api/projects";
-import PageState from "../components/PageState.vue";
+<script>
+/** ProjectDetailView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  watch,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  createBlock,
+  withCtx,
+  unref,
+  withModifiers,
+  createTextVNode,
+  resolveComponent,
+  normalizeClass,
+  createVNode,
+  ApiError,
+  useRouter,
+  useRoute,
+  Transition,
+  normalizeStyle,
+  withKeys,
+  provide,
+} from "../modules/runtime.js";
+import { u as He } from "../modules/appearance.js";
+import { u as Te } from "../modules/operation-message.js";
+import { b as et, P as Zt } from "../modules/project-details-fields.js";
+import { p as Ue, m as wt } from "../modules/project-api.js";
+import { _ as ce } from "../modules/page-state.js";
+import { _ as be } from "../modules/app-icon.js";
+import { _ as Oe } from "../modules/component-options.js";
+import { _ as ol } from "../modules/recycle-action.js";
 import PresetSummary from "../components/projects/PresetSummary.vue";
 import ProjectMembersPanel from "../components/projects/ProjectMembersPanel.vue";
 import ProjectAuditPanel from "../components/projects/ProjectAuditPanel.vue";
@@ -23,158 +52,882 @@ import ProjectEnterprisePanel from "../components/projects/ProjectEnterprisePane
 import ProjectResourcesPanel from "../components/projects/ProjectResourcesPanel.vue";
 import ProjectCommunicationsPanel from "../components/projects/ProjectCommunicationsPanel.vue";
 import ProjectModulesDialog from "../components/projects/ProjectModulesDialog.vue";
-import RecycleActionDialog from "../components/RecycleActionDialog.vue";
-import AppIcon from "../components/AppIcon.vue";
-import ProjectStatusBadge from "../components/projects/ProjectStatusBadge.vue";
-import "../styles/identity.css";
-import "../styles/projects.css";
-import "../styles/execution.css";
+import {
+  shared_kt,
+  shared_Wp,
+  shared_Xp,
+  shared_Hp,
+  shared_Yp,
+  shared_Zp,
+  shared_Qp,
+  shared_em,
+  shared_tm,
+  shared_lm,
+  shared_am,
+  shared_nm,
+  shared_sm,
+  shared_om,
+  shared_im,
+  shared_um,
+  shared_rm,
+  shared_dm,
+} from "../modules/project-detail-view.js";
+const ProjectDetailViewDefinition = defineComponent({
+  __name: "ProjectDetailView",
+  setup(i) {
+    const h = useRoute(),
+      g = useRouter(),
+      f = He(),
+      p = computed(() => f.value === "linear"),
+      a = ref(),
+      n = ref(!0),
+      v = ref(""),
+      y = ref(!1),
+      I = ref(!1),
+      E = Te(),
+      j = [
+        { id: "overview", name: "概览" },
+        { id: "stages", name: "阶段" },
+        { id: "tasks", name: "任务" },
+        { id: "indicators", name: "指标" },
+        { id: "executions", name: "执行记录" },
+        { id: "issues", name: "问题" },
+        { id: "materials", name: "材料" },
+        { id: "resources", name: "资源快照" },
+        { id: "communications", name: "沟通" },
+        { id: "members", name: "成员" },
+        { id: "audit", name: "日志" },
+      ],
+      d = ["activities", "lecturers", "roster", "attendance", "evaluation"],
+      $ = computed(() => [
+        ...j,
+        ...(a.value?.enabledModules || []).filter((ae) => !d.includes(ae)).map((ae) => ({ id: ae, name: wt[ae] })),
+        ...(a.value?.enabledModules.some((ae) => d.includes(ae)) ? [{ id: "activities", name: "活动" }] : []),
+      ]),
+      x = computed({
+        get: () => (typeof h.query.activity == "string" ? h.query.activity : ""),
+        set: (ae) => {
+          ae !== h.query.activity && g.replace({ query: { ...h.query, activity: ae || void 0 } });
+        },
+      });
+    provide(shared_kt, x);
+    const m = computed(() => String(h.query.tab || "overview"));
+    watch(
+      [() => h.query.tab, () => a.value],
+      ([ae]) => {
+        a.value?.enabledModules.some((le) => le === ae) &&
+          ["lecturers", "roster", "attendance", "evaluation"].includes(String(ae)) &&
+          g.replace({ query: { ...h.query, tab: "activities", activityTab: ae === "lecturers" ? "agenda" : ae } });
+      },
+      { immediate: !0 },
+    );
+    const k = ["overview", "tasks", "activities", "materials"],
+      c = computed(() => k.flatMap((ae) => $.value.filter((le) => le.id === ae))),
+      w = [
+        { name: "项目概览", ids: ["overview", "indicators", "stages"] },
+        { name: "日常执行", ids: ["tasks", "executions", "issues", "enterpriseService"] },
+        { name: "活动安排", ids: ["activities"] },
+        { name: "材料归档", ids: ["materials"] },
+        { name: "项目协作", ids: ["members", "resources", "communications", "audit"] },
+      ],
+      C = computed(() =>
+        w
+          .map((ae) => ({
+            name: ae.name,
+            tabs: ae.ids.flatMap((le) => $.value.filter((ee) => ee.id === le && !k.includes(le))),
+          }))
+          .filter((ae) => ae.tabs.length),
+      ),
+      S = ref(!1),
+      R = computed(() => $.value.find((ae) => ae.id === m.value && !k.includes(ae.id)));
+    watch(m, () => {
+      S.value = !1;
+    });
+    const r = {
+        overview: "home",
+        indicators: "chart",
+        stages: "flag",
+        tasks: "check-square",
+        executions: "list",
+        issues: "message",
+        enterpriseService: "building",
+        activities: "calendar",
+        lecturers: "user",
+        roster: "users",
+        attendance: "check-square",
+        evaluation: "sparkle",
+        materials: "file",
+        members: "users",
+        resources: "layers",
+        communications: "message",
+        audit: "clock",
+      },
+      z = computed(() => $.value.some((ae) => ae.id === m.value)),
+      V = ref(!1),
+      O = ref(!1),
+      A = ref(),
+      _ = ref();
+    async function K() {
+      (await g.replace({ query: { tab: "overview" } }), A.value?.review());
+    }
+    const Z = ref(),
+      ie = ref(0);
+    watch(
+      m,
+      () => {
+        Z.value && (ie.value = Math.max(0, window.innerHeight - Z.value.getBoundingClientRect().top));
+      },
+      { flush: "pre" },
+    );
+    function M() {
+      const ae = Z.value?.getBoundingClientRect().top;
+      ae !== void 0 && ae < 64 && window.scrollTo({ top: window.scrollY + ae - 64, behavior: "smooth" });
+    }
+    let oe = 0;
+    async function Q() {
+      const ae = ++oe;
+      ((n.value = !0), (v.value = ""), (y.value = !1), (a.value = void 0));
+      try {
+        const le = await Ue.detail(String(h.params.id));
+        ae === oe && (a.value = le);
+      } catch (le) {
+        ae === oe &&
+          ((y.value = le instanceof ApiError && [403, 404].includes(le.status)),
+          (v.value = le instanceof ApiError ? le.message : "项目读取失败，请重试。"));
+      } finally {
+        ae === oe && (n.value = !1);
+      }
+    }
+    async function B() {
+      ((I.value = !1), (E.value = "项目变更已保存。"), await Q());
+    }
+    return (
+      watch(
+        () => h.params.id,
+        () => {
+          ((V.value = !1),
+            (I.value = !1),
+            (E.value = h.query.created === "1" ? "项目已创建。" : ""),
+            (ie.value = 0),
+            Q());
+        },
+        { immediate: !0 },
+      ),
+      (ae, le) => {
+        const ee = resolveComponent("RouterLink"),
+          ue = resolveComponent("el-popover");
+        return (
+          openBlock(),
+          createElementBlock(
+            "div",
+            { class: normalizeClass(["project-page", { "project-linear": p.value }]) },
+            [
+              n.value
+                ? (openBlock(), createBlock(ce, { key: 0, kind: "loading", title: "正在读取项目" }))
+                : v.value
+                  ? (openBlock(),
+                    createBlock(
+                      ce,
+                      {
+                        key: 1,
+                        kind: y.value ? "forbidden" : "error",
+                        title: y.value ? "项目不存在或无权访问" : "项目加载失败",
+                        description: v.value,
+                      },
+                      {
+                        default: withCtx(() => [
+                          y.value
+                            ? createCommentVNode("", !0)
+                            : (openBlock(),
+                              createElementBlock("button", { key: 0, class: "secondary-action", onClick: Q }, "重试")),
+                        ]),
+                        _: 1,
+                      },
+                      8,
+                      ["kind", "title", "description"],
+                    ))
+                  : a.value
+                    ? (openBlock(),
+                      createElementBlock(
+                        Fragment,
+                        { key: 2 },
+                        [
+                          V.value
+                            ? (openBlock(),
+                              createBlock(
+                                ol,
+                                {
+                                  key: 0,
+                                  kind: "PROJECT",
+                                  id: a.value.id,
+                                  name: a.value.name,
+                                  revision: a.value.revision,
+                                  onClose: le[0] || (le[0] = (U) => (V.value = !1)),
+                                  onSaved:
+                                    le[1] ||
+                                    (le[1] = (U) => {
+                                      ((V.value = !1), (E.value = "项目已移入回收站。"), unref(g).push("/projects"));
+                                    }),
+                                },
+                                null,
+                                8,
+                                ["id", "name", "revision"],
+                              ))
+                            : createCommentVNode("", !0),
+                          createElementVNode("header", shared_Wp, [
+                            createElementVNode("div", shared_Xp, [
+                              createVNode(
+                                ee,
+                                { to: "/projects", class: "project-back" },
+                                {
+                                  default: withCtx(() => [
+                                    ...(le[17] || (le[17] = [createTextVNode("← 返回项目列表", -1)])),
+                                  ]),
+                                  _: 1,
+                                },
+                              ),
+                              createVNode(Zt, { status: a.value.status }, null, 8, ["status"]),
+                            ]),
+                            createElementVNode("div", shared_Hp, [
+                              createElementVNode("div", null, [
+                                createElementVNode("h1", null, toDisplayString(a.value.name), 1),
+                                createElementVNode(
+                                  "p",
+                                  shared_Yp,
+                                  toDisplayString(a.value.code) + " · " + toDisplayString(a.value.snapshot.typeName),
+                                  1,
+                                ),
+                              ]),
+                              createElementVNode("div", shared_Zp, [
+                                unref(h).query.returnToClosure
+                                  ? (openBlock(),
+                                    createElementBlock(
+                                      "button",
+                                      { key: 0, class: "secondary-action", onClick: K },
+                                      "返回结项检查",
+                                    ))
+                                  : createCommentVNode("", !0),
+                                (openBlock(),
+                                createBlock(
+                                  ProjectLifecyclePanel,
+                                  {
+                                    ref_key: "lifecyclePanel",
+                                    ref: _,
+                                    key: `${a.value.id}-${a.value.revision}`,
+                                    project: a.value,
+                                    compact: !0,
+                                    onChanged: B,
+                                  },
+                                  null,
+                                  8,
+                                  ["project"],
+                                )),
+                                (openBlock(),
+                                createBlock(
+                                  ProjectClosurePanel,
+                                  {
+                                    ref_key: "closurePanel",
+                                    ref: A,
+                                    key: `closure-${a.value.id}-${a.value.revision}`,
+                                    project: a.value,
+                                    compact: !0,
+                                    onChanged: B,
+                                  },
+                                  null,
+                                  8,
+                                  ["project"],
+                                )),
+                                createVNode(
+                                  ue,
+                                  { placement: "bottom-end", trigger: "click", width: 200 },
+                                  {
+                                    reference: withCtx(() => [
+                                      createElementVNode("button", shared_Qp, [
+                                        createVNode(be, { name: "more", size: 18 }),
+                                      ]),
+                                    ]),
+                                    default: withCtx(() => [
+                                      createElementVNode("div", shared_em, [
+                                        a.value.canManage && a.value.status === "DRAFT"
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              { key: 0, onClick: le[2] || (le[2] = (U) => (I.value = !0)) },
+                                              "编辑项目",
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        a.value.canManage && ["DRAFT", "ACTIVE"].includes(a.value.status)
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              { key: 1, onClick: le[3] || (le[3] = (U) => (O.value = !0)) },
+                                              "调整模块",
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        _.value?.returnAction
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              {
+                                                key: 2,
+                                                disabled: _.value.busy,
+                                                onClick: le[4] || (le[4] = (U) => _.value.open(_.value.returnAction)),
+                                              },
+                                              "退回草稿",
+                                              8,
+                                              shared_tm,
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        A.value?.returnAction
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              {
+                                                key: 3,
+                                                disabled: A.value.busy,
+                                                onClick: le[5] || (le[5] = (U) => A.value.open(A.value.returnAction)),
+                                              },
+                                              "退回执行",
+                                              8,
+                                              shared_lm,
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        a.value.canManage && ["CANCELLED", "CLOSED"].includes(a.value.status)
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              {
+                                                key: 4,
+                                                disabled: _.value?.busy,
+                                                onClick: le[6] || (le[6] = (U) => _.value?.open("REOPEN")),
+                                              },
+                                              "重新开启",
+                                              8,
+                                              shared_am,
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        createElementVNode("button", { onClick: Q }, "刷新项目"),
+                                        a.value.canManage &&
+                                        ["DRAFT", "PENDING_CONFIRMATION", "ACTIVE"].includes(a.value.status)
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              {
+                                                key: 5,
+                                                class: "project-danger-action",
+                                                disabled: _.value?.busy,
+                                                onClick: le[7] || (le[7] = (U) => _.value?.open("CANCEL")),
+                                              },
+                                              "取消项目",
+                                              8,
+                                              shared_nm,
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        a.value.canManage && a.value.status === "CANCELLED"
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              {
+                                                key: 6,
+                                                class: "project-danger-action",
+                                                onClick: le[8] || (le[8] = (U) => (V.value = !0)),
+                                              },
+                                              "删除项目",
+                                            ))
+                                          : createCommentVNode("", !0),
+                                      ]),
+                                    ]),
+                                    _: 1,
+                                  },
+                                ),
+                              ]),
+                            ]),
+                            createElementVNode("div", shared_sm, [
+                              createElementVNode("span", null, [
+                                createVNode(be, { name: "user", size: 15 }),
+                                createTextVNode("负责人 " + toDisplayString(a.value.managerName), 1),
+                              ]),
+                              createElementVNode("span", null, [
+                                createVNode(be, { name: "building", size: 15 }),
+                                createTextVNode(toDisplayString(a.value.departmentName), 1),
+                              ]),
+                              createElementVNode("span", null, [
+                                createVNode(be, { name: "pin", size: 15 }),
+                                createTextVNode(toDisplayString(a.value.region || "未填写区域"), 1),
+                              ]),
+                              createElementVNode("span", null, [
+                                createVNode(be, { name: "calendar", size: 15 }),
+                                createTextVNode(
+                                  toDisplayString(unref(et)(a.value.startDate)) +
+                                    " 至 " +
+                                    toDisplayString(unref(et)(a.value.endDate)),
+                                  1,
+                                ),
+                              ]),
+                            ]),
+                          ]),
+                          createElementVNode(
+                            "section",
+                            {
+                              ref_key: "contentPanel",
+                              ref: Z,
+                              class: "project-detail-layout",
+                              style: normalizeStyle({ minHeight: String(ie.value) + "px" }),
+                            },
+                            [
+                              createElementVNode("nav", shared_om, [
+                                (openBlock(!0),
+                                createElementBlock(
+                                  Fragment,
+                                  null,
+                                  renderList(
+                                    c.value,
+                                    (U) => (
+                                      openBlock(),
+                                      createBlock(
+                                        ee,
+                                        {
+                                          key: U.id,
+                                          to: {
+                                            path: unref(h).path,
+                                            query: { ...unref(h).query, tab: U.id, focus: void 0 },
+                                          },
+                                          class: normalizeClass({ selected: m.value === U.id }),
+                                          "aria-current": m.value === U.id ? "page" : void 0,
+                                          onClick: le[9] || (le[9] = (J) => (S.value = !1)),
+                                        },
+                                        { default: withCtx(() => [createTextVNode(toDisplayString(U.name), 1)]), _: 2 },
+                                        1032,
+                                        ["to", "class", "aria-current"],
+                                      )
+                                    ),
+                                  ),
+                                  128,
+                                )),
+                                C.value.length
+                                  ? (openBlock(),
+                                    createBlock(
+                                      ue,
+                                      {
+                                        key: m.value,
+                                        visible: S.value,
+                                        "onUpdate:visible": le[12] || (le[12] = (U) => (S.value = U)),
+                                        placement: "bottom-start",
+                                        trigger: "click",
+                                        "show-after": 0,
+                                        "hide-after": 0,
+                                        width: 280,
+                                      },
+                                      {
+                                        reference: withCtx(() => [
+                                          createElementVNode("span", shared_im, [
+                                            createElementVNode(
+                                              "button",
+                                              {
+                                                type: "button",
+                                                class: normalizeClass([
+                                                  "project-feature-more",
+                                                  { selected: !!R.value },
+                                                ]),
+                                                "aria-expanded": S.value,
+                                                "aria-controls": "project-feature-menu",
+                                              },
+                                              [
+                                                le[18] || (le[18] = createTextVNode("更多功能", -1)),
+                                                R.value
+                                                  ? (openBlock(),
+                                                    createElementBlock(
+                                                      "span",
+                                                      shared_rm,
+                                                      " · " + toDisplayString(R.value.name),
+                                                      1,
+                                                    ))
+                                                  : createCommentVNode("", !0),
+                                                createVNode(be, { name: "chevron", size: 14 }),
+                                              ],
+                                              10,
+                                              shared_um,
+                                            ),
+                                          ]),
+                                        ]),
+                                        default: withCtx(() => [
+                                          createElementVNode(
+                                            "nav",
+                                            {
+                                              id: "project-feature-menu",
+                                              class: "project-feature-menu",
+                                              "aria-label": "项目其他功能",
+                                              onKeydown:
+                                                le[11] ||
+                                                (le[11] = withKeys(
+                                                  withModifiers((U) => (S.value = !1), ["stop"]),
+                                                  ["esc"],
+                                                )),
+                                            },
+                                            [
+                                              (openBlock(!0),
+                                              createElementBlock(
+                                                Fragment,
+                                                null,
+                                                renderList(
+                                                  C.value,
+                                                  (U) => (
+                                                    openBlock(),
+                                                    createElementBlock("section", { key: U.name }, [
+                                                      createElementVNode("h2", null, toDisplayString(U.name), 1),
+                                                      (openBlock(!0),
+                                                      createElementBlock(
+                                                        Fragment,
+                                                        null,
+                                                        renderList(
+                                                          U.tabs,
+                                                          (J) => (
+                                                            openBlock(),
+                                                            createBlock(
+                                                              ee,
+                                                              {
+                                                                key: J.id,
+                                                                to: {
+                                                                  path: unref(h).path,
+                                                                  query: {
+                                                                    ...unref(h).query,
+                                                                    tab: J.id,
+                                                                    focus: void 0,
+                                                                  },
+                                                                },
+                                                                class: normalizeClass({ selected: m.value === J.id }),
+                                                                "aria-current": m.value === J.id ? "page" : void 0,
+                                                                onClick: le[10] || (le[10] = (Ce) => (S.value = !1)),
+                                                              },
+                                                              {
+                                                                default: withCtx(() => [
+                                                                  createVNode(
+                                                                    be,
+                                                                    { name: r[J.id] || "folder", size: 16 },
+                                                                    null,
+                                                                    8,
+                                                                    ["name"],
+                                                                  ),
+                                                                  createElementVNode(
+                                                                    "span",
+                                                                    null,
+                                                                    toDisplayString(J.name),
+                                                                    1,
+                                                                  ),
+                                                                  m.value === J.id
+                                                                    ? (openBlock(),
+                                                                      createBlock(be, {
+                                                                        key: 0,
+                                                                        name: "check",
+                                                                        size: 14,
+                                                                      }))
+                                                                    : createCommentVNode("", !0),
+                                                                ]),
+                                                                _: 2,
+                                                              },
+                                                              1032,
+                                                              ["to", "class", "aria-current"],
+                                                            )
+                                                          ),
+                                                        ),
+                                                        128,
+                                                      )),
+                                                    ])
+                                                  ),
+                                                ),
+                                                128,
+                                              )),
+                                            ],
+                                            32,
+                                          ),
+                                        ]),
+                                        _: 1,
+                                      },
+                                      8,
+                                      ["visible"],
+                                    ))
+                                  : createCommentVNode("", !0),
+                              ]),
+                              createElementVNode("div", shared_dm, [
+                                m.value === "materials" && unref(h).query.fromActivity && x.value
+                                  ? (openBlock(),
+                                    createBlock(
+                                      ee,
+                                      {
+                                        key: 0,
+                                        class: "activity-material-back identity-link",
+                                        to: {
+                                          query: {
+                                            ...unref(h).query,
+                                            tab: "activities",
+                                            fromActivity: void 0,
+                                            focus: void 0,
+                                          },
+                                        },
+                                      },
+                                      {
+                                        default: withCtx(() => [
+                                          createVNode(be, { name: "chevron-left", size: 16 }),
+                                          le[19] || (le[19] = createTextVNode("返回本场活动", -1)),
+                                        ]),
+                                        _: 1,
+                                      },
+                                      8,
+                                      ["to"],
+                                    ))
+                                  : createCommentVNode("", !0),
+                                createVNode(
+                                  Transition,
+                                  { name: "project-tab", mode: "out-in", onAfterEnter: M },
+                                  {
+                                    default: withCtx(() => [
+                                      (openBlock(),
+                                      createElementBlock(
+                                        "div",
+                                        {
+                                          key: `${m.value}-${unref(h).query.focus || ""}`,
+                                          class: normalizeClass([
+                                            "project-tab-surface",
+                                            { "project-detail-module": m.value !== "overview" },
+                                          ]),
+                                        },
+                                        [
+                                          z.value
+                                            ? m.value === "overview"
+                                              ? (openBlock(),
+                                                createBlock(
+                                                  ProjectOverviewPanel,
+                                                  {
+                                                    key: a.value.id,
+                                                    project: a.value,
+                                                    onEdit: le[13] || (le[13] = (U) => (I.value = !0)),
+                                                  },
+                                                  null,
+                                                  8,
+                                                  ["project"],
+                                                ))
+                                              : m.value === "resources"
+                                                ? (openBlock(),
+                                                  createBlock(
+                                                    ProjectResourcesPanel,
+                                                    { key: a.value.id, project: a.value },
+                                                    null,
+                                                    8,
+                                                    ["project"],
+                                                  ))
+                                                : m.value === "communications"
+                                                  ? (openBlock(),
+                                                    createBlock(
+                                                      ProjectCommunicationsPanel,
+                                                      { key: a.value.id, project: a.value },
+                                                      null,
+                                                      8,
+                                                      ["project"],
+                                                    ))
+                                                  : m.value === "members"
+                                                    ? (openBlock(),
+                                                      createBlock(
+                                                        ProjectMembersPanel,
+                                                        { key: 4, project: a.value, onChanged: B },
+                                                        null,
+                                                        8,
+                                                        ["project"],
+                                                      ))
+                                                    : m.value === "audit"
+                                                      ? (openBlock(),
+                                                        createBlock(
+                                                          ProjectAuditPanel,
+                                                          { key: a.value.id, "project-id": a.value.id },
+                                                          null,
+                                                          8,
+                                                          ["project-id"],
+                                                        ))
+                                                      : m.value === "materials"
+                                                        ? (openBlock(),
+                                                          createBlock(
+                                                            ProjectMaterialsPanel,
+                                                            { key: a.value.id, project: a.value },
+                                                            null,
+                                                            8,
+                                                            ["project"],
+                                                          ))
+                                                        : m.value === "activities"
+                                                          ? (openBlock(),
+                                                            createBlock(
+                                                              ProjectActivitiesPanel,
+                                                              { key: a.value.id, project: a.value },
+                                                              null,
+                                                              8,
+                                                              ["project"],
+                                                            ))
+                                                          : m.value === "enterpriseService"
+                                                            ? (openBlock(),
+                                                              createBlock(
+                                                                ProjectEnterprisePanel,
+                                                                { key: a.value.id, project: a.value },
+                                                                null,
+                                                                8,
+                                                                ["project"],
+                                                              ))
+                                                            : m.value === "stages" && a.value.executionInitialized
+                                                              ? (openBlock(),
+                                                                createBlock(
+                                                                  ProjectWorkPanel,
+                                                                  { key: 9, project: a.value, kind: "STAGE" },
+                                                                  null,
+                                                                  8,
+                                                                  ["project"],
+                                                                ))
+                                                              : m.value === "tasks" && a.value.executionInitialized
+                                                                ? (openBlock(),
+                                                                  createBlock(
+                                                                    ProjectWorkPanel,
+                                                                    { key: 10, project: a.value, kind: "TASK" },
+                                                                    null,
+                                                                    8,
+                                                                    ["project"],
+                                                                  ))
+                                                                : m.value === "executions" &&
+                                                                    a.value.executionInitialized
+                                                                  ? (openBlock(),
+                                                                    createBlock(
+                                                                      ProjectWorkPanel,
+                                                                      { key: 11, project: a.value, kind: "EXECUTION" },
+                                                                      null,
+                                                                      8,
+                                                                      ["project"],
+                                                                    ))
+                                                                  : m.value === "issues"
+                                                                    ? (openBlock(),
+                                                                      createBlock(
+                                                                        ProjectWorkPanel,
+                                                                        { key: 12, project: a.value, kind: "ISSUE" },
+                                                                        null,
+                                                                        8,
+                                                                        ["project"],
+                                                                      ))
+                                                                    : m.value === "indicators" &&
+                                                                        a.value.executionInitialized
+                                                                      ? (openBlock(),
+                                                                        createBlock(
+                                                                          ProjectIndicatorsPanel,
+                                                                          { key: a.value.id, project: a.value },
+                                                                          null,
+                                                                          8,
+                                                                          ["project"],
+                                                                        ))
+                                                                      : [
+                                                                            "stages",
+                                                                            "tasks",
+                                                                            "indicators",
+                                                                            "executions",
+                                                                            "materials",
+                                                                          ].includes(m.value)
+                                                                        ? (openBlock(),
+                                                                          createElementBlock(
+                                                                            Fragment,
+                                                                            { key: 14 },
+                                                                            [
+                                                                              createElementVNode(
+                                                                                "h2",
+                                                                                null,
+                                                                                toDisplayString(
+                                                                                  $.value.find((U) => U.id === m.value)
+                                                                                    ?.name,
+                                                                                ),
+                                                                                1,
+                                                                              ),
+                                                                              createVNode(
+                                                                                PresetSummary,
+                                                                                {
+                                                                                  definition:
+                                                                                    a.value.snapshot.definition,
+                                                                                  section: m.value,
+                                                                                  "show-milestones": !1,
+                                                                                },
+                                                                                null,
+                                                                                8,
+                                                                                ["definition", "section"],
+                                                                              ),
+                                                                            ],
+                                                                            64,
+                                                                          ))
+                                                                        : (openBlock(),
+                                                                          createBlock(
+                                                                            ce,
+                                                                            {
+                                                                              key: 15,
+                                                                              kind: "empty",
+                                                                              title: `暂无${$.value.find((U) => U.id === m.value)?.name}记录`,
+                                                                            },
+                                                                            null,
+                                                                            8,
+                                                                            ["title"],
+                                                                          ))
+                                            : (openBlock(),
+                                              createBlock(ce, {
+                                                key: 0,
+                                                kind: "forbidden",
+                                                title: "此项目未启用该模块",
+                                              })),
+                                        ],
+                                        2,
+                                      )),
+                                    ]),
+                                    _: 1,
+                                  },
+                                ),
+                              ]),
+                            ],
+                            4,
+                          ),
+                          O.value
+                            ? (openBlock(),
+                              createBlock(
+                                ProjectModulesDialog,
+                                {
+                                  key: 1,
+                                  project: a.value,
+                                  onClose: le[14] || (le[14] = (U) => (O.value = !1)),
+                                  onSaved:
+                                    le[15] ||
+                                    (le[15] = (U) => {
+                                      ((O.value = !1), B());
+                                    }),
+                                },
+                                null,
+                                8,
+                                ["project"],
+                              ))
+                            : createCommentVNode("", !0),
+                          I.value
+                            ? (openBlock(),
+                              createBlock(
+                                ProjectEditDialog,
+                                {
+                                  key: 2,
+                                  project: a.value,
+                                  onClose: le[16] || (le[16] = (U) => (I.value = !1)),
+                                  onSaved: B,
+                                },
+                                null,
+                                8,
+                                ["project"],
+                              ))
+                            : createCommentVNode("", !0),
+                        ],
+                        64,
+                      ))
+                    : createCommentVNode("", !0),
+            ],
+            2,
+          )
+        );
+      }
+    );
+  },
+});
+const ProjectDetailView = Oe(ProjectDetailViewDefinition, [["__scopeId", "data-v-1a8f7c64"]]);
 
-/** 项目按自身冻结配置展示；成员直接进入业务模块，草稿须正式立项后开始执行。 */
-const route = useRoute(), router = useRouter();
-const appearance = useAppearancePreferences();
-const linear = computed(() => appearance.value === "linear");
-const project = ref<ProjectDetail>(), busy = ref(true), error = ref(""), denied = ref(false), editing = ref(false), notice = useTransientMessage();
-const common = [{ id: "overview", name: "概览" }, { id: "stages", name: "阶段" }, { id: "tasks", name: "任务" }, { id: "indicators", name: "指标" }, { id: "executions", name: "执行记录" }, { id: "issues", name: "问题" }, { id: "materials", name: "材料" }, { id: "resources", name: "资源快照" }, { id: "communications", name: "沟通" }, { id: "members", name: "成员" }, { id: "audit", name: "日志" }];
-// 活动子模块属于选定场次；项目导航只提供一个活动入口，原模块授权仍决定单场分区。
-const activityModules = ["activities", "lecturers", "roster", "attendance", "evaluation"];
-const tabs = computed(() => [...common, ...(project.value?.enabledModules || []).filter(module => !activityModules.includes(module)).map(module => ({ id: module, name: moduleLabels[module] })), ...(project.value?.enabledModules.some(module => activityModules.includes(module)) ? [{ id: "activities", name: "活动" }] : [])]);
-// 页面间共享活动范围，前进后退与复制链接仍能恢复同一场活动。
-const activityContext = computed({get: () => typeof route.query.activity === "string" ? route.query.activity : "", set: value => { if (value !== route.query.activity) void router.replace({query:{...route.query,activity:value || undefined}}); }});
-provide(projectActivityKey, activityContext);
-const tab = computed(() => String(route.query.tab || "overview"));
-// 保留历史名单、签到、评价和讲师直链；有活动标识则进入原场次，没有则明确要求选场。
-watch([() => route.query.tab, () => project.value], ([value]) => {
-  if (project.value?.enabledModules.some(module => module === value) && ["lecturers", "roster", "attendance", "evaluation"].includes(String(value))) void router.replace({ query: { ...route.query, tab: "activities", activityTab: value === "lecturers" ? "agenda" : value } });
-}, { immediate: true });
-// 常用入口保持固定顺序；其余功能只收起入口，不改变 tab 地址、模块门禁或原面板。
-const primaryIds = ["overview", "tasks", "activities", "materials"];
-const primaryTabs = computed(() => primaryIds.flatMap(id => tabs.value.filter(item => item.id === id)));
-const groups = [{ name: "项目概览", ids: ["overview", "indicators", "stages"] }, { name: "日常执行", ids: ["tasks", "executions", "issues", "enterpriseService"] }, { name: "活动安排", ids: ["activities"] }, { name: "材料归档", ids: ["materials"] }, { name: "项目协作", ids: ["members", "resources", "communications", "audit"] }];
-const moreGroups = computed(() => groups.map(group => ({ name: group.name, tabs: group.ids.flatMap(id => tabs.value.filter(item => item.id === id && !primaryIds.includes(id))) })).filter(group => group.tabs.length));
-const moreOpen = ref(false);
-// 直达日志等次级页面时，入口本身显示当前位置，不要求用户先展开菜单才能辨认所在模块。
-const activeMoreTab = computed(() => tabs.value.find(item => item.id === tab.value && !primaryIds.includes(item.id)));
-watch(tab, () => { moreOpen.value = false; });
-const tabIcons: Record<string,string> = {overview:"home",indicators:"chart",stages:"flag",tasks:"check-square",executions:"list",issues:"message",enterpriseService:"building",activities:"calendar",lecturers:"user",roster:"users",attendance:"check-square",evaluation:"sparkle",materials:"file",members:"users",resources:"layers",communications:"message",audit:"clock"};
-const allowed = computed(() => tabs.value.some(item => item.id === tab.value));
-// 项目只在取消后提供回收入口，成功后返回项目列表，旧详情地址由服务端拒绝。
-const trashing = ref(false);
-const modulesOpen = ref(false);
-const closurePanel = ref<InstanceType<typeof ProjectClosurePanel>>();
-const lifecyclePanel = ref<InstanceType<typeof ProjectLifecyclePanel>>();
-async function returnToClosure() { await router.replace({query:{tab:"overview"}}); closurePanel.value?.review(); }
-// 页签先淡出再进入，并为当前视口保留高度；不缓存旧业务面板，避免状态或授权结果串页。
-const contentPanel = ref<HTMLElement>(), panelMinimum = ref(0);
-watch(tab, () => { if(contentPanel.value) panelMinimum.value=Math.max(0,window.innerHeight-contentPanel.value.getBoundingClientRect().top); }, {flush:"pre"});
-// 长页面从常驻导航切换后，将新模块平滑移到导航下方，避免留在旧列表深处看到空白。
-function revealModule() {
-  const top = contentPanel.value?.getBoundingClientRect().top;
-  if (top !== undefined && top < 64) window.scrollTo({ top: window.scrollY + top - 64, behavior: "smooth" });
-}
-let requestNumber = 0;
-async function load() {
-  const current = ++requestNumber; busy.value = true; error.value = ""; denied.value = false; project.value = undefined;
-  try { const data = await projectApi.detail(String(route.params.id)); if (current === requestNumber) project.value = data; }
-  catch (cause) { if (current === requestNumber) { denied.value = cause instanceof ApiError && [403,404].includes(cause.status); error.value = cause instanceof ApiError ? cause.message : "项目读取失败，请重试。"; } }
-  finally { if (current === requestNumber) busy.value = false; }
-}
-async function changed() { editing.value = false; notice.value = "项目变更已保存。"; await load(); }
-watch(() => route.params.id, () => { trashing.value = false; editing.value = false; notice.value = route.query.created === "1" ? "项目已创建。" : ""; panelMinimum.value=0; void load(); }, { immediate: true });
+export default ProjectDetailView;
 </script>
-
-<template>
-  <div class="project-page" :class="{'project-linear':linear}">
-    <PageState v-if="busy" kind="loading" title="正在读取项目" />
-    <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '项目不存在或无权访问' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load">重试</button></PageState>
-    <template v-else-if="project">
-      <RecycleActionDialog v-if="trashing" kind="PROJECT" :id="project.id" :name="project.name" :revision="project.revision" @close="trashing = false" @saved="trashing = false; notice = '项目已移入回收站。'; router.push('/projects')" />
-      <header class="project-detail-summary">
-        <div class="detail-summary-top"><RouterLink to="/projects" class="project-back">← 返回项目列表</RouterLink><ProjectStatusBadge :status="project.status" /></div>
-        <!-- 项目名称和全部操作共用标题行，元信息单独紧凑排列。 -->
-        <div class="detail-title-row"><div><h1>{{ project.name }}</h1><p class="detail-code">{{ project.code }} · {{ project.snapshot.typeName }}</p></div><div class="identity-actions project-summary-actions"><button v-if="route.query.returnToClosure" class="secondary-action" @click="returnToClosure">返回结项检查</button><ProjectLifecyclePanel ref="lifecyclePanel" :key="`${project.id}-${project.revision}`" :project="project" :compact="linear" @changed="changed" /><ProjectClosurePanel ref="closurePanel" :key="`closure-${project.id}-${project.revision}`" :project="project" :compact="linear" @changed="changed" /><el-popover v-if="linear" placement="bottom-end" trigger="click" :width="200"><template #reference><button class="secondary-action project-overflow" aria-label="项目更多操作"><AppIcon name="more" :size="18" /></button></template><div class="project-action-menu"><button v-if="project.canManage && project.status === 'DRAFT'" @click="editing=true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" @click="modulesOpen=true">调整模块</button><button v-if="lifecyclePanel?.returnAction" :disabled="lifecyclePanel.busy" @click="lifecyclePanel.open(lifecyclePanel.returnAction)">退回草稿</button><button v-if="closurePanel?.returnAction" :disabled="closurePanel.busy" @click="closurePanel.open(closurePanel.returnAction)">退回执行</button><button v-if="project.canManage && ['CANCELLED','CLOSED'].includes(project.status)" :disabled="lifecyclePanel?.busy" @click="lifecyclePanel?.open('REOPEN')">重新开启</button><button @click="load">刷新项目</button><button v-if="project.canManage && ['DRAFT','PENDING_CONFIRMATION','ACTIVE'].includes(project.status)" class="project-danger-action" :disabled="lifecyclePanel?.busy" @click="lifecyclePanel?.open('CANCEL')">取消项目</button><button v-if="project.canManage && project.status === 'CANCELLED'" class="project-danger-action" @click="trashing=true">删除项目</button></div></el-popover><template v-else><button v-if="project.canManage && project.status === 'DRAFT'" class="secondary-action" @click="editing = true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" class="secondary-action" @click="modulesOpen = true">调整模块</button><button v-if="project.canManage && project.status === 'CANCELLED'" class="secondary-action" @click="trashing = true">删除项目</button><button class="secondary-action" @click="load">刷新</button></template></div></div>
-        <div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</span></div>
-      </header>
-
-
-      <section ref="contentPanel" class="project-detail-layout" :style="{minHeight: String(panelMinimum)+'px'}">
-        <!-- 两种外观共用少量常用入口；更多功能保留原授权链接，键盘可展开、逐项访问及关闭。 -->
-        <nav class="project-feature-nav" aria-label="项目分区">
-          <RouterLink v-for="item in primaryTabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="moreOpen=false">{{ item.name }}</RouterLink>
-          <el-popover v-if="moreGroups.length" :key="tab" v-model:visible="moreOpen" placement="bottom-start" trigger="click" :show-after="0" :hide-after="0" :width="280">
-            <!-- 包裹层只承接浮层定位，按钮独立维护披露语义，避免默认 tooltip 覆盖展开状态。 -->
-            <template #reference><span class="project-feature-more-wrap"><button type="button" class="project-feature-more" :class="{selected:!!activeMoreTab}" :aria-expanded="moreOpen" aria-controls="project-feature-menu">更多功能<span v-if="activeMoreTab"> · {{ activeMoreTab.name }}</span><AppIcon name="chevron" :size="14" /></button></span></template>
-            <nav id="project-feature-menu" class="project-feature-menu" aria-label="项目其他功能" @keydown.esc.stop="moreOpen=false">
-              <section v-for="group in moreGroups" :key="group.name"><h2>{{ group.name }}</h2><RouterLink v-for="item in group.tabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="moreOpen=false"><AppIcon :name="tabIcons[item.id] || 'folder'" :size="16" /><span>{{ item.name }}</span><AppIcon v-if="tab===item.id" name="check" :size="14" /></RouterLink></section>
-            </nav>
-          </el-popover>
-        </nav>
-        <div class="project-detail-content"><RouterLink v-if="tab==='materials' && route.query.fromActivity && activityContext" class="activity-material-back identity-link" :to="{query:{...route.query,tab:'activities',fromActivity:undefined,focus:undefined}}"><AppIcon name="chevron-left" :size="16" />返回本场活动</RouterLink><Transition name="project-tab" mode="out-in" @after-enter="revealModule"><div :key="`${tab}-${route.query.focus || ''}`" class="project-tab-surface" :class="{'project-detail-module':tab!=='overview'}">
-          <PageState v-if="!allowed" kind="forbidden" title="此项目未启用该模块" />
-          <ProjectOverviewPanel v-else-if="tab === 'overview'" :key="project.id" :project="project" @edit="editing = true" />
-          <ProjectResourcesPanel v-else-if="tab === 'resources'" :key="project.id" :project="project" />
-          <ProjectCommunicationsPanel v-else-if="tab === 'communications'" :key="project.id" :project="project" />
-          <ProjectMembersPanel v-else-if="tab === 'members'" :project="project" @changed="changed" />
-          <ProjectAuditPanel v-else-if="tab === 'audit'" :key="project.id" :project-id="project.id" />
-          <ProjectMaterialsPanel v-else-if="tab === 'materials'" :key="project.id" :project="project" />
-          <ProjectActivitiesPanel v-else-if="tab === 'activities'" :key="project.id" :project="project" />
-          <ProjectEnterprisePanel v-else-if="tab === 'enterpriseService'" :key="project.id" :project="project" />
-          <!-- 里程碑停止作为独立执行页面展示，历史记录保留；阶段继续使用原有授权接口。 -->
-          <ProjectWorkPanel v-else-if="tab === 'stages' && project.executionInitialized" :project="project" kind="STAGE" />
-          <ProjectWorkPanel v-else-if="tab === 'tasks' && project.executionInitialized" :project="project" kind="TASK" />
-          <ProjectWorkPanel v-else-if="tab === 'executions' && project.executionInitialized" :project="project" kind="EXECUTION" />
-          <ProjectWorkPanel v-else-if="tab === 'issues'" :project="project" kind="ISSUE" />
-          <ProjectIndicatorsPanel v-else-if="tab === 'indicators' && project.executionInitialized" :key="project.id" :project="project" />
-          <template v-else-if="['stages','tasks','indicators','executions','materials'].includes(tab)"><h2>{{ tabs.find(item => item.id === tab)?.name }}</h2><PresetSummary :definition="project.snapshot.definition" :section="tab" :show-milestones="false" /></template>
-          <PageState v-else kind="empty" :title="`暂无${tabs.find(item => item.id === tab)?.name}记录`" />
-        </div></Transition></div>
-      </section>
-      <ProjectModulesDialog v-if="modulesOpen" :project="project" @close="modulesOpen = false" @saved="modulesOpen = false; changed()" />
-      <ProjectEditDialog v-if="editing" :project="project" @close="editing = false" @saved="changed" />
-    </template>
-  </div>
-</template>
-
-<style scoped>
-/* 白色项目摘要沿用现有布局；导航固定在工作空间页头下方，长内容使用页面自身滚动。 */
-.project-detail-summary{padding:24px;background:white;border:1px solid var(--rs-border);border-radius:10px}.detail-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.project-detail-summary h1{font-size:26px;line-height:1.5;margin:18px 0 7px;letter-spacing:-.5px}.detail-code{font-size:12px;color:var(--rs-text-secondary);margin:0 0 20px}.detail-summary-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.detail-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:var(--rs-text-secondary);font-size:12px}.detail-meta>span{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}.detail-meta svg{color:var(--rs-primary);flex-shrink:0}
-.project-detail-layout{display:block;min-width:0}
-/* 常用入口最多四个；手机仅按需换行，不把所有功能铺成需要横向寻找的长导航。 */
-.project-feature-nav{position:sticky;top:64px;z-index:3;display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-width:0;margin:0 0 24px;border-bottom:1px solid var(--rs-border);background:var(--rs-surface)}
-.project-feature-nav>a,.project-feature-more{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:10px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--rs-text-secondary);font-size:14px;white-space:nowrap}
-.project-feature-more-wrap{display:inline-flex}
-.project-feature-nav>a:hover,.project-feature-more:hover{color:var(--rs-text);background:var(--rs-surface-subtle)}
-.project-feature-nav>.selected,.project-feature-more.selected{border-bottom-color:var(--rs-primary);color:var(--rs-text);font-weight:600}
-.project-feature-more>.app-icon{flex:none;transform:rotate(90deg)}
-.project-feature-more[aria-expanded='true']>.app-icon{transform:rotate(-90deg)}
-/* 更多菜单保持分组和当前位置；Teleported 内容使用自身类名，不依赖页面后代选择器。 */
-.project-feature-menu{display:grid;gap:12px;max-height:min(460px,calc(100dvh - 160px));overflow-y:auto;overscroll-behavior:contain;color:var(--rs-text)}
-.project-feature-menu section{display:grid;gap:2px}
-.project-feature-menu h2{margin:0;padding:4px 10px;font-size:12px;font-weight:400;color:var(--rs-text-secondary)}
-.project-feature-menu a{display:flex;align-items:center;gap:9px;min-height:36px;padding:8px 10px;border-radius:5px;font-size:14px}
-.project-feature-menu a>span{flex:1}
-.project-feature-menu a:hover,.project-feature-menu a.selected{background:var(--rs-surface-subtle);color:var(--rs-text)}
-.project-feature-menu a.selected{font-weight:600}
-.project-feature-menu a:focus-visible,.project-feature-more:focus-visible{outline:2px solid var(--rs-primary);outline-offset:-2px}
-.project-detail-content{min-width:0}
-.project-detail-module{background:white;border:1px solid var(--rs-border);border-radius:10px;padding:24px}
-/* 详情页统一由网格间距控制，空操作组件不再额外占位。 */
-.project-page > .execution-lifecycle{margin:0}
-@media(max-width:700px){
-  .project-detail-summary{padding:18px 16px}.project-detail-summary h1{font-size:23px}.detail-meta{gap:12px 16px}
-  .project-feature-nav{gap:0 2px;margin-bottom:18px}
-  .project-feature-nav>a,.project-feature-more{min-height:44px;padding:10px 9px;font-size:13px}
-  .project-detail-module{padding:16px}.detail-summary-bottom .identity-actions{gap:8px}
-}
-/* 状态与资料操作共享摘要操作栏，不再生成两条独立的生命周期面板。 */
-.detail-title-row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.detail-title-row>div:first-child{min-width:0;flex:1}.detail-title-row h1{margin-top:12px}.detail-title-row .detail-code{margin-bottom:12px}.project-summary-actions{gap:8px;justify-content:flex-end;flex-wrap:wrap;max-width:100%}
-.project-summary-actions :deep(.execution-lifecycle){display:contents}
-.project-summary-actions :deep(.execution-lifecycle>.identity-actions){display:contents}
-.project-summary-actions :deep(.identity-muted),.project-summary-actions :deep(.identity-error){flex-basis:100%;margin:0;font-size:12px}
-.project-summary-actions :deep(.closure-review){flex-basis:100%;font-size:12px}
-
-/* 外观只影响摘要表面和操作密度，常用导航及更多功能始终保持相同位置与操作。 */
-.project-linear .project-detail-summary{background:transparent;border:0;border-radius:0;padding:0 0 22px;border-bottom:1px solid var(--rs-border)}.project-linear .project-detail-summary h1{font-size:23px;line-height:1.5;margin:12px 0 4px;letter-spacing:-.6px}.project-linear .detail-code{font-size:11px;margin-bottom:12px}.project-linear .detail-meta{gap:10px 20px;font-size:11px}.project-linear .detail-meta svg{color:var(--rs-text-secondary)}.project-linear .project-detail-layout{display:block}.project-linear .project-detail-module{padding:0;border:0;background:transparent;border-radius:0}.project-overflow{display:grid;place-items:center;width:31px;padding:0}.project-action-menu{display:grid;gap:2px}.project-action-menu button{background:transparent;border:0;color:var(--rs-text);font-size:12px;text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.project-action-menu button:hover{background:var(--rs-surface-subtle)}.project-action-menu .project-danger-action{color:var(--rs-danger,#c43838)}.activity-material-back{display:flex;align-items:center;gap:4px;font-size:12px;margin-bottom:18px}.project-linear .project-summary-actions{gap:7px}
-@media(max-width:700px){.project-linear .project-detail-summary{padding-bottom:18px}.project-linear .project-detail-summary h1{font-size:20px}.project-linear .project-summary-actions{justify-content:flex-start}.project-linear .detail-title-row{gap:10px}}
-
-</style>

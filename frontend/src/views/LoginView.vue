@@ -1,205 +1,680 @@
-<script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { ApiError, apiRequest } from "../api/http";
-import { useAuthStore } from "../stores/auth";
-import { useInterfaceMotion } from "../composables/useInterfaceMotion";
-import { useTransientMessage } from "../composables/useTransientMessage";
-import brandLogo from "../assets/company-logo.png";
-
-// 员工登录门户只改变呈现方式；拼图答案与认证结论仍完全由服务端管理。
-interface Puzzle { id: string; background: string; piece: string; top: number }
-const auth = useAuthStore(), route = useRoute(), router = useRouter();
-// 修改密码后的结果沿用统一浮层，登录表单不再插入成功消息而改变位置。
-const notice = useTransientMessage();
-const entering = ref(false), signingIn = ref(false), preparing = ref(false);
-const username = ref(""), password = ref(""), rememberMe = ref(false), error = ref("");
-const position = ref(0), puzzle = ref<Puzzle>(), ticket = ref(""), verifying = ref(false);
-const showPassword = ref(false), helpOpen = ref(false), puzzleError = ref("");
-const puzzleDialog = ref<HTMLDialogElement>(), puzzleTrigger = ref<HTMLButtonElement>();
-const { motionEnabled } = useInterfaceMotion();
-// 成功反馈保留可感知的停留时间；票据立即可用，关闭、换图与卸载均取消旧计时，避免影响后续窗口。
-const successFeedbackDuration = 1400;
-let successCloseTimer: ReturnType<typeof setTimeout> | undefined;
-let disposed = false;
-function clearSuccessClose() { clearTimeout(successCloseTimer); successCloseTimer = undefined; }
-
-// 刷新挑战时清空旧票据，沿用 320×140 的服务端逻辑画布，不在浏览器保存认证数据。
-async function resetSlide() {
-  if (preparing.value) return;
-  clearSuccessClose();
-  preparing.value = true; position.value = 0; ticket.value = ""; puzzle.value = undefined; puzzleError.value = "";
-  let decodeTimeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    // 换图绕过浏览器缓存；请求或图片解码超时后释放按钮，避免一次网络异常永久卡住刷新。
-    const next = await apiRequest<Puzzle>("/auth/slide", { cache: "no-store", signal: AbortSignal.timeout(12000) });
-    await Promise.race([
-      Promise.all([next.background, next.piece].map(async source => { const image = new Image(); image.src = source; await image.decode(); })),
-      new Promise<never>((_, reject) => { decodeTimeout = setTimeout(() => reject(new Error("拼图图片加载超时")), 8000); }),
-    ]);
-    puzzle.value = next;
-  } catch (cause) { puzzleError.value = cause instanceof ApiError ? cause.message : "拼图加载失败，请重试。"; }
-  finally { clearTimeout(decodeTimeout); preparing.value = false; }
-}
-
-// 窗口开关由原生 API 立即完成，CSS 只负责呈现；不依赖动画结束回调释放模态焦点边界。
-function openPuzzle(event: MouseEvent) {
-  // 已通过的挑战不再重开或重复提交；票据失效时认证失败会恢复为新挑战。
-  if (ticket.value) return;
-  const dialog = puzzleDialog.value;
-  if (dialog && !dialog.open) {
-    dialog.classList.toggle("business-puzzle-animated", motionEnabled.value && event.detail > 0);
-    dialog.showModal();
-  }
-  if (!puzzle.value && !preparing.value) void resetSlide();
-}
-function closePuzzle(event?: Event) {
-  clearSuccessClose();
-  const dialog = puzzleDialog.value;
-  if (!dialog?.open) return;
-  const keyboard = event instanceof KeyboardEvent || (event instanceof MouseEvent && event.type === "click" && event.detail === 0);
-  dialog.classList.toggle("business-puzzle-animated", motionEnabled.value && !keyboard);
-  dialog.close();
-}
-function restorePuzzleFocus() {
-  // close 事件异步到达时，窗口若已重开就不抢走当前焦点。
-  if (puzzleDialog.value?.open) return;
-  clearSuccessClose();
-  puzzleTrigger.value?.focus();
-}
-
-// 服务端一次性票据是唯一通过依据；打勾动画只负责反馈，不改变票据有效期或延迟密码认证。
-async function verify(event?: Event) {
-  if (!puzzle.value || verifying.value || ticket.value || preparing.value) return;
-  verifying.value = true; puzzleError.value = "";
-  try {
-    const result = await apiRequest<{ticket:string}>("/auth/slide", {method:"POST", body:JSON.stringify({id:puzzle.value.id,position:position.value})});
-    if (disposed) return;
-    ticket.value = result.ticket;
-    if (puzzleDialog.value?.open) {
-      clearSuccessClose();
-      successCloseTimer = setTimeout(() => { successCloseTimer = undefined; closePuzzle(event); }, successFeedbackDuration);
+<script>
+/** LoginView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/LoginView.css";
+import {
+  openBlock,
+  createElementBlock,
+  defineComponent,
+  useAuthStore,
+  onMounted,
+  onBeforeUnmount,
+  createElementVNode,
+  createVNode,
+  withCtx,
+  Transition,
+  unref,
+  withModifiers,
+  toDisplayString,
+  createCommentVNode,
+  withDirectives,
+  vModelText,
+  vModelDynamic,
+  normalizeClass,
+  vModelCheckbox,
+  Fragment,
+  normalizeStyle,
+  createTextVNode,
+  withKeys,
+  useRoute,
+  ref,
+  apiRequest,
+  ApiError,
+  preferredHome,
+  useRouter,
+} from "../modules/runtime.js";
+import { u as ue } from "../modules/interface-motion.js";
+import { u as ve } from "../modules/operation-message.js";
+import { b as fe } from "../modules/brand-logo.js";
+import {
+  shared_ge,
+  shared_ye,
+  shared_ke,
+  shared_we,
+  shared_xe,
+  shared__e,
+  shared_ze,
+  shared_Ee,
+  shared_Fe,
+  shared_Ce,
+  shared_De,
+  shared_Be,
+  shared_Ae,
+  shared_Me,
+  shared_Se,
+  shared_Ue,
+  shared_Ze,
+  shared_Ge,
+  shared_Te,
+  shared_Ve,
+  shared_qe,
+  shared_Oe,
+  shared_Pe,
+  shared_Le,
+  shared_Ne,
+  shared_Ie,
+  shared_Ke,
+  shared_Re,
+  shared_We,
+  shared_$e,
+  shared_je,
+  shared_He,
+  shared_Je,
+  shared_Qe,
+  shared_Xe,
+  shared_Ye,
+  shared_es,
+  shared_ss,
+  shared_as,
+  shared_ts,
+  shared_ls,
+  shared_is,
+  shared_os,
+  shared_rs,
+  shared_ns,
+  shared_ds,
+  shared_cs,
+} from "../modules/login-view.js";
+const LoginView = defineComponent({
+  __name: "LoginView",
+  setup(N) {
+    const y = useAuthStore(),
+      _ = useRoute(),
+      I = useRouter(),
+      K = ve(),
+      h = ref(!1),
+      u = ref(!1),
+      d = ref(!1),
+      D = ref(""),
+      B = ref(""),
+      A = ref(!1),
+      b = ref(""),
+      m = ref(0),
+      n = ref(),
+      t = ref(""),
+      v = ref(!1),
+      g = ref(!1),
+      z = ref(!1),
+      p = ref(""),
+      k = ref(),
+      G = ref(),
+      { motionEnabled: M } = ue();
+    let E,
+      T = !1;
+    function w() {
+      (clearTimeout(E), (E = void 0));
     }
-  } catch (cause) {
-    const message = cause instanceof ApiError ? cause.message : "验证失败，请重试。";
-    await resetSlide();
-    // 新挑战加载成功后仍保留本次失败原因，避免错误提示在刷新时消失。
-    if (!puzzleError.value) puzzleError.value = message;
-  } finally { verifying.value = false; }
-}
+    async function x() {
+      if (d.value) return;
+      (w(), (d.value = !0), (m.value = 0), (t.value = ""), (n.value = void 0), (p.value = ""));
+      let a;
+      try {
+        const e = await apiRequest("/auth/slide", { cache: "no-store", signal: AbortSignal.timeout(12e3) });
+        (await Promise.race([
+          Promise.all(
+            [e.background, e.piece].map(async (l) => {
+              const F = new Image();
+              ((F.src = l), await F.decode());
+            }),
+          ),
+          new Promise((l, F) => {
+            a = setTimeout(() => F(new Error("拼图图片加载超时")), 8e3);
+          }),
+        ]),
+          (n.value = e));
+      } catch (e) {
+        p.value = e instanceof ApiError ? e.message : "拼图加载失败，请重试。";
+      } finally {
+        (clearTimeout(a), (d.value = !1));
+      }
+    }
+    function R(a) {
+      if (t.value) return;
+      const e = k.value;
+      (e && !e.open && (e.classList.toggle("business-puzzle-animated", M.value && a.detail > 0), e.showModal()),
+        !n.value && !d.value && x());
+    }
+    function V(a) {
+      w();
+      const e = k.value;
+      if (!e?.open) return;
+      const l = a instanceof KeyboardEvent || (a instanceof MouseEvent && a.type === "click" && a.detail === 0);
+      (e.classList.toggle("business-puzzle-animated", M.value && !l), e.close());
+    }
+    function W() {
+      k.value?.open || (w(), G.value?.focus());
+    }
+    async function S(a) {
+      if (!(!n.value || v.value || t.value || d.value)) {
+        ((v.value = !0), (p.value = ""));
+        try {
+          const e = await apiRequest("/auth/slide", {
+            method: "POST",
+            body: JSON.stringify({ id: n.value.id, position: m.value }),
+          });
+          if (T) return;
+          ((t.value = e.ticket),
+            k.value?.open &&
+              (w(),
+              (E = setTimeout(() => {
+                ((E = void 0), V(a));
+              }, shared_cs))));
+        } catch (e) {
+          const l = e instanceof ApiError ? e.message : "验证失败，请重试。";
+          (await x(), p.value || (p.value = l));
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    async function $() {
+      if (!(u.value || !t.value)) {
+        ((b.value = ""), (u.value = !0));
+        try {
+          (await y.login({
+            username: D.value.trim(),
+            password: B.value,
+            rememberMe: A.value,
+            verificationTicket: t.value,
+          }),
+            (h.value = !0));
+          const a = typeof _.query.redirect == "string" ? _.query.redirect : preferredHome(),
+            e = a.startsWith("/") && !a.startsWith("//") && !a.includes("\\") && !a.startsWith("/login") ? a : "/";
+          await I.replace(y.user?.passwordChangeRequired ? "/account/security" : e);
+        } catch (a) {
+          ((h.value = !1), (b.value = a instanceof ApiError ? a.message : "登录失败，请稍后重试。"), await x());
+        } finally {
+          u.value = !1;
+        }
+      }
+    }
+    return (
+      onMounted(() => {
+        (_.query.reason === "security-updated" && (K.value = "密码已更新，请重新登录。"), x());
+      }),
+      onBeforeUnmount(() => {
+        ((T = !0), w());
+      }),
+      (a, e) => (
+        openBlock(),
+        createElementBlock(
+          "div",
+          { class: "business-login", "data-motion": unref(M) ? "on" : "off" },
+          [
+            e[24] ||
+              (e[24] = createElementVNode("div", { class: "business-backdrop", "aria-hidden": "true" }, null, -1)),
+            createVNode(
+              Transition,
+              { name: "business-feedback" },
+              {
+                default: withCtx(() => [
+                  u.value || h.value
+                    ? (openBlock(),
+                      createElementBlock("div", shared_ke, [
+                        e[6] || (e[6] = createElementVNode("span", { class: "business-spinner" }, null, -1)),
+                        createElementVNode("h2", null, toDisplayString(h.value ? "正在进入工作台" : "正在登录"), 1),
+                      ]))
+                    : createCommentVNode("", !0),
+                ]),
+                _: 1,
+              },
+            ),
+            createElementVNode("header", shared_we, [
+              createElementVNode("div", shared_xe, [
+                createElementVNode(
+                  "img",
+                  {
+                    class: "business-brand-mark",
+                    src: unref(fe),
+                    width: "5398",
+                    height: "1506",
+                    alt: "",
+                    "aria-hidden": "true",
+                  },
+                  null,
+                  8,
+                  shared__e,
+                ),
+                e[7] ||
+                  (e[7] = createElementVNode(
+                    "span",
+                    { class: "business-brand-divider", "aria-hidden": "true" },
+                    null,
+                    -1,
+                  )),
+                e[8] || (e[8] = createElementVNode("span", { class: "business-brand-product" }, "项目管理系统", -1)),
+              ]),
+            ]),
+            createElementVNode("main", shared_ze, [
+              createElementVNode(
+                "section",
+                { class: "business-portal", "aria-labelledby": "login-title", "aria-busy": u.value },
+                [
+                  createElementVNode("div", shared_Fe, [createVNode(shared_ge)]),
+                  createElementVNode("div", shared_Ce, [
+                    e[20] ||
+                      (e[20] = createElementVNode(
+                        "div",
+                        { class: "business-form-heading" },
+                        [createElementVNode("h1", { id: "login-title" }, "登录工作空间")],
+                        -1,
+                      )),
+                    createElementVNode(
+                      "form",
+                      { class: "business-form", onSubmit: withModifiers($, ["prevent"]) },
+                      [
+                        b.value
+                          ? (openBlock(), createElementBlock("p", shared_De, toDisplayString(b.value), 1))
+                          : unref(_).query.reason === "expired"
+                            ? (openBlock(), createElementBlock("p", shared_Be, "登录已过期，请重新登录。"))
+                            : createCommentVNode("", !0),
+                        createElementVNode("div", shared_Ae, [
+                          e[10] || (e[10] = createElementVNode("label", { for: "username" }, "员工账号", -1)),
+                          createElementVNode("div", shared_Me, [
+                            e[9] ||
+                              (e[9] = createElementVNode(
+                                "svg",
+                                { viewBox: "0 0 24 24", "aria-hidden": "true" },
+                                [
+                                  createElementVNode("circle", { cx: "12", cy: "8", r: "3.5" }),
+                                  createElementVNode("path", { d: "M5 21v-2a7 7 0 0 1 14 0v2" }),
+                                ],
+                                -1,
+                              )),
+                            withDirectives(
+                              createElementVNode(
+                                "input",
+                                {
+                                  id: "username",
+                                  "onUpdate:modelValue": e[0] || (e[0] = (l) => (D.value = l)),
+                                  name: "username",
+                                  autocomplete: "username",
+                                  required: "",
+                                  maxlength: "128",
+                                  placeholder: "请输入员工账号",
+                                  "aria-describedby": b.value ? "login-error" : void 0,
+                                },
+                                null,
+                                8,
+                                shared_Se,
+                              ),
+                              [[vModelText, D.value]],
+                            ),
+                          ]),
+                        ]),
+                        createElementVNode("div", shared_Ue, [
+                          e[14] || (e[14] = createElementVNode("label", { for: "password" }, "登录密码", -1)),
+                          createElementVNode("div", shared_Ze, [
+                            e[13] ||
+                              (e[13] = createElementVNode(
+                                "svg",
+                                { viewBox: "0 0 24 24", "aria-hidden": "true" },
+                                [
+                                  createElementVNode("rect", { x: "5", y: "10", width: "14", height: "11", rx: "2" }),
+                                  createElementVNode("path", { d: "M8 10V7a4 4 0 0 1 8 0v3M12 14v3" }),
+                                ],
+                                -1,
+                              )),
+                            withDirectives(
+                              createElementVNode(
+                                "input",
+                                {
+                                  id: "password",
+                                  "onUpdate:modelValue": e[1] || (e[1] = (l) => (B.value = l)),
+                                  name: "password",
+                                  type: g.value ? "text" : "password",
+                                  autocomplete: "current-password",
+                                  required: "",
+                                  maxlength: "256",
+                                  placeholder: "请输入登录密码",
+                                  "aria-describedby": b.value ? "login-error" : void 0,
+                                },
+                                null,
+                                8,
+                                shared_Ge,
+                              ),
+                              [[vModelDynamic, B.value]],
+                            ),
+                            createElementVNode(
+                              "button",
+                              {
+                                type: "button",
+                                class: "business-icon-button business-password-toggle",
+                                "aria-label": g.value ? "隐藏密码" : "显示密码",
+                                "aria-pressed": g.value,
+                                onClick: e[2] || (e[2] = (l) => (g.value = !g.value)),
+                              },
+                              [
+                                (openBlock(),
+                                createElementBlock("svg", shared_Ve, [
+                                  e[11] ||
+                                    (e[11] = createElementVNode(
+                                      "path",
+                                      { d: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" },
+                                      null,
+                                      -1,
+                                    )),
+                                  e[12] ||
+                                    (e[12] = createElementVNode("circle", { cx: "12", cy: "12", r: "3" }, null, -1)),
+                                  g.value
+                                    ? (openBlock(), createElementBlock("path", shared_qe))
+                                    : createCommentVNode("", !0),
+                                ])),
+                              ],
+                              8,
+                              shared_Te,
+                            ),
+                          ]),
+                        ]),
+                        createElementVNode("div", shared_Oe, [
+                          e[17] ||
+                            (e[17] = createElementVNode("span", { class: "business-field-label" }, "安全验证", -1)),
+                          createElementVNode(
+                            "button",
+                            {
+                              id: "verification-trigger",
+                              ref_key: "puzzleTrigger",
+                              ref: G,
+                              type: "button",
+                              class: normalizeClass(["business-verification-trigger", { verified: t.value }]),
+                              disabled: u.value || h.value,
+                              "aria-haspopup": "dialog",
+                              "aria-controls": "puzzle-dialog",
+                              onClick: R,
+                            },
+                            [
+                              e[15] ||
+                                (e[15] = createElementVNode(
+                                  "svg",
+                                  { class: "business-verification-icon", viewBox: "0 0 24 24", "aria-hidden": "true" },
+                                  [
+                                    createElementVNode("path", {
+                                      d: "M12 3 4 6v6c0 4 3.5 7 8 9 4.5-2 8-5 8-9V6l-8-3Z",
+                                    }),
+                                    createElementVNode("path", { d: "m9 12 2 2 4-4" }),
+                                  ],
+                                  -1,
+                                )),
+                              createElementVNode(
+                                "span",
+                                shared_Le,
+                                toDisplayString(
+                                  t.value ? "验证通过" : p.value ? "拼图加载或验证失败，点击重试" : "点击完成拼图验证",
+                                ),
+                                1,
+                              ),
+                              e[16] ||
+                                (e[16] = createElementVNode(
+                                  "svg",
+                                  { class: "business-verification-arrow", viewBox: "0 0 24 24", "aria-hidden": "true" },
+                                  [createElementVNode("path", { d: "m9 5 7 7-7 7" })],
+                                  -1,
+                                )),
+                            ],
+                            10,
+                            shared_Pe,
+                          ),
+                        ]),
+                        createElementVNode("div", shared_Ne, [
+                          createElementVNode("label", shared_Ie, [
+                            withDirectives(
+                              createElementVNode(
+                                "input",
+                                { "onUpdate:modelValue": e[3] || (e[3] = (l) => (A.value = l)), type: "checkbox" },
+                                null,
+                                512,
+                              ),
+                              [[vModelCheckbox, A.value]],
+                            ),
+                            e[18] || (e[18] = createElementVNode("span", null, "保持登录", -1)),
+                          ]),
+                          createElementVNode(
+                            "button",
+                            {
+                              type: "button",
+                              class: "business-text-button",
+                              "aria-expanded": z.value,
+                              "aria-controls": "login-help",
+                              onClick: e[4] || (e[4] = (l) => (z.value = !z.value)),
+                            },
+                            "登录遇到问题？",
+                            8,
+                            shared_Ke,
+                          ),
+                        ]),
+                        z.value
+                          ? (openBlock(),
+                            createElementBlock("p", shared_Re, "请联系系统管理员，确认账号状态或重置登录密码。"))
+                          : createCommentVNode("", !0),
+                        createElementVNode(
+                          "button",
+                          {
+                            type: "submit",
+                            class: "business-submit",
+                            disabled: u.value || h.value || !t.value,
+                            "aria-describedby": "verification-hint",
+                          },
+                          [
+                            createElementVNode("span", null, toDisplayString(u.value ? "登录中…" : "登录工作空间"), 1),
+                            e[19] ||
+                              (e[19] = createElementVNode(
+                                "svg",
+                                { viewBox: "0 0 24 24", "aria-hidden": "true" },
+                                [createElementVNode("path", { d: "M4 12h16m-6-6 6 6-6 6" })],
+                                -1,
+                              )),
+                          ],
+                          8,
+                          shared_We,
+                        ),
+                        createElementVNode(
+                          "span",
+                          shared_$e,
+                          toDisplayString(t.value ? "安全验证已完成，可以登录。" : "请先完成安全验证，再登录。"),
+                          1,
+                        ),
+                      ],
+                      32,
+                    ),
+                  ]),
+                ],
+                8,
+                shared_Ee,
+              ),
+            ]),
+            createElementVNode(
+              "dialog",
+              {
+                id: "puzzle-dialog",
+                ref_key: "puzzleDialog",
+                ref: k,
+                class: "business-puzzle-dialog",
+                "aria-labelledby": "puzzle-title",
+                "aria-describedby": "puzzle-help",
+                onClose: W,
+              },
+              [
+                createElementVNode("div", shared_je, [
+                  createElementVNode("h2", shared_He, toDisplayString(t.value ? "验证通过" : "安全验证"), 1),
+                  createElementVNode(
+                    "button",
+                    { type: "button", class: "business-icon-button", "aria-label": "关闭验证窗口", onClick: V },
+                    [
+                      ...(e[21] ||
+                        (e[21] = [
+                          createElementVNode(
+                            "svg",
+                            { viewBox: "0 0 24 24", "aria-hidden": "true" },
+                            [createElementVNode("path", { d: "m6 6 12 12M18 6 6 18" })],
+                            -1,
+                          ),
+                        ])),
+                    ],
+                  ),
+                ]),
+                createElementVNode(
+                  "div",
+                  { class: "business-puzzle-control", "aria-busy": d.value || v.value },
+                  [
+                    createElementVNode("div", shared_Qe, [
+                      n.value
+                        ? (openBlock(),
+                          createElementBlock(
+                            Fragment,
+                            { key: 0 },
+                            [
+                              createElementVNode(
+                                "img",
+                                {
+                                  class: "business-puzzle-background",
+                                  src: n.value.background,
+                                  alt: "拖动拼图，对齐图片中的缺口",
+                                  draggable: "false",
+                                },
+                                null,
+                                8,
+                                shared_Xe,
+                              ),
+                              createElementVNode(
+                                "img",
+                                {
+                                  class: "business-puzzle-piece",
+                                  src: n.value.piece,
+                                  alt: "",
+                                  draggable: "false",
+                                  style: normalizeStyle({
+                                    left: (m.value / 320) * 100 + "%",
+                                    top: (n.value.top / 140) * 100 + "%",
+                                  }),
+                                },
+                                null,
+                                12,
+                                shared_Ye,
+                              ),
+                            ],
+                            64,
+                          ))
+                        : createCommentVNode("", !0),
+                      d.value || v.value
+                        ? (openBlock(),
+                          createElementBlock("span", shared_es, [
+                            e[22] ||
+                              (e[22] = createElementVNode("span", { class: "business-spinner small" }, null, -1)),
+                            createTextVNode(toDisplayString(d.value ? "正在加载拼图" : "正在校验拼图"), 1),
+                          ]))
+                        : t.value
+                          ? (openBlock(),
+                            createElementBlock("span", shared_ss, [
+                              ...(e[23] ||
+                                (e[23] = [
+                                  createElementVNode(
+                                    "svg",
+                                    {
+                                      class: "business-success-mark",
+                                      viewBox: "0 0 64 64",
+                                      fill: "none",
+                                      "aria-hidden": "true",
+                                    },
+                                    [
+                                      createElementVNode("circle", { cx: "32", cy: "32", r: "27", pathLength: "1" }),
+                                      createElementVNode("path", { d: "m19 32 9 9 18-19", pathLength: "1" }),
+                                    ],
+                                    -1,
+                                  ),
+                                  createElementVNode("strong", null, "验证通过", -1),
+                                ])),
+                            ]))
+                          : n.value
+                            ? createCommentVNode("", !0)
+                            : (openBlock(), createElementBlock("span", shared_as, "拼图暂不可用，请点击换一张重试。")),
+                    ]),
+                    createElementVNode(
+                      "label",
+                      shared_ts,
+                      toDisplayString(t.value ? "验证通过" : "拖动滑块，将拼图移入缺口"),
+                      1,
+                    ),
+                    withDirectives(
+                      createElementVNode(
+                        "input",
+                        {
+                          id: "login-slide",
+                          "onUpdate:modelValue": e[5] || (e[5] = (l) => (m.value = l)),
+                          type: "range",
+                          min: "0",
+                          max: "274",
+                          step: "1",
+                          disabled: !n.value || !!t.value || v.value || d.value,
+                          "aria-valuetext": "已移动 " + m.value + "，可用方向键微调并按回车校验",
+                          "aria-describedby": "puzzle-help",
+                          onPointerup: S,
+                          onKeydown: withKeys(withModifiers(S, ["prevent"]), ["enter"]),
+                        },
+                        null,
+                        40,
+                        shared_ls,
+                      ),
+                      [[vModelText, m.value, void 0, { number: !0 }]],
+                    ),
+                    createElementVNode(
+                      "p",
+                      shared_is,
+                      toDisplayString(t.value ? "验证通过" : "可用方向键微调位置，按回车或点击校验拼图。"),
+                      1,
+                    ),
+                    p.value
+                      ? (openBlock(), createElementBlock("p", shared_os, toDisplayString(p.value), 1))
+                      : createCommentVNode("", !0),
+                    createElementVNode("div", shared_rs, [
+                      createElementVNode(
+                        "button",
+                        {
+                          type: "button",
+                          class: "business-text-button",
+                          disabled: d.value || v.value || u.value || !!t.value,
+                          onClick: x,
+                        },
+                        "换一张",
+                        8,
+                        shared_ns,
+                      ),
+                      createElementVNode(
+                        "button",
+                        {
+                          type: "button",
+                          class: "business-puzzle-confirm",
+                          disabled: !n.value || !!t.value || v.value || d.value,
+                          onClick: S,
+                        },
+                        toDisplayString(v.value ? "校验中…" : "校验拼图"),
+                        9,
+                        shared_ds,
+                      ),
+                    ]),
+                  ],
+                  8,
+                  shared_Je,
+                ),
+              ],
+              544,
+            ),
+          ],
+          8,
+          shared_ye,
+        )
+      )
+    );
+  },
+});
 
-async function submit() {
-  if (signingIn.value || !ticket.value) return;
-  error.value = ""; signingIn.value = true;
-  try {
-    // 加载反馈跟随真实认证进度，不为了播放动效额外延迟登录或站内跳转。
-    await auth.login({username:username.value.trim(),password:password.value,rememberMe:rememberMe.value,verificationTicket:ticket.value});
-    entering.value = true;
-    const target = typeof route.query.redirect === "string" ? route.query.redirect : "/";
-    // 登录后只接受站内业务路径；临时密码账号优先进入安全设置。
-    const safe = target.startsWith("/") && !target.startsWith("//") && !target.includes("\\") && !target.startsWith("/login") ? target : "/";
-    await router.replace(auth.user?.passwordChangeRequired ? "/account/security" : safe);
-  } catch (cause) { entering.value = false; error.value = cause instanceof ApiError ? cause.message : "登录失败，请稍后重试。"; await resetSlide(); }
-  finally { signingIn.value = false; }
-}
-onMounted(() => { if (route.query.reason === "security-updated") notice.value = "密码已更新，请重新登录。"; void resetSlide(); });
-onBeforeUnmount(() => { disposed = true; clearSuccessClose(); });
+export default LoginView;
 </script>
-
-<template>
-  <div class="business-login" :data-motion="motionEnabled ? 'on' : 'off'">
-    <!-- 双区版式将真实品牌与认证操作放在左侧，右侧仅作装饰，不增加说明文案。 -->
-    <Transition name="business-feedback">
-      <div v-if="signingIn || entering" class="business-transition" role="status" aria-live="polite">
-        <span class="business-spinner"></span>
-        <h2>{{ entering ? '正在进入工作台' : '正在登录' }}</h2>
-      </div>
-    </Transition>
-
-    <main class="business-stage">
-      <section class="business-portal" aria-labelledby="login-title" :aria-busy="signingIn">
-        <div class="business-brand">
-          <img class="business-brand-mark" :src="brandLogo" width="5398" height="1506" alt="润商网络" />
-        </div>
-        <div class="business-form-panel">
-          <div class="business-form-heading">
-            <h1 id="login-title">项目管理系统</h1>
-          </div>
-          <form class="business-form" @submit.prevent="submit">
-            <p v-if="error" id="login-error" role="alert" class="business-error">{{ error }}</p>
-            <p v-else-if="route.query.reason === 'expired'" role="status" class="business-notice">登录已过期，请重新登录。</p>
-            <div class="business-field">
-              <label for="username">账号</label>
-              <div class="business-input">
-                <input id="username" v-model="username" name="username" autocomplete="username" required maxlength="128" :aria-describedby="error ? 'login-error' : undefined" />
-              </div>
-            </div>
-            <div class="business-field">
-              <label for="password">密码</label>
-              <div class="business-input">
-                <input id="password" v-model="password" name="password" :type="showPassword ? 'text' : 'password'" autocomplete="current-password" required maxlength="256" :aria-describedby="error ? 'login-error' : undefined" />
-                <button type="button" class="business-icon-button business-password-toggle" :aria-label="showPassword ? '隐藏密码' : '显示密码'" :aria-pressed="showPassword" @click="showPassword = !showPassword">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="showPassword" d="m3 3 18 18"/></svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="business-verification">
-              <button id="verification-trigger" ref="puzzleTrigger" type="button" class="business-verification-trigger" :class="{ verified: ticket }" :disabled="signingIn || entering" aria-haspopup="dialog" aria-controls="puzzle-dialog" @click="openPuzzle">
-                <svg class="business-verification-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4 3.5 7 8 9 4.5-2 8-5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
-                <span aria-live="polite">{{ ticket ? '验证通过' : puzzleError ? '验证失败，点击重试' : '点击验证' }}</span>
-                <svg class="business-verification-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-              </button>
-            </div>
-            <div class="business-form-options">
-              <label class="business-remember"><input v-model="rememberMe" type="checkbox" /><span>保持登录</span></label>
-              <button type="button" class="business-text-button" :aria-expanded="helpOpen" aria-controls="login-help" @click="helpOpen = !helpOpen">忘记密码</button>
-            </div>
-            <p v-if="helpOpen" id="login-help" class="business-notice" role="status">请联系管理员重置密码。</p>
-            <button type="submit" class="business-submit" :disabled="signingIn || entering || !ticket" aria-describedby="verification-hint">
-              <span>{{ signingIn ? '登录中…' : '登录' }}</span>
-            </button>
-            <span id="verification-hint" class="business-sr-only">{{ ticket ? '安全验证已完成，可以登录。' : '请先完成安全验证，再登录。' }}</span>
-          </form>
-        </div>
-      </section>
-      <!-- 纯 CSS 光影曲面无外部图片依赖；辅助技术跳过装饰，小屏让位给登录表单。 -->
-      <div class="business-art" aria-hidden="true">
-        <div class="business-art-rings"></div>
-        <div class="business-art-light"></div>
-      </div>
-    </main>
-
-    <!-- 原生弹窗保留真实挑战图片、键盘滑块和重试入口；演示原型的固定校验位置不进入正式源码。 -->
-    <dialog id="puzzle-dialog" ref="puzzleDialog" class="business-puzzle-dialog" aria-labelledby="puzzle-title" aria-describedby="puzzle-help" @close="restorePuzzleFocus">
-      <div class="business-dialog-heading">
-        <h2 id="puzzle-title">{{ ticket ? '验证通过' : '安全验证' }}</h2>
-        <button type="button" class="business-icon-button" aria-label="关闭验证窗口" @click="closePuzzle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-      </div>
-      <div class="business-puzzle-control" :aria-busy="preparing || verifying">
-        <div class="business-puzzle-image">
-          <template v-if="puzzle">
-            <img class="business-puzzle-background" :src="puzzle.background" alt="拖动拼图，对齐图片中的缺口" draggable="false" />
-            <img class="business-puzzle-piece" :src="puzzle.piece" alt="" draggable="false" :style="{left:position/320*100+'%',top:puzzle.top/140*100+'%'}" />
-          </template>
-          <span v-if="preparing || verifying" class="business-puzzle-status" role="status"><span class="business-spinner small"></span>{{ preparing ? '正在加载拼图' : '正在校验拼图' }}</span>
-          <!-- 勾线与圆环在成功后依次绘制，文字同步宣布；成功窗口仍可随时手动关闭。 -->
-          <span v-else-if="ticket" class="business-puzzle-status business-puzzle-success" role="status" aria-live="polite">
-            <svg class="business-success-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="27" pathLength="1"/><path d="m19 32 9 9 18-19" pathLength="1"/></svg>
-            <strong>验证通过</strong>
-          </span>
-          <span v-else-if="!puzzle" class="business-puzzle-status">拼图暂不可用，请点击换一张重试。</span>
-        </div>
-        <label for="login-slide">{{ ticket ? '验证通过' : '拖动滑块，将拼图移入缺口' }}</label>
-        <input id="login-slide" v-model.number="position" type="range" min="0" max="274" step="1" :disabled="!puzzle || !!ticket || verifying || preparing" :aria-valuetext="'已移动 ' + position + '，可用方向键微调并按回车校验'" aria-describedby="puzzle-help" @pointerup="verify" @keydown.enter.prevent="verify" />
-        <!-- 键盘说明保留给辅助技术，弹窗只显示一处拖动指引。 -->
-        <p id="puzzle-help" class="business-sr-only">{{ ticket ? '验证通过' : '可用方向键微调位置，按回车或点击校验拼图。' }}</p>
-        <p v-if="puzzleError" role="alert" class="business-error">{{ puzzleError }}</p>
-        <div class="business-puzzle-actions">
-          <button type="button" class="business-text-button" :disabled="preparing || verifying || signingIn || !!ticket" @click="resetSlide">换一张</button>
-          <button type="button" class="business-puzzle-confirm" :disabled="!puzzle || !!ticket || verifying || preparing" @click="verify">{{ verifying ? '校验中…' : '校验拼图' }}</button>
-        </div>
-      </div>
-    </dialog>
-  </div>
-</template>

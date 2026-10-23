@@ -1,11 +1,41 @@
-<script setup lang="ts">
-import { computed } from "vue";
-import AppIcon from "../AppIcon.vue";
-/** 负责人头像统一取姓名第一个字；去除首尾空格，无姓名时显示通用用户图标。 */
-const props=defineProps<{ name?: string | null }>();
-const initial=computed(()=>Array.from(props.name?.trim() || "")[0] || "");
+<script>
+/** OwnerBadge 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/OwnerBadge.css";
+import { _ as c } from "../../modules/app-icon.js";
+import {
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  createElementVNode,
+  Fragment,
+  createTextVNode,
+  toDisplayString,
+  createBlock,
+  computed,
+} from "../../modules/runtime.js";
+import { _ as l } from "../../modules/component-options.js";
+import { shared_f, shared_u } from "../../modules/owner-badge.js";
+const OwnerBadgeDefinition = defineComponent({
+  __name: "OwnerBadge",
+  props: { name: {} },
+  setup(a) {
+    const r = a,
+      s = computed(() => Array.from(r.name?.trim() || "")[0] || "");
+    return (g, k) => (
+      openBlock(),
+      createElementBlock("span", shared_f, [
+        createElementVNode("span", shared_u, [
+          s.value
+            ? (openBlock(),
+              createElementBlock(Fragment, { key: 0 }, [createTextVNode(toDisplayString(s.value), 1)], 64))
+            : (openBlock(), createBlock(c, { key: 1, name: "user", size: 13 })),
+        ]),
+        createElementVNode("span", null, toDisplayString(a.name || "未指定"), 1),
+      ])
+    );
+  },
+});
+const OwnerBadge = l(OwnerBadgeDefinition, [["__scopeId", "data-v-35786436"]]);
+
+export default OwnerBadge;
 </script>
-<template><span class="owner-badge"><span class="owner-avatar" aria-hidden="true"><template v-if="initial">{{ initial }}</template><AppIcon v-else name="user" :size="13" /></span><span>{{ name || '未指定' }}</span></span></template>
-<style scoped>
-.owner-badge{display:inline-flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}.owner-avatar{display:inline-flex;align-items:center;justify-content:center;flex:0 0 25px;width:25px;height:25px;border-radius:50%;background:#eaf1f7;color:var(--rs-primary);font-size:11px;font-weight:600}
-</style>

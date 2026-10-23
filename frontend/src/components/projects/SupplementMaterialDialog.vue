@@ -1,16 +1,194 @@
-<script setup lang="ts">
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import { ref } from "vue";
-import { apiRequest } from "../../api/http";
-import type { MaterialCategory } from "../../api/materials";
+<script>
+/** SupplementMaterialDialog 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelSelect,
+  vModelText,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  apiRequest,
+} from "../../modules/runtime.js";
+import { shared_oi, shared_ii, shared_ui } from "../../modules/project-detail-view.js";
+const SupplementMaterialDialog = defineComponent({
+  __name: "SupplementMaterialDialog",
+  props: { projectId: {}, categories: {} },
+  emits: ["close", "saved"],
+  setup(i, { emit: h }) {
+    const g = useFormFeedback(),
+      f = i,
+      p = h,
+      a = ref(""),
+      n = ref(
+        f.categories.find((x) => x.status === "ACTIVE" && x.name === "过程记录")?.id ||
+          f.categories.find((x) => x.status === "ACTIVE")?.id ||
+          "",
+      ),
+      v = ref(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" })),
+      y = ref(""),
+      I = ref(),
+      E = ref(!1),
+      j = ref("");
+    function d(x) {
+      I.value = x.target.files?.[0];
+    }
+    async function $() {
+      if (!I.value || E.value) return;
+      ((E.value = !0), (j.value = ""));
+      const x = new FormData();
+      (x.append("file", I.value),
+        x.append("name", a.value),
+        x.append("categoryId", n.value),
+        x.append("materialDate", v.value),
+        x.append("reason", y.value));
+      try {
+        (await apiRequest(`/projects/${f.projectId}/supplementary-materials`, { method: "POST", body: x }), p("saved"));
+      } catch (m) {
+        j.value = g.message(m, "补充归档失败。");
+      } finally {
+        E.value = !1;
+      }
+    }
+    return (x, m) => {
+      const k = resolveComponent("el-dialog"),
+        c = resolveDirective("field-errors");
+      return (
+        openBlock(),
+        createBlock(
+          k,
+          {
+            "model-value": !0,
+            title: "关闭后补充归档",
+            width: "min(600px, calc(100vw - 32px))",
+            "close-on-click-modal": !1,
+            "close-on-press-escape": !E.value,
+            "show-close": !E.value,
+            onClose: m[3] || (m[3] = (w) => p("close")),
+          },
+          {
+            default: withCtx(() => [
+              withDirectives(
+                (openBlock(),
+                createElementBlock(
+                  "form",
+                  { class: "identity-form", onSubmit: withModifiers($, ["prevent"]) },
+                  [
+                    j.value
+                      ? (openBlock(), createElementBlock("p", shared_oi, toDisplayString(j.value), 1))
+                      : createCommentVNode("", !0),
+                    createElementVNode("label", null, [
+                      m[4] || (m[4] = createTextVNode("材料名称", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "input",
+                          {
+                            name: "name",
+                            "onUpdate:modelValue": m[0] || (m[0] = (w) => (a.value = w)),
+                            required: "",
+                            maxlength: "160",
+                          },
+                          null,
+                          512,
+                        ),
+                        [[vModelText, a.value]],
+                      ),
+                    ]),
+                    createElementVNode("label", null, [
+                      m[6] || (m[6] = createTextVNode("类别", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "select",
+                          {
+                            name: "categoryId",
+                            "onUpdate:modelValue": m[1] || (m[1] = (w) => (n.value = w)),
+                            required: "",
+                          },
+                          [
+                            m[5] ||
+                              (m[5] = createElementVNode("option", { value: "", disabled: "" }, "请选择类别", -1)),
+                            (openBlock(!0),
+                            createElementBlock(
+                              Fragment,
+                              null,
+                              renderList(
+                                i.categories.filter((w) => w.status === "ACTIVE"),
+                                (w) => (
+                                  openBlock(),
+                                  createElementBlock(
+                                    "option",
+                                    { key: w.id, value: w.id },
+                                    toDisplayString(w.name),
+                                    9,
+                                    shared_ii,
+                                  )
+                                ),
+                              ),
+                              128,
+                            )),
+                          ],
+                          512,
+                        ),
+                        [[vModelSelect, n.value]],
+                      ),
+                    ]),
+                    createElementVNode("label", null, [
+                      m[7] || (m[7] = createTextVNode("材料日期", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "input",
+                          {
+                            name: "materialDate",
+                            "onUpdate:modelValue": m[2] || (m[2] = (w) => (v.value = w)),
+                            type: "date",
+                            required: "",
+                          },
+                          null,
+                          512,
+                        ),
+                        [[vModelText, v.value]],
+                      ),
+                    ]),
+                    createElementVNode("label", null, [
+                      m[8] || (m[8] = createTextVNode("文件", -1)),
+                      createElementVNode("input", { name: "file", type: "file", required: "", onChange: d }, null, 32),
+                    ]),
+                    createElementVNode(
+                      "button",
+                      { class: "primary-action", disabled: E.value },
+                      toDisplayString(E.value ? "归档中…" : "扫描并追加归档"),
+                      9,
+                      shared_ui,
+                    ),
+                  ],
+                  32,
+                )),
+                [[c, unref(g)]],
+              ),
+            ]),
+            _: 1,
+          },
+          8,
+          ["close-on-press-escape", "show-close"],
+        )
+      );
+    };
+  },
+});
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-/** 补充归档沿用独立版本边界；材料日期和类别提供默认值，不要求填写日常操作原因。 */
-const props = defineProps<{ projectId: string; categories: MaterialCategory[] }>();
-const emit = defineEmits<{ close: []; saved: [] }>();
-const name = ref(""), category = ref(props.categories.find(item => item.status === "ACTIVE" && item.name === "过程记录")?.id || props.categories.find(item => item.status === "ACTIVE")?.id || ""), date = ref(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" })), reason = ref(""), file = ref<File>(), busy = ref(false), error = ref("");
-function select(event: Event) { file.value = (event.target as HTMLInputElement).files?.[0]; }
-async function save() { if (!file.value || busy.value) return; busy.value = true; error.value = ""; const body = new FormData(); body.append("file", file.value); body.append("name", name.value); body.append("categoryId", category.value); body.append("materialDate", date.value); body.append("reason", reason.value); try { await apiRequest(`/projects/${props.projectId}/supplementary-materials`, { method: "POST", body }); emit("saved"); } catch (cause) { error.value = formFeedback.message(cause, "补充归档失败。"); } finally { busy.value = false; } }
+export default SupplementMaterialDialog;
 </script>
-<template><el-dialog :model-value="true" title="关闭后补充归档" width="min(600px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="error" role="alert" class="identity-error">{{ error }}</p><label>材料名称<input name="name" v-model="name" required maxlength="160" /></label><label>类别<select name="categoryId" v-model="category" required><option value="" disabled>请选择类别</option><option v-for="item in categories.filter(c => c.status === 'ACTIVE')" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><label>材料日期<input name="materialDate" v-model="date" type="date" required /></label><label>文件<input name="file" type="file" required @change="select" /></label><button class="primary-action" :disabled="busy">{{ busy ? '归档中…' : '扫描并追加归档' }}</button></form></el-dialog></template>

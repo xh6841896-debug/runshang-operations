@@ -1,48 +1,393 @@
-<script setup lang="ts">
-import AppIcon from "../AppIcon.vue";
-import ActionMenu from "../ActionMenu.vue";
-import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
-import "../../styles/project-module.css";
-import PageState from "../PageState.vue";
-import OwnerBadge from "./OwnerBadge.vue";
-import { computed, ref } from "vue";
-import type { ProjectDetail, ProjectMember } from "../../api/projects";
+<script>
+/** ProjectMembersPanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  createBlock,
+  withCtx,
+  withDirectives,
+  createTextVNode,
+  vModelCheckbox,
+  normalizeClass,
+  createVNode,
+} from "../../modules/runtime.js";
+import { u as He } from "../../modules/appearance.js";
+import { _ as ce } from "../../modules/page-state.js";
+import { _ as be } from "../../modules/app-icon.js";
+import { A as Ge } from "../../modules/action-menu.js";
+import { O as ot } from "../../modules/owner-badge.js";
+import { _ as Oe } from "../../modules/component-options.js";
 import ProjectMemberDialog from "./ProjectMemberDialog.vue";
-/** 有效成员和历史退出记录分开显示；仅草稿及执行中允许维护，移出不删除历史关系。 */
-const props = defineProps<{ project: ProjectDetail }>();
-const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
-// 成员摘要只统计当前有效关系，退出历史仍保留在原记录中，不改变员工与项目授权。
-const activeMembers = computed(() => props.project.members.filter(member => member.leftAt === null));
-const emit = defineEmits<{ changed: [] }>();
-const history = ref(false), dialog = ref(false), removing = ref(false), selected = ref<ProjectMember>();
-const editable = computed(() => props.project.canManage && ["DRAFT", "ACTIVE"].includes(props.project.status));
-const rows = computed(() => props.project.members.filter(member => history.value || member.leftAt === null));
-function open(member?: ProjectMember, remove = false) { selected.value = member; removing.value = remove; dialog.value = true; }
-function saved() { dialog.value = false; emit("changed"); }
-const date = (value: string) => new Date(value).toLocaleString("zh-CN");
+import {
+  shared_Ul,
+  shared_Ol,
+  shared_Pl,
+  shared_Rl,
+  shared_Ml,
+  shared_Ll,
+  shared_ql,
+  shared_zl,
+  shared_Bl,
+  shared_Fl,
+  shared_Gl,
+  shared_Jl,
+  shared_Kl,
+  shared_Wl,
+  shared_Xl,
+  shared_Hl,
+  shared_Yl,
+  shared_Zl,
+  shared_Ql,
+  shared_ea,
+  shared_ta,
+  shared_la,
+  shared_aa,
+  shared_na,
+} from "../../modules/project-detail-view.js";
+const ProjectMembersPanelDefinition = defineComponent({
+  __name: "ProjectMembersPanel",
+  props: { project: {} },
+  emits: ["changed"],
+  setup(i, { emit: h }) {
+    const g = i,
+      f = He(),
+      p = computed(() => f.value === "linear"),
+      a = computed(() => g.project.members.filter((k) => k.leftAt === null)),
+      n = h,
+      v = ref(!1),
+      y = ref(!1),
+      I = ref(!1),
+      E = ref(),
+      j = computed(() => g.project.canManage && ["DRAFT", "ACTIVE"].includes(g.project.status)),
+      d = computed(() => g.project.members.filter((k) => v.value || k.leftAt === null));
+    function $(k, c = !1) {
+      ((E.value = k), (I.value = c), (y.value = !0));
+    }
+    function x() {
+      ((y.value = !1), n("changed"));
+    }
+    const m = (k) => new Date(k).toLocaleString("zh-CN");
+    return (k, c) => (
+      openBlock(),
+      createElementBlock(
+        "section",
+        { class: normalizeClass(["project-module", { "members-directory": p.value }]) },
+        [
+          createElementVNode("header", shared_Ul, [
+            createElementVNode("h2", shared_Ol, [
+              createVNode(be, { name: "users", size: 20 }),
+              c[5] || (c[5] = createTextVNode("项目成员", -1)),
+            ]),
+            createElementVNode("div", shared_Pl, [
+              j.value
+                ? (openBlock(),
+                  createElementBlock(
+                    "button",
+                    { key: 0, class: "primary-action", onClick: c[0] || (c[0] = (w) => $()) },
+                    "批量添加成员",
+                  ))
+                : createCommentVNode("", !0),
+            ]),
+          ]),
+          p.value
+            ? (openBlock(),
+              createElementBlock("div", shared_Rl, [
+                createElementVNode("p", null, [
+                  createElementVNode("strong", null, toDisplayString(a.value.length), 1),
+                  c[6] || (c[6] = createTextVNode(" 位有效成员", -1)),
+                  createElementVNode(
+                    "span",
+                    null,
+                    "管理职责 " + toDisplayString(a.value.filter((w) => w.responsibility === "MANAGER").length) + " 人",
+                    1,
+                  ),
+                ]),
+                createElementVNode("label", shared_Ml, [
+                  withDirectives(
+                    createElementVNode(
+                      "input",
+                      { "onUpdate:modelValue": c[1] || (c[1] = (w) => (v.value = w)), type: "checkbox" },
+                      null,
+                      512,
+                    ),
+                    [[vModelCheckbox, v.value]],
+                  ),
+                  c[7] || (c[7] = createTextVNode("显示退出记录", -1)),
+                ]),
+              ]))
+            : (openBlock(),
+              createElementBlock("label", shared_Ll, [
+                withDirectives(
+                  createElementVNode(
+                    "input",
+                    { "onUpdate:modelValue": c[2] || (c[2] = (w) => (v.value = w)), type: "checkbox" },
+                    null,
+                    512,
+                  ),
+                  [[vModelCheckbox, v.value]],
+                ),
+                c[8] || (c[8] = createTextVNode("显示历史退出记录", -1)),
+              ])),
+          d.value.length
+            ? p.value
+              ? (openBlock(),
+                createElementBlock("ul", shared_ql, [
+                  (openBlock(!0),
+                  createElementBlock(
+                    Fragment,
+                    null,
+                    renderList(
+                      d.value,
+                      (w) => (
+                        openBlock(),
+                        createElementBlock(
+                          "li",
+                          { key: w.id, class: normalizeClass({ "member-left": w.leftAt }) },
+                          [
+                            createElementVNode("div", shared_zl, [
+                              createVNode(ot, { name: w.displayName }, null, 8, ["name"]),
+                              createElementVNode("p", null, [
+                                createTextVNode(toDisplayString(w.departmentName), 1),
+                                w.employeeStatus === "DISABLED"
+                                  ? (openBlock(), createElementBlock("span", shared_Bl, " · 账号已停用"))
+                                  : createCommentVNode("", !0),
+                              ]),
+                            ]),
+                            createElementVNode("div", shared_Fl, [
+                              createElementVNode(
+                                "strong",
+                                null,
+                                toDisplayString(
+                                  w.employeeId === i.project.managerId && !w.leftAt
+                                    ? "项目负责人"
+                                    : w.responsibility === "MANAGER"
+                                      ? "管理职责"
+                                      : "普通成员",
+                                ),
+                                1,
+                              ),
+                              createElementVNode(
+                                "small",
+                                null,
+                                toDisplayString(w.leftAt ? "已退出 · " + m(w.leftAt) : "加入于 " + m(w.joinedAt)),
+                                1,
+                              ),
+                            ]),
+                            j.value && !w.leftAt && w.employeeId !== i.project.managerId
+                              ? (openBlock(),
+                                createBlock(
+                                  Ge,
+                                  { key: 0, label: w.displayName + "的更多操作" },
+                                  {
+                                    primary: withCtx(() => [
+                                      createElementVNode(
+                                        "button",
+                                        {
+                                          class: "identity-link",
+                                          disabled: w.employeeStatus === "DISABLED",
+                                          onClick: (C) => $(w),
+                                        },
+                                        "调整职责",
+                                        8,
+                                        shared_Gl,
+                                      ),
+                                    ]),
+                                    default: withCtx(() => [
+                                      createElementVNode(
+                                        "button",
+                                        { class: "identity-link", onClick: (C) => $(w, !0) },
+                                        "移出项目",
+                                        8,
+                                        shared_Jl,
+                                      ),
+                                    ]),
+                                    _: 2,
+                                  },
+                                  1032,
+                                  ["label"],
+                                ))
+                              : (openBlock(),
+                                createElementBlock(
+                                  "span",
+                                  shared_Kl,
+                                  toDisplayString(
+                                    w.leftAt
+                                      ? "历史记录"
+                                      : j.value && i.project.status === "DRAFT"
+                                        ? "通过编辑项目转交"
+                                        : "",
+                                  ),
+                                  1,
+                                )),
+                          ],
+                          2,
+                        )
+                      ),
+                    ),
+                    128,
+                  )),
+                ]))
+              : (openBlock(),
+                createElementBlock("div", shared_Wl, [
+                  createElementVNode("table", shared_Xl, [
+                    createElementVNode("thead", null, [
+                      createElementVNode("tr", null, [
+                        c[9] || (c[9] = createElementVNode("th", null, "员工 / 部门", -1)),
+                        c[10] || (c[10] = createElementVNode("th", null, "职责", -1)),
+                        c[11] || (c[11] = createElementVNode("th", null, "加入时间", -1)),
+                        c[12] || (c[12] = createElementVNode("th", null, "当前状态", -1)),
+                        j.value
+                          ? (openBlock(), createElementBlock("th", shared_Hl, "操作"))
+                          : createCommentVNode("", !0),
+                      ]),
+                    ]),
+                    createElementVNode("tbody", null, [
+                      (openBlock(!0),
+                      createElementBlock(
+                        Fragment,
+                        null,
+                        renderList(
+                          d.value,
+                          (w) => (
+                            openBlock(),
+                            createElementBlock("tr", { key: w.id }, [
+                              createElementVNode("td", null, [
+                                createVNode(ot, { name: w.displayName }, null, 8, ["name"]),
+                                w.employeeId === i.project.managerId && !w.leftAt
+                                  ? (openBlock(), createElementBlock("small", shared_Yl, "项目负责人"))
+                                  : createCommentVNode("", !0),
+                                createElementVNode(
+                                  "small",
+                                  null,
+                                  toDisplayString(w.departmentName) +
+                                    toDisplayString(w.employeeStatus === "DISABLED" ? " · 账号已停用" : ""),
+                                  1,
+                                ),
+                              ]),
+                              createElementVNode(
+                                "td",
+                                null,
+                                toDisplayString(w.responsibility === "MANAGER" ? "管理职责" : "普通成员"),
+                                1,
+                              ),
+                              createElementVNode("td", null, toDisplayString(m(w.joinedAt)), 1),
+                              createElementVNode("td", null, [
+                                createElementVNode(
+                                  "span",
+                                  { class: "module-status", "data-state": w.leftAt ? "DISABLED" : "ACTIVE" },
+                                  toDisplayString(w.leftAt ? "已退出" : "有效成员"),
+                                  9,
+                                  shared_Zl,
+                                ),
+                                w.leftAt
+                                  ? (openBlock(),
+                                    createElementBlock("small", shared_Ql, toDisplayString(m(w.leftAt)), 1))
+                                  : createCommentVNode("", !0),
+                              ]),
+                              j.value
+                                ? (openBlock(),
+                                  createElementBlock("td", shared_ea, [
+                                    !w.leftAt && w.employeeId !== i.project.managerId
+                                      ? (openBlock(),
+                                        createElementBlock("div", shared_ta, [
+                                          createElementVNode(
+                                            "button",
+                                            {
+                                              class: "identity-link",
+                                              disabled: w.employeeStatus === "DISABLED",
+                                              onClick: (C) => $(w),
+                                            },
+                                            "调整职责",
+                                            8,
+                                            shared_la,
+                                          ),
+                                          createElementVNode(
+                                            "button",
+                                            { class: "identity-link", onClick: (C) => $(w, !0) },
+                                            "移出项目",
+                                            8,
+                                            shared_aa,
+                                          ),
+                                        ]))
+                                      : (openBlock(),
+                                        createElementBlock(
+                                          "span",
+                                          shared_na,
+                                          toDisplayString(
+                                            w.leftAt
+                                              ? "历史记录"
+                                              : i.project.status === "DRAFT"
+                                                ? "通过编辑项目转交"
+                                                : "项目负责人",
+                                          ),
+                                          1,
+                                        )),
+                                  ]))
+                                : createCommentVNode("", !0),
+                            ])
+                          ),
+                        ),
+                        128,
+                      )),
+                    ]),
+                  ]),
+                ]))
+            : (openBlock(),
+              createBlock(
+                ce,
+                {
+                  key: 2,
+                  kind: "empty",
+                  title: "暂无项目成员",
+                  description: "添加参与项目的员工，再分配管理或执行职责。",
+                },
+                {
+                  default: withCtx(() => [
+                    j.value
+                      ? (openBlock(),
+                        createElementBlock(
+                          "button",
+                          { key: 0, class: "secondary-action", onClick: c[3] || (c[3] = (w) => $()) },
+                          "添加项目成员",
+                        ))
+                      : createCommentVNode("", !0),
+                  ]),
+                  _: 1,
+                },
+              )),
+          y.value
+            ? (openBlock(),
+              createBlock(
+                ProjectMemberDialog,
+                {
+                  key: 5,
+                  project: i.project,
+                  member: E.value,
+                  removing: I.value,
+                  onClose: c[4] || (c[4] = (w) => (y.value = !1)),
+                  onSaved: x,
+                },
+                null,
+                8,
+                ["project", "member", "removing"],
+              ))
+            : createCommentVNode("", !0),
+        ],
+        2,
+      )
+    );
+  },
+});
+const ProjectMembersPanel = Oe(ProjectMembersPanelDefinition, [["__scopeId", "data-v-2a0b496d"]]);
+
+export default ProjectMembersPanel;
 </script>
-
-<template>
-  <section class="project-module" :class="{'members-directory': linear}">
-    <header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="users" :size="20" />项目成员</h2><div class="identity-actions"><button v-if="editable" class="primary-action" @click="open()">批量添加成员</button></div></header>
-    <div v-if="linear" class="members-directory-toolbar"><p><strong>{{ activeMembers.length }}</strong> 位有效成员<span>管理职责 {{ activeMembers.filter(member => member.responsibility === 'MANAGER').length }} 人</span></p><label class="project-check"><input v-model="history" type="checkbox" />显示退出记录</label></div>
-    <label v-else class="project-check project-history-toggle"><input v-model="history" type="checkbox" />显示历史退出记录</label>
-    <PageState v-if="!rows.length" kind="empty" title="暂无项目成员" description="添加参与项目的员工，再分配管理或执行职责。"><button v-if="editable" class="secondary-action" @click="open()">添加项目成员</button></PageState>
-    <ul v-else-if="linear" class="member-records" aria-label="项目成员列表">
-      <li v-for="member in rows" :key="member.id" :class="{'member-left': member.leftAt}">
-        <div class="member-person"><OwnerBadge :name="member.displayName" /><p>{{ member.departmentName }}<span v-if="member.employeeStatus === 'DISABLED'"> · 账号已停用</span></p></div>
-        <div class="member-duty"><strong>{{ member.employeeId === project.managerId && !member.leftAt ? '项目负责人' : member.responsibility === 'MANAGER' ? '管理职责' : '普通成员' }}</strong><small>{{ member.leftAt ? '已退出 · ' + date(member.leftAt) : '加入于 ' + date(member.joinedAt) }}</small></div>
-        <ActionMenu v-if="editable && !member.leftAt && member.employeeId !== project.managerId" :label="member.displayName + '的更多操作'"><template #primary><button class="identity-link" :disabled="member.employeeStatus === 'DISABLED'" @click="open(member)">调整职责</button></template><button class="identity-link" @click="open(member, true)">移出项目</button></ActionMenu>
-        <span v-else class="member-record-note">{{ member.leftAt ? '历史记录' : editable && project.status === 'DRAFT' ? '通过编辑项目转交' : '' }}</span>
-      </li>
-    </ul>
-    <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>员工 / 部门</th><th>职责</th><th>加入时间</th><th>当前状态</th><th v-if="editable">操作</th></tr></thead><tbody><tr v-for="member in rows" :key="member.id"><td><OwnerBadge :name="member.displayName" /><small v-if="member.employeeId === project.managerId && !member.leftAt">项目负责人</small><small>{{ member.departmentName }}{{ member.employeeStatus === 'DISABLED' ? ' · 账号已停用' : '' }}</small></td><td>{{ member.responsibility === 'MANAGER' ? '管理职责' : '普通成员' }}</td><td>{{ date(member.joinedAt) }}</td><td><span class="module-status" :data-state="member.leftAt ? 'DISABLED' : 'ACTIVE'">{{ member.leftAt ? '已退出' : '有效成员' }}</span><small v-if="member.leftAt">{{ date(member.leftAt) }}</small></td><td v-if="editable"><div v-if="!member.leftAt && member.employeeId !== project.managerId" class="identity-row-actions"><button class="identity-link" :disabled="member.employeeStatus === 'DISABLED'" @click="open(member)">调整职责</button><button class="identity-link" @click="open(member, true)">移出项目</button></div><span v-else class="identity-muted">{{ member.leftAt ? '历史记录' : project.status === 'DRAFT' ? '通过编辑项目转交' : '项目负责人' }}</span></td></tr></tbody></table></div>
-    <ProjectMemberDialog v-if="dialog" :project="project" :member="selected" :removing="removing" @close="dialog = false" @saved="saved" />
-  </section>
-</template>
-
-<style scoped>
-/* 新外观以人员和职责两组信息组织成员；窄屏把操作移到同一条记录下方，避免姓名与长日期挤在横向表格里。 */
-.members-directory-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 0 16px;border-bottom:1px solid var(--rs-border);color:var(--rs-text-secondary);font-size:12px}.members-directory-toolbar p{margin:0}.members-directory-toolbar strong{color:var(--rs-text);font-size:20px;font-variant-numeric:tabular-nums;margin-right:4px}.members-directory-toolbar p span{margin-left:20px}.member-records{list-style:none;padding:0;margin:0}.member-records>li{display:grid;grid-template-columns:minmax(140px,1fr) minmax(180px,1fr) auto;align-items:center;gap:20px;padding:20px 0;border-bottom:1px solid var(--rs-border)}.member-person p{margin:6px 0 0 33px;color:var(--rs-text-secondary);font-size:12px;overflow-wrap:anywhere}.member-duty strong{font-size:13px;font-weight:500}.member-duty small{display:block;margin-top:6px;color:var(--rs-text-secondary);font-size:12px;font-variant-numeric:tabular-nums}.member-record-note{font-size:12px;color:var(--rs-text-secondary)}.member-left .member-person,.member-left .member-duty{color:var(--rs-text-secondary)}.members-directory :deep(.owner-avatar){border-radius:6px;background:var(--rs-surface-subtle);color:var(--rs-text)}
-@media(max-width:700px){.member-records>li{grid-template-columns:minmax(0,1fr);gap:12px}.member-person p{margin-left:33px}.member-duty{padding-left:33px}.member-records :deep(.record-actions){padding-left:33px}.member-record-note{padding-left:33px}.members-directory-toolbar p span{margin-left:12px}}
-</style>

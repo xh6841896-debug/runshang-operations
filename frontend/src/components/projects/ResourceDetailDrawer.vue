@@ -1,100 +1,495 @@
-<script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { ApiError, apiRequest } from "../../api/http";
-import { resourceCategory, resourceLabels, type Resource } from "../../api/resources";
-import AppIcon from "../AppIcon.vue";
-import ActionMenu from "../ActionMenu.vue";
-import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
-import PrivateResourceImage from "./PrivateResourceImage.vue";
+<script>
+/** ResourceDetailDrawer 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ResourcesView.css";
+import {
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  createElementVNode,
+  unref,
+  Fragment,
+  renderList,
+  toDisplayString,
+  watch,
+  createBlock,
+  withCtx,
+  ref,
+  resolveComponent,
+  createVNode,
+  normalizeClass,
+  createCommentVNode,
+  createTextVNode,
+  RouterLink,
+  computed,
+  apiRequest,
+  ApiError,
+} from "../../modules/runtime.js";
+import { u as we } from "../../modules/appearance.js";
+import { r as W, b as te } from "../../modules/resource-api.js";
+import { _ as T } from "../../modules/app-icon.js";
+import { A as Ke } from "../../modules/action-menu.js";
+import { P as Ge } from "../../modules/resource-files-dialog.js";
+import { _ as ve } from "../../modules/component-options.js";
 import VenueSketch from "./VenueSketch.vue";
-
-// 抽屉复用已授权的主档快照；日常维护与企业合并分开授权，附件仍申请短时签名地址。
-const props = defineProps<{ resource: Resource; canEdit: boolean; canMerge: boolean; refreshKey?: number }>();
-const emit = defineEmits<{ close: []; edit: [resource: Resource]; files: [resource: Resource]; merge: [resource: Resource]; trash: [resource: Resource] }>();
-interface ResourceFile { id: string; name: string; category: string; content_type: string; size_bytes: number; uploaded_at: string }
-interface ResourceHistory { id: string; projectId: string; projectName: string; internalReview: string; createdAt: string }
-const open = ref(true), files = ref<ResourceFile[]>([]), history = ref<ResourceHistory[]>([]);
-const filesBusy = ref(false), historyBusy = ref(false), filesError = ref(""), historyError = ref(""), downloadBusy = ref("");
-const profile = computed(() => props.resource.profile);
-const icon = computed(() => ({ ENTERPRISE: "building", LECTURER: "user", PARTNER: "briefcase", VENUE: "pin" })[props.resource.kind]);
-const category = computed(() => resourceCategory(props.resource));
-// 详情突出资料维护，合并与删除保留原有授权和确认流程并归入次要菜单。
-const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
-const introduction = computed(() => props.resource.kind === "ENTERPRISE" ? profile.value.businessStatus || profile.value.industry : props.resource.kind === "VENUE" ? profile.value.facilities.replace(/^布局：[^；]+；/, "") : profile.value.expertise);
-const venueLayout = computed(() => profile.value.facilities.match(/^布局：([^；]+)；/)?.[1] || "");
-const fields = computed(() => {
-  const p = profile.value, r = props.resource;
-  // 明确二元组结构，确保模板解构后的标签始终为字符串。
-  const items: [string, string][] = [["所在地区", r.region], [r.kind === "ENTERPRISE" ? "行业 / 资源类型" : "资源类型", r.kind === "ENTERPRISE" ? p.industry || p.resourceType : p.resourceType], ["联系人", p.contact], ["联系电话", p.phone], ["地址", p.address]];
-  // 表单不再要求信用代码与讲师机构；已有资料仍可查看，企业分类不重复展示行业与类型。
-  if (r.kind === "ENTERPRISE") items.push(["统一社会信用代码", r.creditCode || ""]);
-  if (r.kind === "LECTURER") items.push(["所属机构", p.organization]);
-  if (r.kind === "VENUE") items.push(["容量", p.capacity + " 人"], ["场地布局", venueLayout.value]);
-  return items.filter(([, value]) => value?.trim());
+import {
+  shared_ds,
+  shared_cs,
+  shared_vs,
+  shared_fs,
+  shared_ys,
+  shared_ms,
+  shared_ks,
+  shared_ps,
+  shared_bs,
+  shared_gs,
+  shared_Es,
+  shared_hs,
+  shared_$s,
+  shared_Rs,
+  shared_ws,
+  shared_Cs,
+  shared_xs,
+  shared_Ss,
+  shared_Ts,
+  shared__s,
+  shared_Is,
+  shared_Ns,
+  shared_Vs,
+  shared_Ds,
+  shared_Ps,
+  shared_zs,
+} from "../../modules/resources-view.js";
+const ResourceDetailDrawerDefinition = defineComponent({
+  __name: "ResourceDetailDrawer",
+  props: { resource: {}, canEdit: { type: Boolean }, canMerge: { type: Boolean }, refreshKey: {} },
+  emits: ["close", "edit", "files", "merge", "trash"],
+  setup(n, { emit: q }) {
+    const p = n,
+      m = q,
+      E = ref(!0),
+      x = ref([]),
+      b = ref([]),
+      k = ref(!1),
+      $ = ref(!1),
+      _ = ref(""),
+      f = ref(""),
+      I = ref(""),
+      R = computed(() => p.resource.profile),
+      L = computed(
+        () => ({ ENTERPRISE: "building", LECTURER: "user", PARTNER: "briefcase", VENUE: "pin" })[p.resource.kind],
+      ),
+      w = computed(() => te(p.resource)),
+      j = we(),
+      h = computed(() => j.value === "linear"),
+      y = computed(() =>
+        p.resource.kind === "ENTERPRISE"
+          ? R.value.businessStatus || R.value.industry
+          : p.resource.kind === "VENUE"
+            ? R.value.facilities.replace(/^布局：[^；]+；/, "")
+            : R.value.expertise,
+      ),
+      A = computed(() => R.value.facilities.match(/^布局：([^；]+)；/)?.[1] || ""),
+      J = computed(() => {
+        const d = R.value,
+          l = p.resource,
+          V = [
+            ["所在地区", l.region],
+            [
+              l.kind === "ENTERPRISE" ? "行业 / 资源类型" : "资源类型",
+              (l.kind === "ENTERPRISE" && d.industry) || d.resourceType,
+            ],
+            ["联系人", d.contact],
+            ["联系电话", d.phone],
+            ["地址", d.address],
+          ];
+        return (
+          l.kind === "ENTERPRISE" && V.push(["统一社会信用代码", l.creditCode || ""]),
+          l.kind === "LECTURER" && V.push(["所属机构", d.organization]),
+          l.kind === "VENUE" && V.push(["容量", d.capacity + " 人"], ["场地布局", A.value]),
+          V.filter(([, i]) => i?.trim())
+        );
+      }),
+      Y = computed(
+        () =>
+          ({ ACTIVE: "启用", DISABLED: "停用", REVIEW: "待复核", MERGED: "已合并" })[p.resource.status] ||
+          p.resource.status,
+      );
+    let N = 0;
+    function F(d, l) {
+      return d instanceof ApiError ? d.message : l;
+    }
+    async function H(d = N) {
+      ((k.value = !0), (_.value = ""), (x.value = []));
+      try {
+        const l = await apiRequest("/resources/" + p.resource.id + "/files");
+        d === N && (x.value = l);
+      } catch (l) {
+        d === N && (_.value = F(l, "资料读取失败。"));
+      } finally {
+        d === N && (k.value = !1);
+      }
+    }
+    async function O(d = N) {
+      (($.value = !0), (f.value = ""), (b.value = []));
+      try {
+        const l = await apiRequest("/resources/" + p.resource.id + "/history");
+        d === N && (b.value = l);
+      } catch (l) {
+        d === N && (f.value = F(l, "使用记录读取失败。"));
+      } finally {
+        d === N && ($.value = !1);
+      }
+    }
+    async function ae(d) {
+      if (!I.value) {
+        ((I.value = d.id), (_.value = ""));
+        try {
+          const l = await apiRequest("/resources/" + p.resource.id + "/files/" + d.id + "/download", {
+              method: "POST",
+            }),
+            V = document.createElement("a");
+          ((V.href = l.url), (V.rel = "noreferrer"), (V.referrerPolicy = "no-referrer"), V.click());
+        } catch (l) {
+          _.value = F(l, "下载失败，请重试。");
+        } finally {
+          I.value = "";
+        }
+      }
+    }
+    function ee(d) {
+      const l = new Date(d);
+      return Number.isNaN(l.getTime()) ? "—" : l.toLocaleDateString("zh-CN");
+    }
+    return (
+      watch(
+        () => [p.resource.id, p.refreshKey],
+        () => {
+          (++N, (E.value = !0), H(), O());
+        },
+        { immediate: !0 },
+      ),
+      (d, l) => {
+        const V = resolveComponent("el-drawer");
+        return (
+          openBlock(),
+          createBlock(
+            V,
+            {
+              modelValue: E.value,
+              "onUpdate:modelValue": l[7] || (l[7] = (i) => (E.value = i)),
+              title: unref(W)[n.resource.kind] + "详情",
+              direction: "rtl",
+              size: "min(520px, 100vw)",
+              class: "resource-detail-drawer",
+              "close-on-click-modal": !0,
+              "destroy-on-close": "",
+              onClosed: l[8] || (l[8] = (i) => m("close")),
+            },
+            {
+              footer: withCtx(() => [
+                createElementVNode("div", shared_zs, [
+                  createVNode(
+                    Ke,
+                    {
+                      label: "资源更多操作",
+                      "has-more":
+                        n.canEdit || (n.canMerge && n.resource.kind === "ENTERPRISE" && n.resource.status !== "MERGED"),
+                    },
+                    {
+                      primary: withCtx(() => [
+                        n.canEdit && n.resource.status !== "MERGED"
+                          ? (openBlock(),
+                            createElementBlock(
+                              "button",
+                              {
+                                key: 0,
+                                class: normalizeClass(h.value ? "primary-action" : "secondary-action"),
+                                onClick: l[3] || (l[3] = (i) => m("edit", n.resource)),
+                              },
+                              "编辑资料",
+                              2,
+                            ))
+                          : createCommentVNode("", !0),
+                      ]),
+                      default: withCtx(() => [
+                        n.canMerge && n.resource.kind === "ENTERPRISE" && n.resource.status !== "MERGED"
+                          ? (openBlock(),
+                            createElementBlock(
+                              "button",
+                              {
+                                key: 0,
+                                class: "identity-link",
+                                onClick: l[4] || (l[4] = (i) => m("merge", n.resource)),
+                              },
+                              "合并企业",
+                            ))
+                          : createCommentVNode("", !0),
+                        n.canEdit
+                          ? (openBlock(),
+                            createElementBlock(
+                              "button",
+                              {
+                                key: 1,
+                                class: "identity-link",
+                                onClick: l[5] || (l[5] = (i) => m("trash", n.resource)),
+                              },
+                              "删除资源",
+                            ))
+                          : createCommentVNode("", !0),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["has-more"],
+                  ),
+                  createElementVNode(
+                    "button",
+                    {
+                      class: normalizeClass(h.value ? "secondary-action" : "primary-action"),
+                      onClick: l[6] || (l[6] = (i) => (E.value = !1)),
+                    },
+                    "关闭详情",
+                    2,
+                  ),
+                ]),
+              ]),
+              default: withCtx(() => [
+                createElementVNode("div", shared_ds, [
+                  createElementVNode("div", shared_cs, [
+                    createElementVNode("span", shared_vs, [createVNode(T, { name: L.value }, null, 8, ["name"])]),
+                    createElementVNode("span", shared_fs, toDisplayString(w.value), 1),
+                    createElementVNode(
+                      "span",
+                      { class: normalizeClass(["resource-status", { disabled: n.resource.status !== "ACTIVE" }]) },
+                      toDisplayString(Y.value),
+                      3,
+                    ),
+                  ]),
+                  createElementVNode("h2", shared_ys, toDisplayString(n.resource.name), 1),
+                  y.value
+                    ? (openBlock(), createElementBlock("p", shared_ms, toDisplayString(y.value), 1))
+                    : createCommentVNode("", !0),
+                  n.resource.coverId
+                    ? (openBlock(),
+                      createBlock(
+                        Ge,
+                        {
+                          key: 1,
+                          root: "/resources/" + n.resource.id + "/files",
+                          "file-id": n.resource.coverId,
+                          alt: n.resource.name,
+                        },
+                        null,
+                        8,
+                        ["root", "file-id", "alt"],
+                      ))
+                    : n.resource.kind === "VENUE" && A.value
+                      ? (openBlock(), createBlock(VenueSketch, { key: 2, layout: A.value }, null, 8, ["layout"]))
+                      : createCommentVNode("", !0),
+                  createElementVNode("dl", shared_ks, [
+                    (openBlock(!0),
+                    createElementBlock(
+                      Fragment,
+                      null,
+                      renderList(
+                        J.value,
+                        ([i, Z]) => (
+                          openBlock(),
+                          createElementBlock(
+                            "div",
+                            { key: i, class: normalizeClass({ full: ["地址", "统一社会信用代码"].includes(i) }) },
+                            [
+                              createElementVNode("dt", null, toDisplayString(i), 1),
+                              createElementVNode("dd", null, toDisplayString(Z), 1),
+                            ],
+                            2,
+                          )
+                        ),
+                      ),
+                      128,
+                    )),
+                  ]),
+                  n.resource.kind === "VENUE" && R.value.logistics
+                    ? (openBlock(),
+                      createElementBlock("section", shared_ps, [
+                        l[9] || (l[9] = createElementVNode("h3", null, "交通与保障", -1)),
+                        createElementVNode("p", null, toDisplayString(R.value.logistics), 1),
+                      ]))
+                    : createCommentVNode("", !0),
+                  n.resource.kind === "VENUE"
+                    ? (openBlock(),
+                      createElementBlock("section", shared_bs, [
+                        l[11] || (l[11] = createElementVNode("h3", null, "底图与布置方案", -1)),
+                        l[12] ||
+                          (l[12] = createElementVNode(
+                            "p",
+                            { class: "drawer-muted" },
+                            "按真实尺寸设计桌椅、桌签和设备，保存为活动可复用的底图与模板。",
+                            -1,
+                          )),
+                        createVNode(
+                          unref(RouterLink),
+                          { class: "secondary-action", to: `/resources/${n.resource.id}/layout` },
+                          {
+                            default: withCtx(() => [...(l[10] || (l[10] = [createTextVNode("打开场地编辑器", -1)]))]),
+                            _: 1,
+                          },
+                          8,
+                          ["to"],
+                        ),
+                      ]))
+                    : createCommentVNode("", !0),
+                  R.value.notes
+                    ? (openBlock(),
+                      createElementBlock("section", shared_gs, [
+                        l[13] || (l[13] = createElementVNode("h3", null, "内部备注", -1)),
+                        createElementVNode("p", null, toDisplayString(R.value.notes), 1),
+                      ]))
+                    : createCommentVNode("", !0),
+                  createElementVNode("section", shared_Es, [
+                    createElementVNode("div", shared_hs, [
+                      l[14] || (l[14] = createElementVNode("h3", null, "相关资料", -1)),
+                      createElementVNode(
+                        "button",
+                        { class: "identity-link", onClick: l[0] || (l[0] = (i) => m("files", n.resource)) },
+                        toDisplayString(n.resource.kind === "LECTURER" ? "照片与课件" : "图片与资料"),
+                        1,
+                      ),
+                    ]),
+                    k.value
+                      ? (openBlock(), createElementBlock("p", shared_$s, "正在读取资料…"))
+                      : createCommentVNode("", !0),
+                    _.value
+                      ? (openBlock(),
+                        createElementBlock("p", shared_Rs, [
+                          createTextVNode(toDisplayString(_.value) + " ", 1),
+                          createElementVNode(
+                            "button",
+                            { class: "identity-link", onClick: l[1] || (l[1] = (i) => H()) },
+                            "重试",
+                          ),
+                        ]))
+                      : createCommentVNode("", !0),
+                    !k.value && !_.value && !x.value.length
+                      ? (openBlock(), createElementBlock("p", shared_ws, "暂无相关资料"))
+                      : createCommentVNode("", !0),
+                    x.value.length
+                      ? (openBlock(),
+                        createElementBlock("ul", shared_Cs, [
+                          (openBlock(!0),
+                          createElementBlock(
+                            Fragment,
+                            null,
+                            renderList(
+                              x.value,
+                              (i) => (
+                                openBlock(),
+                                createElementBlock("li", { key: i.id }, [
+                                  createVNode(T, { name: "file", size: 20 }),
+                                  createElementVNode("div", null, [
+                                    createElementVNode("strong", null, toDisplayString(i.name), 1),
+                                    createElementVNode(
+                                      "small",
+                                      null,
+                                      toDisplayString(i.category) +
+                                        " · " +
+                                        toDisplayString(Math.ceil(i.size_bytes / 1024)) +
+                                        " KB · " +
+                                        toDisplayString(ee(i.uploaded_at)),
+                                      1,
+                                    ),
+                                  ]),
+                                  createElementVNode(
+                                    "button",
+                                    {
+                                      class: "identity-link",
+                                      "aria-label": "下载" + i.name,
+                                      disabled: !!I.value,
+                                      onClick: (Z) => ae(i),
+                                    },
+                                    toDisplayString(I.value === i.id ? "下载中…" : "下载"),
+                                    9,
+                                    shared_xs,
+                                  ),
+                                ])
+                              ),
+                            ),
+                            128,
+                          )),
+                        ]))
+                      : createCommentVNode("", !0),
+                  ]),
+                  createElementVNode("section", shared_Ss, [
+                    createElementVNode("div", shared_Ts, [
+                      l[15] || (l[15] = createElementVNode("h3", null, "使用记录", -1)),
+                      !$.value && !f.value
+                        ? (openBlock(),
+                          createElementBlock("span", shared__s, toDisplayString(b.value.length) + " 条", 1))
+                        : createCommentVNode("", !0),
+                    ]),
+                    $.value
+                      ? (openBlock(), createElementBlock("p", shared_Is, "正在读取使用记录…"))
+                      : f.value
+                        ? (openBlock(),
+                          createElementBlock("p", shared_Ns, [
+                            createTextVNode(toDisplayString(f.value) + " ", 1),
+                            createElementVNode(
+                              "button",
+                              { class: "identity-link", onClick: l[2] || (l[2] = (i) => O()) },
+                              "重试",
+                            ),
+                          ]))
+                        : b.value.length
+                          ? (openBlock(),
+                            createElementBlock("ul", shared_Ds, [
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  b.value,
+                                  (i) => (
+                                    openBlock(),
+                                    createElementBlock("li", { key: i.id }, [
+                                      createVNode(
+                                        unref(RouterLink),
+                                        { to: "/projects/" + i.projectId },
+                                        {
+                                          default: withCtx(() => [
+                                            createVNode(T, { name: "folder", size: 16 }),
+                                            createTextVNode(toDisplayString(i.projectName), 1),
+                                          ]),
+                                          _: 2,
+                                        },
+                                        1032,
+                                        ["to"],
+                                      ),
+                                      createElementVNode("small", null, toDisplayString(ee(i.createdAt)), 1),
+                                      i.internalReview
+                                        ? (openBlock(),
+                                          createElementBlock("p", shared_Ps, toDisplayString(i.internalReview), 1))
+                                        : createCommentVNode("", !0),
+                                    ])
+                                  ),
+                                ),
+                                128,
+                              )),
+                            ]))
+                          : (openBlock(), createElementBlock("p", shared_Vs, "暂无可见使用记录")),
+                  ]),
+                ]),
+              ]),
+              _: 1,
+            },
+            8,
+            ["modelValue", "title"],
+          )
+        );
+      }
+    );
+  },
 });
-const status = computed(() => ({ ACTIVE: "启用", DISABLED: "停用", REVIEW: "待复核", MERGED: "已合并" })[props.resource.status] || props.resource.status);
-let requestNumber = 0;
-function errorMessage(cause: unknown, fallback: string) { return cause instanceof ApiError ? cause.message : fallback; }
-async function loadFiles(current = requestNumber) {
-  filesBusy.value = true; filesError.value = ""; files.value = [];
-  try { const result = await apiRequest<ResourceFile[]>("/resources/" + props.resource.id + "/files"); if (current === requestNumber) files.value = result; }
-  catch (cause) { if (current === requestNumber) filesError.value = errorMessage(cause, "资料读取失败。"); }
-  finally { if (current === requestNumber) filesBusy.value = false; }
-}
-async function loadHistory(current = requestNumber) {
-  historyBusy.value = true; historyError.value = ""; history.value = [];
-  try { const result = await apiRequest<ResourceHistory[]>("/resources/" + props.resource.id + "/history"); if (current === requestNumber) history.value = result; }
-  catch (cause) { if (current === requestNumber) historyError.value = errorMessage(cause, "使用记录读取失败。"); }
-  finally { if (current === requestNumber) historyBusy.value = false; }
-}
-async function download(file: ResourceFile) {
-  if (downloadBusy.value) return;
-  downloadBusy.value = file.id; filesError.value = "";
-  try {
-    // 下载地址短时有效，只供当前点击使用，不写进页面数据或浏览器持久存储。
-    const result = await apiRequest<{ url: string }>("/resources/" + props.resource.id + "/files/" + file.id + "/download", { method: "POST" });
-    const link = document.createElement("a"); link.href = result.url; link.rel = "noreferrer"; link.referrerPolicy = "no-referrer"; link.click();
-  } catch (cause) { filesError.value = errorMessage(cause, "下载失败，请重试。"); }
-  finally { downloadBusy.value = ""; }
-}
-function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("zh-CN"); }
-// 主档切换或附件保存后重读详情，迟到的上一资源响应不能覆盖当前结果。
-watch(() => [props.resource.id, props.refreshKey], () => { ++requestNumber; open.value = true; void loadFiles(); void loadHistory(); }, { immediate: true });
+const ResourceDetailDrawer = ve(ResourceDetailDrawerDefinition, [["__scopeId", "data-v-ac66a9e3"]]);
+
+export default ResourceDetailDrawer;
 </script>
-
-<template>
-  <el-drawer v-model="open" :title="resourceLabels[resource.kind] + '详情'" direction="rtl" size="min(520px, 100vw)" class="resource-detail-drawer" :close-on-click-modal="true" destroy-on-close @closed="emit('close')">
-    <div class="resource-detail-content">
-      <div class="detail-resource-head"><span class="resource-symbol"><AppIcon :name="icon" /></span><span class="resource-label">{{ category }}</span><span class="resource-status" :class="{ disabled: resource.status !== 'ACTIVE' }">{{ status }}</span></div>
-      <h2 class="drawer-resource-title">{{ resource.name }}</h2>
-      <p v-if="introduction" class="drawer-introduction">{{ introduction }}</p>
-      <PrivateResourceImage v-if="resource.coverId" :root="'/resources/' + resource.id + '/files'" :file-id="resource.coverId" :alt="resource.name" />
-      <VenueSketch v-else-if="resource.kind === 'VENUE' && venueLayout" :layout="venueLayout" />
-      <dl class="resource-definition-grid"><div v-for="[label, value] in fields" :key="label" :class="{ full: ['地址','统一社会信用代码'].includes(label) }"><dt>{{ label }}</dt><dd>{{ value }}</dd></div></dl>
-      <section v-if="resource.kind === 'VENUE' && profile.logistics" class="drawer-section"><h3>交通与保障</h3><p>{{ profile.logistics }}</p></section>
-      <section v-if="profile.notes" class="drawer-section"><h3>内部备注</h3><p>{{ profile.notes }}</p></section>
-      <section class="drawer-section">
-        <div class="drawer-section-heading"><h3>相关资料</h3><button class="identity-link" @click="emit('files', resource)">{{ resource.kind === 'LECTURER' ? '照片与课件' : '图片与资料' }}</button></div>
-        <p v-if="filesBusy" role="status" class="drawer-muted">正在读取资料…</p>
-        <p v-if="filesError" role="alert" class="drawer-error">{{ filesError }} <button class="identity-link" @click="loadFiles()">重试</button></p>
-        <p v-if="!filesBusy && !filesError && !files.length" class="drawer-muted">暂无相关资料</p>
-        <ul v-if="files.length" class="resource-attachment-list"><li v-for="file in files" :key="file.id"><AppIcon name="file" :size="20" /><div><strong>{{ file.name }}</strong><small>{{ file.category }} · {{ Math.ceil(file.size_bytes / 1024) }} KB · {{ formatDate(file.uploaded_at) }}</small></div><button class="identity-link" :aria-label="'下载' + file.name" :disabled="!!downloadBusy" @click="download(file)">{{ downloadBusy === file.id ? '下载中…' : '下载' }}</button></li></ul>
-      </section>
-      <section class="drawer-section">
-        <div class="drawer-section-heading"><h3>使用记录</h3><span v-if="!historyBusy && !historyError" class="drawer-muted">{{ history.length }} 条</span></div>
-        <p v-if="historyBusy" role="status" class="drawer-muted">正在读取使用记录…</p>
-        <p v-else-if="historyError" role="alert" class="drawer-error">{{ historyError }} <button class="identity-link" @click="loadHistory()">重试</button></p>
-        <p v-else-if="!history.length" class="drawer-muted">暂无可见使用记录</p>
-        <ul v-else class="resource-history-list"><li v-for="item in history" :key="item.id"><RouterLink :to="'/projects/' + item.projectId"><AppIcon name="folder" :size="16" />{{ item.projectName }}</RouterLink><small>{{ formatDate(item.createdAt) }}</small><p v-if="item.internalReview">{{ item.internalReview }}</p></li></ul>
-      </section>
-    </div>
-    <template #footer><div class="resource-drawer-actions"><ActionMenu label="资源更多操作" :has-more="canEdit || (canMerge && resource.kind==='ENTERPRISE' && resource.status!=='MERGED')"><template #primary><button v-if="canEdit && resource.status !== 'MERGED'" :class="linear ? 'primary-action' : 'secondary-action'" @click="emit('edit', resource)">编辑资料</button></template><button v-if="canMerge && resource.kind === 'ENTERPRISE' && resource.status !== 'MERGED'" class="identity-link" @click="emit('merge', resource)">合并企业</button><!-- 回收仅隐藏主档，新业务不可再选用；历史项目快照由各项目自身保存。 --><button v-if="canEdit" class="identity-link" @click="emit('trash', resource)">删除资源</button></ActionMenu><button :class="linear ? 'secondary-action' : 'primary-action'" @click="open = false">关闭详情</button></div></template>
-  </el-drawer>
-</template>
-
-<style scoped>
-/* 与设计稿相同的右侧详情层级；正文独立滚动，长名称和联系方式在窄屏自动换行。 */
-.resource-detail-content{min-width:0;color:var(--rs-text);font-size:13px}.detail-resource-head{display:flex;align-items:center;gap:10px}.resource-symbol{display:grid;place-items:center;width:36px;height:36px;background:var(--rs-primary-soft);color:var(--rs-primary);border-radius:7px;flex:none}.resource-label,.resource-status{font-size:11px;background:var(--rs-primary-soft);color:var(--rs-primary);padding:3px 7px;border-radius:4px}.resource-status{margin-left:auto;background:var(--rs-success-soft);color:var(--rs-success)}.resource-status.disabled{background:var(--rs-surface-subtle);color:var(--rs-text-secondary)}.drawer-resource-title{font-size:22px;line-height:1.5;margin:18px 0 8px;overflow-wrap:anywhere}.drawer-introduction{font-size:12px;color:var(--rs-text-secondary);line-height:1.8;white-space:pre-wrap;margin:0 0 20px;overflow-wrap:anywhere}.resource-definition-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 24px;margin:24px 0}.resource-definition-grid .full{grid-column:1/-1}.resource-definition-grid dt{font-size:11px;color:var(--rs-text-secondary);margin-bottom:6px}.resource-definition-grid dd{margin:0;font-size:13px;line-height:1.7;overflow-wrap:anywhere;white-space:pre-wrap}.drawer-section{margin-top:24px;padding-top:22px;border-top:1px solid var(--rs-border)}.drawer-section h3{font-size:14px;font-weight:600;margin:0}.drawer-section>p{line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.drawer-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.drawer-muted{font-size:12px;color:var(--rs-text-secondary)}.drawer-error{font-size:12px;color:var(--rs-danger)}.resource-attachment-list,.resource-history-list{list-style:none;padding:0;margin:0}.resource-attachment-list li{display:flex;align-items:center;gap:12px;background:var(--rs-surface-subtle);border:1px solid var(--rs-border);border-radius:6px;padding:12px;margin-top:10px}.resource-attachment-list li>.app-icon{color:var(--rs-primary);flex:none}.resource-attachment-list li>div{min-width:0;flex:1}.resource-attachment-list strong{font-size:12px;font-weight:500;display:block;overflow-wrap:anywhere}.resource-attachment-list small,.resource-history-list small{display:block;font-size:10px;color:var(--rs-text-secondary);margin-top:5px}.resource-history-list li{padding:12px 0;border-bottom:1px solid var(--rs-border)}.resource-history-list li:last-child{border:0}.resource-history-list a{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere;font-size:12px;color:var(--rs-text)}.resource-history-list a:hover{color:var(--rs-primary)}.resource-history-list p{font-size:12px;line-height:1.7;color:var(--rs-text-secondary);white-space:pre-wrap;overflow-wrap:anywhere}.resource-drawer-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}.resource-detail-content :deep(.venue-sketch){max-width:100%;margin-top:16px}
-:global(.resource-detail-drawer .el-drawer__header){margin-bottom:0;padding:22px 24px;border-bottom:1px solid var(--rs-border);color:var(--rs-text)}:global(.resource-detail-drawer .el-drawer__body){padding:24px}:global(.resource-detail-drawer .el-drawer__footer){padding:16px 24px;border-top:1px solid var(--rs-border)}
-@media(max-width:480px){.resource-definition-grid{gap:18px 16px}.drawer-resource-title{font-size:20px}:global(.resource-detail-drawer .el-drawer__body){padding:20px}:global(.resource-detail-drawer .el-drawer__header){padding:18px 20px}:global(.resource-detail-drawer .el-drawer__footer){padding:14px 20px}}
-</style>

@@ -16,6 +16,7 @@
   "dependencies": {
     "element-plus": "^2.11.4",
     "pinia": "^3.0.3",
+    "three": "0.186.0",
     "vue": "^3.5.22",
     "vue-router": "^4.6.3"
   },

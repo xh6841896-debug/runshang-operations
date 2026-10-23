@@ -1,79 +1,724 @@
-<script setup lang="ts">
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import { useTransientMessage } from "../../composables/useTransientMessage";
-import { onMounted, ref } from "vue";
-import { apiRequest } from "../../api/http";
-import { materialApi, type MaterialItem, type MaterialCategory } from "../../api/materials";
-import OperationReason from "../OperationReason.vue";
+<script>
+/** MaterialFilesDialog 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelSelect,
+  vModelText,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  createVNode,
+  apiRequest,
+} from "../../modules/runtime.js";
+import { u as Te } from "../../modules/operation-message.js";
+import { O as Je } from "../../modules/resource-files-dialog.js";
+import {
+  shared_Le,
+  shared_Po,
+  shared_Ro,
+  shared_Mo,
+  shared_Lo,
+  shared_qo,
+  shared_zo,
+  shared_Bo,
+  shared_Fo,
+  shared_Go,
+  shared_Jo,
+  shared_Ko,
+  shared_Wo,
+  shared_Xo,
+  shared_Ho,
+  shared_Yo,
+  shared_Zo,
+  shared_Qo,
+  shared_ei,
+  shared_ti,
+  shared_li,
+  shared_ai,
+  shared_ni,
+} from "../../modules/project-detail-view.js";
+const MaterialFilesDialog = defineComponent({
+  __name: "MaterialFilesDialog",
+  props: { projectId: {}, item: {}, canEdit: { type: Boolean } },
+  emits: ["close"],
+  setup(i, { emit: h }) {
+    const g = useFormFeedback(),
+      f = i,
+      p = h,
+      a = ref(),
+      n = ref(),
+      v = ref(!1),
+      y = ref(""),
+      I = Te(),
+      E = ref(),
+      j = ref(""),
+      d = ref([]),
+      $ = ref(null),
+      x = ref("项目材料"),
+      m = ref(""),
+      k = ref("SUBMITTED"),
+      c = ref(""),
+      w = ref(""),
+      C = ref(""),
+      S = ref(""),
+      R = { SUBMITTED: "已送审", FEEDBACK: "收到反馈", VOID: "已作废" },
+      r = `/projects/${f.projectId}/materials/${f.item.id}`;
+    async function z() {
+      const [Q, B] = await Promise.all([apiRequest(`${r}/files`), shared_Le.categories()]);
+      ((n.value = Q),
+        (d.value = B),
+        ($.value =
+          Q.material.category_id ||
+          B.find((ae) => ae.status === "ACTIVE" && ae.name === "过程记录")?.id ||
+          B.find((ae) => ae.status === "ACTIVE")?.id ||
+          null),
+        (x.value = Q.material.directory_name || "项目材料"));
+    }
+    async function V() {
+      ((v.value = !0), (y.value = ""));
+      try {
+        await z();
+      } catch (Q) {
+        y.value = g.message(Q, "文件记录读取失败。");
+      } finally {
+        v.value = !1;
+      }
+    }
+    function O(Q) {
+      E.value = Q.target.files?.[0];
+    }
+    async function A() {
+      if (!n.value) return;
+      const Q = n.value.material;
+      ($.value === Q.category_id && x.value === Q.directory_name) ||
+        (await shared_Le.save(f.projectId, f.item.id, {
+          name: Q.name,
+          description: Q.description,
+          required: Q.required,
+          categoryId: $.value,
+          workId: Q.work_id,
+          activityId: Q.activity_id,
+          serviceId: Q.service_id,
+          ownerId: Q.owner_id,
+          dueDate: Q.due_date?.slice(0, 10) || null,
+          directoryName: x.value,
+          revision: Q.revision,
+          reason: "",
+        }),
+        Q.revision++,
+        (Q.category_id = $.value),
+        (Q.directory_name = x.value));
+    }
+    async function _() {
+      if (!v.value) {
+        ((v.value = !0), (y.value = ""));
+        try {
+          (await A(), (I.value = "分类已保存。"));
+        } catch (Q) {
+          y.value = g.message(Q, "分类保存失败。");
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    async function K(Q, B) {
+      if (!v.value) {
+        ((v.value = !0), (y.value = ""));
+        try {
+          (await apiRequest(`${r}${Q}`, { method: "POST", body: B }),
+            (I.value = "操作已保存。"),
+            await z(),
+            (j.value = ""));
+        } catch (ae) {
+          y.value = g.message(ae, "文件操作失败。");
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    async function Z() {
+      if (!(!E.value || !n.value?.canUpload || v.value)) {
+        ((v.value = !0), (y.value = ""));
+        try {
+          f.canEdit && (await A());
+          const Q = new FormData();
+          (Q.append("file", E.value),
+            Q.append("revision", String(n.value.material.revision)),
+            await apiRequest(`${r}/files`, { method: "POST", body: Q }),
+            (I.value = "文件已上传。"),
+            (E.value = void 0),
+            a.value && (a.value.value = ""),
+            await z());
+        } catch (Q) {
+          y.value = g.message(Q, "上传失败。");
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    async function ie(Q) {
+      if (!(!n.value || v.value)) {
+        ((v.value = !0), (y.value = ""));
+        try {
+          (Q !== null && (await A()),
+            await apiRequest(`${r}/final-version`, {
+              method: "POST",
+              body: JSON.stringify({
+                versionId: Q,
+                revision: n.value.material.revision,
+                reason: Q === null ? j.value : "",
+              }),
+            }),
+            (I.value = Q === null ? "已取消定稿。" : "文件已定稿。"),
+            (j.value = ""),
+            await z());
+        } catch (B) {
+          y.value = g.message(B, "定稿操作失败。");
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    async function M() {
+      await K(
+        "/reviews",
+        JSON.stringify({
+          versionId: m.value,
+          action: k.value,
+          recipient: c.value,
+          feedback: w.value,
+          resolution: C.value,
+          occurredOn: S.value,
+          reason: k.value === "VOID" ? j.value : "",
+        }),
+      );
+    }
+    async function oe(Q) {
+      if (!v.value) {
+        ((v.value = !0), (y.value = ""));
+        try {
+          const B = await apiRequest(`${r}/files/${Q}/download`, { method: "POST" }),
+            ae = document.createElement("a");
+          ((ae.href = B.url), (ae.rel = "noreferrer"), (ae.referrerPolicy = "no-referrer"), ae.click());
+        } catch (B) {
+          y.value = g.message(B, "下载授权失败。");
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    return (
+      onMounted(V),
+      (Q, B) => {
+        const ae = resolveComponent("el-dialog"),
+          le = resolveDirective("field-errors");
+        return (
+          openBlock(),
+          createBlock(
+            ae,
+            {
+              "model-value": !0,
+              title: `${i.item.name} · 文件`,
+              width: "min(800px, calc(100vw - 32px))",
+              "close-on-click-modal": !1,
+              "close-on-press-escape": !v.value,
+              "show-close": !v.value,
+              onClose: B[11] || (B[11] = (ee) => p("close")),
+            },
+            {
+              default: withCtx(() => [
+                v.value
+                  ? (openBlock(), createElementBlock("p", shared_Po, "正在处理文件…"))
+                  : createCommentVNode("", !0),
+                y.value
+                  ? (openBlock(), createElementBlock("p", shared_Ro, toDisplayString(y.value), 1))
+                  : createCommentVNode("", !0),
+                n.value
+                  ? (openBlock(),
+                    createElementBlock(
+                      Fragment,
+                      { key: 2 },
+                      [
+                        n.value.uploadEnabled
+                          ? createCommentVNode("", !0)
+                          : (openBlock(), createElementBlock("p", shared_Mo, "文件服务暂不可用。")),
+                        n.value.canUpload
+                          ? withDirectives(
+                              (openBlock(),
+                              createElementBlock(
+                                "form",
+                                { key: 1, class: "identity-form", onSubmit: withModifiers(Z, ["prevent"]) },
+                                [
+                                  i.canEdit
+                                    ? (openBlock(),
+                                      createElementBlock(
+                                        Fragment,
+                                        { key: 0 },
+                                        [
+                                          createElementVNode("div", shared_Lo, [
+                                            createElementVNode("label", null, [
+                                              B[13] || (B[13] = createTextVNode("类别", -1)),
+                                              withDirectives(
+                                                createElementVNode(
+                                                  "select",
+                                                  {
+                                                    name: "categoryId",
+                                                    "onUpdate:modelValue": B[0] || (B[0] = (ee) => ($.value = ee)),
+                                                  },
+                                                  [
+                                                    B[12] ||
+                                                      (B[12] = createElementVNode(
+                                                        "option",
+                                                        { value: null },
+                                                        "待分类",
+                                                        -1,
+                                                      )),
+                                                    (openBlock(!0),
+                                                    createElementBlock(
+                                                      Fragment,
+                                                      null,
+                                                      renderList(
+                                                        d.value.filter(
+                                                          (ee) => ee.status === "ACTIVE" || ee.id === $.value,
+                                                        ),
+                                                        (ee) => (
+                                                          openBlock(),
+                                                          createElementBlock(
+                                                            "option",
+                                                            { key: ee.id, value: ee.id },
+                                                            toDisplayString(ee.name),
+                                                            9,
+                                                            shared_qo,
+                                                          )
+                                                        ),
+                                                      ),
+                                                      128,
+                                                    )),
+                                                  ],
+                                                  512,
+                                                ),
+                                                [[vModelSelect, $.value]],
+                                              ),
+                                            ]),
+                                            createElementVNode("label", null, [
+                                              B[14] || (B[14] = createTextVNode("归档目录", -1)),
+                                              withDirectives(
+                                                createElementVNode(
+                                                  "input",
+                                                  {
+                                                    name: "directoryName",
+                                                    "onUpdate:modelValue": B[1] || (B[1] = (ee) => (x.value = ee)),
+                                                    required: "",
+                                                    maxlength: "100",
+                                                  },
+                                                  null,
+                                                  512,
+                                                ),
+                                                [[vModelText, x.value]],
+                                              ),
+                                            ]),
+                                          ]),
+                                          createElementVNode(
+                                            "button",
+                                            { type: "button", class: "identity-link", disabled: v.value, onClick: _ },
+                                            "保存分类",
+                                            8,
+                                            shared_zo,
+                                          ),
+                                        ],
+                                        64,
+                                      ))
+                                    : createCommentVNode("", !0),
+                                  createElementVNode("label", null, [
+                                    B[15] || (B[15] = createTextVNode("文件", -1)),
+                                    createElementVNode(
+                                      "input",
+                                      {
+                                        name: "file",
+                                        ref_key: "fileInput",
+                                        ref: a,
+                                        type: "file",
+                                        required: "",
+                                        disabled: !n.value.uploadEnabled,
+                                        onChange: O,
+                                      },
+                                      null,
+                                      40,
+                                      shared_Bo,
+                                    ),
+                                  ]),
+                                  createElementVNode(
+                                    "button",
+                                    {
+                                      class: "primary-action",
+                                      disabled: v.value || !n.value.uploadEnabled || !E.value,
+                                    },
+                                    "上传并扫描",
+                                    8,
+                                    shared_Fo,
+                                  ),
+                                ],
+                                32,
+                              )),
+                              [[le, unref(g)]],
+                            )
+                          : createCommentVNode("", !0),
+                        n.value.versions.length
+                          ? createCommentVNode("", !0)
+                          : (openBlock(), createElementBlock("p", shared_Go, "暂无文件。")),
+                        createElementVNode("ul", null, [
+                          (openBlock(!0),
+                          createElementBlock(
+                            Fragment,
+                            null,
+                            renderList(
+                              n.value.versions,
+                              (ee) => (
+                                openBlock(),
+                                createElementBlock("li", { key: ee.id }, [
+                                  createElementVNode(
+                                    "strong",
+                                    null,
+                                    "V" +
+                                      toDisplayString(ee.version) +
+                                      " · " +
+                                      toDisplayString(ee.filename) +
+                                      toDisplayString(
+                                        n.value.material.final_version_id === ee.id ? "（当前定稿）" : "",
+                                      ),
+                                    1,
+                                  ),
+                                  createElementVNode(
+                                    "p",
+                                    null,
+                                    toDisplayString(ee.uploadedBy) +
+                                      " · " +
+                                      toDisplayString(new Date(ee.uploadedAt).toLocaleString("zh-CN")) +
+                                      " · " +
+                                      toDisplayString(ee.sizeBytes) +
+                                      " 字节",
+                                    1,
+                                  ),
+                                  ee.description
+                                    ? (openBlock(),
+                                      createElementBlock("p", shared_Jo, toDisplayString(ee.description), 1))
+                                    : createCommentVNode("", !0),
+                                  createElementVNode("div", shared_Ko, [
+                                    createElementVNode(
+                                      "button",
+                                      {
+                                        class: "identity-link",
+                                        disabled: v.value || !n.value.uploadEnabled,
+                                        onClick: (ue) => oe(ee.id),
+                                      },
+                                      "下载",
+                                      8,
+                                      shared_Wo,
+                                    ),
+                                    i.canEdit &&
+                                    !n.value.material.supplementary &&
+                                    !n.value.material.final_version_id &&
+                                    n.value.material.status !== "EXEMPT"
+                                      ? (openBlock(),
+                                        createElementBlock(
+                                          "button",
+                                          {
+                                            key: 0,
+                                            class: "identity-link",
+                                            disabled: v.value,
+                                            onClick: (ue) => ie(ee.id),
+                                          },
+                                          "将此版定稿",
+                                          8,
+                                          shared_Xo,
+                                        ))
+                                      : createCommentVNode("", !0),
+                                  ]),
+                                ])
+                              ),
+                            ),
+                            128,
+                          )),
+                        ]),
+                        i.canEdit && !n.value.material.supplementary && n.value.material.final_version_id
+                          ? (openBlock(),
+                            createElementBlock("details", shared_Ho, [
+                              B[16] || (B[16] = createElementVNode("summary", null, "取消定稿", -1)),
+                              createVNode(
+                                Je,
+                                {
+                                  modelValue: j.value,
+                                  "onUpdate:modelValue": B[2] || (B[2] = (ee) => (j.value = ee)),
+                                  options: ["更新文件", "更正定稿版本", "重新核对"],
+                                },
+                                null,
+                                8,
+                                ["modelValue"],
+                              ),
+                              createElementVNode(
+                                "button",
+                                {
+                                  class: "secondary-action",
+                                  disabled: v.value,
+                                  onClick: B[3] || (B[3] = (ee) => ie(null)),
+                                },
+                                "取消当前定稿",
+                                8,
+                                shared_Yo,
+                              ),
+                            ]))
+                          : createCommentVNode("", !0),
+                        i.canEdit &&
+                        !n.value.material.supplementary &&
+                        !n.value.material.final_version_id &&
+                        n.value.versions.length &&
+                        n.value.material.status !== "EXEMPT"
+                          ? (openBlock(),
+                            createElementBlock("details", shared_Zo, [
+                              B[25] || (B[25] = createElementVNode("summary", null, "线下送审与反馈", -1)),
+                              withDirectives(
+                                (openBlock(),
+                                createElementBlock(
+                                  "form",
+                                  { class: "identity-form", onSubmit: withModifiers(M, ["prevent"]) },
+                                  [
+                                    createElementVNode("label", null, [
+                                      B[18] || (B[18] = createTextVNode("版本", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "select",
+                                          {
+                                            name: "versionId",
+                                            "onUpdate:modelValue": B[4] || (B[4] = (ee) => (m.value = ee)),
+                                            required: "",
+                                          },
+                                          [
+                                            B[17] ||
+                                              (B[17] = createElementVNode(
+                                                "option",
+                                                { value: "", disabled: "" },
+                                                "请选择版本",
+                                                -1,
+                                              )),
+                                            (openBlock(!0),
+                                            createElementBlock(
+                                              Fragment,
+                                              null,
+                                              renderList(
+                                                n.value.versions,
+                                                (ee) => (
+                                                  openBlock(),
+                                                  createElementBlock(
+                                                    "option",
+                                                    { key: ee.id, value: ee.id },
+                                                    "V" +
+                                                      toDisplayString(ee.version) +
+                                                      " · " +
+                                                      toDisplayString(ee.filename),
+                                                    9,
+                                                    shared_Qo,
+                                                  )
+                                                ),
+                                              ),
+                                              128,
+                                            )),
+                                          ],
+                                          512,
+                                        ),
+                                        [[vModelSelect, m.value]],
+                                      ),
+                                    ]),
+                                    createElementVNode("label", null, [
+                                      B[20] || (B[20] = createTextVNode("操作", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "select",
+                                          {
+                                            name: "action",
+                                            "onUpdate:modelValue": B[5] || (B[5] = (ee) => (k.value = ee)),
+                                          },
+                                          [
+                                            ...(B[19] ||
+                                              (B[19] = [
+                                                createElementVNode("option", { value: "SUBMITTED" }, "登记送审", -1),
+                                                createElementVNode("option", { value: "FEEDBACK" }, "登记反馈", -1),
+                                                createElementVNode("option", { value: "VOID" }, "作废版本", -1),
+                                              ])),
+                                          ],
+                                          512,
+                                        ),
+                                        [[vModelSelect, k.value]],
+                                      ),
+                                    ]),
+                                    createElementVNode("label", null, [
+                                      B[21] || (B[21] = createTextVNode("发生日期", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "input",
+                                          {
+                                            name: "occurredOn",
+                                            "onUpdate:modelValue": B[6] || (B[6] = (ee) => (S.value = ee)),
+                                            type: "date",
+                                            required: "",
+                                          },
+                                          null,
+                                          512,
+                                        ),
+                                        [[vModelText, S.value]],
+                                      ),
+                                    ]),
+                                    createElementVNode("label", null, [
+                                      B[22] || (B[22] = createTextVNode("接收单位", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "input",
+                                          {
+                                            name: "recipient",
+                                            "onUpdate:modelValue": B[7] || (B[7] = (ee) => (c.value = ee)),
+                                            required: k.value === "SUBMITTED",
+                                            maxlength: "200",
+                                          },
+                                          null,
+                                          8,
+                                          shared_ei,
+                                        ),
+                                        [[vModelText, c.value]],
+                                      ),
+                                    ]),
+                                    createElementVNode("label", null, [
+                                      B[23] || (B[23] = createTextVNode("反馈意见", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "textarea",
+                                          {
+                                            name: "feedback",
+                                            "onUpdate:modelValue": B[8] || (B[8] = (ee) => (w.value = ee)),
+                                            required: k.value === "FEEDBACK",
+                                            maxlength: "3000",
+                                          },
+                                          null,
+                                          8,
+                                          shared_ti,
+                                        ),
+                                        [[vModelText, w.value]],
+                                      ),
+                                    ]),
+                                    createElementVNode("label", null, [
+                                      B[24] || (B[24] = createTextVNode("处理结果", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "textarea",
+                                          {
+                                            name: "resolution",
+                                            "onUpdate:modelValue": B[9] || (B[9] = (ee) => (C.value = ee)),
+                                            required: k.value === "FEEDBACK",
+                                            maxlength: "3000",
+                                          },
+                                          null,
+                                          8,
+                                          shared_li,
+                                        ),
+                                        [[vModelText, C.value]],
+                                      ),
+                                    ]),
+                                    k.value === "VOID"
+                                      ? (openBlock(),
+                                        createBlock(
+                                          Je,
+                                          {
+                                            key: 0,
+                                            modelValue: j.value,
+                                            "onUpdate:modelValue": B[10] || (B[10] = (ee) => (j.value = ee)),
+                                            options: ["文件内容有误", "重复文件", "已替换版本"],
+                                          },
+                                          null,
+                                          8,
+                                          ["modelValue"],
+                                        ))
+                                      : createCommentVNode("", !0),
+                                    createElementVNode(
+                                      "button",
+                                      { class: "primary-action", disabled: v.value },
+                                      "保存送审记录",
+                                      8,
+                                      shared_ai,
+                                    ),
+                                  ],
+                                  32,
+                                )),
+                                [[le, unref(g)]],
+                              ),
+                            ]))
+                          : createCommentVNode("", !0),
+                        n.value.reviews.length
+                          ? (openBlock(),
+                            createElementBlock("details", shared_ni, [
+                              B[26] || (B[26] = createElementVNode("summary", null, "送审历史", -1)),
+                              createElementVNode("ul", null, [
+                                (openBlock(!0),
+                                createElementBlock(
+                                  Fragment,
+                                  null,
+                                  renderList(
+                                    n.value.reviews,
+                                    (ee) => (
+                                      openBlock(),
+                                      createElementBlock("li", { key: ee.id }, [
+                                        createTextVNode(
+                                          toDisplayString(ee.occurredOn) +
+                                            " · " +
+                                            toDisplayString(R[ee.action] || ee.action) +
+                                            " · " +
+                                            toDisplayString(ee.recipient) +
+                                            " · " +
+                                            toDisplayString(ee.actorName),
+                                          1,
+                                        ),
+                                        createElementVNode(
+                                          "p",
+                                          null,
+                                          toDisplayString(ee.feedback) + " " + toDisplayString(ee.resolution),
+                                          1,
+                                        ),
+                                      ])
+                                    ),
+                                  ),
+                                  128,
+                                )),
+                              ]),
+                            ]))
+                          : createCommentVNode("", !0),
+                      ],
+                      64,
+                    ))
+                  : createCommentVNode("", !0),
+              ]),
+              _: 1,
+            },
+            8,
+            ["title", "close-on-press-escape", "show-close"],
+          )
+        );
+      }
+    );
+  },
+});
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-/** 上传、分类与定稿集中维护；签名地址只在授权下载时使用，历史版本和反馈继续保留。 */
-const props = defineProps<{ projectId: string; item: MaterialItem; canEdit: boolean }>();
-const emit = defineEmits<{ close: [] }>();
-interface Version { id: string; version: number; filename: string; sizeBytes: number; uploadedAt: string; uploadedBy: string; description: string }
-interface Review { id: string; versionId: string; action: string; recipient: string; feedback: string; resolution: string; occurredOn: string; actorName: string }
-interface MaterialRecord { revision: number; final_version_id: string | null; supplementary: boolean; status: string; category_id: string | null; directory_name: string; name: string; description: string; required: boolean; work_id: string | null; activity_id: string | null; service_id: string | null; owner_id: string | null; due_date: string | null }
-interface Files { uploadEnabled: boolean; canUpload: boolean; material: MaterialRecord; versions: Version[]; reviews: Review[] }
-const fileInput = ref<HTMLInputElement>();
-const data = ref<Files>(), busy = ref(false), error = ref(""), notice = useTransientMessage(), selected = ref<File>(), reason = ref("");
-const categories = ref<MaterialCategory[]>([]), category = ref<string | null>(null), directoryName = ref("项目材料");
-const versionId = ref(""), action = ref("SUBMITTED"), recipient = ref(""), feedback = ref(""), resolution = ref(""), occurredOn = ref("");
-const reviewLabels: Record<string, string> = { SUBMITTED: "已送审", FEEDBACK: "收到反馈", VOID: "已作废" };
-const root = `/projects/${props.projectId}/materials/${props.item.id}`;
-async function read() {
-  const [files, cats] = await Promise.all([apiRequest<Files>(`${root}/files`), materialApi.categories()]);
-  data.value = files; categories.value = cats;
-  category.value = files.material.category_id || cats.find(item => item.status === "ACTIVE" && item.name === "过程记录")?.id || cats.find(item => item.status === "ACTIVE")?.id || null;
-  directoryName.value = files.material.directory_name || "项目材料";
-}
-async function load() { busy.value = true; error.value = ""; try { await read(); } catch (cause) { error.value = formFeedback.message(cause, "文件记录读取失败。"); } finally { busy.value = false; } }
-function fileChanged(event: Event) { selected.value = (event.target as HTMLInputElement).files?.[0]; }
-// 分类修改使用服务端刚读取的清单与修订号，避免用弹窗打开前的旧属性覆盖并发更新。
-async function classify() {
-  if (!data.value) return;
-  const item = data.value.material;
-  if (category.value === item.category_id && directoryName.value === item.directory_name) return;
-  await materialApi.save(props.projectId, props.item.id, { name: item.name, description: item.description, required: item.required, categoryId: category.value, workId: item.work_id, activityId: item.activity_id, serviceId: item.service_id, ownerId: item.owner_id, dueDate: item.due_date?.slice(0, 10) || null, directoryName: directoryName.value, revision: item.revision, reason: "" });
-  item.revision++; item.category_id = category.value; item.directory_name = directoryName.value;
-}
-async function saveClassification() { if (busy.value) return; busy.value = true; error.value = ""; try { await classify(); notice.value = "分类已保存。"; } catch (cause) { error.value = formFeedback.message(cause, "分类保存失败。"); } finally { busy.value = false; } }
-async function submit(path: string, body: BodyInit) { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`${root}${path}`, { method: "POST", body }); notice.value = "操作已保存。"; await read(); reason.value = ""; } catch (cause) { error.value = formFeedback.message(cause, "文件操作失败。"); } finally { busy.value = false; } }
-async function upload() {
-  if (!selected.value || !data.value?.canUpload || busy.value) return;
-  busy.value = true; error.value = "";
-  // 被指派成员只提交文件；自动分类仍属于管理操作，不能挡住普通负责人的上传流程。
-  try { if (props.canEdit) await classify(); const form = new FormData(); form.append("file", selected.value); form.append("revision", String(data.value.material.revision)); await apiRequest(`${root}/files`, { method: "POST", body: form }); notice.value = "文件已上传。"; selected.value = undefined; if (fileInput.value) fileInput.value.value = ""; await read(); }
-  catch (cause) { error.value = formFeedback.message(cause, "上传失败。"); }
-  finally { busy.value = false; }
-}
-async function finalVersion(id: string | null) {
-  if (!data.value || busy.value) return;
-  busy.value = true; error.value = "";
-  try { if (id !== null) await classify(); await apiRequest(`${root}/final-version`, { method: "POST", body: JSON.stringify({ versionId: id, revision: data.value.material.revision, reason: id === null ? reason.value : "" }) }); notice.value = id === null ? "已取消定稿。" : "文件已定稿。"; reason.value = ""; await read(); }
-  catch (cause) { error.value = formFeedback.message(cause, "定稿操作失败。"); }
-  finally { busy.value = false; }
-}
-async function review() { await submit("/reviews", JSON.stringify({ versionId: versionId.value, action: action.value, recipient: recipient.value, feedback: feedback.value, resolution: resolution.value, occurredOn: occurredOn.value, reason: action.value === "VOID" ? reason.value : "" })); }
-async function download(id: string) { if (busy.value) return; busy.value = true; error.value = ""; try { const result = await apiRequest<{ url: string }>(`${root}/files/${id}/download`, { method: "POST" }); const anchor = document.createElement("a"); anchor.href = result.url; anchor.rel = "noreferrer"; anchor.referrerPolicy = "no-referrer"; anchor.click(); } catch (cause) { error.value = formFeedback.message(cause, "下载授权失败。"); } finally { busy.value = false; } }
-onMounted(load);
+export default MaterialFilesDialog;
 </script>
-<template>
-  <el-dialog :model-value="true" :title="`${item.name} · 文件`" width="min(800px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <p v-if="busy" role="status">正在处理文件…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p>
-    <template v-if="data">
-      <p v-if="!data.uploadEnabled" class="identity-muted">文件服务暂不可用。</p>
-      <form v-field-errors="formFeedback" v-if="data.canUpload" class="identity-form" @submit.prevent="upload">
-        <template v-if="canEdit"><div class="identity-fields"><label>类别<select name="categoryId" v-model="category"><option :value="null">待分类</option><option v-for="cat in categories.filter(item => item.status === 'ACTIVE' || item.id === category)" :key="cat.id" :value="cat.id">{{ cat.name }}</option></select></label><label>归档目录<input name="directoryName" v-model="directoryName" required maxlength="100" /></label></div>
-        <button type="button" class="identity-link" :disabled="busy" @click="saveClassification">保存分类</button></template>
-        <label>文件<input name="file" ref="fileInput" type="file" required :disabled="!data.uploadEnabled" @change="fileChanged" /></label>
-        <button class="primary-action" :disabled="busy || !data.uploadEnabled || !selected">上传并扫描</button>
-      </form>
-      <p v-if="!data.versions.length">暂无文件。</p>
-      <ul><li v-for="version in data.versions" :key="version.id"><strong>V{{ version.version }} · {{ version.filename }}{{ data.material.final_version_id === version.id ? '（当前定稿）' : '' }}</strong><p>{{ version.uploadedBy }} · {{ new Date(version.uploadedAt).toLocaleString('zh-CN') }} · {{ version.sizeBytes }} 字节</p><p v-if="version.description">{{ version.description }}</p><div class="identity-actions"><button class="identity-link" :disabled="busy || !data.uploadEnabled" @click="download(version.id)">下载</button><button v-if="canEdit && !data.material.supplementary && !data.material.final_version_id && data.material.status !== 'EXEMPT'" class="identity-link" :disabled="busy" @click="finalVersion(version.id)">将此版定稿</button></div></li></ul>
-      <details v-if="canEdit && !data.material.supplementary && data.material.final_version_id"><summary>取消定稿</summary><OperationReason v-model="reason" :options="['更新文件', '更正定稿版本', '重新核对']" /><button class="secondary-action" :disabled="busy" @click="finalVersion(null)">取消当前定稿</button></details>
-      <details v-if="canEdit && !data.material.supplementary && !data.material.final_version_id && data.versions.length && data.material.status !== 'EXEMPT'"><summary>线下送审与反馈</summary><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="review"><label>版本<select name="versionId" v-model="versionId" required><option value="" disabled>请选择版本</option><option v-for="version in data.versions" :key="version.id" :value="version.id">V{{ version.version }} · {{ version.filename }}</option></select></label><label>操作<select name="action" v-model="action"><option value="SUBMITTED">登记送审</option><option value="FEEDBACK">登记反馈</option><option value="VOID">作废版本</option></select></label><label>发生日期<input name="occurredOn" v-model="occurredOn" type="date" required /></label><label>接收单位<input name="recipient" v-model="recipient" :required="action === 'SUBMITTED'" maxlength="200" /></label><label>反馈意见<textarea name="feedback" v-model="feedback" :required="action === 'FEEDBACK'" maxlength="3000" /></label><label>处理结果<textarea name="resolution" v-model="resolution" :required="action === 'FEEDBACK'" maxlength="3000" /></label><OperationReason v-if="action === 'VOID'" v-model="reason" :options="['文件内容有误', '重复文件', '已替换版本']" /><button class="primary-action" :disabled="busy">保存送审记录</button></form></details>
-      <details v-if="data.reviews.length"><summary>送审历史</summary><ul><li v-for="record in data.reviews" :key="record.id">{{ record.occurredOn }} · {{ reviewLabels[record.action] || record.action }} · {{ record.recipient }} · {{ record.actorName }}<p>{{ record.feedback }} {{ record.resolution }}</p></li></ul></details>
-    </template>
-  </el-dialog>
-</template>

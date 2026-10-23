@@ -1,52 +1,425 @@
-<script setup lang="ts">
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import { useRouter } from "vue-router";
-import { workTab, type Risk } from "../../api/execution";
-import { computed, onMounted, ref } from "vue";
-import { apiRequest } from "../../api/http";
-import type { ProjectDetail } from "../../api/projects";
-import OperationReason from "../OperationReason.vue";
+<script>
+/** ProjectClosurePanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelSelect,
+  vModelCheckbox,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  normalizeClass,
+  apiRequest,
+  useRouter,
+} from "../../modules/runtime.js";
+import { w as Ut } from "../../modules/execution-api.js";
+import { O as Je } from "../../modules/resource-files-dialog.js";
+import {
+  shared_Fi,
+  shared_Gi,
+  shared_Ji,
+  shared_Ki,
+  shared_Wi,
+  shared_Xi,
+  shared_Hi,
+  shared_Yi,
+  shared_Zi,
+  shared_Qi,
+  shared_eu,
+  shared_tu,
+  shared_lu,
+  shared_au,
+  shared_nu,
+  shared_su,
+  shared_ou,
+} from "../../modules/project-detail-view.js";
+const ProjectClosurePanel = defineComponent({
+  __name: "ProjectClosurePanel",
+  props: { project: {}, compact: { type: Boolean } },
+  emits: ["changed"],
+  setup(i, { expose: h, emit: g }) {
+    const f = useFormFeedback(),
+      p = i,
+      a = useRouter(),
+      n = g,
+      v = ref(),
+      y = ref(!1),
+      I = ref(""),
+      E = ref(!1),
+      j = ref("SUBMIT"),
+      d = ref(""),
+      $ = ref(""),
+      x = ref(!1),
+      m = { SUBMIT: "提交结项", CONFIRM: "确认结项", RETURN: "退回执行", WITHDRAW: "退回执行" },
+      k = computed(() => p.project.status === "PENDING_CLOSE" && !!v.value?.canConfirm),
+      c = computed(() =>
+        p.project.status === "PENDING_CLOSE"
+          ? k.value
+            ? "RETURN"
+            : p.project.canManage
+              ? "WITHDRAW"
+              : void 0
+          : void 0,
+      );
+    async function w() {
+      ((y.value = !0), (I.value = ""), (v.value = void 0));
+      try {
+        v.value = await apiRequest(`/projects/${p.project.id}/closure`);
+      } catch (z) {
+        I.value = f.message(z, "结项检查读取失败。");
+      } finally {
+        y.value = !1;
+      }
+    }
+    async function C(z) {
+      ((j.value = z), (d.value = ""), ($.value = ""), (x.value = !1), (E.value = !0), await w());
+    }
+    async function S() {
+      y.value || !k.value || ((j.value = "CONFIRM"), (d.value = ""), ($.value = ""), (x.value = !0), await R());
+    }
+    async function R() {
+      if (!(y.value || !x.value || !v.value)) {
+        ((y.value = !0), (I.value = ""));
+        try {
+          (await apiRequest(`/projects/${p.project.id}/closure`, {
+            method: "POST",
+            body: JSON.stringify({
+              action: j.value,
+              revision: p.project.revision,
+              reason: d.value,
+              confirmerId: $.value || null,
+              acknowledged: x.value,
+            }),
+          }),
+            (E.value = !1),
+            n("changed"));
+        } catch (z) {
+          I.value = f.message(z, "结项操作失败，请刷新核对。");
+        } finally {
+          y.value = !1;
+        }
+      }
+    }
+    function r(z) {
+      ((E.value = !1),
+        a.push({
+          query: {
+            tab: Ut(z.kind),
+            focus: z.id,
+            returnToClosure: "1",
+            ...(z.kind === "ACTIVITY" ? { activity: z.id } : {}),
+            ...(z.kind === "ENTERPRISE_SERVICE" ? { service: z.id } : {}),
+          },
+        }));
+    }
+    return (
+      h({
+        open: C,
+        returnAction: c,
+        busy: y,
+        review: () => C(p.project.status === "PENDING_CLOSE" ? "CONFIRM" : "SUBMIT"),
+      }),
+      onMounted(w),
+      (z, V) => {
+        const O = resolveComponent("el-dialog"),
+          A = resolveDirective("field-errors");
+        return (i.project.canManage && i.project.status === "ACTIVE") ||
+          k.value ||
+          c.value ||
+          (I.value && ["ACTIVE", "PENDING_CLOSE", "CLOSED"].includes(i.project.status))
+          ? (openBlock(),
+            createElementBlock("section", shared_Fi, [
+              I.value && !E.value
+                ? (openBlock(),
+                  createElementBlock("p", shared_Gi, [
+                    createTextVNode(toDisplayString(I.value) + " ", 1),
+                    createElementVNode("button", { class: "identity-link", onClick: w }, "重试"),
+                  ]))
+                : createCommentVNode("", !0),
+              !i.compact && k.value && v.value
+                ? (openBlock(),
+                  createElementBlock("details", shared_Ji, [
+                    createElementVNode(
+                      "summary",
+                      null,
+                      "查看结项风险（" + toDisplayString(v.value.risks.length) + "）",
+                      1,
+                    ),
+                    createElementVNode(
+                      "p",
+                      null,
+                      "结项检查：" +
+                        toDisplayString(v.value.risks.length ? `${v.value.risks.length} 项未完成` : "无未完成项"),
+                      1,
+                    ),
+                    v.value.risks.length
+                      ? (openBlock(),
+                        createElementBlock("ul", shared_Ki, [
+                          (openBlock(!0),
+                          createElementBlock(
+                            Fragment,
+                            null,
+                            renderList(
+                              v.value.risks,
+                              (_) => (
+                                openBlock(),
+                                createElementBlock("li", { key: `${_.kind}-${_.id}` }, [
+                                  createTextVNode(toDisplayString(_.name) + "：" + toDisplayString(_.risk) + " ", 1),
+                                  createElementVNode(
+                                    "button",
+                                    { type: "button", class: "identity-link", onClick: (K) => r(_) },
+                                    "去处理",
+                                    8,
+                                    shared_Wi,
+                                  ),
+                                ])
+                              ),
+                            ),
+                            128,
+                          )),
+                        ]))
+                      : createCommentVNode("", !0),
+                    V[7] ||
+                      (V[7] = createElementVNode("p", { class: "identity-muted" }, "确认结项后普通业务数据只读。", -1)),
+                  ]))
+                : createCommentVNode("", !0),
+              createElementVNode("div", shared_Xi, [
+                i.project.canManage && i.project.status === "ACTIVE"
+                  ? (openBlock(),
+                    createElementBlock(
+                      "button",
+                      {
+                        key: 0,
+                        class: normalizeClass(i.compact ? "primary-action" : "secondary-action"),
+                        disabled: y.value,
+                        onClick: V[0] || (V[0] = (_) => C("SUBMIT")),
+                      },
+                      "检查并提交结项",
+                      10,
+                      shared_Hi,
+                    ))
+                  : createCommentVNode("", !0),
+                k.value
+                  ? (openBlock(),
+                    createElementBlock(
+                      "button",
+                      {
+                        key: 1,
+                        class: "primary-action",
+                        disabled: y.value,
+                        onClick: V[1] || (V[1] = (_) => (i.compact ? C("CONFIRM") : S())),
+                      },
+                      "确认结项",
+                      8,
+                      shared_Yi,
+                    ))
+                  : createCommentVNode("", !0),
+                !i.compact && c.value
+                  ? (openBlock(),
+                    createElementBlock(
+                      "button",
+                      {
+                        key: 2,
+                        class: "secondary-action",
+                        disabled: y.value,
+                        onClick: V[2] || (V[2] = (_) => C(c.value)),
+                      },
+                      "退回执行",
+                      8,
+                      shared_Zi,
+                    ))
+                  : createCommentVNode("", !0),
+              ]),
+              E.value
+                ? (openBlock(),
+                  createBlock(
+                    O,
+                    {
+                      key: 2,
+                      "model-value": !0,
+                      title: m[j.value],
+                      width: "min(720px, calc(100vw - 32px))",
+                      "close-on-click-modal": !1,
+                      "close-on-press-escape": !y.value,
+                      "show-close": !y.value,
+                      onClose: V[6] || (V[6] = (_) => (E.value = !1)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        y.value
+                          ? (openBlock(), createElementBlock("p", shared_Qi, "正在处理结项检查…"))
+                          : createCommentVNode("", !0),
+                        I.value
+                          ? (openBlock(), createElementBlock("p", shared_eu, toDisplayString(I.value), 1))
+                          : createCommentVNode("", !0),
+                        v.value
+                          ? withDirectives(
+                              (openBlock(),
+                              createElementBlock(
+                                "form",
+                                { key: 2, class: "identity-form", onSubmit: withModifiers(R, ["prevent"]) },
+                                [
+                                  createElementVNode(
+                                    "p",
+                                    null,
+                                    "当前共 " +
+                                      toDisplayString(v.value.risks.length) +
+                                      " 项风险。结项后普通业务数据只读。",
+                                    1,
+                                  ),
+                                  createElementVNode("ul", null, [
+                                    (openBlock(!0),
+                                    createElementBlock(
+                                      Fragment,
+                                      null,
+                                      renderList(
+                                        v.value.risks,
+                                        (_) => (
+                                          openBlock(),
+                                          createElementBlock("li", { key: `${_.kind}-${_.id}` }, [
+                                            createTextVNode(
+                                              toDisplayString(_.name) + "：" + toDisplayString(_.risk) + " ",
+                                              1,
+                                            ),
+                                            createElementVNode(
+                                              "button",
+                                              { type: "button", class: "identity-link", onClick: (K) => r(_) },
+                                              "去处理",
+                                              8,
+                                              shared_tu,
+                                            ),
+                                          ])
+                                        ),
+                                      ),
+                                      128,
+                                    )),
+                                  ]),
+                                  v.value.risks.length
+                                    ? createCommentVNode("", !0)
+                                    : (openBlock(), createElementBlock("p", shared_lu, "当前检查未发现未完成项。")),
+                                  j.value === "SUBMIT"
+                                    ? (openBlock(),
+                                      createElementBlock("label", shared_au, [
+                                        V[9] || (V[9] = createTextVNode("结项确认人", -1)),
+                                        withDirectives(
+                                          createElementVNode(
+                                            "select",
+                                            {
+                                              name: "confirmerId",
+                                              "onUpdate:modelValue": V[3] || (V[3] = (_) => ($.value = _)),
+                                              required: "",
+                                            },
+                                            [
+                                              V[8] ||
+                                                (V[8] = createElementVNode(
+                                                  "option",
+                                                  { value: "", disabled: "" },
+                                                  "请选择项目确认人",
+                                                  -1,
+                                                )),
+                                              (openBlock(!0),
+                                              createElementBlock(
+                                                Fragment,
+                                                null,
+                                                renderList(
+                                                  v.value.confirmers,
+                                                  (_) => (
+                                                    openBlock(),
+                                                    createElementBlock(
+                                                      "option",
+                                                      { key: _.id, value: _.id },
+                                                      toDisplayString(_.displayName),
+                                                      9,
+                                                      shared_nu,
+                                                    )
+                                                  ),
+                                                ),
+                                                128,
+                                              )),
+                                            ],
+                                            512,
+                                          ),
+                                          [[vModelSelect, $.value]],
+                                        ),
+                                      ]))
+                                    : createCommentVNode("", !0),
+                                  ["RETURN", "WITHDRAW"].includes(j.value)
+                                    ? (openBlock(),
+                                      createBlock(
+                                        Je,
+                                        {
+                                          key: 2,
+                                          modelValue: d.value,
+                                          "onUpdate:modelValue": V[4] || (V[4] = (_) => (d.value = _)),
+                                          options: ["需要补充资料", "继续处理未完成事项", "确认人调整"],
+                                        },
+                                        null,
+                                        8,
+                                        ["modelValue"],
+                                      ))
+                                    : createCommentVNode("", !0),
+                                  createElementVNode("label", shared_su, [
+                                    withDirectives(
+                                      createElementVNode(
+                                        "input",
+                                        {
+                                          name: "acknowledged",
+                                          "onUpdate:modelValue": V[5] || (V[5] = (_) => (x.value = _)),
+                                          required: "",
+                                          type: "checkbox",
+                                        },
+                                        null,
+                                        512,
+                                      ),
+                                      [[vModelCheckbox, x.value]],
+                                    ),
+                                    V[10] || (V[10] = createTextVNode("已核对全部风险及本次操作影响", -1)),
+                                  ]),
+                                  createElementVNode(
+                                    "button",
+                                    {
+                                      class: "primary-action",
+                                      disabled: y.value || !x.value || (j.value === "SUBMIT" && !$.value),
+                                    },
+                                    toDisplayString(m[j.value]),
+                                    9,
+                                    shared_ou,
+                                  ),
+                                ],
+                                32,
+                              )),
+                              [[A, unref(f)]],
+                            )
+                          : createCommentVNode("", !0),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["title", "close-on-press-escape", "show-close"],
+                  ))
+                : createCommentVNode("", !0),
+            ]))
+          : createCommentVNode("", !0);
+      }
+    );
+  },
+});
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-
-/** 提交时一次核对风险；指定确认人的审批仍独立授权，确认按钮不再叠加重复核对弹窗。 */
-const props = defineProps<{ project: ProjectDetail; compact?: boolean }>();
-const router = useRouter();
-const emit = defineEmits<{ changed: [] }>();
-type Action = "SUBMIT" | "CONFIRM" | "RETURN" | "WITHDRAW";
-interface Overview { risks: { id: string; name: string; kind: Risk["kind"]; risk: string }[]; confirmers: { id: string; displayName: string }[]; canConfirm: boolean }
-const data = ref<Overview>(), busy = ref(false), error = ref(""), opened = ref(false), action = ref<Action>("SUBMIT"), reason = ref(""), confirmer = ref(""), acknowledged = ref(false);
-const labels: Record<Action, string> = { SUBMIT: "提交结项", CONFIRM: "确认结项", RETURN: "退回执行", WITHDRAW: "退回执行" };
-const canConfirm = computed(() => props.project.status === "PENDING_CLOSE" && !!data.value?.canConfirm);
-// 同一人兼具管理和审批权限时只显示一个返回执行入口，后端仍按原有动作分别校验权限并记录审计。
-const returnAction = computed<Action | undefined>(() => props.project.status === "PENDING_CLOSE" ? canConfirm.value ? "RETURN" : props.project.canManage ? "WITHDRAW" : undefined : undefined);
-async function load() { busy.value = true; error.value = ""; data.value = undefined; try { data.value = await apiRequest<Overview>(`/projects/${props.project.id}/closure`); } catch (cause) { error.value = formFeedback.message(cause, "结项检查读取失败。"); } finally { busy.value = false; } }
-async function open(value: Action) { action.value = value; reason.value = ""; confirmer.value = ""; acknowledged.value = false; opened.value = true; await load(); }
-async function confirmClosure() {
-  if (busy.value || !canConfirm.value) return;
-  // 待关闭页已直接列出完整风险，点击明确的确认按钮即表示批准；不跳过服务端的指定确认人和版本校验。
-  action.value = "CONFIRM"; reason.value = ""; confirmer.value = ""; acknowledged.value = true;
-  await save();
-}
-async function save() {
-  if (busy.value || !acknowledged.value || !data.value) return; busy.value = true; error.value = "";
-  try { await apiRequest(`/projects/${props.project.id}/closure`, { method: "POST", body: JSON.stringify({ action: action.value, revision: props.project.revision, reason: reason.value, confirmerId: confirmer.value || null, acknowledged: acknowledged.value }) }); opened.value = false; emit("changed"); }
-  catch (cause) { error.value = formFeedback.message(cause, "结项操作失败，请刷新核对。"); }
-  finally { busy.value = false; }
-}
-// 风险入口携带具体记录，返回检查时重新读取服务端结果，不沿用旧风险数量。
-function handleRisk(risk: Overview["risks"][number]) { opened.value=false; void router.push({query:{tab:workTab(risk.kind),focus:risk.id,returnToClosure:"1",...(risk.kind==="ACTIVITY"?{activity:risk.id}:{}),...(risk.kind==="ENTERPRISE_SERVICE"?{service:risk.id}:{})}}); }
-// 简约详情的更多菜单复用本组件的审批权限与动作，不创建第二套状态流转。
-defineExpose({ open, returnAction, busy, review: () => open(props.project.status === "PENDING_CLOSE" ? "CONFIRM" : "SUBMIT") });
-onMounted(load);
+export default ProjectClosurePanel;
 </script>
-<template>
-  <!-- 普通执行成员没有关闭入口时不保留空容器，审批人仍能查看完整风险和操作。 -->
-  <section v-if="(project.canManage && project.status === 'ACTIVE') || canConfirm || returnAction || (error && ['ACTIVE','PENDING_CLOSE','CLOSED'].includes(project.status))" class="execution-lifecycle" aria-label="项目结项">
-    <p v-if="error && !opened" role="alert" class="identity-error">{{ error }} <button class="identity-link" @click="load">重试</button></p>
-    <details v-if="!compact && canConfirm && data" class="closure-review"><summary>查看结项风险（{{ data.risks.length }}）</summary><p>结项检查：{{ data.risks.length ? `${data.risks.length} 项未完成` : '无未完成项' }}</p><ul v-if="data.risks.length"><li v-for="risk in data.risks" :key="`${risk.kind}-${risk.id}`">{{ risk.name }}：{{ risk.risk }} <button type="button" class="identity-link" @click="handleRisk(risk)">去处理</button></li></ul><p class="identity-muted">确认结项后普通业务数据只读。</p></details>
-    <div class="identity-actions"><button v-if="project.canManage && project.status === 'ACTIVE'"  :class="compact ? 'primary-action' : 'secondary-action'" :disabled="busy" @click="open('SUBMIT')">检查并提交结项</button><button v-if="canConfirm" class="primary-action" :disabled="busy" @click="compact ? open('CONFIRM') : confirmClosure()">确认结项</button><button v-if="!compact && returnAction" class="secondary-action" :disabled="busy" @click="open(returnAction)">退回执行</button></div>
-    <el-dialog v-if="opened" :model-value="true" :title="labels[action]" width="min(720px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="opened = false"><p v-if="busy" role="status">正在处理结项检查…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><form v-field-errors="formFeedback" v-if="data" class="identity-form" @submit.prevent="save"><p>当前共 {{ data.risks.length }} 项风险。结项后普通业务数据只读。</p><ul><li v-for="risk in data.risks" :key="`${risk.kind}-${risk.id}`">{{ risk.name }}：{{ risk.risk }} <button type="button" class="identity-link" @click="handleRisk(risk)">去处理</button></li></ul><p v-if="!data.risks.length">当前检查未发现未完成项。</p><label v-if="action === 'SUBMIT'">结项确认人<select name="confirmerId" v-model="confirmer" required><option value="" disabled>请选择项目确认人</option><option v-for="person in data.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label><OperationReason v-if="['RETURN','WITHDRAW'].includes(action)" v-model="reason" :options="['需要补充资料', '继续处理未完成事项', '确认人调整']" /><label class="project-check"><input name="acknowledged" v-model="acknowledged" required type="checkbox" />已核对全部风险及本次操作影响</label><button class="primary-action" :disabled="busy || !acknowledged || (action === 'SUBMIT' && !confirmer)">{{ labels[action] }}</button></form></el-dialog>
-  </section>
-</template>

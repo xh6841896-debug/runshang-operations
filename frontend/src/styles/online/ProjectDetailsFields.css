@@ -1,0 +1,70 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.project-progress[data-v-d9676912] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 110px;
+}
+.project-progress-track[data-v-d9676912] {
+  width: 85px;
+  height: 5px;
+  border-radius: 5px;
+  background: #eaf0f5;
+  overflow: hidden;
+}
+.project-progress-track i[data-v-d9676912] {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--rs-primary);
+  transition: width 0.35s ease;
+}
+.project-progress strong[data-v-d9676912] {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--rs-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.project-progress-empty[data-v-d9676912] {
+  color: var(--rs-text-secondary);
+  font-size: 11px;
+}
+.project-status-tag[data-v-4113b3b0] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  background: #edf1f5;
+  color: var(--rs-text-secondary);
+}
+.project-status-tag i[data-v-4113b3b0] {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.blue[data-v-4113b3b0] {
+  background: var(--rs-primary-soft);
+  color: var(--rs-primary);
+}
+.orange[data-v-4113b3b0] {
+  background: var(--rs-warning-soft);
+  color: var(--rs-warning);
+}
+.purple[data-v-4113b3b0] {
+  background: #f1ecfa;
+  color: #7451a8;
+}
+.green[data-v-4113b3b0] {
+  background: var(--rs-success-soft);
+  color: var(--rs-success);
+}
+.red[data-v-4113b3b0] {
+  background: var(--rs-danger-soft);
+  color: var(--rs-danger);
+}

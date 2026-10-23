@@ -1,167 +1,776 @@
-<script setup lang="ts">
-import brandLogo from "../assets/company-logo.png";
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute } from "vue-router";
-import { ApiError } from "../api/http";
-import { registrationApi, type PublicActivity, type RegistrationPerson, type RegistrationReceipt } from "../api/registration";
-import { authorized, beginWechat, inWechat, mayAutoAuthorize } from "../api/participants";
+<script>
+/** PublicRegistrationView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/PublicRegistrationView.css";
+import {
+  defineComponent,
+  watch,
+  onBeforeUnmount,
+  createElementBlock,
+  createElementVNode,
+  unref,
+  createCommentVNode,
+  Fragment,
+  toDisplayString,
+  createTextVNode,
+  renderList,
+  withModifiers,
+  withDirectives,
+  vModelRadio,
+  vModelCheckbox,
+  normalizeStyle,
+  normalizeClass,
+  useRoute,
+  ref,
+  computed,
+  ApiError,
+  openBlock,
+  createBlock,
+  nextTick,
+} from "../modules/runtime.js";
+import { b as ge } from "../modules/brand-logo.js";
+import { r as X } from "../modules/registration-api.js";
+import { i as J, b as Q, a as fe, m as ye } from "../modules/participant-api.js";
+import { R as Y, c as be, d as ke, r as he } from "../modules/registration-field-input.js";
+import { _ as _e } from "../modules/component-options.js";
+import {
+  shared_we,
+  shared_Ee,
+  shared_Ce,
+  shared_Se,
+  shared_Ae,
+  shared_Re,
+  shared_Ie,
+  shared_Ne,
+  shared_Ve,
+  shared_xe,
+  shared_Te,
+  shared_Ue,
+  shared_Be,
+  shared_Oe,
+  shared_Pe,
+  shared_$e,
+  shared_Le,
+  shared_ze,
+  shared_Fe,
+  shared_De,
+  shared_Ge,
+  shared_Me,
+  shared_je,
+  shared_Ke,
+  shared_He,
+  shared_qe,
+  shared_We,
+  shared_Xe,
+  shared_Je,
+  shared_Qe,
+  shared_Ye,
+  shared_Ze,
+  shared_et,
+  shared_tt,
+  shared_at,
+  shared_st,
+  shared_it,
+  shared_nt,
+  shared_lt,
+} from "../modules/public-registration-view.js";
+const PublicRegistrationViewDefinition = defineComponent({
+  __name: "PublicRegistrationView",
+  setup(rt) {
+    const R = useRoute(),
+      l = ref(),
+      f = ref(),
+      I = ref(!0),
+      v = ref(!1),
+      u = ref(""),
+      k = ref(""),
+      _ = ref(!1),
+      P = ref(!1),
+      g = ref([{ key: 1, name: "", phone: "", position: "" }]),
+      G = ref(),
+      M = ref(),
+      j = ref(),
+      h = ref("self"),
+      N = ref(1),
+      C = ref({}),
+      S = ref({}),
+      p = computed(() => l.value?.design?.definition || ke()),
+      Z = computed(() => p.value.fields.filter((s) => s.scope === "ENTERPRISE")),
+      ee = computed(() => p.value.fields.filter((s) => s.scope === "PERSON")),
+      te = computed(() => ({ ...he(p.value), "--rs-primary": p.value.primaryColor }));
+    function ae(s, e) {
+      return ["name", "phone", "position"].includes(e.id)
+        ? s[e.id]
+        : S.value[s.key]?.[e.id] || (e.type === "CHECKBOX" ? [] : "");
+    }
+    function se(s, e, a) {
+      ["name", "phone", "position"].includes(e.id) ? (s[e.id] = String(a)) : ((S.value[s.key] ||= {})[e.id] = a);
+    }
+    function K(s, e) {
+      return Object.fromEntries(
+        p.value.fields
+          .filter((a) => a.scope === s && !be.has(a.id))
+          .map((a) => [a.id, e[a.id] || (a.type === "CHECKBOX" ? [] : "")]),
+      );
+    }
+    let H = 2,
+      V = "",
+      $ = "",
+      b = 0;
+    function A(s) {
+      return new Date(s).toLocaleString("zh-CN", {
+        month: "long",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: !1,
+      });
+    }
+    async function L() {
+      const s = ++b,
+        e = String(R.params.token);
+      ((I.value = !0), (u.value = ""));
+      try {
+        const a = await X.activity(e);
+        if (s !== b) return;
+        if (((l.value = a), (P.value = !1), a.wechatIdentified)) fe();
+        else if (a.wechatEnabled && a.wechatConfigured && a.accepting && J() && ye()) {
+          Q("registration", e);
+          return;
+        }
+      } catch (a) {
+        s === b && (u.value = a instanceof ApiError ? a.message : "页面加载失败，请重试");
+      } finally {
+        s === b && (I.value = !1);
+      }
+    }
+    function ie() {
+      g.value.length < 20 && g.value.push({ key: H++, name: "", phone: "", position: "" });
+    }
+    async function ne() {
+      if (v.value || !l.value?.accepting || !G.value?.reportValidity()) return;
+      const s = g.value.map((o) => ({ name: o.name.trim(), phone: o.phone.trim(), position: o.position.trim() }));
+      if (((u.value = ""), !k.value.trim() || s.some((o) => !o.name))) {
+        u.value = "请填写企业名称和参会人姓名";
+        return;
+      }
+      if (new Set(s.map((o) => o.phone)).size !== s.length) {
+        u.value = "参会人手机号不能重复";
+        return;
+      }
+      const e = l.value.wechatEnabled && h.value === "self" ? g.value.findIndex((o) => o.key === N.value) : void 0;
+      if (e !== void 0 && e < 0) {
+        u.value = "请选择本人参会信息";
+        return;
+      }
+      const a = l.value.design
+          ? {
+              version: l.value.design.version,
+              data: {
+                enterprise: K("ENTERPRISE", C.value),
+                participants: g.value.map((o) => K("PERSON", S.value[o.key] || {})),
+              },
+            }
+          : void 0,
+        y = JSON.stringify({ enterpriseName: k.value.trim(), participants: s, selfIndex: e, custom: a });
+      ((!V || y !== $) && ((V = le()), ($ = y)), (v.value = !0));
+      const m = b,
+        z = String(R.params.token);
+      try {
+        const o = await X.submit(z, {
+          submissionId: V,
+          enterpriseName: k.value.trim(),
+          participants: s,
+          consent: _.value,
+          selfIndex: e,
+          custom: a,
+        });
+        if (m !== b) return;
+        ((f.value = o), (k.value = ""), (g.value = []), (_.value = !1), (C.value = {}), (S.value = {}));
+      } catch (o) {
+        if (m !== b) return;
+        ((u.value = o instanceof ApiError ? o.message : "提交未确认，请重试"),
+          o instanceof ApiError && o.code === "REGISTRATION_PAGE_CHANGED" && (P.value = !0),
+          o instanceof ApiError &&
+            ["REGISTRATION_CLOSED", "REGISTRATION_UNAVAILABLE"].includes(o.code) &&
+            l.value &&
+            (l.value.accepting = !1));
+      } finally {
+        m === b && (v.value = !1);
+      }
+    }
+    function le() {
+      const s = crypto.getRandomValues(new Uint8Array(16));
+      ((s[6] = (s[6] & 15) | 64), (s[8] = (s[8] & 63) | 128));
+      const e = Array.from(s, (a) => a.toString(16).padStart(2, "0")).join("");
+      return `${e.slice(0, 8)}-${e.slice(8, 12)}-${e.slice(12, 16)}-${e.slice(16, 20)}-${e.slice(20)}`;
+    }
+    async function oe(s) {
+      try {
+        await navigator.clipboard.writeText(s);
+      } catch {
+        u.value = "请长按下方链接复制";
+      }
+    }
+    return (
+      watch(
+        () => R.params.token,
+        () => {
+          ((l.value = void 0),
+            (f.value = void 0),
+            (k.value = ""),
+            (_.value = !1),
+            (v.value = !1),
+            (C.value = {}),
+            (S.value = {}));
+          const s = H++;
+          ((g.value = [{ key: s, name: "", phone: "", position: "" }]),
+            (N.value = s),
+            (h.value = "self"),
+            (V = ""),
+            ($ = ""),
+            L());
+        },
+        { immediate: !0 },
+      ),
+      watch(u, async (s) => {
+        s && (await nextTick(), M.value?.focus());
+      }),
+      watch(f, async (s) => {
+        s && (await nextTick(), j.value?.focus());
+      }),
+      onBeforeUnmount(() => {
+        b++;
+      }),
+      (s, e) => (
+        openBlock(),
+        createElementBlock(
+          "main",
+          {
+            class: normalizeClass([
+              "public-registration configured-registration",
+              { "plain-registration": p.value.layout === "plain" },
+            ]),
+            style: normalizeStyle(te.value),
+          },
+          [
+            p.value.showLogo
+              ? (openBlock(),
+                createElementBlock("header", shared_we, [
+                  createElementVNode(
+                    "img",
+                    { src: unref(ge), width: "5398", height: "1506", alt: "润商网络" },
+                    null,
+                    8,
+                    shared_Ee,
+                  ),
+                  e[5] || (e[5] = createElementVNode("span", null, "活动报名", -1)),
+                ]))
+              : createCommentVNode("", !0),
+            createElementVNode(
+              "section",
+              { class: "registration-card", "aria-busy": I.value || v.value },
+              [
+                I.value
+                  ? (openBlock(), createElementBlock("div", shared_Se, "正在加载活动…"))
+                  : l.value
+                    ? (openBlock(),
+                      createElementBlock(
+                        Fragment,
+                        { key: 1 },
+                        [
+                          createElementVNode("nav", shared_Ae, [
+                            e[6] || (e[6] = createElementVNode("a", { href: "#registration-event" }, "活动信息", -1)),
+                            createElementVNode(
+                              "span",
+                              { "aria-current": f.value ? void 0 : "step" },
+                              "填写资料",
+                              8,
+                              shared_Re,
+                            ),
+                            createElementVNode(
+                              "span",
+                              { "aria-current": f.value ? "step" : void 0 },
+                              "提交结果",
+                              8,
+                              shared_Ie,
+                            ),
+                          ]),
+                          createElementVNode("div", shared_Ne, [
+                            createElementVNode("header", shared_Ve, [
+                              createElementVNode("h1", null, toDisplayString(p.value.title || l.value.name), 1),
+                              p.value.intro
+                                ? (openBlock(), createElementBlock("p", shared_xe, toDisplayString(p.value.intro), 1))
+                                : createCommentVNode("", !0),
+                              p.value.showEventInfo
+                                ? (openBlock(),
+                                  createElementBlock("dl", shared_Te, [
+                                    createElementVNode("div", null, [
+                                      e[8] || (e[8] = createElementVNode("dt", null, "活动时间", -1)),
+                                      createElementVNode("dd", null, [
+                                        createTextVNode(toDisplayString(A(l.value.startsAt)), 1),
+                                        e[7] || (e[7] = createElementVNode("br", null, null, -1)),
+                                        createTextVNode("至 " + toDisplayString(A(l.value.endsAt)), 1),
+                                      ]),
+                                    ]),
+                                    l.value.region
+                                      ? (openBlock(),
+                                        createElementBlock("div", shared_Ue, [
+                                          e[9] || (e[9] = createElementVNode("dt", null, "活动地区", -1)),
+                                          createElementVNode("dd", null, toDisplayString(l.value.region), 1),
+                                        ]))
+                                      : createCommentVNode("", !0),
+                                    createElementVNode("div", null, [
+                                      e[10] || (e[10] = createElementVNode("dt", null, "报名截止", -1)),
+                                      createElementVNode("dd", null, toDisplayString(A(l.value.deadline)), 1),
+                                    ]),
+                                  ]))
+                                : createCommentVNode("", !0),
+                              createElementVNode("p", shared_Be, toDisplayString(p.value.notice), 1),
+                            ]),
+                            createElementVNode("section", shared_Oe, [
+                              f.value
+                                ? (openBlock(),
+                                  createElementBlock(
+                                    "div",
+                                    {
+                                      key: 0,
+                                      ref_key: "successElement",
+                                      ref: j,
+                                      class: "registration-state registration-success",
+                                      role: "status",
+                                      tabindex: "-1",
+                                    },
+                                    [
+                                      e[11] ||
+                                        (e[11] = createElementVNode(
+                                          "svg",
+                                          { viewBox: "0 0 48 48", width: "56", height: "56", "aria-hidden": "true" },
+                                          [
+                                            createElementVNode("circle", {
+                                              cx: "24",
+                                              cy: "24",
+                                              r: "22",
+                                              fill: "none",
+                                              stroke: "currentColor",
+                                              "stroke-width": "2",
+                                            }),
+                                            createElementVNode("path", {
+                                              d: "m13 24 8 8 15-16",
+                                              fill: "none",
+                                              stroke: "currentColor",
+                                              "stroke-width": "3",
+                                              "stroke-linecap": "round",
+                                              "stroke-linejoin": "round",
+                                            }),
+                                          ],
+                                          -1,
+                                        )),
+                                      e[12] || (e[12] = createElementVNode("h2", null, "报名已提交", -1)),
+                                      createElementVNode(
+                                        "p",
+                                        null,
+                                        toDisplayString(f.value.participants) + " 位参会人 · 待核验",
+                                        1,
+                                      ),
+                                      createElementVNode("small", null, toDisplayString(A(f.value.submittedAt)), 1),
+                                      createElementVNode("p", shared_Pe, toDisplayString(p.value.successMessage), 1),
+                                      e[13] ||
+                                        (e[13] = createElementVNode(
+                                          "a",
+                                          { class: "registration-back", href: "#registration-event" },
+                                          "返回活动信息",
+                                          -1,
+                                        )),
+                                      f.value.bindingLinks?.length
+                                        ? (openBlock(),
+                                          createElementBlock("div", shared_$e, [
+                                            (openBlock(!0),
+                                            createElementBlock(
+                                              Fragment,
+                                              null,
+                                              renderList(
+                                                f.value.bindingLinks,
+                                                (a) => (
+                                                  openBlock(),
+                                                  createElementBlock("div", { key: a.rosterId }, [
+                                                    createElementVNode("strong", null, toDisplayString(a.name), 1),
+                                                    a.bound
+                                                      ? (openBlock(),
+                                                        createElementBlock("span", shared_Le, "微信已绑定"))
+                                                      : (openBlock(),
+                                                        createElementBlock(
+                                                          Fragment,
+                                                          { key: 1 },
+                                                          [
+                                                            createElementVNode(
+                                                              "button",
+                                                              { type: "button", onClick: (y) => oe(a.url) },
+                                                              "复制个人确认链接",
+                                                              8,
+                                                              shared_ze,
+                                                            ),
+                                                            createElementVNode(
+                                                              "a",
+                                                              { href: a.url },
+                                                              toDisplayString(a.url),
+                                                              9,
+                                                              shared_Fe,
+                                                            ),
+                                                          ],
+                                                          64,
+                                                        )),
+                                                  ])
+                                                ),
+                                              ),
+                                              128,
+                                            )),
+                                            u.value
+                                              ? (openBlock(),
+                                                createElementBlock("p", shared_De, toDisplayString(u.value), 1))
+                                              : createCommentVNode("", !0),
+                                          ]))
+                                        : createCommentVNode("", !0),
+                                    ],
+                                    512,
+                                  ))
+                                : l.value.accepting &&
+                                    l.value.wechatEnabled &&
+                                    (!l.value.wechatConfigured || !l.value.wechatIdentified)
+                                  ? (openBlock(),
+                                    createElementBlock("div", shared_Ge, [
+                                      createElementVNode(
+                                        "h2",
+                                        null,
+                                        toDisplayString(
+                                          l.value.wechatConfigured ? "请使用微信报名" : "微信报名尚未开通",
+                                        ),
+                                        1,
+                                      ),
+                                      l.value.wechatConfigured && unref(J)()
+                                        ? (openBlock(),
+                                          createElementBlock(
+                                            "button",
+                                            {
+                                              key: 0,
+                                              class: "registration-add",
+                                              onClick:
+                                                e[0] ||
+                                                (e[0] = (a) => unref(Q)("registration", String(unref(R).params.token))),
+                                            },
+                                            "微信识别",
+                                          ))
+                                        : createCommentVNode("", !0),
+                                    ]))
+                                  : l.value.accepting
+                                    ? (openBlock(),
+                                      createElementBlock(
+                                        "form",
+                                        {
+                                          key: 2,
+                                          ref_key: "formElement",
+                                          ref: G,
+                                          class: "registration-form",
+                                          onSubmit: withModifiers(ne, ["prevent"]),
+                                        },
+                                        [
+                                          e[18] ||
+                                            (e[18] = createElementVNode(
+                                              "div",
+                                              { class: "registration-form-heading" },
+                                              [
+                                                createElementVNode("h2", null, "填写报名资料"),
+                                                createElementVNode("p", null, "支持为同一企业添加多位参会人。"),
+                                              ],
+                                              -1,
+                                            )),
+                                          l.value.wechatEnabled
+                                            ? (openBlock(),
+                                              createElementBlock("div", shared_Me, [
+                                                createElementVNode("label", null, [
+                                                  withDirectives(
+                                                    createElementVNode(
+                                                      "input",
+                                                      {
+                                                        "onUpdate:modelValue": e[1] || (e[1] = (a) => (h.value = a)),
+                                                        type: "radio",
+                                                        value: "self",
+                                                        disabled: v.value,
+                                                      },
+                                                      null,
+                                                      8,
+                                                      shared_je,
+                                                    ),
+                                                    [[vModelRadio, h.value]],
+                                                  ),
+                                                  e[14] || (e[14] = createTextVNode("本人报名", -1)),
+                                                ]),
+                                                createElementVNode("label", null, [
+                                                  withDirectives(
+                                                    createElementVNode(
+                                                      "input",
+                                                      {
+                                                        "onUpdate:modelValue": e[2] || (e[2] = (a) => (h.value = a)),
+                                                        type: "radio",
+                                                        value: "delegate",
+                                                        disabled: v.value,
+                                                      },
+                                                      null,
+                                                      8,
+                                                      shared_Ke,
+                                                    ),
+                                                    [[vModelRadio, h.value]],
+                                                  ),
+                                                  e[15] || (e[15] = createTextVNode("代他人报名", -1)),
+                                                ]),
+                                              ]))
+                                            : createCommentVNode("", !0),
+                                          (openBlock(!0),
+                                          createElementBlock(
+                                            Fragment,
+                                            null,
+                                            renderList(
+                                              Z.value,
+                                              (a) => (
+                                                openBlock(),
+                                                createBlock(
+                                                  Y,
+                                                  {
+                                                    key: a.id,
+                                                    field: a,
+                                                    name: a.id === "enterpriseName" ? "organization" : a.id,
+                                                    "model-value": a.id === "enterpriseName" ? k.value : C.value[a.id],
+                                                    disabled: v.value,
+                                                    "onUpdate:modelValue": (y) =>
+                                                      a.id === "enterpriseName"
+                                                        ? (k.value = String(y))
+                                                        : (C.value[a.id] = y),
+                                                  },
+                                                  null,
+                                                  8,
+                                                  ["field", "name", "model-value", "disabled", "onUpdate:modelValue"],
+                                                )
+                                              ),
+                                            ),
+                                            128,
+                                          )),
+                                          (openBlock(!0),
+                                          createElementBlock(
+                                            Fragment,
+                                            null,
+                                            renderList(
+                                              g.value,
+                                              (a, y) => (
+                                                openBlock(),
+                                                createElementBlock(
+                                                  "fieldset",
+                                                  { key: a.key, disabled: v.value },
+                                                  [
+                                                    createElementVNode(
+                                                      "legend",
+                                                      null,
+                                                      "参会人 " + toDisplayString(y + 1),
+                                                      1,
+                                                    ),
+                                                    l.value.wechatEnabled && h.value === "self"
+                                                      ? (openBlock(),
+                                                        createElementBlock("label", shared_qe, [
+                                                          withDirectives(
+                                                            createElementVNode(
+                                                              "input",
+                                                              {
+                                                                "onUpdate:modelValue":
+                                                                  e[3] || (e[3] = (m) => (N.value = m)),
+                                                                type: "radio",
+                                                                value: a.key,
+                                                                disabled: v.value,
+                                                              },
+                                                              null,
+                                                              8,
+                                                              shared_We,
+                                                            ),
+                                                            [[vModelRadio, N.value]],
+                                                          ),
+                                                          e[16] || (e[16] = createTextVNode("本人", -1)),
+                                                        ]))
+                                                      : createCommentVNode("", !0),
+                                                    createElementVNode("div", shared_Xe, [
+                                                      (openBlock(!0),
+                                                      createElementBlock(
+                                                        Fragment,
+                                                        null,
+                                                        renderList(
+                                                          ee.value,
+                                                          (m) => (
+                                                            openBlock(),
+                                                            createBlock(
+                                                              Y,
+                                                              {
+                                                                key: m.id,
+                                                                field: m,
+                                                                name: `person-${a.key}-${m.id}`,
+                                                                "model-value": ae(a, m),
+                                                                "onUpdate:modelValue": (z) => se(a, m, z),
+                                                              },
+                                                              null,
+                                                              8,
+                                                              ["field", "name", "model-value", "onUpdate:modelValue"],
+                                                            )
+                                                          ),
+                                                        ),
+                                                        128,
+                                                      )),
+                                                    ]),
+                                                    g.value.length > 1
+                                                      ? (openBlock(),
+                                                        createElementBlock(
+                                                          "button",
+                                                          {
+                                                            key: 1,
+                                                            type: "button",
+                                                            class: "registration-remove",
+                                                            "aria-label": `移除参会人${y + 1}`,
+                                                            onClick: (m) => g.value.splice(y, 1),
+                                                          },
+                                                          "移除",
+                                                          8,
+                                                          shared_Je,
+                                                        ))
+                                                      : createCommentVNode("", !0),
+                                                  ],
+                                                  8,
+                                                  shared_He,
+                                                )
+                                              ),
+                                            ),
+                                            128,
+                                          )),
+                                          g.value.length < 20
+                                            ? (openBlock(),
+                                              createElementBlock(
+                                                "button",
+                                                {
+                                                  key: 1,
+                                                  type: "button",
+                                                  class: "registration-add",
+                                                  disabled: v.value,
+                                                  onClick: ie,
+                                                },
+                                                "＋ 添加参会人",
+                                                8,
+                                                shared_Qe,
+                                              ))
+                                            : createCommentVNode("", !0),
+                                          createElementVNode("label", shared_Ye, [
+                                            withDirectives(
+                                              createElementVNode(
+                                                "input",
+                                                {
+                                                  "onUpdate:modelValue": e[4] || (e[4] = (a) => (_.value = a)),
+                                                  type: "checkbox",
+                                                  required: "",
+                                                  disabled: v.value,
+                                                },
+                                                null,
+                                                8,
+                                                shared_Ze,
+                                              ),
+                                              [[vModelCheckbox, _.value]],
+                                            ),
+                                            e[17] || (e[17] = createTextVNode("同意将报名资料用于本次活动", -1)),
+                                          ]),
+                                          u.value
+                                            ? (openBlock(),
+                                              createElementBlock(
+                                                "p",
+                                                {
+                                                  key: 2,
+                                                  ref_key: "errorElement",
+                                                  ref: M,
+                                                  role: "alert",
+                                                  tabindex: "-1",
+                                                  class: "registration-error",
+                                                },
+                                                toDisplayString(u.value),
+                                                513,
+                                              ))
+                                            : createCommentVNode("", !0),
+                                          P.value
+                                            ? (openBlock(),
+                                              createElementBlock(
+                                                "button",
+                                                {
+                                                  key: 3,
+                                                  type: "button",
+                                                  class: "registration-add",
+                                                  disabled: v.value,
+                                                  onClick: L,
+                                                },
+                                                "刷新报名页面配置",
+                                                8,
+                                                shared_et,
+                                              ))
+                                            : createCommentVNode("", !0),
+                                          createElementVNode(
+                                            "button",
+                                            { class: "registration-submit", disabled: v.value || !_.value },
+                                            toDisplayString(v.value ? "正在提交…" : "提交报名"),
+                                            9,
+                                            shared_tt,
+                                          ),
+                                          createElementVNode(
+                                            "small",
+                                            shared_at,
+                                            "报名截止 " + toDisplayString(A(l.value.deadline)),
+                                            1,
+                                          ),
+                                        ],
+                                        544,
+                                      ))
+                                    : (openBlock(),
+                                      createElementBlock("div", shared_st, [
+                                        e[19] || (e[19] = createElementVNode("h2", null, "报名已结束", -1)),
+                                        e[20] ||
+                                          (e[20] = createElementVNode(
+                                            "p",
+                                            null,
+                                            "如需咨询参会事宜，请联系活动工作人员。",
+                                            -1,
+                                          )),
+                                        u.value
+                                          ? (openBlock(),
+                                            createElementBlock("p", shared_it, toDisplayString(u.value), 1))
+                                          : createCommentVNode("", !0),
+                                      ])),
+                            ]),
+                          ]),
+                        ],
+                        64,
+                      ))
+                    : (openBlock(),
+                      createElementBlock("div", shared_nt, [
+                        e[21] || (e[21] = createElementVNode("h1", null, "暂时无法报名", -1)),
+                        createElementVNode("p", shared_lt, toDisplayString(u.value), 1),
+                        createElementVNode("button", { class: "registration-add", onClick: L }, "重新加载"),
+                      ])),
+              ],
+              8,
+              shared_Ce,
+            ),
+            e[22] ||
+              (e[22] = createElementVNode(
+                "footer",
+                { class: "registration-footer" },
+                "润商网络 · 培训及会展项目管理系统",
+                -1,
+              )),
+          ],
+          6,
+        )
+      )
+    );
+  },
+});
+const PublicRegistrationView = _e(PublicRegistrationViewDefinition, [["__scopeId", "data-v-fa74bbb1"]]);
 
-/** 手机报名不恢复员工会话或进入后台；个人资料仅用于当前活动，不写入浏览器持久存储。 */
-const route = useRoute();
-const activity = ref<PublicActivity>(), receipt = ref<RegistrationReceipt>(), loading = ref(true), sending = ref(false);
-const error = ref(""), enterprise = ref(""), consent = ref(false);
-const people = ref<Array<RegistrationPerson & { key: number }>>([{ key: 1, name: "", phone: "", position: "" }]);
-const formElement = ref<HTMLFormElement>(), errorElement = ref<HTMLParagraphElement>();
-const successElement = ref<HTMLDivElement>();
-const registrationMode = ref<"self" | "delegate">("self"), selfKey = ref(1);
-let nextKey = 2, submissionId = "", submittedPayload = "", contextVersion = 0;
-function date(value: string) { return new Date(value).toLocaleString("zh-CN", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }); }
-async function load() {
-  const version = ++contextVersion, token = String(route.params.token);
-  loading.value = true; error.value = "";
-  try {
-    const result = await registrationApi.activity(token); if (version !== contextVersion) return;
-    activity.value = result;
-    // 启用公众号后先验证本人微信再展示表单，不在浏览器缓存待提交的姓名或手机号。
-    if (result.wechatIdentified) authorized();
-    else if (result.wechatEnabled && result.wechatConfigured && result.accepting && inWechat() && mayAutoAuthorize()) { beginWechat("registration", token); return; }
-  }
-  catch (cause) { if (version === contextVersion) error.value = cause instanceof ApiError ? cause.message : "页面加载失败，请重试"; }
-  finally { if (version === contextVersion) loading.value = false; }
-}
-function addPerson() { if (people.value.length < 20) people.value.push({ key: nextKey++, name: "", phone: "", position: "" }); }
-async function submit() {
-  if (sending.value || !activity.value?.accepting || !formElement.value?.reportValidity()) return;
-  const participants = people.value.map(p => ({ name: p.name.trim(), phone: p.phone.trim(), position: p.position.trim() }));
-  error.value = "";
-  if (!enterprise.value.trim() || participants.some(p => !p.name)) { error.value = "请填写企业名称和参会人姓名"; return; }
-  if (new Set(participants.map(p => p.phone)).size !== participants.length) { error.value = "参会人手机号不能重复"; return; }
-  const selfIndex = activity.value.wechatEnabled && registrationMode.value === "self" ? people.value.findIndex(p => p.key === selfKey.value) : undefined;
-  if (selfIndex !== undefined && selfIndex < 0) { error.value = "请选择本人参会信息"; return; }
-  const payload = JSON.stringify({ enterpriseName: enterprise.value.trim(), participants, selfIndex });
-  // 网络超时后使用同一提交编号重试；只有实际修改资料时才创建新的提交，避免重复名单。
-  if (!submissionId || payload !== submittedPayload) { submissionId = newSubmissionId(); submittedPayload = payload; }
-  sending.value = true;
-  const version = contextVersion, token = String(route.params.token);
-  try {
-    const result = await registrationApi.submit(token, { submissionId, enterpriseName: enterprise.value.trim(), participants, consent: consent.value, selfIndex });
-    if (version !== contextVersion) return;
-    receipt.value = result;
-    enterprise.value = ""; people.value = []; consent.value = false;
-  } catch (cause) {
-    if (version !== contextVersion) return;
-    error.value = cause instanceof ApiError ? cause.message : "提交未确认，请重试";
-    if (cause instanceof ApiError && ["REGISTRATION_CLOSED", "REGISTRATION_UNAVAILABLE"].includes(cause.code) && activity.value) activity.value.accepting = false;
-  } finally { if (version === contextVersion) sending.value = false; }
-}
-function newSubmissionId() {
-  // 内网 HTTP 预览不支持 randomUUID 时，仍使用浏览器密码学随机源，避免 Math.random 充当凭证。
-  const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6] = (bytes[6]! & 15) | 64; bytes[8] = (bytes[8]! & 63) | 128;
-  const hex = Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-async function copyBinding(url: string) {
-  try { await navigator.clipboard.writeText(url); }
-  catch { error.value = "请长按下方链接复制"; }
-}
-// 路由切换时清空上一活动的资料，慢响应不能覆盖另一个活动的表单或报名结果。
-watch(() => route.params.token, () => {
-  activity.value = undefined; receipt.value = undefined; enterprise.value = ""; consent.value = false; sending.value = false;
-  const key = nextKey++; people.value = [{ key, name: "", phone: "", position: "" }]; selfKey.value = key; registrationMode.value = "self";
-  submissionId = ""; submittedPayload = ""; void load();
-}, { immediate: true });
-watch(error, async value => { if (value) { await nextTick(); errorElement.value?.focus(); } });
-watch(receipt, async value => { if (value) { await nextTick(); successElement.value?.focus(); } });
-onBeforeUnmount(() => { contextVersion++; });
+export default PublicRegistrationView;
 </script>
-
-<template>
-  <main class="public-registration">
-    <header class="registration-brand"><img :src="brandLogo" width="5398" height="1506" alt="润商网络" /><span>活动报名</span></header>
-    <section class="registration-card" :aria-busy="loading || sending">
-      <div v-if="loading" class="registration-state" role="status">正在加载活动…</div>
-      <template v-else-if="activity">
-        <!-- 公开报名按活动、资料、回执单列展开；仅调整呈现，不改变微信授权和资料提交边界。 -->
-        <nav class="registration-progress" aria-label="报名流程"><a href="#registration-event">活动信息</a><span :aria-current="!receipt ? 'step' : undefined">填写资料</span><span :aria-current="receipt ? 'step' : undefined">提交结果</span></nav>
-        <div class="registration-body">
-        <header id="registration-event" class="registration-event"><h1>{{ activity.name }}</h1><dl><div><dt>活动时间</dt><dd>{{ date(activity.startsAt) }}<br />至 {{ date(activity.endsAt) }}</dd></div><div v-if="activity.region"><dt>活动地区</dt><dd>{{ activity.region }}</dd></div><div><dt>报名截止</dt><dd>{{ date(activity.deadline) }}</dd></div></dl><p class="registration-privacy">报名资料仅用于本次活动。请填写准确的参会信息，便于工作人员核验。</p></header>
-        <section class="registration-content" aria-label="报名办理">
-        <div v-if="receipt" ref="successElement" class="registration-state registration-success" role="status" tabindex="-1">
-          <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 24 8 8 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <h2>报名已提交</h2><p>{{ receipt.participants }} 位参会人 · 待核验</p><small>{{ date(receipt.submittedAt) }}</small><p class="registration-result-note">工作人员核验后，请按活动安排参会。</p><a class="registration-back" href="#registration-event">返回活动信息</a>
-          <div v-if="receipt.bindingLinks?.length" class="registration-binding-links"><div v-for="card in receipt.bindingLinks" :key="card.rosterId"><strong>{{ card.name }}</strong><span v-if="card.bound">微信已绑定</span><template v-else><button type="button" @click="copyBinding(card.url)">复制个人确认链接</button><a :href="card.url">{{ card.url }}</a></template></div><p v-if="error" class="registration-error" role="alert">{{ error }}</p></div>
-        </div>
-        <div v-else-if="activity.accepting && activity.wechatEnabled && (!activity.wechatConfigured || !activity.wechatIdentified)" class="registration-state"><h2>{{ activity.wechatConfigured ? '请使用微信报名' : '微信报名尚未开通' }}</h2><button v-if="activity.wechatConfigured && inWechat()" class="registration-add" @click="beginWechat('registration', String(route.params.token))">微信识别</button></div>
-        <form v-else-if="activity.accepting" ref="formElement" class="registration-form" @submit.prevent="submit">
-          <div class="registration-form-heading"><h2>填写报名资料</h2><p>支持为同一企业添加多位参会人。</p></div>
-          <div v-if="activity.wechatEnabled" class="registration-mode"><label><input v-model="registrationMode" type="radio" value="self" :disabled="sending" />本人报名</label><label><input v-model="registrationMode" type="radio" value="delegate" :disabled="sending" />代他人报名</label></div>
-          <label>企业名称<input v-model="enterprise" name="organization" autocomplete="organization" required maxlength="160" :disabled="sending" /></label>
-          <fieldset v-for="(person, index) in people" :key="person.key" :disabled="sending">
-            <legend>参会人 {{ index + 1 }}</legend>
-            <label v-if="activity.wechatEnabled && registrationMode === 'self'" class="registration-self"><input v-model="selfKey" type="radio" :value="person.key" :disabled="sending" />本人</label>
-            <div class="registration-person-fields"><label>姓名<input v-model="person.name" :name="`person-${person.key}-name`" autocomplete="name" required maxlength="100" /></label><label>手机号<input v-model="person.phone" :name="`person-${person.key}-phone`" type="tel" inputmode="tel" autocomplete="tel-national" pattern="1[3-9][0-9]{9}" title="请输入11位手机号" required maxlength="11" /></label><label class="registration-position">职务（选填）<input v-model="person.position" :name="`person-${person.key}-position`" autocomplete="organization-title" maxlength="100" /></label></div>
-            <button v-if="people.length > 1" type="button" class="registration-remove" :aria-label="`移除参会人${index + 1}`" @click="people.splice(index, 1)">移除</button>
-          </fieldset>
-          <button v-if="people.length < 20" type="button" class="registration-add" :disabled="sending" @click="addPerson">＋ 添加参会人</button>
-          <label class="registration-consent"><input v-model="consent" type="checkbox" required :disabled="sending" />同意将报名资料用于本次活动</label>
-          <p v-if="error" ref="errorElement" role="alert" tabindex="-1" class="registration-error">{{ error }}</p>
-          <button class="registration-submit" :disabled="sending || !consent">{{ sending ? '正在提交…' : '提交报名' }}</button>
-          <small class="registration-deadline">报名截止 {{ date(activity.deadline) }}</small>
-        </form>
-        <div v-else class="registration-state" role="status"><h2>报名已结束</h2><p>如需咨询参会事宜，请联系活动工作人员。</p><p v-if="error" role="alert" class="registration-error">{{ error }}</p></div>
-        </section></div>
-      </template>
-      <div v-else class="registration-state"><h1>暂时无法报名</h1><p role="alert" class="registration-error">{{ error }}</p><button class="registration-add" @click="load">重新加载</button></div>
-    </section>
-    <footer class="registration-footer">润商网络 · 培训及会展项目管理系统</footer>
-  </main>
-</template>
-
-<style scoped>
-/* 公开端使用独立黑白令牌，不继承员工偏好；资料仍只用于当前活动且不持久化到浏览器。 */
-.public-registration { --rs-text:#171717; --rs-text-secondary:#666; --rs-border:#eaeaea; --rs-border-strong:#d4d4d4; --rs-primary:#171717; --rs-primary-hover:#333; --rs-primary-soft:#fafafa; --rs-danger:#c62828; min-height:100dvh; padding:32px 24px calc(32px + env(safe-area-inset-bottom)); background:#fff; color:var(--rs-text); font-family:var(--rs-font); font-size:14px; }
-.registration-brand { display:flex; align-items:center; justify-content:space-between; gap:24px; max-width:1040px; margin:0 auto 48px; }.registration-brand img { width:168px; height:auto; max-width:65%; object-fit:contain; }.registration-brand>span { color:var(--rs-text-secondary); font-size:14px; }
-.registration-card { max-width:1040px; margin:auto; }.registration-progress { display:flex; align-items:center; flex-wrap:wrap; gap:24px; margin-bottom:32px; color:var(--rs-text-secondary); font-size:14px; }.registration-progress a { color:inherit; text-decoration:none; }.registration-progress [aria-current] { color:var(--rs-text); font-weight:600; }.registration-progress span+span::before { content:"/"; margin-right:24px; color:#b7bab1; }
-.registration-body { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:clamp(36px,7vw,100px); align-items:start; }.registration-event { padding:4px 0 0; scroll-margin-top:24px; }.registration-event h1 { margin:0 0 32px; font-size:32px; line-height:1.3; font-weight:650; letter-spacing:-.035em; overflow-wrap:anywhere; text-wrap:pretty; }.registration-event dl { display:grid; gap:22px; margin:0; }.registration-event dt { margin-bottom:6px; color:var(--rs-text-secondary); font-size:13px; }.registration-event dd { margin:0; font-size:15px; line-height:1.8; font-variant-numeric:tabular-nums; }.registration-privacy { margin:32px 0 0; max-width:300px; color:var(--rs-text-secondary); font-size:13px; line-height:1.8; }
-.registration-content { min-width:0; padding:28px; background:#fff; border-radius:8px; }.registration-form { display:grid; gap:24px; }.registration-form-heading h2 { margin:0; font-size:22px; font-weight:600; letter-spacing:-.02em; }.registration-form-heading p { margin:8px 0 0; color:var(--rs-text-secondary); font-size:13px; line-height:1.6; }
-.registration-form label { display:grid; gap:8px; font-size:14px; font-weight:500; }.registration-form input:not([type=checkbox]):not([type=radio]) { width:100%; min-width:0; min-height:48px; border:1px solid var(--rs-border-strong); border-radius:5px; background:#fff; padding:12px; font:inherit; font-weight:400; color:var(--rs-text); transition:border-color 180ms,box-shadow 180ms; }.registration-form input:focus { outline:none; border-color:var(--rs-primary); outline:2px solid #26272426; outline-offset:2px; }.registration-form fieldset { position:relative; min-width:0; margin:0; padding:20px 0 0; border:0; border-top:1px solid var(--rs-border); }.registration-form legend { padding:0 12px 0 0; color:var(--rs-text); font-size:14px; font-weight:600; }.registration-person-fields { display:grid; grid-template-columns:1fr 1fr; gap:16px; }.registration-position { grid-column:1/-1; }.registration-remove { display:block; margin:8px -8px -8px auto; min-height:44px; padding:0 8px; border:0; background:transparent; color:var(--rs-text-secondary); font:inherit; font-size:13px; cursor:pointer; }
-.registration-add,.registration-submit { min-height:48px; border-radius:5px; font:inherit; font-size:14px; font-weight:500; cursor:pointer; transition:background 180ms,transform 180ms; }.registration-add { border:1px solid var(--rs-border-strong); background:#fff; color:var(--rs-text); padding:10px 16px; }.registration-submit { border:0; background:var(--rs-primary); color:#fff; }.registration-submit:hover:not(:disabled) { background:var(--rs-primary-hover); }.registration-add:hover:not(:disabled) { background:#f2f3ef; }.registration-add:active:not(:disabled),.registration-submit:active:not(:disabled) { transform:scale(.99); }.registration-submit:disabled,.registration-add:disabled { opacity:.45; cursor:default; }.registration-form .registration-consent { display:flex; align-items:center; gap:10px; min-height:44px; font-weight:400; font-size:13px; line-height:1.6; }.registration-consent input { width:18px; height:18px; flex-shrink:0; accent-color:var(--rs-primary); }.registration-error { margin:0; padding:12px; color:var(--rs-danger); background:#fdebec; border-radius:5px; font-size:14px; line-height:1.6; }.registration-deadline { text-align:center; color:var(--rs-text-secondary); font-size:12px; }
-.registration-state { display:grid; justify-items:start; align-content:center; gap:16px; min-height:260px; padding:12px 0; line-height:1.7; }.registration-state h1,.registration-state h2,.registration-state p { margin:0; }.registration-state h2 { font-size:24px; font-weight:600; }.registration-success { color:#346538; }.registration-success small,.registration-result-note { color:var(--rs-text-secondary); font-size:14px; }.registration-back { display:inline-flex; align-items:center; min-height:44px; color:var(--rs-text); font-size:14px; text-underline-offset:4px; }.registration-footer { max-width:1040px; margin:48px auto 0; color:var(--rs-text-secondary); font-size:12px; }
-/* 本人选择只绑定一人；个人确认链接只展示姓名，不显示其他参会人手机号。 */
-.registration-mode { display:flex; gap:24px; flex-wrap:wrap; }.registration-form .registration-mode label,.registration-form .registration-self { display:flex; align-items:center; gap:8px; min-height:44px; }.registration-mode input,.registration-self input { width:18px; height:18px; accent-color:var(--rs-primary); }.registration-self { margin-bottom:12px; }.registration-binding-links { width:100%; display:grid; gap:16px; margin-top:12px; color:var(--rs-text); }.registration-binding-links>div { display:grid; gap:8px; padding:16px; background:#f7f8f5; border-radius:5px; }.registration-binding-links span { color:#346538; font-size:13px; }.registration-binding-links button { min-height:44px; border:1px solid var(--rs-border-strong); border-radius:5px; background:#fff; color:var(--rs-text); font:inherit; font-size:14px; cursor:pointer; }.registration-binding-links a { font-size:12px; overflow-wrap:anywhere; color:var(--rs-text); }
-button:focus-visible,a:focus-visible { outline:3px solid var(--rs-primary); outline-offset:3px; }
-@media(max-width:700px) { .public-registration { padding:24px 20px calc(24px + env(safe-area-inset-bottom)); }.registration-brand { margin-bottom:32px; }.registration-brand img { width:150px; }.registration-progress { gap:16px; margin-bottom:24px; font-size:13px; }.registration-progress span+span::before { margin-right:16px; }.registration-body { grid-template-columns:minmax(0,1fr); gap:28px; }.registration-event h1 { margin-bottom:20px; font-size:26px; }.registration-event dl { grid-template-columns:1fr 1fr; gap:16px; }.registration-event dl>div:first-child { grid-column:1/-1; }.registration-event dd { font-size:14px; }.registration-event dd br { display:none; }.registration-privacy { margin-top:20px; max-width:none; }.registration-content { padding:24px 20px; }.registration-footer { margin-top:32px; line-height:1.6; } }
-@media(max-width:420px) { .public-registration { padding-inline:16px; }.registration-person-fields { grid-template-columns:minmax(0,1fr); }.registration-position { grid-column:auto; }.registration-content { padding:24px 16px; }.registration-event h1 { font-size:23px; } }
-@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none !important; } }
-/* 单列同时适配手机微信和桌面预览；活动摘要与办理表单靠边线区分，不依赖大阴影。 */
-.registration-brand,.registration-card,.registration-footer { max-width:640px; }
-.registration-brand { margin-bottom:32px; }
-.registration-brand img { width:150px; }
-.registration-progress { gap:16px; margin-bottom:24px; font-size:13px; }
-.registration-progress a,.registration-back,.registration-binding-links a { color:#0070f3; }
-.registration-progress span+span::before { margin-right:16px; color:#a3a3a3; }
-.registration-body { grid-template-columns:minmax(0,1fr); gap:24px; }
-.registration-event { padding:0 0 24px; border-bottom:1px solid var(--rs-border); }
-.registration-event h1 { margin-bottom:20px; font-size:28px; line-height:1.4; letter-spacing:-.025em; }
-.registration-event dl { gap:16px; grid-template-columns:minmax(0,1fr); }
-.registration-event dd { font-size:14px; line-height:1.7; }
-.registration-privacy { max-width:none; margin-top:20px; }
-.registration-content { padding:24px; border:1px solid var(--rs-border); border-radius:6px; }
-.registration-form { gap:20px; }
-.registration-form-heading h2 { font-size:20px; }
-.registration-person-fields { grid-template-columns:minmax(0,1fr); }
-.registration-position { grid-column:auto; }
-.registration-form input:not([type=checkbox]):not([type=radio]),.registration-add,.registration-submit,.registration-binding-links button { border-radius:6px; }
-.registration-form input:focus { border-color:#0070f3; outline:2px solid #0070f326; outline-offset:2px; }
-.registration-add:hover:not(:disabled) { background:#fafafa; }
-.registration-state { min-height:220px; gap:14px; }
-.registration-state h2 { font-size:22px; }
-.registration-success { color:var(--rs-text); }
-.registration-binding-links>div { background:#fafafa; border:1px solid var(--rs-border); border-radius:6px; }
-.registration-binding-links span { color:#166534; }
-.registration-error { border:1px solid #fecaca; background:#fff5f5; border-radius:6px; }
-button:focus-visible,a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }
-.registration-footer { margin-top:28px; line-height:1.8; }
-@media(max-width:700px) { .registration-event dl { grid-template-columns:minmax(0,1fr); }.registration-event dd br { display:initial; }.registration-content { padding:24px 20px; } }
-@media(max-width:420px) { .registration-event h1 { font-size:24px; }.registration-content { padding:20px 16px; }.registration-form input:not([type=checkbox]):not([type=radio]) { font-size:16px; } }
-</style>

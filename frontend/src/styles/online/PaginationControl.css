@@ -1,0 +1,23 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.identity-pagination[data-v-cf35d2a6] {
+  flex-wrap: wrap;
+}
+.pagination-buttons[data-v-cf35d2a6] {
+  display: inline-flex;
+  gap: 8px;
+}
+.pagination-size[data-v-cf35d2a6] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pagination-size select[data-v-cf35d2a6] {
+  min-height: 36px;
+  border: 1px solid var(--rs-border);
+  border-radius: 6px;
+  padding: 6px 9px;
+  background: var(--rs-surface);
+  color: var(--rs-text);
+  font: inherit;
+}

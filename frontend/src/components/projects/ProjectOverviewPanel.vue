@@ -1,65 +1,269 @@
-<script setup lang="ts">
-import { computed } from "vue";
-import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
-import { projectDateTime } from "../../api/project-presentation";
-import { confirmationLabels, moduleLabels, type ProjectDetail } from "../../api/projects";
-import AppIcon from "../AppIcon.vue";
-import OwnerBadge from "./OwnerBadge.vue";
-import ProjectReportPanel from "./ProjectReportPanel.vue";
+<script>
+/** ProjectOverviewPanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  createBlock,
+  withCtx,
+  unref,
+  createTextVNode,
+  resolveComponent,
+  normalizeClass,
+  createVNode,
+} from "../../modules/runtime.js";
+import { u as He } from "../../modules/appearance.js";
+import { b as et } from "../../modules/project-details-fields.js";
+import { c as Qt, m as wt } from "../../modules/project-api.js";
+import { _ as be } from "../../modules/app-icon.js";
+import { O as ot } from "../../modules/owner-badge.js";
+import { _ as Oe } from "../../modules/component-options.js";
+import { W as al, P as nl } from "../../modules/workspace-panels.js";
 import ProjectStagesTimeline from "./ProjectStagesTimeline.vue";
-import WorkspaceTodosPanel from "./WorkspaceTodosPanel.vue";
 import ProjectRiskPanel from "./ProjectRiskPanel.vue";
+import {
+  shared_ro,
+  shared_vo,
+  shared_co,
+  shared_po,
+  shared_mo,
+  shared_yo,
+  shared_fo,
+  shared_ko,
+  shared_bo,
+  shared_go,
+  shared_$o,
+  shared_jo,
+  shared_Co,
+  shared_Io,
+  shared_Eo,
+  shared_wo,
+  shared_xo,
+  shared_So,
+} from "../../modules/project-detail-view.js";
+const ProjectOverviewPanelDefinition = defineComponent({
+  __name: "ProjectOverviewPanel",
+  props: { project: {} },
+  emits: ["edit"],
+  setup(i, { emit: h }) {
+    const g = h,
+      f = He(),
+      p = computed(() => f.value === "linear");
+    return (a, n) => {
+      const v = resolveComponent("RouterLink");
+      return (
+        openBlock(),
+        createElementBlock(
+          "div",
+          { class: normalizeClass(["project-overview-stack", { "project-overview-workspace": p.value }]) },
+          [
+            createElementVNode("div", shared_ro, [
+              i.project.status === "DRAFT"
+                ? (openBlock(),
+                  createElementBlock("section", shared_vo, [
+                    n[4] || (n[4] = createElementVNode("h2", null, "立项准备", -1)),
+                    createElementVNode("dl", null, [
+                      n[1] || (n[1] = createElementVNode("dt", null, "负责人", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.managerName), 1),
+                      n[2] || (n[2] = createElementVNode("dt", null, "项目周期", -1)),
+                      createElementVNode(
+                        "dd",
+                        null,
+                        toDisplayString(unref(et)(i.project.startDate)) +
+                          " 至 " +
+                          toDisplayString(unref(et)(i.project.endDate)),
+                        1,
+                      ),
+                      n[3] || (n[3] = createElementVNode("dt", null, "项目类型", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.snapshot.typeName), 1),
+                    ]),
+                    i.project.canManage
+                      ? (openBlock(),
+                        createElementBlock(
+                          "button",
+                          { key: 0, class: "secondary-action", onClick: n[0] || (n[0] = (y) => g("edit")) },
+                          "完善项目资料",
+                        ))
+                      : createCommentVNode("", !0),
+                    n[5] || (n[5] = createElementVNode("p", null, "资料核对后，在上方提交立项并指定确认人。", -1)),
+                  ]))
+                : createCommentVNode("", !0),
+              ["CLOSED", "PENDING_CLOSE"].includes(i.project.status)
+                ? (openBlock(),
+                  createElementBlock("section", shared_co, [
+                    createElementVNode(
+                      "h2",
+                      null,
+                      toDisplayString(i.project.status === "CLOSED" ? "结项归档" : "等待结项确认"),
+                      1,
+                    ),
+                    createVNode(
+                      v,
+                      { class: "primary-action", to: { query: { tab: "materials" } } },
+                      { default: withCtx(() => [...(n[6] || (n[6] = [createTextVNode("查看归档材料", -1)]))]), _: 1 },
+                    ),
+                    createVNode(
+                      v,
+                      { class: "secondary-action", to: { query: { tab: "audit" } } },
+                      { default: withCtx(() => [...(n[7] || (n[7] = [createTextVNode("查看项目日志", -1)]))]), _: 1 },
+                    ),
+                  ]))
+                : createCommentVNode("", !0),
+              ["ACTIVE", "PENDING_CONFIRMATION", "PENDING_CLOSE"].includes(i.project.status)
+                ? (openBlock(),
+                  createBlock(al, { key: i.project.id, "project-id": i.project.id }, null, 8, ["project-id"]))
+                : createCommentVNode("", !0),
+              i.project.status === "ACTIVE" && i.project.executionInitialized
+                ? (openBlock(),
+                  createElementBlock("section", shared_po, [
+                    (openBlock(),
+                    createBlock(ProjectRiskPanel, { key: i.project.id, "project-id": i.project.id }, null, 8, [
+                      "project-id",
+                    ])),
+                  ]))
+                : createCommentVNode("", !0),
+              i.project.executionInitialized
+                ? (openBlock(),
+                  createElementBlock("section", shared_mo, [
+                    (openBlock(),
+                    createBlock(nl, { key: i.project.id, "project-id": i.project.id }, null, 8, ["project-id"])),
+                    createVNode(
+                      ProjectStagesTimeline,
+                      { "project-id": i.project.id, "execution-initialized": i.project.executionInitialized },
+                      null,
+                      8,
+                      ["project-id", "execution-initialized"],
+                    ),
+                  ]))
+                : createCommentVNode("", !0),
+            ]),
+            createElementVNode("aside", shared_yo, [
+              createElementVNode("section", shared_fo, [
+                createElementVNode("header", shared_ko, [
+                  createElementVNode("h2", shared_bo, [
+                    createVNode(be, { name: "file", size: 17 }),
+                    n[8] || (n[8] = createTextVNode("基本信息", -1)),
+                  ]),
+                ]),
+                createElementVNode("div", shared_go, [
+                  createElementVNode("p", shared_$o, toDisplayString(i.project.objective || "暂无项目介绍"), 1),
+                  createElementVNode("dl", shared_jo, [
+                    createElementVNode("div", null, [
+                      n[9] || (n[9] = createElementVNode("dt", null, "项目类型", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.snapshot.typeName), 1),
+                    ]),
+                    createElementVNode("div", null, [
+                      n[10] || (n[10] = createElementVNode("dt", null, "负责人", -1)),
+                      createElementVNode("dd", null, [
+                        createVNode(ot, { name: i.project.managerName }, null, 8, ["name"]),
+                      ]),
+                    ]),
+                    createElementVNode("div", null, [
+                      n[11] || (n[11] = createElementVNode("dt", null, "负责部门", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.departmentName || "未填写"), 1),
+                    ]),
+                    createElementVNode("div", null, [
+                      n[12] || (n[12] = createElementVNode("dt", null, "所属区域", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.region || "未填写"), 1),
+                    ]),
+                    createElementVNode("div", null, [
+                      n[13] || (n[13] = createElementVNode("dt", null, "委托或服务单位", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.serviceUnit || "未填写"), 1),
+                    ]),
+                    createElementVNode("div", null, [
+                      n[14] || (n[14] = createElementVNode("dt", null, "服务对象", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.targetAudience || "未填写"), 1),
+                    ]),
+                    createElementVNode("div", shared_Co, [
+                      n[15] || (n[15] = createElementVNode("dt", null, "项目周期", -1)),
+                      createElementVNode(
+                        "dd",
+                        null,
+                        toDisplayString(unref(et)(i.project.startDate)) +
+                          " 至 " +
+                          toDisplayString(unref(et)(i.project.endDate)),
+                        1,
+                      ),
+                    ]),
+                    i.project.snapshot.templateId
+                      ? (openBlock(),
+                        createElementBlock("div", shared_Io, [
+                          n[16] || (n[16] = createElementVNode("dt", null, "历史模板", -1)),
+                          createElementVNode(
+                            "dd",
+                            null,
+                            toDisplayString(i.project.snapshot.templateName) +
+                              " · V" +
+                              toDisplayString(i.project.snapshot.version),
+                            1,
+                          ),
+                        ]))
+                      : createCommentVNode("", !0),
+                    createElementVNode("div", null, [
+                      n[17] || (n[17] = createElementVNode("dt", null, "默认确认角色", -1)),
+                      createElementVNode(
+                        "dd",
+                        null,
+                        toDisplayString(unref(Qt)[i.project.snapshot.definition.confirmationRole]),
+                        1,
+                      ),
+                    ]),
+                    createElementVNode("div", null, [
+                      n[18] || (n[18] = createElementVNode("dt", null, "指定立项确认人", -1)),
+                      createElementVNode("dd", null, toDisplayString(i.project.confirmerName || "尚未指定"), 1),
+                    ]),
+                    i.project.confirmedAt
+                      ? (openBlock(),
+                        createElementBlock("div", shared_Eo, [
+                          n[19] || (n[19] = createElementVNode("dt", null, "立项确认时间", -1)),
+                          createElementVNode(
+                            "dd",
+                            null,
+                            toDisplayString(new Date(i.project.confirmedAt).toLocaleString("zh-CN")),
+                            1,
+                          ),
+                        ]))
+                      : createCommentVNode("", !0),
+                    createElementVNode("div", shared_wo, [
+                      n[20] || (n[20] = createElementVNode("dt", null, "已启用模块", -1)),
+                      createElementVNode("dd", shared_xo, [
+                        (openBlock(!0),
+                        createElementBlock(
+                          Fragment,
+                          null,
+                          renderList(
+                            i.project.enabledModules,
+                            (y) => (
+                              openBlock(),
+                              createElementBlock("span", { key: y }, toDisplayString(unref(wt)[y]), 1)
+                            ),
+                          ),
+                          128,
+                        )),
+                        i.project.enabledModules.length
+                          ? createCommentVNode("", !0)
+                          : (openBlock(), createElementBlock("span", shared_So, "通用项目模块")),
+                      ]),
+                    ]),
+                  ]),
+                ]),
+              ]),
+            ]),
+          ],
+          2,
+        )
+      );
+    };
+  },
+});
+const ProjectOverviewPanel = Oe(ProjectOverviewPanelDefinition, [["__scopeId", "data-v-256be619"]]);
 
-/** 概览沿用项目冻结配置与实时统计，不把设计稿样例、其他项目待办或虚构阶段带入业务页面。 */
-defineProps<{ project: ProjectDetail }>();
-const emit = defineEmits<{ edit: [] }>();
-// 新外观将执行主线与项目资料并列，经典外观仍按原顺序纵向展示。
-const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
+export default ProjectOverviewPanel;
 </script>
-<template>
-  <div class="project-overview-stack" :class="{'project-overview-workspace':linear}">
-    <div class="project-overview-main">
-    <!-- 概览按生命周期安排首屏；草稿不展示无执行意义的空统计。 -->
-    <section v-if="project.status === 'DRAFT'" class="project-basic-panel project-start">
-      <h2>立项准备</h2><dl><dt>负责人</dt><dd>{{ project.managerName }}</dd><dt>项目周期</dt><dd>{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</dd><dt>项目类型</dt><dd>{{ project.snapshot.typeName }}</dd></dl>
-      <button v-if="project.canManage" class="secondary-action" @click="emit('edit')">完善项目资料</button>
-      <p>资料核对后，在上方提交立项并指定确认人。</p>
-    </section>
-    <section v-if="['CLOSED','PENDING_CLOSE'].includes(project.status)" class="project-basic-panel project-start"><h2>{{ project.status === 'CLOSED' ? '结项归档' : '等待结项确认' }}</h2><RouterLink class="primary-action" :to="{query:{tab:'materials'}}">查看归档材料</RouterLink><RouterLink class="secondary-action" :to="{query:{tab:'audit'}}">查看项目日志</RouterLink></section>
-    <WorkspaceTodosPanel v-if="['ACTIVE','PENDING_CONFIRMATION','PENDING_CLOSE'].includes(project.status)" :key="project.id" :project-id="project.id" />
-    <section v-if="project.status === 'ACTIVE' && project.executionInitialized" class="project-risk-panel"><ProjectRiskPanel :key="project.id" :project-id="project.id" /></section>
-    <section v-if="project.executionInitialized" class="project-progress-panel">
-      <ProjectReportPanel :key="project.id" :project-id="project.id" />
-      <ProjectStagesTimeline :project-id="project.id" :execution-initialized="project.executionInitialized" />
-    </section>
-    </div><aside class="project-overview-properties"><section class="project-basic-panel" aria-labelledby="project-basic-title">
-      <header class="project-overview-heading"><h2 id="project-basic-title"><AppIcon name="file" :size="17" />基本信息</h2></header>
-      <div class="project-basic-body">
-        <p class="project-introduction">{{ project.objective || '暂无项目介绍' }}</p>
-        <dl class="project-definition-grid">
-          <div><dt>项目类型</dt><dd>{{ project.snapshot.typeName }}</dd></div>
-          <div><dt>负责人</dt><dd><OwnerBadge :name="project.managerName" /></dd></div>
-          <div><dt>负责部门</dt><dd>{{ project.departmentName || '未填写' }}</dd></div>
-          <div><dt>所属区域</dt><dd>{{ project.region || '未填写' }}</dd></div>
-          <div><dt>委托或服务单位</dt><dd>{{ project.serviceUnit || '未填写' }}</dd></div>
-          <div><dt>服务对象</dt><dd>{{ project.targetAudience || '未填写' }}</dd></div>
-          <div class="definition-full"><dt>项目周期</dt><dd>{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</dd></div>
-          <div v-if="project.snapshot.templateId"><dt>历史模板</dt><dd>{{ project.snapshot.templateName }} · V{{ project.snapshot.version }}</dd></div>
-          <div><dt>默认确认角色</dt><dd>{{ confirmationLabels[project.snapshot.definition.confirmationRole] }}</dd></div>
-          <div><dt>指定立项确认人</dt><dd>{{ project.confirmerName || '尚未指定' }}</dd></div>
-          <div v-if="project.confirmedAt"><dt>立项确认时间</dt><dd>{{ new Date(project.confirmedAt).toLocaleString('zh-CN') }}</dd></div>
-          <div class="definition-full"><dt>已启用模块</dt><dd class="project-module-tags"><span v-for="module in project.enabledModules" :key="module">{{ moduleLabels[module] }}</span><span v-if="!project.enabledModules.length">通用项目模块</span></dd></div>
-        </dl>
-      </div>
-    </section></aside>
-
-  </div>
-</template>
-<style scoped>
-/* 每个内容区对应设计稿的独立面板，介绍与业务字段直接展开，便于对照和扫描。 */
-.project-overview-main,.project-overview-properties{display:contents}
-.project-overview-stack{display:grid;gap:20px;min-width:0}.project-risk-panel{padding:20px;border:1px solid var(--rs-border);border-radius:10px;background:white}.project-progress-panel,.project-basic-panel{min-width:0;border:1px solid var(--rs-border);border-radius:10px;background:white;overflow:hidden}.project-progress-panel :deep(.project-report){border:0;border-radius:0;margin-bottom:0}.project-progress-panel :deep(.project-section-heading){margin:0}.project-overview-heading{display:flex;align-items:center;padding:18px 22px;border-bottom:1px solid var(--rs-border)}.project-overview-heading h2{display:flex;align-items:center;gap:9px;margin:0;font-size:15px}.project-overview-heading h2 svg{color:var(--rs-primary)}.project-basic-body{padding:24px}.project-introduction{margin:0 0 24px;color:var(--rs-text-secondary);font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.project-definition-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px;margin:0}.project-definition-grid>div{min-width:0}.project-definition-grid dt{color:var(--rs-text-secondary);font-size:11px;margin-bottom:6px}.project-definition-grid dd{color:var(--rs-text);font-size:13px;margin:0;line-height:1.7;overflow-wrap:anywhere}.definition-full{grid-column:1/-1}.project-module-tags{display:flex;flex-wrap:wrap;gap:7px}.project-module-tags>span{padding:3px 8px;border:1px solid var(--rs-border);border-radius:4px;background:var(--rs-surface-subtle);font-size:11px}
-@media(max-width:700px){.project-overview-stack{gap:16px}.project-overview-heading{padding:16px}.project-basic-body{padding:18px 16px}.project-definition-grid{gap:18px 20px}.project-introduction{margin-bottom:20px}}
-@media(max-width:380px){.project-definition-grid{grid-template-columns:1fr}.definition-full{grid-column:auto}}
-.project-start{padding:20px}.project-start h2{margin-top:0;font-size:16px}.project-start dl{display:grid;grid-template-columns:auto 1fr;gap:10px}.project-start dd{margin:0}.project-start p{font-size:12px;color:var(--rs-text-secondary)}.project-start a{display:inline-flex;margin:4px 8px 4px 0}
-</style>

@@ -1,55 +1,332 @@
-<script setup lang="ts">
-import { computed } from "vue";
-import type { ResourceProfile, ResourceKind } from "../../api/resources";
-import RegionPicker from "../RegionPicker.vue";
-import VenueSketch from "./VenueSketch.vue";
-/** 主档与流程内新增共享字段、必填约束及历史字段保留规则；不自动将联系人变成账号。 */
-const props=defineProps<{kind:ResourceKind}>();
-const form=defineModel<{name:string;region:string;profile:ResourceProfile;status:string;duplicateReviewed:boolean}>({required:true});
-const layouts = ["课桌式", "剧院式", "围桌式"];
-const layout = computed({get:()=>form.value.profile.facilities.match(/^布局：([^；]+)；/)?.[1] || "",set:(value:string)=>{form.value.profile.facilities=`布局：${value}；${form.value.profile.facilities.replace(/^布局：[^；]+；/, "")}`;}});
-// 布局使用原有说明字段的明确前缀，编辑设施说明时不要求用户重复输入布局。
-const facilities = computed({get:()=>form.value.profile.facilities.replace(/^布局：[^；]+；/, ""),set:(value:string)=>{form.value.profile.facilities=layout.value?`布局：${layout.value}；${value}`:value;}});
-// 企业只编辑一个行业分类；旧类型作为回退值显示，未修改时不回写或清空隐藏的历史资料。
-const enterpriseCategory = computed({ get: () => form.value.profile.industry || form.value.profile.resourceType, set: (value: string) => { form.value.profile.industry = value; } });
+<script>
+/** ResourceFields 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ResourcePicker.css";
+import {
+  defineComponent,
+  useModel,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  createElementVNode,
+  createTextVNode,
+  withDirectives,
+  vModelText,
+  renderList,
+  vModelRadio,
+  toDisplayString,
+  normalizeClass,
+  createVNode,
+  createCommentVNode,
+  vModelSelect,
+  vModelCheckbox,
+  mergeModels,
+  computed,
+} from "../../modules/runtime.js";
+import { R as pe } from "../../modules/region-picker.js";
+import { _ as Z } from "../../modules/component-options.js";
+import {
+  shared_ke,
+  shared_be,
+  shared_ge,
+  shared_Ve,
+  shared_Ee,
+  shared_xe,
+  shared_Ce,
+  shared_Re,
+  shared_Ue,
+  shared_Te,
+  shared_we,
+  shared_Ie,
+} from "../../modules/resource-picker.js";
+const ResourceFieldsDefinition = defineComponent({
+  __name: "ResourceFields",
+  props: mergeModels({ kind: {} }, { modelValue: { required: !0 }, modelModifiers: {} }),
+  emits: ["update:modelValue"],
+  setup(n) {
+    const a = useModel(n, "modelValue"),
+      f = computed({
+        get: () => a.value.profile.industry || a.value.profile.resourceType,
+        set: (T) => {
+          a.value.profile.industry = T;
+        },
+      });
+    return (T, e) => (
+      openBlock(),
+      createElementBlock(
+        Fragment,
+        null,
+        [
+          createElementVNode("div", shared_ke, [
+            createElementVNode("label", null, [
+              e[13] || (e[13] = createTextVNode("名称", -1)),
+              withDirectives(
+                createElementVNode(
+                  "input",
+                  {
+                    name: "name",
+                    "onUpdate:modelValue": e[0] || (e[0] = (t) => (a.value.name = t)),
+                    required: "",
+                    maxlength: "160",
+                  },
+                  null,
+                  512,
+                ),
+                [[vModelText, a.value.name]],
+              ),
+            ]),
+            n.kind === "LECTURER"
+              ? (openBlock(),
+                createElementBlock("fieldset", shared_be, [
+                  e[14] || (e[14] = createElementVNode("legend", null, "讲师类型 *", -1)),
+                  createElementVNode("div", shared_ge, [
+                    (openBlock(),
+                    createElementBlock(
+                      Fragment,
+                      null,
+                      renderList(["个人", "机构"], (t) =>
+                        createElementVNode("label", { key: t }, [
+                          withDirectives(
+                            createElementVNode(
+                              "input",
+                              {
+                                name: "profile.resourceType",
+                                "onUpdate:modelValue": e[1] || (e[1] = (w) => (a.value.profile.resourceType = w)),
+                                type: "radio",
+                                value: t,
+                                required: "",
+                              },
+                              null,
+                              8,
+                              shared_Ve,
+                            ),
+                            [[vModelRadio, a.value.profile.resourceType]],
+                          ),
+                          createTextVNode(toDisplayString(t), 1),
+                        ]),
+                      ),
+                      64,
+                    )),
+                  ]),
+                ]))
+              : n.kind === "ENTERPRISE"
+                ? (openBlock(),
+                  createElementBlock("label", shared_Ee, [
+                    e[15] || (e[15] = createTextVNode("行业 / 资源类型", -1)),
+                    withDirectives(
+                      createElementVNode(
+                        "input",
+                        {
+                          name: "profile.industry",
+                          "onUpdate:modelValue": e[2] || (e[2] = (t) => (f.value = t)),
+                          maxlength: "100",
+                        },
+                        null,
+                        512,
+                      ),
+                      [[vModelText, f.value]],
+                    ),
+                  ]))
+                : (openBlock(),
+                  createElementBlock("label", shared_xe, [
+                    e[16] || (e[16] = createTextVNode("资源类型", -1)),
+                    withDirectives(
+                      createElementVNode(
+                        "input",
+                        {
+                          name: "profile.resourceType",
+                          "onUpdate:modelValue": e[3] || (e[3] = (t) => (a.value.profile.resourceType = t)),
+                          required: n.kind === "VENUE",
+                          maxlength: "30",
+                          placeholder: n.kind === "VENUE" ? "例如：培训教室、会议室" : "",
+                        },
+                        null,
+                        8,
+                        shared_Ce,
+                      ),
+                      [[vModelText, a.value.profile.resourceType]],
+                    ),
+                  ])),
+            createElementVNode(
+              "label",
+              { class: normalizeClass({ "full-width": n.kind !== "VENUE" }) },
+              [
+                e[17] || (e[17] = createTextVNode("地区", -1)),
+                createVNode(
+                  pe,
+                  {
+                    name: "region",
+                    modelValue: a.value.region,
+                    "onUpdate:modelValue": e[4] || (e[4] = (t) => (a.value.region = t)),
+                  },
+                  null,
+                  8,
+                  ["modelValue"],
+                ),
+              ],
+              2,
+            ),
+            n.kind === "VENUE"
+              ? (openBlock(),
+                createElementBlock("label", shared_Re, [
+                  e[18] || (e[18] = createTextVNode("场地地址", -1)),
+                  withDirectives(
+                    createElementVNode(
+                      "input",
+                      {
+                        name: "profile.address",
+                        "onUpdate:modelValue": e[5] || (e[5] = (t) => (a.value.profile.address = t)),
+                        required: "",
+                        maxlength: "500",
+                      },
+                      null,
+                      512,
+                    ),
+                    [[vModelText, a.value.profile.address]],
+                  ),
+                ]))
+              : createCommentVNode("", !0),
+            createElementVNode("label", null, [
+              e[19] || (e[19] = createTextVNode("联系人", -1)),
+              withDirectives(
+                createElementVNode(
+                  "input",
+                  {
+                    name: "profile.contact",
+                    "onUpdate:modelValue": e[6] || (e[6] = (t) => (a.value.profile.contact = t)),
+                    maxlength: "100",
+                  },
+                  null,
+                  512,
+                ),
+                [[vModelText, a.value.profile.contact]],
+              ),
+            ]),
+            createElementVNode("label", null, [
+              e[20] || (e[20] = createTextVNode("联系电话", -1)),
+              withDirectives(
+                createElementVNode(
+                  "input",
+                  {
+                    name: "profile.phone",
+                    "onUpdate:modelValue": e[7] || (e[7] = (t) => (a.value.profile.phone = t)),
+                    maxlength: "40",
+                  },
+                  null,
+                  512,
+                ),
+                [[vModelText, a.value.profile.phone]],
+              ),
+            ]),
+          ]),
+          createElementVNode("div", shared_Ue, [
+            ["LECTURER", "PARTNER"].includes(n.kind)
+              ? (openBlock(),
+                createElementBlock("label", shared_Te, [
+                  e[21] || (e[21] = createTextVNode("擅长领域 / 服务能力", -1)),
+                  withDirectives(
+                    createElementVNode(
+                      "textarea",
+                      {
+                        name: "profile.expertise",
+                        "onUpdate:modelValue": e[8] || (e[8] = (t) => (a.value.profile.expertise = t)),
+                        maxlength: "1000",
+                      },
+                      null,
+                      512,
+                    ),
+                    [[vModelText, a.value.profile.expertise]],
+                  ),
+                ]))
+              : createCommentVNode("", !0),
+            n.kind === "VENUE"
+              ? (openBlock(),
+                createElementBlock(
+                  Fragment,
+                  { key: 1 },
+                  [
+                    createElementVNode("label", null, [
+                      e[22] || (e[22] = createTextVNode("容纳人数", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "input",
+                          {
+                            name: "profile.capacity",
+                            "onUpdate:modelValue": e[9] || (e[9] = (t) => (a.value.profile.capacity = t)),
+                            type: "number",
+                            min: "0",
+                            max: "100000",
+                          },
+                          null,
+                          512,
+                        ),
+                        [[vModelText, a.value.profile.capacity, void 0, { number: !0 }]],
+                      ),
+                    ]),
+                    createElementVNode("label", shared_we, [
+                      e[23] || (e[23] = createTextVNode("设施及适用活动", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "textarea",
+                          {
+                            name: "profile.facilities",
+                            "onUpdate:modelValue": e[10] || (e[10] = (t) => (a.value.profile.facilities = t)),
+                            maxlength: "1000",
+                          },
+                          null,
+                          512,
+                        ),
+                        [[vModelText, a.value.profile.facilities]],
+                      ),
+                    ]),
+                  ],
+                  64,
+                ))
+              : createCommentVNode("", !0),
+            createElementVNode("label", null, [
+              e[25] || (e[25] = createTextVNode("使用状态", -1)),
+              withDirectives(
+                createElementVNode(
+                  "select",
+                  { name: "status", "onUpdate:modelValue": e[11] || (e[11] = (t) => (a.value.status = t)) },
+                  [
+                    ...(e[24] ||
+                      (e[24] = [
+                        createElementVNode("option", { value: "ACTIVE" }, "启用", -1),
+                        createElementVNode("option", { value: "DISABLED" }, "停用", -1),
+                      ])),
+                  ],
+                  512,
+                ),
+                [[vModelSelect, a.value.status]],
+              ),
+            ]),
+          ]),
+          n.kind === "ENTERPRISE"
+            ? (openBlock(),
+              createElementBlock("label", shared_Ie, [
+                withDirectives(
+                  createElementVNode(
+                    "input",
+                    {
+                      name: "duplicateReviewed",
+                      "onUpdate:modelValue": e[12] || (e[12] = (t) => (a.value.duplicateReviewed = t)),
+                      type: "checkbox",
+                    },
+                    null,
+                    512,
+                  ),
+                  [[vModelCheckbox, a.value.duplicateReviewed]],
+                ),
+                e[26] || (e[26] = createTextVNode("已核对相似名称和地区，确认保留此企业", -1)),
+              ]))
+            : createCommentVNode("", !0),
+        ],
+        64,
+      )
+    );
+  },
+});
+const ResourceFields = Z(ResourceFieldsDefinition, [["__scopeId", "data-v-16441ea8"]]);
+
+export default ResourceFields;
 </script>
-<template>
-  <!-- 常用字段直接填写；类型专属必填项不折叠，联系人仍只是资源资料而非系统账号。 -->
-  <div class="identity-fields">
-    <label>名称<input name="name" v-model="form.name" required maxlength="160" /></label>
-    <fieldset v-if="kind === 'LECTURER'">
-      <legend>讲师类型 *</legend>
-      <div class="resource-type-options"><label v-for="type in ['个人','机构']" :key="type"><input name="profile.resourceType" v-model="form.profile.resourceType" type="radio" :value="type" required />{{ type }}</label></div>
-    </fieldset>
-    <label v-else-if="kind === 'ENTERPRISE'">行业 / 资源类型<input name="profile.industry" v-model="enterpriseCategory" maxlength="100" /></label>
-    <label v-else>资源类型<input name="profile.resourceType" v-model="form.profile.resourceType" :required="kind === 'VENUE'" maxlength="30" :placeholder="kind === 'VENUE' ? '例如：培训教室、会议室' : ''" /></label>
-    <!-- 名称与分类成组，联系方式并排，地区独占一行时不挤占联系人与电话的对应关系。 -->
-    <label :class="{'full-width':kind !== 'VENUE'}">地区<RegionPicker name="region" v-model="form.region" /></label>
-    <label v-if="kind === 'VENUE'">场地地址<input name="profile.address" v-model="form.profile.address" required maxlength="500" /></label>
-    <label>联系人<input name="profile.contact" v-model="form.profile.contact" maxlength="100" /></label>
-    <label>联系电话<input name="profile.phone" v-model="form.profile.phone" maxlength="40" /></label>
-  </div>
-  <!-- 补充资料只展开一次；折叠仅改变显示，不重置模型或清空旧类型的隐藏字段。 -->
-  <details class="resource-extra">
-    <summary>更多资料（选填）</summary>
-    <label v-if="kind !== 'VENUE'">地址<input name="profile.address" v-model="form.profile.address" maxlength="500" /></label>
-    <label v-if="kind === 'ENTERPRISE'">经营及外贸状态<textarea name="profile.businessStatus" v-model="form.profile.businessStatus" maxlength="1000" /></label>
-    <label v-if="['LECTURER','PARTNER'].includes(kind)">擅长领域 / 服务能力<textarea name="profile.expertise" v-model="form.profile.expertise" maxlength="1000" /></label>
-    <template v-if="kind === 'VENUE'">
-      <label>容量<input name="profile.capacity" v-model.number="form.profile.capacity" type="number" min="0" max="100000" /></label>
-      <fieldset class="full-width">
-        <legend>场地布局</legend>
-        <div class="layout-options"><button v-for="option in layouts" :key="option" type="button" :class="{selected:layout===option}" :aria-pressed="layout===option" @click="layout=option"><VenueSketch :layout="option" /><strong>{{ option }}</strong></button></div>
-      </fieldset>
-      <label>设施及适用活动<textarea name="profile.facilities" v-model="facilities" :maxlength="1000 - (layout ? layout.length + 4 : 0)" /></label>
-      <label>交通、停车、餐饮保障<textarea name="profile.logistics" v-model="form.profile.logistics" maxlength="1000" /></label>
-    </template>
-    <label>内部备注<textarea name="profile.notes" v-model="form.profile.notes" maxlength="2000" /></label>
-    <label>状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
-  </details>
-  <label v-if="kind === 'ENTERPRISE'" class="project-check"><input name="duplicateReviewed" v-model="form.duplicateReviewed" type="checkbox" />已核对相似名称和地区，确认保留此企业</label>
-</template>
-<style scoped>
-/* 高频资料和联系方式始终可见，其余字段共用一个补充区，场地必填地址保持可见。 */
-.resource-extra{padding:10px 0;border-top:1px solid var(--rs-border)}.resource-extra label{margin-top:12px}.resource-type-options{display:flex;gap:16px}.resource-type-options label{display:flex;align-items:center;gap:6px}.resource-type-options input{width:16px;min-height:16px}.layout-options{display:flex;gap:8px;flex-wrap:wrap}.layout-options button{flex:1;min-width:100px;padding:8px;border:1px solid var(--rs-border);border-radius:8px;background:white}.layout-options button.selected{border-color:var(--rs-primary);background:var(--rs-primary-soft)}
-</style>

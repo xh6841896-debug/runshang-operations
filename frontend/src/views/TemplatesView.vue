@@ -1,79 +1,545 @@
-<script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import AppIcon from "../components/AppIcon.vue";
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import { useTransientMessage } from "../composables/useTransientMessage";
-import { ApiError } from "../api/http";
-import { templateApi, moduleLabels, confirmationLabels, type TemplateOverview, type ProjectType } from "../api/projects";
-import RecycleActionDialog from "../components/RecycleActionDialog.vue";
-import PageState from "../components/PageState.vue";
+<script>
+/** TemplatesView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/TemplatesView-Owi0ZxG-.css";
+import {
+  defineComponent,
+  watch,
+  createBlock,
+  unref,
+  withCtx,
+  ref,
+  openBlock,
+  createElementBlock,
+  toDisplayString,
+  createCommentVNode,
+  withDirectives,
+  createElementVNode,
+  createTextVNode,
+  vModelText,
+  Fragment,
+  renderList,
+  vModelSelect,
+  onMounted,
+  createVNode,
+  normalizeClass,
+  computed,
+  ApiError,
+  resolveComponent,
+} from "../modules/runtime.js";
+import { W as ne } from "../modules/workspace-page-header.js";
+import { _ as M } from "../modules/app-icon.js";
+import { u as ie } from "../modules/appearance.js";
+import { u as de } from "../modules/operation-message.js";
+import { m as N, c as P, t as H } from "../modules/project-api.js";
+import { _ as ue } from "../modules/recycle-action.js";
+import { _ as L } from "../modules/page-state.js";
+import { _ as ce } from "../modules/component-options.js";
 import ProjectTypeEditor from "../components/projects/ProjectTypeEditor.vue";
-import "../styles/identity.css";
-import "../styles/projects.css";
+import {
+  shared_$e,
+  shared_Te,
+  shared_we,
+  shared_Ee,
+  shared_xe,
+  shared_Ve,
+  shared_Se,
+  shared_Ae,
+  shared_De,
+  shared_Ie,
+  shared_Me,
+  shared_Be,
+  shared_je,
+  shared_Le,
+  shared_Re,
+  shared_ze,
+  shared_Ne,
+  shared_Pe,
+  shared_Ue,
+  shared_Fe,
+  shared_Oe,
+  shared_qe,
+  shared_Ye,
+  shared_We,
+  shared_He,
+  shared_Je,
+  shared_Ge,
+  shared_Ke,
+  shared_Qe,
+  shared_Xe,
+  shared_Ze,
+} from "../modules/templates-view.js";
+const TemplatesViewDefinition = defineComponent({
+  __name: "TemplatesView",
+  props: { embedded: { type: Boolean } },
+  emits: ["changed", "editingChange"],
+  setup(b, { emit: R }) {
+    const T = R,
+      x = ie(),
+      w = computed(() => x.value === "linear"),
+      n = ref(""),
+      C = ref(""),
+      c = computed(() =>
+        f.value.types.filter(
+          (v) =>
+            (!C.value || v.status === C.value) &&
+            (v.name + " " + (v.description || "")).toLowerCase().includes(n.value.trim().toLowerCase()),
+        ),
+      ),
+      f = ref({ types: [], templates: [] }),
+      _ = ref(!0),
+      V = ref(""),
+      i = ref(!1),
+      l = de(),
+      u = ref(),
+      d = ref(!1),
+      h = ref();
+    watch(d, (v) => T("editingChange", v));
+    async function g() {
+      ((_.value = !0), (V.value = ""), (i.value = !1));
+      try {
+        f.value = await H.overview();
+      } catch (v) {
+        ((i.value = v instanceof ApiError && v.status === 403),
+          (V.value = v instanceof ApiError ? v.message : "无法读取项目类型，请重试。"));
+      } finally {
+        _.value = !1;
+      }
+    }
+    function I(v) {
+      ((h.value = v), (d.value = !0));
+    }
+    async function J() {
+      ((d.value = !1), (l.value = "项目类型已保存。"), T("changed"), await g());
+    }
+    return (
+      onMounted(g),
+      (v, a) => {
+        const G = resolveComponent("el-popover");
+        return (
+          openBlock(),
+          createElementBlock(
+            "div",
+            { class: normalizeClass(["project-page", { "type-directory": w.value }]) },
+            [
+              w.value && !b.embedded && !d.value
+                ? (openBlock(),
+                  createBlock(
+                    ne,
+                    { key: 0, title: "项目类型", subtitle: "定义新项目采用的模块与确认规则。" },
+                    {
+                      actions: withCtx(() => [
+                        createElementVNode(
+                          "button",
+                          { class: "secondary-action", disabled: _.value, onClick: g },
+                          [createVNode(M, { name: "refresh", size: 16 }), a[7] || (a[7] = createTextVNode("刷新", -1))],
+                          8,
+                          shared_$e,
+                        ),
+                        createElementVNode(
+                          "button",
+                          {
+                            class: "primary-action",
+                            disabled: _.value || i.value,
+                            onClick: a[0] || (a[0] = (t) => I()),
+                          },
+                          [
+                            createVNode(M, { name: "plus", size: 16 }),
+                            a[8] || (a[8] = createTextVNode("新建项目类型", -1)),
+                          ],
+                          8,
+                          shared_Te,
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                  ))
+                : d.value
+                  ? createCommentVNode("", !0)
+                  : (openBlock(),
+                    createElementBlock("header", shared_we, [
+                      b.embedded
+                        ? createCommentVNode("", !0)
+                        : (openBlock(),
+                          createElementBlock("div", shared_Ee, [
+                            ...(a[9] || (a[9] = [createElementVNode("h1", null, "项目类型", -1)])),
+                          ])),
+                      createElementVNode("div", shared_xe, [
+                        createElementVNode(
+                          "button",
+                          {
+                            class: "primary-action",
+                            disabled: _.value || i.value,
+                            onClick: a[1] || (a[1] = (t) => I()),
+                          },
+                          "新建项目类型",
+                          8,
+                          shared_Ve,
+                        ),
+                        createElementVNode(
+                          "button",
+                          { class: "secondary-action", disabled: _.value, onClick: g },
+                          "刷新",
+                          8,
+                          shared_Se,
+                        ),
+                      ]),
+                    ])),
+              _.value
+                ? (openBlock(), createBlock(L, { key: 2, kind: "loading", title: "正在读取项目类型" }))
+                : V.value
+                  ? (openBlock(),
+                    createBlock(
+                      L,
+                      {
+                        key: 3,
+                        kind: i.value ? "forbidden" : "error",
+                        title: i.value ? "无项目类型管理权限" : "配置加载失败",
+                        description: V.value,
+                      },
+                      {
+                        default: withCtx(() => [
+                          i.value
+                            ? createCommentVNode("", !0)
+                            : (openBlock(),
+                              createElementBlock("button", { key: 0, class: "secondary-action", onClick: g }, "重试")),
+                        ]),
+                        _: 1,
+                      },
+                      8,
+                      ["kind", "title", "description"],
+                    ))
+                  : d.value
+                    ? createCommentVNode("", !0)
+                    : (openBlock(),
+                      createElementBlock("section", shared_Ae, [
+                        w.value
+                          ? (openBlock(),
+                            createElementBlock(
+                              Fragment,
+                              { key: 0 },
+                              [
+                                createElementVNode("div", shared_De, [
+                                  createElementVNode("label", shared_Ie, [
+                                    createVNode(M, { name: "search", size: 16 }),
+                                    withDirectives(
+                                      createElementVNode(
+                                        "input",
+                                        {
+                                          "onUpdate:modelValue": a[2] || (a[2] = (t) => (n.value = t)),
+                                          type: "search",
+                                          placeholder: "查找项目类型",
+                                          "aria-label": "查找项目类型",
+                                          maxlength: "160",
+                                        },
+                                        null,
+                                        512,
+                                      ),
+                                      [[vModelText, n.value]],
+                                    ),
+                                  ]),
+                                  createElementVNode("label", shared_Me, [
+                                    a[11] || (a[11] = createElementVNode("span", null, "状态", -1)),
+                                    withDirectives(
+                                      createElementVNode(
+                                        "select",
+                                        {
+                                          "onUpdate:modelValue": a[3] || (a[3] = (t) => (C.value = t)),
+                                          "aria-label": "项目类型状态",
+                                        },
+                                        [
+                                          ...(a[10] ||
+                                            (a[10] = [
+                                              createElementVNode("option", { value: "" }, "全部状态", -1),
+                                              createElementVNode("option", { value: "ACTIVE" }, "启用", -1),
+                                              createElementVNode("option", { value: "DISABLED" }, "停用", -1),
+                                            ])),
+                                        ],
+                                        512,
+                                      ),
+                                      [[vModelSelect, C.value]],
+                                    ),
+                                  ]),
+                                  createElementVNode("span", shared_Be, toDisplayString(c.value.length) + " 个类型", 1),
+                                ]),
+                                c.value.length
+                                  ? (openBlock(),
+                                    createElementBlock("ul", shared_je, [
+                                      (openBlock(!0),
+                                      createElementBlock(
+                                        Fragment,
+                                        null,
+                                        renderList(
+                                          c.value,
+                                          (t) => (
+                                            openBlock(),
+                                            createElementBlock("li", { key: t.id }, [
+                                              createElementVNode("span", shared_Le, [
+                                                createVNode(M, { name: "layers", size: 20 }),
+                                              ]),
+                                              createElementVNode("div", shared_Re, [
+                                                createElementVNode("div", shared_ze, [
+                                                  createElementVNode(
+                                                    "button",
+                                                    { onClick: (k) => I(t) },
+                                                    toDisplayString(t.name),
+                                                    9,
+                                                    shared_Ne,
+                                                  ),
+                                                  createElementVNode(
+                                                    "span",
+                                                    {
+                                                      class: normalizeClass([
+                                                        "identity-status",
+                                                        { disabled: t.status !== "ACTIVE" },
+                                                      ]),
+                                                    },
+                                                    toDisplayString(t.status === "ACTIVE" ? "启用" : "停用"),
+                                                    3,
+                                                  ),
+                                                ]),
+                                                t.description
+                                                  ? (openBlock(),
+                                                    createElementBlock(
+                                                      "p",
+                                                      shared_Pe,
+                                                      toDisplayString(t.description),
+                                                      1,
+                                                    ))
+                                                  : createCommentVNode("", !0),
+                                                createElementVNode("div", shared_Ue, [
+                                                  (openBlock(!0),
+                                                  createElementBlock(
+                                                    Fragment,
+                                                    null,
+                                                    renderList(
+                                                      t.modules || [],
+                                                      (k) => (
+                                                        openBlock(),
+                                                        createElementBlock(
+                                                          "span",
+                                                          { key: k },
+                                                          toDisplayString(unref(N)[k]),
+                                                          1,
+                                                        )
+                                                      ),
+                                                    ),
+                                                    128,
+                                                  )),
+                                                  t.modules?.length
+                                                    ? createCommentVNode("", !0)
+                                                    : (openBlock(), createElementBlock("span", shared_Fe, "通用项目")),
+                                                ]),
+                                              ]),
+                                              createElementVNode("div", shared_Oe, [
+                                                a[12] ||
+                                                  (a[12] = createElementVNode("small", null, "默认确认角色", -1)),
+                                                createElementVNode(
+                                                  "span",
+                                                  null,
+                                                  toDisplayString(unref(P)[t.confirmationRole || "SYSTEM_ADMIN"]),
+                                                  1,
+                                                ),
+                                              ]),
+                                              createElementVNode("div", shared_qe, [
+                                                createElementVNode(
+                                                  "button",
+                                                  {
+                                                    class: "identity-link",
+                                                    "aria-label": "编辑" + t.name,
+                                                    onClick: (k) => I(t),
+                                                  },
+                                                  "编辑",
+                                                  8,
+                                                  shared_Ye,
+                                                ),
+                                                createVNode(
+                                                  G,
+                                                  { placement: "bottom-end", trigger: "click", width: 160 },
+                                                  {
+                                                    reference: withCtx(() => [
+                                                      createElementVNode(
+                                                        "button",
+                                                        {
+                                                          class: "secondary-action type-more",
+                                                          "aria-label": t.name + "的更多操作",
+                                                        },
+                                                        [createVNode(M, { name: "more", size: 16 })],
+                                                        8,
+                                                        shared_We,
+                                                      ),
+                                                    ]),
+                                                    default: withCtx(() => [
+                                                      createElementVNode(
+                                                        "button",
+                                                        { class: "identity-link", onClick: (k) => (u.value = t) },
+                                                        "移入回收站",
+                                                        8,
+                                                        shared_He,
+                                                      ),
+                                                    ]),
+                                                    _: 2,
+                                                  },
+                                                  1024,
+                                                ),
+                                              ]),
+                                            ])
+                                          ),
+                                        ),
+                                        128,
+                                      )),
+                                    ]))
+                                  : (openBlock(),
+                                    createBlock(
+                                      L,
+                                      {
+                                        key: 0,
+                                        kind: "empty",
+                                        title: f.value.types.length ? "没有匹配的项目类型" : "暂无项目类型",
+                                        compact: "",
+                                      },
+                                      null,
+                                      8,
+                                      ["title"],
+                                    )),
+                              ],
+                              64,
+                            ))
+                          : f.value.types.length
+                            ? (openBlock(),
+                              createElementBlock("div", shared_Je, [
+                                createElementVNode("table", shared_Ge, [
+                                  a[13] ||
+                                    (a[13] = createElementVNode(
+                                      "thead",
+                                      null,
+                                      [
+                                        createElementVNode("tr", null, [
+                                          createElementVNode("th", null, "类型"),
+                                          createElementVNode("th", null, "默认模块"),
+                                          createElementVNode("th", null, "默认确认角色"),
+                                          createElementVNode("th", null, "状态"),
+                                          createElementVNode("th", null, "操作"),
+                                        ]),
+                                      ],
+                                      -1,
+                                    )),
+                                  createElementVNode("tbody", null, [
+                                    (openBlock(!0),
+                                    createElementBlock(
+                                      Fragment,
+                                      null,
+                                      renderList(
+                                        f.value.types,
+                                        (t) => (
+                                          openBlock(),
+                                          createElementBlock("tr", { key: t.id }, [
+                                            createElementVNode("td", null, [
+                                              createElementVNode("strong", null, toDisplayString(t.name), 1),
+                                              t.description
+                                                ? (openBlock(),
+                                                  createElementBlock(
+                                                    "small",
+                                                    shared_Ke,
+                                                    toDisplayString(t.description),
+                                                    1,
+                                                  ))
+                                                : createCommentVNode("", !0),
+                                            ]),
+                                            createElementVNode(
+                                              "td",
+                                              null,
+                                              toDisplayString(
+                                                (t.modules || []).map((k) => unref(N)[k]).join("、") || "通用项目",
+                                              ),
+                                              1,
+                                            ),
+                                            createElementVNode(
+                                              "td",
+                                              null,
+                                              toDisplayString(unref(P)[t.confirmationRole || "SYSTEM_ADMIN"]),
+                                              1,
+                                            ),
+                                            createElementVNode(
+                                              "td",
+                                              null,
+                                              toDisplayString(t.status === "ACTIVE" ? "启用" : "停用"),
+                                              1,
+                                            ),
+                                            createElementVNode("td", null, [
+                                              createElementVNode("div", shared_Qe, [
+                                                createElementVNode(
+                                                  "button",
+                                                  { class: "identity-link", onClick: (k) => I(t) },
+                                                  "编辑类型",
+                                                  8,
+                                                  shared_Xe,
+                                                ),
+                                                createElementVNode(
+                                                  "button",
+                                                  { class: "identity-link", onClick: (k) => (u.value = t) },
+                                                  "删除类型",
+                                                  8,
+                                                  shared_Ze,
+                                                ),
+                                              ]),
+                                            ]),
+                                          ])
+                                        ),
+                                      ),
+                                      128,
+                                    )),
+                                  ]),
+                                ]),
+                              ]))
+                            : (openBlock(), createBlock(L, { key: 1, kind: "empty", title: "暂无项目类型" })),
+                      ])),
+              u.value
+                ? (openBlock(),
+                  createBlock(
+                    ue,
+                    {
+                      key: 5,
+                      kind: "PROJECT_TYPE",
+                      id: u.value.id,
+                      name: u.value.name,
+                      revision: u.value.revision,
+                      onClose: a[4] || (a[4] = (t) => (u.value = void 0)),
+                      onSaved:
+                        a[5] ||
+                        (a[5] = (t) => {
+                          ((u.value = void 0), (l.value = "项目类型已移入回收站。"), T("changed"), g());
+                        }),
+                    },
+                    null,
+                    8,
+                    ["id", "name", "revision"],
+                  ))
+                : createCommentVNode("", !0),
+              d.value
+                ? (openBlock(),
+                  createBlock(
+                    ProjectTypeEditor,
+                    {
+                      key: 6,
+                      record: h.value,
+                      embedded: b.embedded,
+                      onClose: a[6] || (a[6] = (t) => (d.value = !1)),
+                      onSaved: J,
+                    },
+                    null,
+                    8,
+                    ["record", "embedded"],
+                  ))
+                : createCommentVNode("", !0),
+            ],
+            2,
+          )
+        );
+      }
+    );
+  },
+});
+const TemplatesView = ce(TemplatesViewDefinition, [["__scopeId", "data-v-9d30e60c"]]);
 
-/** 管理员直接维护项目类型默认模块；新建项目不再要求创建模板、保存草稿或发布版本。 */
-defineProps<{ embedded?: boolean }>();
-const emit = defineEmits<{ changed: []; editingChange: [value: boolean] }>();
-const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
-// 查找与状态仅过滤本次已授权返回的类型，不改变冻结模板或已有项目。
-const query = ref(""), status = ref("");
-const typeRows = computed(() => data.value.types.filter(item => (!status.value || item.status === status.value) && (item.name + " " + (item.description || "")).toLowerCase().includes(query.value.trim().toLowerCase())));
-const data = ref<TemplateOverview>({ types: [], templates: [] });
-const busy = ref(true), error = ref(""), denied = ref(false), notice = useTransientMessage();
-// 回收类型后只影响新项目选择，已有项目的冻结快照继续保留。
-const trashType = ref<ProjectType>();
-const editing = ref(false), selected = ref<ProjectType>();
-watch(editing,value=>emit("editingChange",value));
-async function load() {
-  busy.value = true; error.value = ""; denied.value = false;
-  try { data.value = await templateApi.overview(); }
-  catch (cause) { denied.value = cause instanceof ApiError && cause.status === 403; error.value = cause instanceof ApiError ? cause.message : "无法读取项目类型，请重试。"; }
-  finally { busy.value = false; }
-}
-function edit(record?: ProjectType) { selected.value = record; editing.value = true; }
-async function saved() { editing.value = false; notice.value = "项目类型已保存。"; emit("changed"); await load(); }
-onMounted(load);
+export default TemplatesView;
 </script>
-
-<template>
-  <div class="project-page" :class="{'type-directory':linear}">
-    <WorkspacePageHeader v-if="linear && !embedded && !editing" title="项目类型" subtitle="定义新项目采用的模块与确认规则。"><template #actions><button class="secondary-action" :disabled="busy" @click="load"><AppIcon name="refresh" :size="16" />刷新</button><button class="primary-action" :disabled="busy || denied" @click="edit()"><AppIcon name="plus" :size="16" />新建项目类型</button></template></WorkspacePageHeader>
-    <header v-else-if="!editing" class="page-heading"><div v-if="!embedded"><h1>项目类型</h1></div><div class="identity-actions"><button class="primary-action" :disabled="busy || denied" @click="edit()">新建项目类型</button><button class="secondary-action" :disabled="busy" @click="load">刷新</button></div></header>
-
-    <PageState v-if="busy" kind="loading" title="正在读取项目类型" />
-    <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '无项目类型管理权限' : '配置加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load">重试</button></PageState>
-    <section v-else-if="!editing" class="identity-panel identity-panel-body">
-      <template v-if="linear">
-        <div class="type-directory-toolbar"><label class="type-search"><AppIcon name="search" :size="16" /><input v-model="query" type="search" placeholder="查找项目类型" aria-label="查找项目类型" maxlength="160" /></label><label class="type-status"><span>状态</span><select v-model="status" aria-label="项目类型状态"><option value="">全部状态</option><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label><span class="type-result-count">{{ typeRows.length }} 个类型</span></div>
-        <PageState v-if="!typeRows.length" kind="empty" :title="data.types.length ? '没有匹配的项目类型' : '暂无项目类型'" compact />
-        <ul v-else class="type-records" aria-label="项目类型目录"><li v-for="record in typeRows" :key="record.id"><span class="type-record-icon"><AppIcon name="layers" :size="20" /></span><div class="type-record-main"><div class="type-record-title"><button @click="edit(record)">{{ record.name }}</button><span class="identity-status" :class="{disabled:record.status !== 'ACTIVE'}">{{ record.status === 'ACTIVE' ? '启用' : '停用' }}</span></div><p v-if="record.description">{{ record.description }}</p><div class="type-modules"><span v-for="module in record.modules || []" :key="module">{{ moduleLabels[module] }}</span><span v-if="!record.modules?.length">通用项目</span></div></div><div class="type-confirmation"><small>默认确认角色</small><span>{{ confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN'] }}</span></div><div class="type-record-actions"><button class="identity-link" :aria-label="'编辑' + record.name" @click="edit(record)">编辑</button><el-popover placement="bottom-end" trigger="click" :width="160"><template #reference><button class="secondary-action type-more" :aria-label="record.name + '的更多操作'"><AppIcon name="more" :size="16" /></button></template><button class="identity-link" @click="trashType = record">移入回收站</button></el-popover></div></li></ul>
-      </template>
-      <PageState v-else-if="!data.types.length" kind="empty" title="暂无项目类型" />
-      <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>类型</th><th>默认模块</th><th>默认确认角色</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="record in data.types" :key="record.id"><td><strong>{{ record.name }}</strong><small v-if="record.description">{{ record.description }}</small></td><td>{{ (record.modules || []).map(module => moduleLabels[module]).join('、') || '通用项目' }}</td><td>{{ confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN'] }}</td><td>{{ record.status === 'ACTIVE' ? '启用' : '停用' }}</td><td><div class="identity-actions type-row-actions"><button class="identity-link" @click="edit(record)">编辑类型</button><button class="identity-link" @click="trashType = record">删除类型</button></div></td></tr></tbody></table></div>
-    </section>
-    <RecycleActionDialog v-if="trashType" kind="PROJECT_TYPE" :id="trashType.id" :name="trashType.name" :revision="trashType.revision" @close="trashType = undefined" @saved="trashType = undefined; notice = '项目类型已移入回收站。'; emit('changed'); load()" />
-    <ProjectTypeEditor v-if="editing" :record="selected" :embedded="embedded" @close="editing = false" @saved="saved" />
-  </div>
-</template>
-
-<style scoped>
-/* 编辑与删除保留独立点击区域和固定间距，窄屏沿用表格横向滚动，避免操作挤在一起。 */
-.type-row-actions { gap: 16px; flex-wrap: nowrap; }
-
-/* 类型使用可扫描的目录记录；模块摘要与确认角色同一行，次要删除动作收入菜单。 */
-.type-directory .identity-panel-body{padding:0;background:transparent}
-.type-directory-toolbar{display:flex;gap:16px;align-items:center;padding:8px 0 20px;border-bottom:1px solid var(--rs-border)}
-.type-search{display:flex;gap:8px;align-items:center;flex:1;max-width:360px;color:var(--rs-text-secondary)}
-.type-search input{border:0;outline:0;background:transparent;width:100%;min-width:0;font:inherit;font-size:13px;color:var(--rs-text);padding:10px 0}
-.type-search:focus-within{outline:2px solid var(--rs-primary);outline-offset:3px;border-radius:4px}
-.type-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--rs-text-secondary)}
-.type-status select{min-height:36px;border:1px solid var(--rs-border);background:var(--rs-surface);border-radius:5px;color:var(--rs-text);padding:6px 8px;font:inherit}
-.type-result-count{margin-left:auto;font-size:12px;color:var(--rs-text-secondary);white-space:nowrap}
-.type-records{list-style:none;margin:0;padding:0}.type-records>li{display:grid;grid-template-columns:36px minmax(0,1fr) 140px auto;gap:20px;align-items:center;padding:24px 0;border-bottom:1px solid var(--rs-border)}
-.type-record-icon{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--rs-border);border-radius:6px;color:var(--rs-text-secondary)}
-.type-record-main{min-width:0}.type-record-title{display:flex;align-items:center;gap:12px}.type-record-title>button{padding:0;border:0;background:transparent;text-align:left;font:inherit;font-size:14px;font-weight:600;color:var(--rs-text)}.type-record-title>button:hover{text-decoration:underline;text-underline-offset:4px}.type-record-main p{margin:8px 0;font-size:12px;color:var(--rs-text-secondary);line-height:1.8;overflow-wrap:anywhere}
-.type-modules{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.type-modules>span{font-size:10px;padding:3px 6px;background:var(--rs-surface-subtle);color:var(--rs-text-secondary);border-radius:3px}
-.type-confirmation{display:grid;gap:8px;font-size:12px}.type-confirmation small{font-size:10px;color:var(--rs-text-secondary)}.type-record-actions{display:flex;gap:6px;align-items:center}.type-more{width:32px;padding:4px;border-color:transparent;background:transparent}
-@media(max-width:700px){.type-directory-toolbar{flex-wrap:wrap;gap:12px}.type-search{flex-basis:100%;max-width:none}.type-result-count{margin-left:auto}.type-records>li{grid-template-columns:32px minmax(0,1fr) auto;gap:12px;padding:20px 0}.type-record-icon{width:32px;height:32px}.type-confirmation{grid-column:2;grid-row:2;display:flex;gap:8px}.type-record-actions{grid-column:3;grid-row:1}.type-record-title{flex-wrap:wrap;gap:8px}}
-</style>

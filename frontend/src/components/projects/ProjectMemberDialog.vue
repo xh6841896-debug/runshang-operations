@@ -1,64 +1,467 @@
-<script setup lang="ts">
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { projectApi, type ProjectDetail, type ProjectMember, type ProjectOptions } from "../../api/projects";
+<script>
+/** ProjectMemberDialog 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  watch,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  reactive,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelSelect,
+  vModelText,
+  vModelCheckbox,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+} from "../../modules/runtime.js";
+import { p as Ue } from "../../modules/project-api.js";
+import { _ as Oe } from "../../modules/component-options.js";
+import {
+  shared_cl,
+  shared_pl,
+  shared_ml,
+  shared_yl,
+  shared_fl,
+  shared_kl,
+  shared_bl,
+  shared_gl,
+  shared_$l,
+  shared_jl,
+  shared_Cl,
+  shared_Il,
+  shared_El,
+  shared_wl,
+  shared_xl,
+  shared_Sl,
+  shared_Tl,
+  shared_Al,
+  shared_hl,
+  shared_Nl,
+  shared__l,
+} from "../../modules/project-detail-view.js";
+const ProjectMemberDialogDefinition = defineComponent({
+  __name: "ProjectMemberDialog",
+  props: { project: {}, member: {}, removing: { type: Boolean } },
+  emits: ["close", "saved"],
+  setup(i, { emit: h }) {
+    const g = useFormFeedback(),
+      f = i,
+      p = h,
+      a = reactive({
+        employeeId: f.member?.employeeId || "",
+        responsibility: f.member?.responsibility || "MEMBER",
+        duties: f.member?.duties || "",
+        reason: "",
+      }),
+      n = ref(),
+      v = ref(!1),
+      y = ref(""),
+      I = ref(!1),
+      E = ref(""),
+      j = ref([]),
+      d = computed(
+        () =>
+          n.value?.employees.filter(
+            (R) =>
+              R.id === f.member?.employeeId ||
+              !f.project.members.some((r) => r.leftAt === null && r.employeeId === R.id),
+          ) || [],
+      ),
+      $ = computed(() =>
+        d.value.filter((R) =>
+          [R.displayName, c(R.departmentId)].some((r) => r.toLowerCase().includes(E.value.trim().toLowerCase())),
+        ),
+      ),
+      x = computed(() => $.value.length > 0 && $.value.every((R) => j.value.includes(R.id))),
+      m = computed(() =>
+        f.member
+          ? n.value?.employees.find((R) => R.id === a.employeeId)?.canManage
+          : j.value.length > 0 && j.value.every((R) => d.value.find((r) => r.id === R)?.canManage),
+      ),
+      k = computed(() => !!f.removing || (f.member ? !!a.employeeId : j.value.length > 0));
+    function c(R) {
+      return n.value?.departments.find((r) => r.id === R)?.name || "";
+    }
+    function w() {
+      const R = $.value.map((r) => r.id);
+      j.value = x.value ? j.value.filter((r) => !R.includes(r)) : [...new Set([...j.value, ...R])];
+    }
+    (watch([() => a.employeeId, () => [...j.value]], () => {
+      (m.value || (a.responsibility = "MEMBER"), (I.value = !1));
+    }),
+      watch(
+        () => a.responsibility,
+        () => {
+          I.value = !1;
+        },
+      ));
+    async function C() {
+      ((v.value = !0), (y.value = ""));
+      try {
+        n.value = await Ue.options(f.project.id);
+      } catch (R) {
+        y.value = g.message(R, "内部员工目录加载失败。");
+      } finally {
+        v.value = !1;
+      }
+    }
+    async function S() {
+      if (!(v.value || !k.value || !I.value)) {
+        ((v.value = !0), (y.value = ""));
+        try {
+          (f.removing && f.member
+            ? await Ue.remove(f.project.id, f.member.employeeId, f.project.revision, a.reason)
+            : f.member
+              ? await Ue.member(f.project.id, { ...a, revision: f.project.revision })
+              : await Ue.members(f.project.id, {
+                  employeeIds: j.value,
+                  responsibility: a.responsibility,
+                  duties: a.duties,
+                  reason: a.reason,
+                  revision: f.project.revision,
+                }),
+            p("saved"));
+        } catch (R) {
+          y.value = g.message(R, "成员变更失败，请核对后重试。");
+        } finally {
+          v.value = !1;
+        }
+      }
+    }
+    return (
+      onMounted(() => {
+        f.removing || C();
+      }),
+      (R, r) => {
+        const z = resolveComponent("el-dialog"),
+          V = resolveDirective("field-errors");
+        return (
+          openBlock(),
+          createBlock(
+            z,
+            {
+              "model-value": !0,
+              title: i.removing ? "移出项目成员" : i.member ? "调整项目职责" : "批量添加内部成员",
+              width: "min(680px, calc(100vw - 32px))",
+              "close-on-click-modal": !1,
+              "close-on-press-escape": !v.value,
+              "show-close": !v.value,
+              onClose: r[6] || (r[6] = (O) => p("close")),
+            },
+            {
+              default: withCtx(() => [
+                withDirectives(
+                  (openBlock(),
+                  createElementBlock(
+                    "form",
+                    { class: "identity-form", "aria-busy": v.value, onSubmit: withModifiers(S, ["prevent"]) },
+                    [
+                      y.value
+                        ? (openBlock(),
+                          createElementBlock("p", shared_pl, [
+                            createTextVNode(toDisplayString(y.value) + " ", 1),
+                            !i.removing && !n.value
+                              ? (openBlock(),
+                                createElementBlock(
+                                  "button",
+                                  { key: 0, type: "button", class: "identity-link", onClick: C },
+                                  "重试",
+                                ))
+                              : createCommentVNode("", !0),
+                          ]))
+                        : createCommentVNode("", !0),
+                      i.removing
+                        ? (openBlock(),
+                          createElementBlock("p", shared_ml, [
+                            r[7] || (r[7] = createTextVNode("将移出 ", -1)),
+                            createElementVNode("strong", null, toDisplayString(i.member?.displayName), 1),
+                            r[8] ||
+                              (r[8] = createTextVNode(
+                                "，结束其当前项目成员授权。部门总监仍可能通过本部门范围查看项目。",
+                                -1,
+                              )),
+                          ]))
+                        : v.value && !n.value
+                          ? (openBlock(), createElementBlock("p", shared_yl, "正在读取可用内部员工…"))
+                          : n.value
+                            ? (openBlock(),
+                              createElementBlock(
+                                Fragment,
+                                { key: 3 },
+                                [
+                                  i.member
+                                    ? (openBlock(),
+                                      createElementBlock("label", shared_fl, [
+                                        r[9] || (r[9] = createTextVNode("内部员工", -1)),
+                                        withDirectives(
+                                          createElementVNode(
+                                            "select",
+                                            {
+                                              name: "employeeId",
+                                              "onUpdate:modelValue": r[0] || (r[0] = (O) => (a.employeeId = O)),
+                                              required: "",
+                                              disabled: "",
+                                            },
+                                            [
+                                              (openBlock(!0),
+                                              createElementBlock(
+                                                Fragment,
+                                                null,
+                                                renderList(
+                                                  d.value,
+                                                  (O) => (
+                                                    openBlock(),
+                                                    createElementBlock(
+                                                      "option",
+                                                      { key: O.id, value: O.id },
+                                                      toDisplayString(O.displayName) +
+                                                        " · " +
+                                                        toDisplayString(c(O.departmentId)),
+                                                      9,
+                                                      shared_kl,
+                                                    )
+                                                  ),
+                                                ),
+                                                128,
+                                              )),
+                                            ],
+                                            512,
+                                          ),
+                                          [[vModelSelect, a.employeeId]],
+                                        ),
+                                      ]))
+                                    : (openBlock(),
+                                      createElementBlock(
+                                        "fieldset",
+                                        { key: 1, class: "member-picker", disabled: v.value },
+                                        [
+                                          r[12] || (r[12] = createElementVNode("legend", null, "选择内部员工", -1)),
+                                          createElementVNode("label", null, [
+                                            r[10] || (r[10] = createTextVNode("查找员工", -1)),
+                                            withDirectives(
+                                              createElementVNode(
+                                                "input",
+                                                {
+                                                  name: "search",
+                                                  "onUpdate:modelValue": r[1] || (r[1] = (O) => (E.value = O)),
+                                                  type: "search",
+                                                  placeholder: "姓名或部门",
+                                                },
+                                                null,
+                                                512,
+                                              ),
+                                              [[vModelText, E.value]],
+                                            ),
+                                          ]),
+                                          createElementVNode("div", shared_gl, [
+                                            createElementVNode("label", shared_$l, [
+                                              createElementVNode(
+                                                "input",
+                                                {
+                                                  type: "checkbox",
+                                                  checked: x.value,
+                                                  disabled: !$.value.length,
+                                                  onChange: w,
+                                                },
+                                                null,
+                                                40,
+                                                shared_jl,
+                                              ),
+                                              r[11] || (r[11] = createTextVNode("全选当前结果", -1)),
+                                            ]),
+                                            createElementVNode(
+                                              "span",
+                                              shared_Cl,
+                                              "已选 " + toDisplayString(j.value.length) + " 人",
+                                              1,
+                                            ),
+                                          ]),
+                                          createElementVNode("div", shared_Il, [
+                                            (openBlock(!0),
+                                            createElementBlock(
+                                              Fragment,
+                                              null,
+                                              renderList(
+                                                $.value,
+                                                (O) => (
+                                                  openBlock(),
+                                                  createElementBlock(
+                                                    "label",
+                                                    { key: O.id, class: "member-picker-option" },
+                                                    [
+                                                      withDirectives(
+                                                        createElementVNode(
+                                                          "input",
+                                                          {
+                                                            name: "selectedIds",
+                                                            "onUpdate:modelValue":
+                                                              r[2] || (r[2] = (A) => (j.value = A)),
+                                                            type: "checkbox",
+                                                            value: O.id,
+                                                          },
+                                                          null,
+                                                          8,
+                                                          shared_El,
+                                                        ),
+                                                        [[vModelCheckbox, j.value]],
+                                                      ),
+                                                      createElementVNode("span", null, [
+                                                        createTextVNode(toDisplayString(O.displayName), 1),
+                                                        createElementVNode(
+                                                          "small",
+                                                          null,
+                                                          toDisplayString(c(O.departmentId)),
+                                                          1,
+                                                        ),
+                                                      ]),
+                                                    ],
+                                                  )
+                                                ),
+                                              ),
+                                              128,
+                                            )),
+                                          ]),
+                                          $.value.length
+                                            ? createCommentVNode("", !0)
+                                            : (openBlock(),
+                                              createElementBlock(
+                                                "p",
+                                                shared_wl,
+                                                toDisplayString(
+                                                  E.value.trim() ? "没有匹配的员工" : "可用员工均已加入项目",
+                                                ),
+                                                1,
+                                              )),
+                                        ],
+                                        8,
+                                        shared_bl,
+                                      )),
+                                  createElementVNode("label", null, [
+                                    r[14] || (r[14] = createTextVNode("项目职责", -1)),
+                                    withDirectives(
+                                      createElementVNode(
+                                        "select",
+                                        {
+                                          name: "responsibility",
+                                          "onUpdate:modelValue": r[3] || (r[3] = (O) => (a.responsibility = O)),
+                                          disabled: v.value,
+                                        },
+                                        [
+                                          r[13] ||
+                                            (r[13] = createElementVNode(
+                                              "option",
+                                              { value: "MEMBER" },
+                                              "普通成员（执行分配任务）",
+                                              -1,
+                                            )),
+                                          createElementVNode(
+                                            "option",
+                                            { value: "MANAGER", disabled: !m.value },
+                                            "授权管理者（可维护项目及成员）",
+                                            8,
+                                            shared_Sl,
+                                          ),
+                                        ],
+                                        8,
+                                        shared_xl,
+                                      ),
+                                      [[vModelSelect, a.responsibility]],
+                                    ),
+                                  ]),
+                                ],
+                                64,
+                              ))
+                            : createCommentVNode("", !0),
+                      i.removing || n.value
+                        ? (openBlock(),
+                          createElementBlock(
+                            Fragment,
+                            { key: 4 },
+                            [
+                              createElementVNode("label", shared_Tl, [
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "confirmed",
+                                      "onUpdate:modelValue": r[4] || (r[4] = (O) => (I.value = O)),
+                                      type: "checkbox",
+                                      required: "",
+                                      disabled: v.value || !k.value,
+                                    },
+                                    null,
+                                    8,
+                                    shared_Al,
+                                  ),
+                                  [[vModelCheckbox, I.value]],
+                                ),
+                                r[15] || (r[15] = createTextVNode("已核对员工身份及授权影响", -1)),
+                              ]),
+                              createElementVNode("div", shared_hl, [
+                                createElementVNode(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    class: "secondary-action",
+                                    disabled: v.value,
+                                    onClick: r[5] || (r[5] = (O) => p("close")),
+                                  },
+                                  "取消",
+                                  8,
+                                  shared_Nl,
+                                ),
+                                createElementVNode(
+                                  "button",
+                                  { class: "primary-action", disabled: v.value || !I.value || !k.value },
+                                  toDisplayString(
+                                    v.value
+                                      ? "处理中…"
+                                      : i.removing
+                                        ? "确认移出"
+                                        : i.member
+                                          ? "确认授权"
+                                          : `添加所选 ${j.value.length} 人`,
+                                  ),
+                                  9,
+                                  shared__l,
+                                ),
+                              ]),
+                            ],
+                            64,
+                          ))
+                        : createCommentVNode("", !0),
+                    ],
+                    40,
+                    shared_cl,
+                  )),
+                  [[V, unref(g)]],
+                ),
+              ]),
+              _: 1,
+            },
+            8,
+            ["title", "close-on-press-escape", "show-close"],
+          )
+        );
+      }
+    );
+  },
+});
+const ProjectMemberDialog = Oe(ProjectMemberDialogDefinition, [["__scopeId", "data-v-47203dcb"]]);
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-
-/** 批量新增一次提交并原子授权；既有成员单独编辑，不因全选覆盖原有管理职责。 */
-const props = defineProps<{ project: ProjectDetail; member?: ProjectMember; removing?: boolean }>();
-const emit = defineEmits<{ close: []; saved: [] }>();
-const form = reactive({ employeeId: props.member?.employeeId || "", responsibility: props.member?.responsibility || "MEMBER" as "MANAGER"|"MEMBER", duties: props.member?.duties || "", reason: "" });
-const options = ref<ProjectOptions>(), busy = ref(false), error = ref(""), confirmed = ref(false), search = ref(""), selectedIds = ref<string[]>([]);
-const employees = computed(() => options.value?.employees.filter(e => e.id === props.member?.employeeId || !props.project.members.some(m => m.leftAt === null && m.employeeId === e.id)) || []);
-const visibleEmployees = computed(() => employees.value.filter(employee => [employee.displayName, departmentName(employee.departmentId)].some(value => value.toLowerCase().includes(search.value.trim().toLowerCase()))));
-const allVisibleSelected = computed(() => visibleEmployees.value.length > 0 && visibleEmployees.value.every(employee => selectedIds.value.includes(employee.id)));
-const canManageSelection = computed(() => props.member ? options.value?.employees.find(e => e.id === form.employeeId)?.canManage : selectedIds.value.length > 0 && selectedIds.value.every(id => employees.value.find(employee => employee.id === id)?.canManage));
-const hasSelection = computed(() => !!props.removing || (props.member ? !!form.employeeId : selectedIds.value.length > 0));
-function departmentName(id: string) { return options.value?.departments.find(department => department.id === id)?.name || ""; }
-// 只全选当前搜索结果，切换搜索保留已勾选人员；选人变化后重新确认授权影响。
-function toggleVisible() { const visible = visibleEmployees.value.map(employee => employee.id); selectedIds.value = allVisibleSelected.value ? selectedIds.value.filter(id => !visible.includes(id)) : [...new Set([...selectedIds.value, ...visible])]; }
-watch([() => form.employeeId, () => [...selectedIds.value]], () => { if (!canManageSelection.value) form.responsibility = "MEMBER"; confirmed.value = false; });
-watch(() => form.responsibility, () => { confirmed.value = false; });
-async function load() { busy.value = true; error.value = ""; try { options.value = await projectApi.options(props.project.id); } catch (cause) { error.value = formFeedback.message(cause, "内部员工目录加载失败。"); } finally { busy.value = false; } }
-async function save() {
-  if (busy.value || !hasSelection.value || !confirmed.value) return;
-  busy.value = true; error.value = "";
-  try {
-    if (props.removing && props.member) await projectApi.remove(props.project.id, props.member.employeeId, props.project.revision, form.reason);
-    else if (props.member) await projectApi.member(props.project.id, { ...form, revision: props.project.revision });
-    else await projectApi.members(props.project.id, { employeeIds: selectedIds.value, responsibility: form.responsibility, duties: form.duties, reason: form.reason, revision: props.project.revision });
-    emit("saved");
-  } catch (cause) { error.value = formFeedback.message(cause, "成员变更失败，请核对后重试。"); }
-  finally { busy.value = false; }
-}
-onMounted(() => { if (!props.removing) void load(); });
+export default ProjectMemberDialog;
 </script>
-
-<template>
-  <el-dialog :model-value="true" :title="removing ? '移出项目成员' : member ? '调整项目职责' : '批量添加内部成员'" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <form v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
-      <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="!removing && !options" type="button" class="identity-link" @click="load">重试</button></p>
-      <p v-if="removing" class="identity-notice">将移出 <strong>{{ member?.displayName }}</strong>，结束其当前项目成员授权。部门总监仍可能通过本部门范围查看项目。</p>
-      <p v-else-if="busy && !options" role="status">正在读取可用内部员工…</p>
-      <template v-else-if="options">
-        <label v-if="member">内部员工<select name="employeeId" v-model="form.employeeId" required disabled><option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ departmentName(employee.departmentId) }}</option></select></label>
-        <fieldset v-else class="member-picker" :disabled="busy">
-          <legend>选择内部员工</legend>
-          <label>查找员工<input name="search" v-model="search" type="search" placeholder="姓名或部门" /></label>
-          <div class="member-picker-summary"><label class="project-check"><input type="checkbox" :checked="allVisibleSelected" :disabled="!visibleEmployees.length" @change="toggleVisible" />全选当前结果</label><span aria-live="polite">已选 {{ selectedIds.length }} 人</span></div>
-          <div class="member-picker-list"><label v-for="employee in visibleEmployees" :key="employee.id" class="member-picker-option"><input name="selectedIds" v-model="selectedIds" type="checkbox" :value="employee.id" /><span>{{ employee.displayName }}<small>{{ departmentName(employee.departmentId) }}</small></span></label></div>
-          <p v-if="!visibleEmployees.length" class="identity-muted">{{ search.trim() ? '没有匹配的员工' : '可用员工均已加入项目' }}</p>
-        </fieldset>
-        <label>项目职责<select name="responsibility" v-model="form.responsibility" :disabled="busy"><option value="MEMBER">普通成员（执行分配任务）</option><option value="MANAGER" :disabled="!canManageSelection">授权管理者（可维护项目及成员）</option></select></label>
-      </template>
-      <template v-if="removing || options"><label class="project-check"><input name="confirmed" v-model="confirmed" type="checkbox" required :disabled="busy || !hasSelection" />已核对员工身份及授权影响</label><div class="identity-form-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed || !hasSelection">{{ busy ? '处理中…' : removing ? '确认移出' : member ? '确认授权' : `添加所选 ${selectedIds.length} 人` }}</button></div></template>
-    </form>
-  </el-dialog>
-</template>
-
-<style scoped>
-/* 人员选择随对话框正文统一滚动；底部保存区沿用常驻操作栏，避免再次出现双滚动条。 */
-.member-picker{min-width:0;margin:0;padding:14px;border:1px solid var(--rs-border);border-radius:8px}.member-picker legend{padding:0 6px;font-weight:600}.member-picker-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;color:var(--rs-text-secondary);font-size:12px}.member-picker-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.member-picker-option{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--rs-border);border-radius:6px;background:var(--rs-surface);cursor:pointer}.member-picker-option:has(input:checked){border-color:var(--rs-primary);background:var(--rs-primary-soft)}.member-picker-option input{flex:none}.member-picker-option span{min-width:0;overflow-wrap:anywhere}.member-picker-option small{display:block;margin-top:4px;color:var(--rs-text-secondary);font-size:11px}@media(max-width:480px){.member-picker-list{grid-template-columns:1fr}}
-</style>

@@ -1,69 +1,612 @@
-<script setup lang="ts">
-import { focusedPage } from "../../api/focused-page";
-import { useRecordFocus } from "../../composables/useRecordFocus";
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import PaginationControl from "../PaginationControl.vue";
+<script>
+/** ProjectIndicatorsPanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelText,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  normalizeClass,
+  createVNode,
+  usePreferredPageSize,
+  downloadArchive,
+} from "../../modules/runtime.js";
+import { u as He } from "../../modules/appearance.js";
+import { u as Te } from "../../modules/operation-message.js";
+import { _ as ce } from "../../modules/page-state.js";
+import { _ as be } from "../../modules/app-icon.js";
+import { _ as Oe } from "../../modules/component-options.js";
+import { P as Ve } from "../../modules/pagination-control.js";
+import { e as he } from "../../modules/execution-api.js";
+import { S as ut } from "../../modules/resource-files-dialog.js";
+import {
+  shared_yt,
+  shared_rt,
+  shared_bs,
+  shared_gs,
+  shared_$s,
+  shared_js,
+  shared_Cs,
+  shared_Is,
+  shared_Es,
+  shared_ws,
+  shared_xs,
+  shared_Ss,
+  shared_Ts,
+  shared_As,
+  shared_hs,
+  shared_Ns,
+  shared__s,
+  shared_Ds,
+  shared_Vs,
+  shared_Us,
+  shared_Os,
+  shared_Ps,
+  shared_Rs,
+  shared_Ms,
+  shared_Ls,
+  shared_qs,
+  shared_zs,
+  shared_Bs,
+  shared_Fs,
+} from "../../modules/project-detail-view.js";
+const ProjectIndicatorsPanelDefinition = defineComponent({
+  __name: "ProjectIndicatorsPanel",
+  props: { project: {} },
+  setup(i) {
+    const h = useFormFeedback(),
+      g = i,
+      f = He(),
+      p = computed(() => f.value === "linear"),
+      a = ref(),
+      n = ref(0),
+      v = usePreferredPageSize(),
+      y = ref(!1),
+      I = ref(""),
+      E = Te(),
+      j = ref(!1),
+      d = ref(),
+      $ = ref(!1),
+      x = ref(""),
+      m = () => ({
+        revision: 0,
+        name: "",
+        unit: "",
+        target: 0,
+        actual: 0,
+        calculation: "",
+        explanation: "",
+        reason: "",
+      }),
+      k = ref(m()),
+      c = shared_rt(y);
+    let w = !0;
+    const C = computed(() => g.project.canManage && g.project.status === "ACTIVE");
+    async function S() {
+      ((y.value = !0), (I.value = ""), (a.value = void 0));
+      try {
+        const O = await shared_yt((A) => he.indicators(g.project.id, A, v.value), n.value, v.value, w ? c() : void 0);
+        ((a.value = O.data), (n.value = O.page), (w = !1));
+      } catch (O) {
+        I.value = h.message(O, "指标加载失败。");
+      } finally {
+        y.value = !1;
+      }
+    }
+    function R(O) {
+      ((d.value = O),
+        (k.value = O
+          ? {
+              revision: O.revision,
+              name: O.name,
+              unit: O.unit,
+              target: O.target,
+              actual: O.actual,
+              calculation: O.calculation,
+              explanation: O.explanation,
+              reason: "",
+            }
+          : m()),
+        (x.value = ""),
+        (j.value = !0));
+    }
+    async function r() {
+      if (!$.value) {
+        (($.value = !0), (x.value = ""));
+        try {
+          (await he.indicator(g.project.id, d.value?.id, k.value),
+            (j.value = !1),
+            (E.value = "指标及填报依据已保存。"),
+            await S());
+        } catch (O) {
+          x.value = h.message(O, "指标保存失败。");
+        } finally {
+          $.value = !1;
+        }
+      }
+    }
+    async function z() {
+      ((y.value = !0), (I.value = ""));
+      try {
+        await downloadArchive(`/projects/${g.project.id}/export?kind=INDICATORS`, "项目指标.xlsx");
+      } catch (O) {
+        I.value = h.message(O, "指标导出失败。");
+      } finally {
+        y.value = !1;
+      }
+    }
+    onMounted(S);
+    function V(O, A) {
+      ((n.value = O), (v.value = A), S());
+    }
+    return (O, A) => {
+      const _ = resolveComponent("el-dialog"),
+        K = resolveDirective("field-errors");
+      return (
+        openBlock(),
+        createElementBlock(
+          "section",
+          { class: "execution-section project-module", "aria-busy": y.value },
+          [
+            createElementVNode("header", shared_gs, [
+              createElementVNode("h2", shared_$s, [
+                createVNode(be, { name: "chart", size: 20 }),
+                A[10] || (A[10] = createTextVNode("项目指标", -1)),
+              ]),
+              createElementVNode("div", shared_js, [
+                createVNode(ut, { kind: "INDICATORS" }),
+                createElementVNode(
+                  "button",
+                  { class: "secondary-action", disabled: y.value, onClick: z },
+                  "导出指标",
+                  8,
+                  shared_Cs,
+                ),
+                C.value
+                  ? (openBlock(),
+                    createElementBlock(
+                      "button",
+                      { key: 0, class: "primary-action", onClick: A[0] || (A[0] = (Z) => R()) },
+                      "新增指标",
+                    ))
+                  : createCommentVNode("", !0),
+              ]),
+            ]),
+            y.value
+              ? (openBlock(), createBlock(ce, { key: 0, kind: "loading", title: "正在读取指标" }))
+              : I.value
+                ? (openBlock(),
+                  createBlock(
+                    ce,
+                    { key: 1, kind: "error", title: "指标加载失败", description: I.value },
+                    {
+                      default: withCtx(() => [
+                        createElementVNode("button", { class: "secondary-action", onClick: S }, "重试"),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["description"],
+                  ))
+                : a.value && !a.value.items.length
+                  ? (openBlock(),
+                    createBlock(
+                      ce,
+                      {
+                        key: 2,
+                        kind: "empty",
+                        title: "暂无项目指标",
+                        description: "明确目标值、统计口径和填报依据，便于对照实际完成情况。",
+                      },
+                      {
+                        default: withCtx(() => [
+                          C.value
+                            ? (openBlock(),
+                              createElementBlock(
+                                "button",
+                                { key: 0, class: "secondary-action", onClick: A[1] || (A[1] = (Z) => R()) },
+                                "新增项目指标",
+                              ))
+                            : createCommentVNode("", !0),
+                        ]),
+                        _: 1,
+                      },
+                    ))
+                  : a.value
+                    ? (openBlock(),
+                      createElementBlock(
+                        Fragment,
+                        { key: 3 },
+                        [
+                          p.value
+                            ? (openBlock(),
+                              createElementBlock("ul", shared_Is, [
+                                (openBlock(!0),
+                                createElementBlock(
+                                  Fragment,
+                                  null,
+                                  renderList(
+                                    a.value.items,
+                                    (Z) => (
+                                      openBlock(),
+                                      createElementBlock(
+                                        "li",
+                                        {
+                                          key: Z.id,
+                                          id: "record-" + Z.id,
+                                          class: normalizeClass({ "focused-record": unref(c)() === Z.id }),
+                                        },
+                                        [
+                                          createElementVNode("div", shared_ws, [
+                                            createElementVNode("strong", null, toDisplayString(Z.name), 1),
+                                            createElementVNode("small", null, toDisplayString(Z.unit), 1),
+                                            createElementVNode("details", null, [
+                                              A[13] ||
+                                                (A[13] = createElementVNode("summary", null, "统计口径与填报依据", -1)),
+                                              createElementVNode("dl", null, [
+                                                createElementVNode("div", null, [
+                                                  A[11] || (A[11] = createElementVNode("dt", null, "统计口径", -1)),
+                                                  createElementVNode("dd", null, toDisplayString(Z.calculation), 1),
+                                                ]),
+                                                createElementVNode("div", null, [
+                                                  A[12] || (A[12] = createElementVNode("dt", null, "填报依据", -1)),
+                                                  createElementVNode(
+                                                    "dd",
+                                                    null,
+                                                    toDisplayString(Z.explanation || "尚未填报"),
+                                                    1,
+                                                  ),
+                                                ]),
+                                              ]),
+                                            ]),
+                                          ]),
+                                          createElementVNode("div", shared_xs, [
+                                            createElementVNode("div", null, [
+                                              A[14] || (A[14] = createElementVNode("span", null, "完成值", -1)),
+                                              createElementVNode("strong", null, toDisplayString(Z.actual), 1),
+                                            ]),
+                                            createElementVNode("div", null, [
+                                              A[15] || (A[15] = createElementVNode("span", null, "目标值", -1)),
+                                              createElementVNode("strong", null, toDisplayString(Z.target), 1),
+                                            ]),
+                                            Z.target > 0
+                                              ? (openBlock(),
+                                                createElementBlock("p", shared_Ss, [
+                                                  createElementVNode(
+                                                    "progress",
+                                                    {
+                                                      value: Z.actual,
+                                                      max: Z.target,
+                                                      "aria-label": Z.name + "完成进度",
+                                                    },
+                                                    null,
+                                                    8,
+                                                    shared_Ts,
+                                                  ),
+                                                  createElementVNode(
+                                                    "span",
+                                                    {
+                                                      class: normalizeClass({ "execution-risk": Z.actual < Z.target }),
+                                                    },
+                                                    toDisplayString(((Z.actual / Z.target) * 100).toFixed(1)) + "%",
+                                                    3,
+                                                  ),
+                                                ]))
+                                              : (openBlock(), createElementBlock("p", shared_As, "无需计算完成率")),
+                                          ]),
+                                          C.value
+                                            ? (openBlock(),
+                                              createElementBlock(
+                                                "button",
+                                                { key: 0, class: "identity-link", onClick: (ie) => R(Z) },
+                                                "维护指标",
+                                                8,
+                                                shared_hs,
+                                              ))
+                                            : createCommentVNode("", !0),
+                                        ],
+                                        10,
+                                        shared_Es,
+                                      )
+                                    ),
+                                  ),
+                                  128,
+                                )),
+                              ]))
+                            : (openBlock(),
+                              createElementBlock("div", shared_Ns, [
+                                createElementVNode("table", shared__s, [
+                                  createElementVNode("thead", null, [
+                                    createElementVNode("tr", null, [
+                                      A[16] || (A[16] = createElementVNode("th", null, "指标 / 统计口径", -1)),
+                                      A[17] || (A[17] = createElementVNode("th", null, "完成 / 目标", -1)),
+                                      A[18] || (A[18] = createElementVNode("th", null, "填报依据", -1)),
+                                      C.value
+                                        ? (openBlock(), createElementBlock("th", shared_Ds, "操作"))
+                                        : createCommentVNode("", !0),
+                                    ]),
+                                  ]),
+                                  createElementVNode("tbody", null, [
+                                    (openBlock(!0),
+                                    createElementBlock(
+                                      Fragment,
+                                      null,
+                                      renderList(
+                                        a.value.items,
+                                        (Z) => (
+                                          openBlock(),
+                                          createElementBlock(
+                                            "tr",
+                                            {
+                                              key: Z.id,
+                                              id: "record-" + Z.id,
+                                              class: normalizeClass({ "focused-record": unref(c)() === Z.id }),
+                                            },
+                                            [
+                                              createElementVNode("td", null, [
+                                                createElementVNode("strong", null, toDisplayString(Z.name), 1),
+                                                createElementVNode("small", null, toDisplayString(Z.calculation), 1),
+                                              ]),
+                                              createElementVNode("td", null, [
+                                                createTextVNode(
+                                                  toDisplayString(Z.actual) +
+                                                    " / " +
+                                                    toDisplayString(Z.target) +
+                                                    " " +
+                                                    toDisplayString(Z.unit),
+                                                  1,
+                                                ),
+                                                createElementVNode(
+                                                  "small",
+                                                  null,
+                                                  toDisplayString(
+                                                    Z.target > 0
+                                                      ? `${((Z.actual / Z.target) * 100).toFixed(1)}%`
+                                                      : "无需计算完成率",
+                                                  ),
+                                                  1,
+                                                ),
+                                                Z.actual < Z.target
+                                                  ? (openBlock(), createElementBlock("small", shared_Us, "指标未达标"))
+                                                  : createCommentVNode("", !0),
+                                              ]),
+                                              createElementVNode(
+                                                "td",
+                                                shared_Os,
+                                                toDisplayString(Z.explanation || "尚未填报"),
+                                                1,
+                                              ),
+                                              C.value
+                                                ? (openBlock(),
+                                                  createElementBlock("td", shared_Ps, [
+                                                    createElementVNode(
+                                                      "button",
+                                                      { class: "identity-link", onClick: (ie) => R(Z) },
+                                                      "维护指标",
+                                                      8,
+                                                      shared_Rs,
+                                                    ),
+                                                  ]))
+                                                : createCommentVNode("", !0),
+                                            ],
+                                            10,
+                                            shared_Vs,
+                                          )
+                                        ),
+                                      ),
+                                      128,
+                                    )),
+                                  ]),
+                                ]),
+                              ])),
+                          createVNode(
+                            Ve,
+                            { page: n.value, "page-size": unref(v), total: a.value.total, busy: y.value, onChange: V },
+                            null,
+                            8,
+                            ["page", "page-size", "total", "busy"],
+                          ),
+                        ],
+                        64,
+                      ))
+                    : createCommentVNode("", !0),
+            j.value
+              ? (openBlock(),
+                createBlock(
+                  _,
+                  {
+                    key: 4,
+                    "model-value": !0,
+                    title: d.value ? "维护项目指标" : "新增项目指标",
+                    width: "min(640px, calc(100vw - 32px))",
+                    "close-on-click-modal": !1,
+                    "close-on-press-escape": !$.value,
+                    "show-close": !$.value,
+                    onClose: A[9] || (A[9] = (Z) => (j.value = !1)),
+                  },
+                  {
+                    default: withCtx(() => [
+                      withDirectives(
+                        (openBlock(),
+                        createElementBlock(
+                          "form",
+                          { class: "identity-form", onSubmit: withModifiers(r, ["prevent"]) },
+                          [
+                            x.value
+                              ? (openBlock(), createElementBlock("p", shared_Ms, toDisplayString(x.value), 1))
+                              : createCommentVNode("", !0),
+                            createElementVNode("label", null, [
+                              A[19] || (A[19] = createTextVNode("指标名称", -1)),
+                              withDirectives(
+                                createElementVNode(
+                                  "input",
+                                  {
+                                    name: "name",
+                                    "onUpdate:modelValue": A[2] || (A[2] = (Z) => (k.value.name = Z)),
+                                    required: "",
+                                    maxlength: "100",
+                                  },
+                                  null,
+                                  512,
+                                ),
+                                [[vModelText, k.value.name]],
+                              ),
+                            ]),
+                            createElementVNode("div", shared_Ls, [
+                              createElementVNode("label", null, [
+                                A[20] || (A[20] = createTextVNode("单位", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "unit",
+                                      "onUpdate:modelValue": A[3] || (A[3] = (Z) => (k.value.unit = Z)),
+                                      required: "",
+                                      maxlength: "30",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, k.value.unit]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                A[21] || (A[21] = createTextVNode("目标值", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "target",
+                                      "onUpdate:modelValue": A[4] || (A[4] = (Z) => (k.value.target = Z)),
+                                      type: "number",
+                                      required: "",
+                                      min: "0",
+                                      max: "999999999.999",
+                                      step: "0.001",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, k.value.target, void 0, { number: !0 }]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                A[22] || (A[22] = createTextVNode("完成值", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "actual",
+                                      "onUpdate:modelValue": A[5] || (A[5] = (Z) => (k.value.actual = Z)),
+                                      type: "number",
+                                      required: "",
+                                      min: "0",
+                                      max: "999999999.999",
+                                      step: "0.001",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, k.value.actual, void 0, { number: !0 }]],
+                                ),
+                              ]),
+                            ]),
+                            createElementVNode("label", null, [
+                              A[23] || (A[23] = createTextVNode("统计口径", -1)),
+                              withDirectives(
+                                createElementVNode(
+                                  "textarea",
+                                  {
+                                    name: "calculation",
+                                    "onUpdate:modelValue": A[6] || (A[6] = (Z) => (k.value.calculation = Z)),
+                                    required: "",
+                                    maxlength: "1000",
+                                    rows: "2",
+                                  },
+                                  null,
+                                  512,
+                                ),
+                                [[vModelText, k.value.calculation]],
+                              ),
+                            ]),
+                            createElementVNode("label", null, [
+                              A[24] || (A[24] = createTextVNode("填报依据", -1)),
+                              withDirectives(
+                                createElementVNode(
+                                  "textarea",
+                                  {
+                                    name: "explanation",
+                                    "onUpdate:modelValue": A[7] || (A[7] = (Z) => (k.value.explanation = Z)),
+                                    required: k.value.actual > 0,
+                                    maxlength: "3000",
+                                    rows: "3",
+                                  },
+                                  null,
+                                  8,
+                                  shared_qs,
+                                ),
+                                [[vModelText, k.value.explanation]],
+                              ),
+                            ]),
+                            createElementVNode("div", shared_zs, [
+                              createElementVNode(
+                                "button",
+                                {
+                                  type: "button",
+                                  class: "secondary-action",
+                                  disabled: $.value,
+                                  onClick: A[8] || (A[8] = (Z) => (j.value = !1)),
+                                },
+                                "取消",
+                                8,
+                                shared_Bs,
+                              ),
+                              createElementVNode(
+                                "button",
+                                { class: "primary-action", disabled: $.value },
+                                toDisplayString($.value ? "保存中…" : "保存指标"),
+                                9,
+                                shared_Fs,
+                              ),
+                            ]),
+                          ],
+                          32,
+                        )),
+                        [[K, unref(h)]],
+                      ),
+                    ]),
+                    _: 1,
+                  },
+                  8,
+                  ["title", "close-on-press-escape", "show-close"],
+                ))
+              : createCommentVNode("", !0),
+          ],
+          8,
+          shared_bs,
+        )
+      );
+    };
+  },
+});
+const ProjectIndicatorsPanel = Oe(ProjectIndicatorsPanelDefinition, [["__scopeId", "data-v-e641dd2f"]]);
 
-import { useTransientMessage } from "../../composables/useTransientMessage";
-import AppIcon from "../AppIcon.vue";
-import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
-import "../../styles/project-module.css";
-// 日常保存不再要求填写操作原因，操作者、时间和前后值仍由服务端审计。
-import { computed, onMounted, ref } from "vue";
-import { downloadArchive } from "../../api/http";
-import type { PageResult, ProjectDetail } from "../../api/projects";
-import { executionApi, type IndicatorInput, type IndicatorRecord } from "../../api/execution";
-import PageState from "../PageState.vue";
-
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-
-/** 指标使用显式人工统计口径和填报依据，不把未接入的业务自动统计伪装为完成值。 */
-const props = defineProps<{ project: ProjectDetail }>();
-const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
-const data = ref<PageResult<IndicatorRecord>>(), page = ref(0), pageSize = ref(10), busy = ref(false), error = ref(""), notice = useTransientMessage();
-const dialog = ref(false), selected = ref<IndicatorRecord>(), saving = ref(false), saveError = ref("");
-const empty = (): IndicatorInput => ({ revision: 0, name: "", unit: "", target: 0, actual: 0, calculation: "", explanation: "", reason: "" });
-const form = ref<IndicatorInput>(empty());
-const focusId = useRecordFocus(busy);
-let focusPending = true;
-const managing = computed(() => props.project.canManage && props.project.status === "ACTIVE");
-async function load() { busy.value = true; error.value = ""; data.value = undefined; try { const result=await focusedPage(index=>executionApi.indicators(props.project.id,index,pageSize.value),page.value,pageSize.value,focusPending?focusId():undefined);data.value=result.data;page.value=result.page;focusPending=false; } catch (cause) { error.value = formFeedback.message(cause, "指标加载失败。"); } finally { busy.value = false; } }
-function open(row?: IndicatorRecord) { selected.value = row; form.value = row ? { revision: row.revision, name: row.name, unit: row.unit, target: row.target, actual: row.actual, calculation: row.calculation, explanation: row.explanation, reason: "" } : empty(); saveError.value = ""; dialog.value = true; }
-async function save() {
-  if (saving.value) return; saving.value = true; saveError.value = "";
-  try { await executionApi.indicator(props.project.id, selected.value?.id, form.value); dialog.value = false; notice.value = "指标及填报依据已保存。"; await load(); }
-  catch (cause) { saveError.value = formFeedback.message(cause, "指标保存失败。"); }
-  finally { saving.value = false; }
-}
-async function exportRows() { busy.value=true; error.value=""; try { await downloadArchive(`/projects/${props.project.id}/export?kind=INDICATORS`, "项目指标.xlsx"); } catch (cause) { error.value=formFeedback.message(cause, "指标导出失败。"); } finally { busy.value=false; } }
-onMounted(load);
-// 换页与调整条数共用加载入口，修改条数时由控件归零页码。
-function changePageSize(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
+export default ProjectIndicatorsPanel;
 </script>
-
-<template>
-  <section class="execution-section project-module" :aria-busy="busy">
-    <!-- 标题与操作同排，导出和新增成组，避免导出按钮独占标题下方。 -->
-    <header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="chart" :size="20" />项目指标</h2><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="exportRows">导出指标</button><button v-if="managing" class="primary-action" @click="open()">新增指标</button></div></header>
-
-    <PageState v-if="busy" kind="loading" title="正在读取指标" />
-    <PageState v-else-if="error" kind="error" title="指标加载失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
-    <PageState v-else-if="data && !data.items.length" kind="empty" title="暂无项目指标" description="明确目标值、统计口径和填报依据，便于对照实际完成情况。"><button v-if="managing" class="secondary-action" @click="open()">新增项目指标</button></PageState>
-    <template v-else-if="data">
-      <!-- 完成值与目标值固定对齐；进度条仅展示已有人工填报，不替代统计口径或自动推算业务数据。 -->
-      <ul v-if="linear" class="indicator-records" aria-label="项目指标列表"><li v-for="row in data.items" :key="row.id" :id="'record-'+row.id" :class="{'focused-record':focusId()===row.id}">
-        <div class="indicator-description"><strong>{{ row.name }}</strong><small>{{ row.unit }}</small><details><summary>统计口径与填报依据</summary><dl><div><dt>统计口径</dt><dd>{{ row.calculation }}</dd></div><div><dt>填报依据</dt><dd>{{ row.explanation || '尚未填报' }}</dd></div></dl></details></div>
-        <div class="indicator-values"><div><span>完成值</span><strong>{{ row.actual }}</strong></div><div><span>目标值</span><strong>{{ row.target }}</strong></div><p v-if="row.target > 0"><progress :value="row.actual" :max="row.target" :aria-label="row.name + '完成进度'" /><span :class="{'execution-risk':row.actual < row.target}">{{ (row.actual / row.target * 100).toFixed(1) }}%</span></p><p v-else class="indicator-no-target">无需计算完成率</p></div>
-        <button v-if="managing" class="identity-link" @click="open(row)">维护指标</button>
-      </li></ul>
-      <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>指标 / 统计口径</th><th>完成 / 目标</th><th>填报依据</th><th v-if="managing">操作</th></tr></thead><tbody><tr v-for="row in data.items" :key="row.id" :id="'record-'+row.id" :class="{'focused-record':focusId()===row.id}"><td><strong>{{ row.name }}</strong><small>{{ row.calculation }}</small></td><td>{{ row.actual }} / {{ row.target }} {{ row.unit }}<small>{{ row.target > 0 ? `${(row.actual / row.target * 100).toFixed(1)}%` : '无需计算完成率' }}</small><small v-if="row.actual < row.target" class="execution-risk">指标未达标</small></td><td class="execution-text">{{ row.explanation || '尚未填报' }}</td><td v-if="managing"><button class="identity-link" @click="open(row)">维护指标</button></td></tr></tbody></table></div><PaginationControl :page="page" :page-size="pageSize" :total="data.total" :busy="busy" @change="changePageSize" /></template>
-    <el-dialog v-if="dialog" :model-value="true" :title="selected ? '维护项目指标' : '新增项目指标'" width="min(640px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" @close="dialog = false"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="saveError" role="alert" class="identity-error">{{ saveError }}</p><label>指标名称<input name="name" v-model="form.name" required maxlength="100" /></label><div class="execution-form-grid"><label>单位<input name="unit" v-model="form.unit" required maxlength="30" /></label><label>目标值<input name="target" v-model.number="form.target" type="number" required min="0" max="999999999.999" step="0.001" /></label><label>完成值<input name="actual" v-model.number="form.actual" type="number" required min="0" max="999999999.999" step="0.001" /></label></div><label>统计口径<textarea name="calculation" v-model="form.calculation" required maxlength="1000" rows="2" /></label><label>填报依据<textarea name="explanation" v-model="form.explanation" :required="form.actual > 0" maxlength="3000" rows="3" /></label><div class="identity-actions"><button type="button" class="secondary-action" :disabled="saving" @click="dialog = false">取消</button><button class="primary-action" :disabled="saving">{{ saving ? '保存中…' : '保存指标' }}</button></div></form></el-dialog>
-  </section>
-</template>
-
-<style scoped>
-/* 指标使用同宽数值栏和原生进度，长口径按需展开；所有实际值、超额完成值及填报依据保持可见可读。 */
-.indicator-records{list-style:none;margin:0;padding:0;border-top:1px solid var(--rs-border)}.indicator-records>li{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,240px) auto;gap:24px;align-items:start;padding:24px 0;border-bottom:1px solid var(--rs-border)}.indicator-description>strong{font-size:14px;font-weight:600}.indicator-description>small{color:var(--rs-text-secondary);margin-left:10px;font-size:12px}.indicator-description details{margin-top:12px;max-width:55ch;font-size:12px}.indicator-description summary{cursor:pointer;color:var(--rs-text-secondary);width:fit-content}.indicator-description summary:focus-visible{outline:2px solid var(--rs-primary);outline-offset:4px}.indicator-description dl{margin:12px 0 0}.indicator-description dl>div{margin:12px 0}.indicator-description dt{color:var(--rs-text-secondary);margin-bottom:5px}.indicator-description dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}.indicator-values{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;font-variant-numeric:tabular-nums}.indicator-values>div>span{display:block;font-size:11px;color:var(--rs-text-secondary);margin-bottom:4px}.indicator-values strong{font-size:24px;font-weight:500;letter-spacing:-.03em;overflow-wrap:anywhere}.indicator-values p{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:0;font-size:11px;line-height:1.6}.indicator-values progress{width:100%;min-width:0;height:5px;accent-color:var(--rs-primary)}.indicator-values p>span{white-space:nowrap}.indicator-values .indicator-no-target{color:var(--rs-text-secondary)}.indicator-records>li>button{margin-top:19px;white-space:nowrap}
-@media(max-width:700px){.indicator-records>li{grid-template-columns:minmax(0,1fr);gap:18px}.indicator-values{max-width:300px}.indicator-records>li>button{margin:0;justify-self:start}}
-</style>

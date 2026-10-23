@@ -1,0 +1,48 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.record-actions[data-v-20b305f1] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.record-more-trigger[data-v-20b305f1] {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rs-border);
+  border-radius: 6px;
+  background: var(--rs-surface);
+  color: var(--rs-text-secondary);
+  cursor: pointer;
+}
+.record-more-trigger[data-v-20b305f1]:hover {
+  background: var(--rs-surface-subtle);
+  color: var(--rs-text);
+}
+.record-action-options[data-v-20b305f1] {
+  display: grid;
+  gap: 3px;
+}
+.record-action-options[data-v-20b305f1] button,
+.record-action-options[data-v-20b305f1] a {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  text-align: left;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 4px;
+  white-space: normal;
+}
+.record-more-trigger[data-v-20b305f1]:focus-visible {
+  outline: 2px solid var(--rs-primary);
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .record-more-trigger[data-v-20b305f1] {
+    width: 44px;
+    height: 44px;
+  }
+}

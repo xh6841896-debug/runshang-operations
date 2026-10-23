@@ -1,76 +1,920 @@
-<script setup lang="ts">
-import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import PaginationControl from "../components/PaginationControl.vue";
-import { computed, onMounted, ref } from "vue";
-import { useAuthStore } from "../stores/auth";
-import { identityApi, type IdentityLog } from "../api/identity";
-import { projectApi, type Project } from "../api/projects";
-import { ApiError } from "../api/http";
-import { updateLabel } from "../api/workspace";
-import AppIcon from "../components/AppIcon.vue";
-import PageState from "../components/PageState.vue";
-import "../styles/identity.css";
+<script>
+/** AuditView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/AuditView.css";
+import {
+  defineComponent,
+  useAuthStore,
+  ref,
+  usePreferredPageSize,
+  onMounted,
+  createElementBlock,
+  createBlock,
+  withCtx,
+  createElementVNode,
+  createVNode,
+  createTextVNode,
+  toDisplayString,
+  normalizeClass,
+  createCommentVNode,
+  unref,
+  withModifiers,
+  withDirectives,
+  vModelText,
+  vModelSelect,
+  Fragment,
+  renderList,
+  computed,
+  ApiError,
+  resolveComponent,
+  openBlock,
+} from "../modules/runtime.js";
+import { W as Ee } from "../modules/workspace-page-header.js";
+import { u as Se } from "../modules/appearance.js";
+import { P as Ce } from "../modules/pagination-control.js";
+import { i as we } from "../modules/identity-api.js";
+import { p as re } from "../modules/project-api.js";
+import { u as Ae } from "../modules/workspace-api.js";
+import { _ as y } from "../modules/app-icon.js";
+import { _ as B } from "../modules/page-state.js";
+import { _ as De } from "../modules/component-options.js";
+import {
+  shared_Ne,
+  shared_je,
+  shared_Te,
+  shared__e,
+  shared_Ie,
+  shared_Oe,
+  shared_Re,
+  shared_Pe,
+  shared_he,
+  shared_ze,
+  shared_Le,
+  shared_Ve,
+  shared_xe,
+  shared_Me,
+  shared_$e,
+  shared_qe,
+  shared_Ue,
+  shared_Be,
+  shared_Je,
+  shared_Fe,
+  shared_We,
+  shared_Ye,
+  shared_He,
+  shared_Ke,
+  shared_Ge,
+  shared_Qe,
+  shared_Xe,
+  shared_Ze,
+  shared_et,
+  shared_tt,
+  shared_lt,
+  shared_at,
+  shared_nt,
+  shared_st,
+  shared_ot,
+  shared_ut,
+  shared_it,
+  shared_rt,
+} from "../modules/audit-view.js";
+const AuditViewDefinition = defineComponent({
+  __name: "AuditView",
+  setup(vt) {
+    const de = Se(),
+      f = computed(() => de.value === "linear"),
+      L = useAuthStore(),
+      J = computed(() => !!L.user?.roles.includes("SYSTEM_ADMIN") && L.can("identity:manage")),
+      p = ref(J.value ? "identity" : "project"),
+      T = ref([]),
+      g = ref(""),
+      F = ref(""),
+      W = ref(0),
+      _ = ref([]),
+      u = ref(),
+      V = ref(0),
+      b = ref(!1),
+      I = ref(""),
+      Y = ref(!1),
+      x = ref(""),
+      A = ref(""),
+      D = ref(""),
+      k = ref(""),
+      E = ref(""),
+      ve = {
+        DEPARTMENT_CREATE: "新建部门",
+        DEPARTMENT_UPDATE: "调整部门",
+        EMPLOYEE_CREATE: "创建员工",
+        EMPLOYEE_UPDATE: "调整员工",
+        ROLE_CREATE: "创建角色",
+        ROLE_UPDATE: "调整角色",
+        PASSWORD_RESET: "重置密码",
+        PASSWORD_CHANGE: "修改密码",
+        SESSION_SELF_REVOKE: "退出本人其他设备",
+        SESSIONS_REVOKE: "撤销会话",
+        MFA_RESET: "重置验证器",
+      },
+      pe = {
+        name: "名称",
+        code: "编码",
+        displayName: "姓名",
+        username: "账号",
+        departmentId: "部门标识",
+        roleIds: "角色",
+        permissionIds: "权限",
+        status: "状态",
+        description: "说明",
+        passwordChangeRequired: "需要修改临时密码",
+        passwordChanged: "密码已变更",
+        revision: "修订号",
+        importantRole: "重要角色",
+        systemRole: "系统角色",
+        managerEmployeeId: "部门总监",
+        parentId: "上级部门",
+        sortOrder: "排序",
+      };
+    function N(a) {
+      return ve[a] || Ae(a);
+    }
+    const me = computed(() => [...new Set(_.value.map((a) => a.action))]),
+      K = computed(() => !!k.value && !!E.value && k.value > E.value),
+      O = computed(() =>
+        _.value.filter(
+          (a) =>
+            !K.value &&
+            (!A.value ||
+              [a.actorName, a.resourceId, a.reason, N(a.action)].some((e) =>
+                (e || "").toLowerCase().includes(A.value.toLowerCase()),
+              )) &&
+            (!D.value || a.action === D.value) &&
+            (!k.value || X(a.occurredAt) >= k.value) &&
+            (!E.value || X(a.occurredAt) <= E.value),
+        ),
+      ),
+      G = computed(() => new Set(O.value.map((a) => a.actorName || "系统")).size),
+      M = usePreferredPageSize(),
+      Q = ref(!1),
+      H = ref();
+    let $ = 0;
+    function X(a) {
+      const e = new Date(a);
+      return (
+        e.getFullYear() + "-" + String(e.getMonth() + 1).padStart(2, "0") + "-" + String(e.getDate()).padStart(2, "0")
+      );
+    }
+    function Z(a) {
+      try {
+        const e = JSON.parse(a);
+        return Array.isArray(e)
+          ? Object.fromEntries(e.map((i, m) => ["第 " + (m + 1) + " 项", i]))
+          : e && typeof e == "object"
+            ? e
+            : {};
+      } catch {
+        return {};
+      }
+    }
+    const R = computed(() => {
+      if (!u.value) return [];
+      const a = Z(u.value.beforeData),
+        e = Z(u.value.afterData);
+      return [...new Set([...Object.keys(a), ...Object.keys(e)])]
+        .filter(
+          (i) =>
+            !/(password|secret|token|credential)/i.test(i) || ["passwordChangeRequired", "passwordChanged"].includes(i),
+        )
+        .map((i) => ({
+          key: i,
+          name: pe[i] || i,
+          before: ee(a[i]),
+          after: ee(e[i]),
+          changed: JSON.stringify(a[i]) !== JSON.stringify(e[i]),
+        }));
+    });
+    function ee(a) {
+      return a == null
+        ? "未设置"
+        : a === !0
+          ? "是"
+          : a === !1
+            ? "否"
+            : a === "ACTIVE"
+              ? "启用"
+              : a === "DISABLED"
+                ? "停用"
+                : typeof a == "object"
+                  ? JSON.stringify(a)
+                  : String(a);
+    }
+    async function te() {
+      ((Y.value = !0), (x.value = ""));
+      try {
+        const a = await re.list(F.value, "", 0);
+        ((T.value = a.items), (W.value = a.total));
+      } catch (a) {
+        ((T.value = []), (x.value = a instanceof ApiError ? a.message : "项目查找失败。"));
+      } finally {
+        Y.value = !1;
+      }
+    }
+    async function S(a = V.value) {
+      const e = ++$;
+      ((b.value = !0), (I.value = ""), (_.value = []), (u.value = void 0));
+      try {
+        let i = [];
+        if (p.value === "identity" && J.value) {
+          const m = await we.logPage(a, M.value);
+          ((i = m.items), (Q.value = m.hasNext), (H.value = void 0));
+        } else if (g.value) {
+          const m = await re.logs(g.value, a, M.value);
+          ((H.value = m.total),
+            (i = m.items.map((l) => ({
+              ...l,
+              resourceType: "project",
+              resourceId: g.value,
+              beforeData: JSON.stringify(l.beforeData),
+              afterData: JSON.stringify(l.afterData),
+            }))));
+        }
+        e === $ && ((_.value = i), (V.value = a));
+      } catch (i) {
+        e === $ && (I.value = i instanceof ApiError ? i.message : "审计记录读取失败。");
+      } finally {
+        e === $ && (b.value = !1);
+      }
+    }
+    function ce(a, e) {
+      ((M.value = e), S(a));
+    }
+    function le(a) {
+      ((p.value = a), (V.value = 0), (A.value = ""), (D.value = ""), S(0));
+    }
+    function ye() {
+      ((A.value = ""), (D.value = ""), (k.value = ""), (E.value = ""));
+    }
+    return (
+      onMounted(() => {
+        (S(0), L.can("project:read") && te());
+      }),
+      (a, e) => {
+        const i = resolveComponent("el-drawer"),
+          m = resolveComponent("el-dialog");
+        return (
+          openBlock(),
+          createElementBlock(
+            "div",
+            { class: normalizeClass(["page-wrap audit-page", { "audit-document": f.value }]) },
+            [
+              f.value
+                ? (openBlock(),
+                  createBlock(
+                    Ee,
+                    { key: 0, title: "审计记录", subtitle: "查看操作与字段变更，追溯每一次调整。" },
+                    {
+                      actions: withCtx(() => [
+                        createElementVNode("span", shared_Ne, [
+                          createVNode(y, { name: "shield", size: 14 }),
+                          e[15] || (e[15] = createTextVNode("只读记录", -1)),
+                        ]),
+                        createElementVNode(
+                          "button",
+                          {
+                            class: "secondary-action",
+                            type: "button",
+                            disabled: b.value,
+                            onClick: e[0] || (e[0] = (l) => S()),
+                          },
+                          [
+                            createVNode(y, { name: "refresh", size: 16 }),
+                            e[16] || (e[16] = createTextVNode("刷新", -1)),
+                          ],
+                          8,
+                          shared_je,
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                  ))
+                : (openBlock(),
+                  createElementBlock("header", shared_Te, [
+                    e[18] || (e[18] = createElementVNode("h1", null, "审计记录", -1)),
+                    createElementVNode("span", shared__e, [
+                      createVNode(y, { name: "shield", size: 14 }),
+                      e[17] || (e[17] = createTextVNode("只读", -1)),
+                    ]),
+                  ])),
+              f.value
+                ? (openBlock(),
+                  createElementBlock("dl", shared_Ie, [
+                    createElementVNode("div", null, [
+                      e[19] || (e[19] = createElementVNode("dt", null, "本页记录", -1)),
+                      createElementVNode("dd", null, toDisplayString(O.value.length) + " 条", 1),
+                    ]),
+                    createElementVNode("div", null, [
+                      e[20] || (e[20] = createElementVNode("dt", null, "涉及操作者", -1)),
+                      createElementVNode("dd", null, toDisplayString(G.value) + " 人", 1),
+                    ]),
+                    createElementVNode("div", null, [
+                      e[21] || (e[21] = createElementVNode("dt", null, "当前范围", -1)),
+                      createElementVNode(
+                        "dd",
+                        null,
+                        toDisplayString(p.value === "identity" ? "身份变更" : "项目日志"),
+                        1,
+                      ),
+                    ]),
+                  ]))
+                : (openBlock(),
+                  createElementBlock("section", shared_Oe, [
+                    createElementVNode("div", null, [
+                      createVNode(y, { name: "file" }),
+                      createElementVNode("span", null, [
+                        e[23] || (e[23] = createElementVNode("small", null, "本页记录", -1)),
+                        createElementVNode("strong", null, [
+                          createTextVNode(toDisplayString(O.value.length) + " ", 1),
+                          e[22] || (e[22] = createElementVNode("em", null, "条", -1)),
+                        ]),
+                      ]),
+                    ]),
+                    createElementVNode("div", null, [
+                      createVNode(y, { name: "users" }),
+                      createElementVNode("span", null, [
+                        e[25] || (e[25] = createElementVNode("small", null, "涉及操作者", -1)),
+                        createElementVNode("strong", null, [
+                          createTextVNode(toDisplayString(G.value) + " ", 1),
+                          e[24] || (e[24] = createElementVNode("em", null, "人", -1)),
+                        ]),
+                      ]),
+                    ]),
+                    createElementVNode("div", null, [
+                      createVNode(y, { name: "clock" }),
+                      createElementVNode("span", null, [
+                        e[26] || (e[26] = createElementVNode("small", null, "记录范围", -1)),
+                        createElementVNode(
+                          "strong",
+                          shared_Re,
+                          toDisplayString(p.value === "identity" ? "身份变更" : "项目日志"),
+                          1,
+                        ),
+                      ]),
+                    ]),
+                  ])),
+              createElementVNode("section", shared_Pe, [
+                createElementVNode("nav", shared_he, [
+                  J.value
+                    ? (openBlock(),
+                      createElementBlock(
+                        "button",
+                        {
+                          key: 0,
+                          class: normalizeClass({ selected: p.value === "identity" }),
+                          "aria-pressed": p.value === "identity",
+                          onClick: e[1] || (e[1] = (l) => le("identity")),
+                        },
+                        "身份变更",
+                        10,
+                        shared_ze,
+                      ))
+                    : createCommentVNode("", !0),
+                  unref(L).can("project:read")
+                    ? (openBlock(),
+                      createElementBlock(
+                        "button",
+                        {
+                          key: 1,
+                          class: normalizeClass({ selected: p.value === "project" }),
+                          "aria-pressed": p.value === "project",
+                          onClick: e[2] || (e[2] = (l) => le("project")),
+                        },
+                        "项目日志",
+                        10,
+                        shared_Le,
+                      ))
+                    : createCommentVNode("", !0),
+                ]),
+                createElementVNode("div", shared_Ve, [
+                  p.value === "project"
+                    ? (openBlock(),
+                      createElementBlock("div", shared_xe, [
+                        createElementVNode(
+                          "form",
+                          { onSubmit: withModifiers(te, ["prevent"]) },
+                          [
+                            createElementVNode("label", null, [
+                              e[27] || (e[27] = createTextVNode("查找项目", -1)),
+                              withDirectives(
+                                createElementVNode(
+                                  "input",
+                                  {
+                                    "onUpdate:modelValue": e[3] || (e[3] = (l) => (F.value = l)),
+                                    placeholder: "项目名称或编号",
+                                    maxlength: "160",
+                                  },
+                                  null,
+                                  512,
+                                ),
+                                [[vModelText, F.value]],
+                              ),
+                            ]),
+                            createElementVNode(
+                              "button",
+                              { class: "secondary-action", disabled: Y.value },
+                              "查找",
+                              8,
+                              shared_Me,
+                            ),
+                          ],
+                          32,
+                        ),
+                        createElementVNode("label", null, [
+                          e[29] || (e[29] = createTextVNode("项目", -1)),
+                          withDirectives(
+                            createElementVNode(
+                              "select",
+                              {
+                                "onUpdate:modelValue": e[4] || (e[4] = (l) => (g.value = l)),
+                                onChange: e[5] || (e[5] = (l) => S(0)),
+                              },
+                              [
+                                e[28] || (e[28] = createElementVNode("option", { value: "" }, "请选择项目", -1)),
+                                (openBlock(!0),
+                                createElementBlock(
+                                  Fragment,
+                                  null,
+                                  renderList(
+                                    T.value,
+                                    (l) => (
+                                      openBlock(),
+                                      createElementBlock(
+                                        "option",
+                                        { key: l.id, value: l.id },
+                                        toDisplayString(l.name),
+                                        9,
+                                        shared_$e,
+                                      )
+                                    ),
+                                  ),
+                                  128,
+                                )),
+                              ],
+                              544,
+                            ),
+                            [[vModelSelect, g.value]],
+                          ),
+                        ]),
+                        x.value
+                          ? (openBlock(), createElementBlock("p", shared_qe, toDisplayString(x.value), 1))
+                          : createCommentVNode("", !0),
+                        W.value > 25
+                          ? (openBlock(),
+                            createElementBlock(
+                              "p",
+                              shared_Ue,
+                              "共 " + toDisplayString(W.value) + " 个匹配项目，请缩小查找范围。",
+                              1,
+                            ))
+                          : createCommentVNode("", !0),
+                      ]))
+                    : createCommentVNode("", !0),
+                  createElementVNode(
+                    "form",
+                    { class: "audit-filter", onSubmit: e[11] || (e[11] = withModifiers(() => {}, ["prevent"])) },
+                    [
+                      createElementVNode("label", shared_Be, [
+                        e[30] || (e[30] = createTextVNode("搜索本页", -1)),
+                        withDirectives(
+                          createElementVNode(
+                            "input",
+                            {
+                              "onUpdate:modelValue": e[6] || (e[6] = (l) => (A.value = l)),
+                              type: "search",
+                              placeholder: "操作者、对象或原因",
+                              maxlength: "160",
+                            },
+                            null,
+                            512,
+                          ),
+                          [[vModelText, A.value]],
+                        ),
+                      ]),
+                      createElementVNode("label", null, [
+                        e[32] || (e[32] = createTextVNode("操作类型", -1)),
+                        withDirectives(
+                          createElementVNode(
+                            "select",
+                            { "onUpdate:modelValue": e[7] || (e[7] = (l) => (D.value = l)) },
+                            [
+                              e[31] || (e[31] = createElementVNode("option", { value: "" }, "全部操作", -1)),
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  me.value,
+                                  (l) => (
+                                    openBlock(),
+                                    createElementBlock(
+                                      "option",
+                                      { key: l, value: l },
+                                      toDisplayString(N(l)),
+                                      9,
+                                      shared_Je,
+                                    )
+                                  ),
+                                ),
+                                128,
+                              )),
+                            ],
+                            512,
+                          ),
+                          [[vModelSelect, D.value]],
+                        ),
+                      ]),
+                      createElementVNode("label", null, [
+                        e[33] || (e[33] = createTextVNode("开始日期", -1)),
+                        withDirectives(
+                          createElementVNode(
+                            "input",
+                            { "onUpdate:modelValue": e[8] || (e[8] = (l) => (k.value = l)), type: "date" },
+                            null,
+                            512,
+                          ),
+                          [[vModelText, k.value]],
+                        ),
+                      ]),
+                      createElementVNode("label", null, [
+                        e[34] || (e[34] = createTextVNode("结束日期", -1)),
+                        withDirectives(
+                          createElementVNode(
+                            "input",
+                            { "onUpdate:modelValue": e[9] || (e[9] = (l) => (E.value = l)), type: "date" },
+                            null,
+                            512,
+                          ),
+                          [[vModelText, E.value]],
+                        ),
+                      ]),
+                      createElementVNode("button", { class: "identity-link", type: "button", onClick: ye }, "清除"),
+                      f.value
+                        ? createCommentVNode("", !0)
+                        : (openBlock(),
+                          createElementBlock(
+                            "button",
+                            {
+                              key: 0,
+                              class: "secondary-action",
+                              type: "button",
+                              disabled: b.value,
+                              onClick: e[10] || (e[10] = (l) => S()),
+                            },
+                            "刷新",
+                            8,
+                            shared_Fe,
+                          )),
+                    ],
+                    32,
+                  ),
+                  K.value
+                    ? (openBlock(), createElementBlock("p", shared_We, "开始日期不能晚于结束日期。"))
+                    : createCommentVNode("", !0),
+                  b.value
+                    ? (openBlock(), createBlock(B, { key: 2, kind: "loading", title: "正在读取审计记录", compact: "" }))
+                    : I.value
+                      ? (openBlock(),
+                        createBlock(
+                          B,
+                          { key: 3, kind: "error", title: "未能读取审计记录", description: I.value, compact: "" },
+                          {
+                            default: withCtx(() => [
+                              createElementVNode(
+                                "button",
+                                { class: "secondary-action", onClick: e[12] || (e[12] = (l) => S()) },
+                                "重试",
+                              ),
+                            ]),
+                            _: 1,
+                          },
+                          8,
+                          ["description"],
+                        ))
+                      : p.value === "project" && !g.value
+                        ? (openBlock(),
+                          createBlock(B, { key: 4, kind: "empty", title: "选择项目查看日志", compact: "" }))
+                        : O.value.length
+                          ? (openBlock(),
+                            createElementBlock("div", shared_Ye, [
+                              createElementVNode("table", shared_He, [
+                                e[36] ||
+                                  (e[36] = createElementVNode(
+                                    "thead",
+                                    null,
+                                    [
+                                      createElementVNode("tr", null, [
+                                        createElementVNode("th", null, "操作时间"),
+                                        createElementVNode("th", null, "操作类型"),
+                                        createElementVNode("th", null, "操作者"),
+                                        createElementVNode("th", null, "操作对象"),
+                                        createElementVNode("th", null, "原因"),
+                                        createElementVNode("th", null, "详情"),
+                                      ]),
+                                    ],
+                                    -1,
+                                  )),
+                                createElementVNode("tbody", null, [
+                                  (openBlock(!0),
+                                  createElementBlock(
+                                    Fragment,
+                                    null,
+                                    renderList(
+                                      O.value,
+                                      (l) => (
+                                        openBlock(),
+                                        createElementBlock("tr", { key: l.id }, [
+                                          createElementVNode(
+                                            "td",
+                                            null,
+                                            toDisplayString(
+                                              new Date(l.occurredAt).toLocaleString("zh-CN", { hour12: !1 }),
+                                            ),
+                                            1,
+                                          ),
+                                          createElementVNode("td", null, [
+                                            createElementVNode("span", shared_Ke, toDisplayString(N(l.action)), 1),
+                                          ]),
+                                          createElementVNode("td", null, toDisplayString(l.actorName || "系统"), 1),
+                                          createElementVNode("td", null, [
+                                            createTextVNode(
+                                              toDisplayString(
+                                                l.resourceType === "project"
+                                                  ? T.value.find((ae) => ae.id === l.resourceId)?.name || "项目"
+                                                  : l.resourceType,
+                                              ),
+                                              1,
+                                            ),
+                                            createElementVNode("small", null, toDisplayString(l.resourceId), 1),
+                                          ]),
+                                          createElementVNode("td", null, toDisplayString(l.reason || "—"), 1),
+                                          createElementVNode("td", null, [
+                                            createElementVNode(
+                                              "button",
+                                              {
+                                                class: "identity-link",
+                                                "aria-label": "查看" + N(l.action) + "详情",
+                                                onClick: (ae) => (u.value = l),
+                                              },
+                                              [
+                                                e[35] || (e[35] = createTextVNode("查看", -1)),
+                                                f.value
+                                                  ? (openBlock(), createBlock(y, { key: 0, name: "arrow", size: 14 }))
+                                                  : createCommentVNode("", !0),
+                                              ],
+                                              8,
+                                              shared_Ge,
+                                            ),
+                                          ]),
+                                        ])
+                                      ),
+                                    ),
+                                    128,
+                                  )),
+                                ]),
+                              ]),
+                            ]))
+                          : (openBlock(),
+                            createBlock(
+                              B,
+                              {
+                                key: 5,
+                                kind: "empty",
+                                title: _.value.length ? "没有符合筛选条件的记录" : "暂无记录",
+                                compact: "",
+                              },
+                              null,
+                              8,
+                              ["title"],
+                            )),
+                  !b.value && !I.value && (p.value === "identity" || g.value)
+                    ? (openBlock(),
+                      createBlock(
+                        Ce,
+                        {
+                          key: 7,
+                          "aria-label": "审计分页",
+                          page: V.value,
+                          "page-size": unref(M),
+                          total: H.value,
+                          "has-next": Q.value,
+                          busy: b.value,
+                          onChange: ce,
+                        },
+                        null,
+                        8,
+                        ["page", "page-size", "total", "has-next", "busy"],
+                      ))
+                    : createCommentVNode("", !0),
+                ]),
+              ]),
+              f.value && u.value
+                ? (openBlock(),
+                  createBlock(
+                    i,
+                    {
+                      key: 4,
+                      "model-value": !0,
+                      title: "操作详情",
+                      direction: "rtl",
+                      size: "min(580px, 100vw)",
+                      class: "audit-record-drawer",
+                      onClose: e[13] || (e[13] = (l) => (u.value = void 0)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        createElementVNode("div", shared_Qe, [
+                          createElementVNode("header", shared_Xe, [
+                            createElementVNode("span", shared_Ze, toDisplayString(N(u.value.action)), 1),
+                            createElementVNode("h2", null, toDisplayString(u.value.actorName || "系统"), 1),
+                            createElementVNode(
+                              "p",
+                              null,
+                              toDisplayString(new Date(u.value.occurredAt).toLocaleString("zh-CN", { hour12: !1 })),
+                              1,
+                            ),
+                          ]),
+                          createElementVNode("dl", shared_et, [
+                            createElementVNode("div", null, [
+                              e[37] || (e[37] = createElementVNode("dt", null, "操作对象", -1)),
+                              createElementVNode("dd", null, [
+                                createTextVNode(
+                                  toDisplayString(
+                                    u.value.resourceType === "project"
+                                      ? T.value.find((l) => l.id === u.value?.resourceId)?.name || "项目"
+                                      : u.value.resourceType,
+                                  ),
+                                  1,
+                                ),
+                                createElementVNode("small", null, toDisplayString(u.value.resourceId), 1),
+                              ]),
+                            ]),
+                            createElementVNode("div", null, [
+                              e[38] || (e[38] = createElementVNode("dt", null, "操作原因", -1)),
+                              createElementVNode("dd", null, toDisplayString(u.value.reason || "未填写"), 1),
+                            ]),
+                          ]),
+                          createElementVNode("section", shared_tt, [
+                            createElementVNode("h3", null, [
+                              e[39] || (e[39] = createTextVNode("字段变更", -1)),
+                              createElementVNode(
+                                "span",
+                                null,
+                                toDisplayString(R.value.filter((l) => l.changed).length) + " 项调整",
+                                1,
+                              ),
+                            ]),
+                            (openBlock(!0),
+                            createElementBlock(
+                              Fragment,
+                              null,
+                              renderList(
+                                R.value,
+                                (l) => (
+                                  openBlock(),
+                                  createElementBlock(
+                                    "article",
+                                    { key: l.key, class: normalizeClass({ changed: l.changed }) },
+                                    [
+                                      createElementVNode("h4", null, [
+                                        createTextVNode(toDisplayString(l.name), 1),
+                                        l.changed
+                                          ? createCommentVNode("", !0)
+                                          : (openBlock(), createElementBlock("small", shared_lt, "未改变")),
+                                      ]),
+                                      createElementVNode("div", null, [
+                                        createElementVNode("span", null, [
+                                          e[40] || (e[40] = createElementVNode("small", null, "变更前", -1)),
+                                          createTextVNode(toDisplayString(l.before), 1),
+                                        ]),
+                                        createVNode(y, { name: "arrow", size: 14 }),
+                                        createElementVNode("span", null, [
+                                          e[41] || (e[41] = createElementVNode("small", null, "变更后", -1)),
+                                          createTextVNode(toDisplayString(l.after), 1),
+                                        ]),
+                                      ]),
+                                    ],
+                                    2,
+                                  )
+                                ),
+                              ),
+                              128,
+                            )),
+                            R.value.length
+                              ? createCommentVNode("", !0)
+                              : (openBlock(), createElementBlock("p", shared_at, "此操作没有字段快照。")),
+                          ]),
+                          createElementVNode("p", shared_nt, "请求编号：" + toDisplayString(u.value.requestId), 1),
+                        ]),
+                      ]),
+                      _: 1,
+                    },
+                  ))
+                : createCommentVNode("", !0),
+              !f.value && u.value
+                ? (openBlock(),
+                  createBlock(
+                    m,
+                    {
+                      key: 5,
+                      "model-value": !0,
+                      title: "操作详情",
+                      width: "min(800px, calc(100vw - 24px))",
+                      onClose: e[14] || (e[14] = (l) => (u.value = void 0)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        createElementVNode("dl", shared_st, [
+                          createElementVNode("div", null, [
+                            e[42] || (e[42] = createElementVNode("dt", null, "操作", -1)),
+                            createElementVNode("dd", null, toDisplayString(N(u.value.action)), 1),
+                          ]),
+                          createElementVNode("div", null, [
+                            e[43] || (e[43] = createElementVNode("dt", null, "操作者", -1)),
+                            createElementVNode("dd", null, toDisplayString(u.value.actorName || "系统"), 1),
+                          ]),
+                          createElementVNode("div", null, [
+                            e[44] || (e[44] = createElementVNode("dt", null, "时间", -1)),
+                            createElementVNode(
+                              "dd",
+                              null,
+                              toDisplayString(new Date(u.value.occurredAt).toLocaleString("zh-CN", { hour12: !1 })),
+                              1,
+                            ),
+                          ]),
+                          createElementVNode("div", null, [
+                            e[45] || (e[45] = createElementVNode("dt", null, "原因", -1)),
+                            createElementVNode("dd", null, toDisplayString(u.value.reason || "—"), 1),
+                          ]),
+                        ]),
+                        createElementVNode("div", shared_ot, [
+                          createElementVNode("table", shared_ut, [
+                            e[47] ||
+                              (e[47] = createElementVNode(
+                                "thead",
+                                null,
+                                [
+                                  createElementVNode("tr", null, [
+                                    createElementVNode("th", null, "字段"),
+                                    createElementVNode("th", null, "变更前"),
+                                    createElementVNode("th", null, "变更后"),
+                                  ]),
+                                ],
+                                -1,
+                              )),
+                            createElementVNode("tbody", null, [
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  R.value,
+                                  (l) => (
+                                    openBlock(),
+                                    createElementBlock(
+                                      "tr",
+                                      { key: l.key, class: normalizeClass({ "audit-changed": l.changed }) },
+                                      [
+                                        createElementVNode("th", null, toDisplayString(l.name), 1),
+                                        createElementVNode("td", null, toDisplayString(l.before), 1),
+                                        createElementVNode("td", null, toDisplayString(l.after), 1),
+                                      ],
+                                      2,
+                                    )
+                                  ),
+                                ),
+                                128,
+                              )),
+                              R.value.length
+                                ? createCommentVNode("", !0)
+                                : (openBlock(),
+                                  createElementBlock("tr", shared_it, [
+                                    ...(e[46] ||
+                                      (e[46] = [createElementVNode("td", { colspan: "3" }, "无字段快照", -1)])),
+                                  ])),
+                            ]),
+                          ]),
+                        ]),
+                        createElementVNode("p", shared_rt, "请求编号：" + toDisplayString(u.value.requestId), 1),
+                      ]),
+                      _: 1,
+                    },
+                  ))
+                : createCommentVNode("", !0),
+            ],
+            2,
+          )
+        );
+      }
+    );
+  },
+});
+const AuditView = De(AuditViewDefinition, [["__scopeId", "data-v-43f96300"]]);
 
-/** 只读审计复用已有身份/项目接口；不合并猜测认证日志，不提供修改或删除记录的操作。 */
-const appearance=useAppearancePreferences(),linear=computed(()=>appearance.value==="linear");
-const auth=useAuthStore(),canIdentity=computed(()=>!!auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("identity:manage"));
-const scope=ref<"identity"|"project">(canIdentity.value ? "identity" : "project"),projects=ref<Project[]>([]),projectId=ref(""),projectSearch=ref(""),projectTotal=ref(0);
-const logs=ref<IdentityLog[]>([]),selected=ref<IdentityLog>(),page=ref(0),busy=ref(false),error=ref(""),projectBusy=ref(false),projectError=ref("");
-const query=ref(""),action=ref(""),from=ref(""),to=ref("");
-const labels: Record<string,string>={DEPARTMENT_CREATE:"新建部门",DEPARTMENT_UPDATE:"调整部门",EMPLOYEE_CREATE:"创建员工",EMPLOYEE_UPDATE:"调整员工",ROLE_CREATE:"创建角色",ROLE_UPDATE:"调整角色",PASSWORD_RESET:"重置密码",PASSWORD_CHANGE:"修改密码",SESSIONS_REVOKE:"撤销会话",MFA_RESET:"重置验证器"};
-const fieldLabels:Record<string,string>={name:"名称",code:"编码",displayName:"姓名",username:"账号",departmentId:"部门标识",roleIds:"角色",permissionIds:"权限",status:"状态",description:"说明",passwordChangeRequired:"需要修改临时密码",passwordChanged:"密码已变更",revision:"修订号",importantRole:"重要角色",systemRole:"系统角色",managerEmployeeId:"部门总监",parentId:"上级部门",sortOrder:"排序"};
-function label(value:string){return labels[value] || updateLabel(value);}
-const actionOptions=computed(()=>[...new Set(logs.value.map(item=>item.action))]);
-const invalidDates=computed(()=>!!from.value && !!to.value && from.value>to.value);
-const filtered=computed(()=>logs.value.filter(item=>!invalidDates.value && (!query.value || [item.actorName,item.resourceId,item.reason,label(item.action)].some(value=>(value || "").toLowerCase().includes(query.value.toLowerCase()))) && (!action.value || item.action===action.value) && (!from.value || localDay(item.occurredAt)>=from.value) && (!to.value || localDay(item.occurredAt)<=to.value)));
-const actors=computed(()=>new Set(filtered.value.map(item=>item.actorName || "系统")).size);
-// 两类审计统一显示页大小；身份审计未提供总数时仅用预读结果判断下一页。
-const pageSize=ref(10),hasNext=ref(false),total=ref<number>();
-let request=0;
-function localDay(raw:string){const d=new Date(raw);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
-// 成员与模块调整保存的是数组快照；逐项保留原始前后值，不能把有效列表误判为无快照。
-function snapshot(raw:string):Record<string,unknown>{try{const value=JSON.parse(raw);if(Array.isArray(value))return Object.fromEntries(value.map((item,index)=>["第 "+(index+1)+" 项",item]));return value && typeof value==="object" ? value : {};}catch{return {};}}
-const comparison=computed(()=>{if(!selected.value)return [];const before=snapshot(selected.value.beforeData),after=snapshot(selected.value.afterData);return [...new Set([...Object.keys(before),...Object.keys(after)])].filter(key=>!/(password|secret|token|credential)/i.test(key) || ["passwordChangeRequired","passwordChanged"].includes(key)).map(key=>({key,name:fieldLabels[key] || key,before:display(before[key]),after:display(after[key]),changed:JSON.stringify(before[key])!==JSON.stringify(after[key])}));});
-function display(value:unknown):string{if(value===undefined || value===null)return "未设置";if(value===true)return "是";if(value===false)return "否";if(value==="ACTIVE")return "启用";if(value==="DISABLED")return "停用";return typeof value==="object" ? JSON.stringify(value) : String(value);}
-async function findProjects(){projectBusy.value=true;projectError.value="";try{const result=await projectApi.list(projectSearch.value,"",0);projects.value=result.items;projectTotal.value=result.total;}catch(cause){projects.value=[];projectError.value=cause instanceof ApiError ? cause.message : "项目查找失败。";}finally{projectBusy.value=false;}}
-async function load(next=page.value){
-  const current=++request;busy.value=true;error.value="";logs.value=[];selected.value=undefined;
-  try{let result:IdentityLog[]=[];
-    if(scope.value==="identity" && canIdentity.value){const data=await identityApi.logPage(next,pageSize.value);result=data.items;hasNext.value=data.hasNext;total.value=undefined;}
-    else if(projectId.value){const data=await projectApi.logs(projectId.value,next,pageSize.value);total.value=data.total;result=data.items.map(item=>({...item,resourceType:"project",resourceId:projectId.value,beforeData:JSON.stringify(item.beforeData),afterData:JSON.stringify(item.afterData)}));}
-    if(current===request){logs.value=result;page.value=next;}
-  }catch(cause){if(current===request)error.value=cause instanceof ApiError ? cause.message : "审计记录读取失败。";}
-  finally{if(current===request)busy.value=false;}
-}
-function paginate(next:number,size:number){pageSize.value=size;void load(next);}
-function choose(value:"identity"|"project"){scope.value=value;page.value=0;query.value="";action.value="";void load(0);}
-function clear(){query.value="";action.value="";from.value="";to.value="";}
-onMounted(()=>{void load(0);if(auth.can("project:read"))void findProjects();});
+export default AuditView;
 </script>
-<template>
-  <div class="page-wrap audit-page" :class="{'audit-document':linear}"><WorkspacePageHeader v-if="linear" title="审计记录" subtitle="查看操作与字段变更，追溯每一次调整。"><template #actions><span class="audit-readonly"><AppIcon name="shield" :size="14" />只读记录</span><button class="secondary-action" type="button" :disabled="busy" @click="load()"><AppIcon name="refresh" :size="16" />刷新</button></template></WorkspacePageHeader><header v-else class="page-heading"><h1>审计记录</h1><span class="audit-readonly"><AppIcon name="shield" :size="14" />只读</span></header>
-    <dl v-if="linear" class="audit-inline-summary"><div><dt>本页记录</dt><dd>{{ filtered.length }} 条</dd></div><div><dt>涉及操作者</dt><dd>{{ actors }} 人</dd></div><div><dt>当前范围</dt><dd>{{ scope==='identity' ? '身份变更' : '项目日志' }}</dd></div></dl>
-    <section v-else class="audit-summary"><div><AppIcon name="file" /><span><small>本页记录</small><strong>{{ filtered.length }} <em>条</em></strong></span></div><div><AppIcon name="users" /><span><small>涉及操作者</small><strong>{{ actors }} <em>人</em></strong></span></div><div><AppIcon name="clock" /><span><small>记录范围</small><strong class="audit-scope-title">{{ scope==='identity' ? '身份变更' : '项目日志' }}</strong></span></div></section>
-    <section class="identity-panel"><nav class="identity-tabs" aria-label="审计范围"><button v-if="canIdentity" :class="{selected:scope==='identity'}" :aria-pressed="scope==='identity'" @click="choose('identity')">身份变更</button><button v-if="auth.can('project:read')" :class="{selected:scope==='project'}" :aria-pressed="scope==='project'" @click="choose('project')">项目日志</button></nav><div class="identity-panel-body">
-      <div v-if="scope==='project'" class="audit-project-picker"><form @submit.prevent="findProjects"><label>查找项目<input v-model="projectSearch" placeholder="项目名称或编号" maxlength="160" /></label><button class="secondary-action" :disabled="projectBusy">查找</button></form><label>项目<select v-model="projectId" @change="load(0)"><option value="">请选择项目</option><option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option></select></label><p v-if="projectError" class="identity-error" role="alert">{{ projectError }}</p><p v-if="projectTotal>25" class="identity-muted">共 {{ projectTotal }} 个匹配项目，请缩小查找范围。</p></div>
-      <form class="audit-filter" @submit.prevent><label class="audit-query">搜索本页<input v-model="query" type="search" placeholder="操作者、对象或原因" maxlength="160" /></label><label>操作类型<select v-model="action"><option value="">全部操作</option><option v-for="value in actionOptions" :key="value" :value="value">{{ label(value) }}</option></select></label><label>开始日期<input v-model="from" type="date" /></label><label>结束日期<input v-model="to" type="date" /></label><button class="identity-link" type="button" @click="clear">清除</button><button v-if="!linear" class="secondary-action" type="button" :disabled="busy" @click="load()">刷新</button></form>
-      <p v-if="invalidDates" class="identity-error" role="alert">开始日期不能晚于结束日期。</p><PageState v-if="busy" kind="loading" title="正在读取审计记录" compact /><PageState v-else-if="error" kind="error" title="未能读取审计记录" :description="error" compact><button class="secondary-action" @click="load()">重试</button></PageState><PageState v-else-if="scope==='project' && !projectId" kind="empty" title="选择项目查看日志" compact /><PageState v-else-if="!filtered.length" kind="empty" :title="logs.length ? '没有符合筛选条件的记录' : '暂无记录'" compact />
-      <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>操作时间</th><th>操作类型</th><th>操作者</th><th>操作对象</th><th>原因</th><th>详情</th></tr></thead><tbody><tr v-for="entry in filtered" :key="entry.id"><td>{{ new Date(entry.occurredAt).toLocaleString('zh-CN',{hour12:false}) }}</td><td><span class="audit-action-tag">{{ label(entry.action) }}</span></td><td>{{ entry.actorName || '系统' }}</td><td>{{ entry.resourceType==='project' ? projects.find(p=>p.id===entry.resourceId)?.name || '项目' : entry.resourceType }}<small>{{ entry.resourceId }}</small></td><td>{{ entry.reason || '—' }}</td><td><button class="identity-link" :aria-label="'查看' + label(entry.action) + '详情'" @click="selected=entry">查看<AppIcon v-if="linear" name="arrow" :size="14" /></button></td></tr></tbody></table></div>
-      <PaginationControl aria-label="审计分页" v-if="!busy && !error && (scope==='identity' || projectId)" :page="page" :page-size="pageSize" :total="total" :has-next="hasNext" :busy="busy" @change="paginate" />
-    </div></section>
-    <!-- 新工作区使用侧边对照，列表筛选和滚动位置在查看详情时保留。脱敏规则沿用 comparison。 -->
-    <el-drawer v-if="linear && selected" :model-value="true" title="操作详情" direction="rtl" size="min(580px, 100vw)" class="audit-record-drawer" @close="selected=undefined"><div class="audit-inspection"><header class="audit-inspection-heading"><span class="audit-action-tag">{{ label(selected.action) }}</span><h2>{{ selected.actorName || '系统' }}</h2><p>{{ new Date(selected.occurredAt).toLocaleString('zh-CN',{hour12:false}) }}</p></header><dl class="audit-inspection-meta"><div><dt>操作对象</dt><dd>{{ selected.resourceType==='project' ? projects.find(p=>p.id===selected?.resourceId)?.name || '项目' : selected.resourceType }}<small>{{ selected.resourceId }}</small></dd></div><div><dt>操作原因</dt><dd>{{ selected.reason || '未填写' }}</dd></div></dl><section class="audit-field-comparison" aria-label="字段前后对照"><h3>字段变更<span>{{ comparison.filter(field=>field.changed).length }} 项调整</span></h3><article v-for="field in comparison" :key="field.key" :class="{changed:field.changed}"><h4>{{ field.name }}<small v-if="!field.changed">未改变</small></h4><div><span><small>变更前</small>{{ field.before }}</span><AppIcon name="arrow" :size="14" /><span><small>变更后</small>{{ field.after }}</span></div></article><p v-if="!comparison.length" class="identity-muted">此操作没有字段快照。</p></section><p class="audit-request">请求编号：{{ selected.requestId }}</p></div></el-drawer>
-    <el-dialog v-if="!linear && selected" :model-value="true" title="操作详情" width="min(800px, calc(100vw - 24px))" @close="selected=undefined"><dl class="audit-detail-meta"><div><dt>操作</dt><dd>{{ label(selected.action) }}</dd></div><div><dt>操作者</dt><dd>{{ selected.actorName || '系统' }}</dd></div><div><dt>时间</dt><dd>{{ new Date(selected.occurredAt).toLocaleString('zh-CN',{hour12:false}) }}</dd></div><div><dt>原因</dt><dd>{{ selected.reason || '—' }}</dd></div></dl><div class="identity-table-scroll"><table class="identity-table"><thead><tr><th>字段</th><th>变更前</th><th>变更后</th></tr></thead><tbody><tr v-for="field in comparison" :key="field.key" :class="{'audit-changed':field.changed}"><th>{{ field.name }}</th><td>{{ field.before }}</td><td>{{ field.after }}</td></tr><tr v-if="!comparison.length"><td colspan="3">无字段快照</td></tr></tbody></table></div><p class="audit-request">请求编号：{{ selected.requestId }}</p></el-dialog>
-  </div>
-</template>
-<style scoped>
-/* 摘要明确限定本页口径；宽记录表在局部滚动，敏感字段不参与前后值展示。 */
-.audit-readonly{display:inline-flex;gap:6px;align-items:center;padding:5px 9px;border-radius:5px;background:var(--rs-primary-soft);color:var(--rs-primary);font-size:12px}.audit-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-bottom:24px}.audit-summary>div{display:flex;align-items:center;gap:14px;padding:22px 24px;background:white;border:1px solid var(--rs-border);border-radius:9px}.audit-summary svg{color:var(--rs-primary);width:38px;height:38px;padding:9px;border-radius:8px;background:var(--rs-primary-soft)}.audit-summary small{display:block;font-size:11px;color:var(--rs-text-secondary);margin-bottom:6px}.audit-summary strong{font-size:25px;font-weight:600}.audit-summary em{font-size:11px;font-style:normal;font-weight:400}.audit-summary .audit-scope-title{font-size:17px}.audit-filter{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;padding-bottom:24px}.audit-filter label,.audit-project-picker label{display:grid;gap:7px;font-size:12px}.audit-filter input,.audit-filter select,.audit-project-picker input,.audit-project-picker select{min-height:39px;padding:8px 10px;border:1px solid var(--rs-border-strong);border-radius:6px;background:white;font:inherit;color:var(--rs-text);min-width:0}.audit-query{flex:1;min-width:180px}.audit-filter input[type=date]{max-width:150px}.audit-project-picker{padding-bottom:24px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}.audit-project-picker form{display:flex;align-items:flex-end;gap:10px}.audit-project-picker>label{flex:1;min-width:180px}.audit-action-tag{display:inline-block;padding:3px 7px;border-radius:4px;background:var(--rs-primary-soft);color:var(--rs-primary);white-space:nowrap;font-size:11px}.audit-detail-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:0 0 24px}.audit-detail-meta dt{font-size:11px;color:var(--rs-text-secondary);margin-bottom:6px}.audit-detail-meta dd{font-size:13px;margin:0;overflow-wrap:anywhere}.audit-changed td{background:#f3f8fc}.audit-request{font-size:11px;color:var(--rs-text-secondary);margin-top:20px;overflow-wrap:anywhere}.audit-page .identity-table td{max-width:320px;overflow-wrap:anywhere}
-@media(max-width:700px){.audit-summary{gap:10px}.audit-summary>div{padding:16px 12px;gap:8px}.audit-summary svg{display:none}.audit-summary strong{font-size:22px}.audit-summary .audit-scope-title{font-size:13px}.audit-filter label{flex:1 1 130px}.audit-filter input[type=date]{max-width:100%}.audit-project-picker form{width:100%}.audit-project-picker form label{flex:1}.audit-detail-meta{grid-template-columns:minmax(0,1fr)}}
-
-/* 审计的范围与本页口径直接排在文档顶部；详情从右侧展开，保留原列表上下文。 */
-.audit-document .identity-panel{background:transparent;overflow:visible}.audit-document .identity-tabs{padding-inline:0;gap:28px}.audit-document .identity-tabs button{min-height:48px;border-bottom-width:2px}.audit-document .identity-panel-body{padding:24px 0 0}.audit-document .audit-readonly{background:var(--rs-surface-subtle);color:var(--rs-text-secondary);padding:6px 9px}.audit-inline-summary{display:flex;gap:28px;margin:4px 0 24px;padding:0 0 24px;border-bottom:1px solid var(--rs-border);font-size:12px}.audit-inline-summary>div{display:flex;gap:12px;align-items:baseline}.audit-inline-summary dt{color:var(--rs-text-secondary)}.audit-inline-summary dd{margin:0;font-weight:500;font-variant-numeric:tabular-nums}.audit-document .audit-filter{gap:16px;padding-bottom:20px}.audit-document .audit-filter label,.audit-document .audit-project-picker label{font-size:11px}.audit-document .audit-filter input,.audit-document .audit-filter select,.audit-document .audit-project-picker input,.audit-document .audit-project-picker select{min-height:36px;font-size:12px}.audit-document .audit-action-tag{background:var(--rs-surface-subtle);color:var(--rs-text)}.audit-document .identity-link{gap:8px}.audit-document .audit-project-picker{padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--rs-border)}
-.audit-inspection{padding:8px 8px 24px;color:var(--rs-text)}.audit-inspection-heading{padding-bottom:24px;border-bottom:1px solid var(--rs-border)}.audit-inspection-heading h2{font-size:22px;margin:16px 0 8px;font-weight:600}.audit-inspection-heading p{font-size:12px;color:var(--rs-text-secondary);margin:0}.audit-inspection .audit-action-tag{background:var(--rs-surface-subtle);color:var(--rs-text);font-size:11px}.audit-inspection-meta{margin:0}.audit-inspection-meta>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:20px;padding:18px 0;border-bottom:1px solid var(--rs-border);font-size:12px}.audit-inspection-meta dt{color:var(--rs-text-secondary)}.audit-inspection-meta dd{margin:0;overflow-wrap:anywhere}.audit-inspection-meta small{display:block;color:var(--rs-text-secondary);font-size:10px;margin-top:6px}.audit-field-comparison{margin-top:32px}.audit-field-comparison>h3{display:flex;justify-content:space-between;gap:16px;font-size:13px;font-weight:600;margin:0 0 8px}.audit-field-comparison>h3>span{font-size:11px;color:var(--rs-text-secondary);font-weight:400}.audit-field-comparison article{padding:20px 0;border-bottom:1px solid var(--rs-border)}.audit-field-comparison h4{font-size:12px;font-weight:500;margin:0 0 12px;display:flex;gap:12px}.audit-field-comparison h4>small{font-size:10px;color:var(--rs-text-secondary);font-weight:400}.audit-field-comparison article>div{display:grid;grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr);align-items:center;gap:16px}.audit-field-comparison article>div>span{font-size:12px;line-height:1.8;overflow-wrap:anywhere;min-width:0}.audit-field-comparison article>div small{display:block;font-size:10px;color:var(--rs-text-secondary);margin-bottom:6px}.audit-field-comparison article>div>svg{color:var(--rs-text-secondary)}.audit-field-comparison article.changed>div>span:last-child{color:var(--rs-text);font-weight:500}.audit-inspection .audit-request{margin-top:32px;font-size:10px}
-@media(max-width:700px){.audit-inline-summary{gap:12px;justify-content:space-between;font-size:11px}.audit-inline-summary>div{display:grid;gap:8px}.audit-document .audit-filter{gap:12px}.audit-document .audit-filter label{flex:1 1 120px}.audit-document .audit-filter .audit-query{flex-basis:100%}.audit-document .audit-project-picker>label{flex-basis:100%}.audit-inspection{padding-inline:0}.audit-field-comparison article>div{gap:10px}}
-</style>

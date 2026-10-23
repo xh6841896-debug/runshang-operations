@@ -1,52 +1,287 @@
-<script setup lang="ts">
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import { ElDialog } from "element-plus";
-import { useFormExit } from "../../composables/useFormExit";
-import { nextTick, reactive, ref, watch } from "vue";
-import { templateApi, moduleLabels, confirmationLabels, type ProjectType, type ProjectModule, type Status } from "../../api/projects";
-
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-
-/** 类型保存即可用于建项目；编码由服务端生成，默认模块变更只影响后续新项目。 */
-const props = defineProps<{ record?: ProjectType; embedded?: boolean }>();
-const emit = defineEmits<{ close: []; saved: [id: string] }>();
-const form = reactive({ code: "", name: "", description: "", status: "ACTIVE" as Status, sortOrder: 0, revision: undefined as number | undefined, modules: [] as ProjectModule[], confirmationRole: "SYSTEM_ADMIN" as keyof typeof confirmationLabels });
-if (props.record) Object.assign(form, props.record, { modules: [...(props.record.modules || [])] });
-const { requestClose } = useFormExit(() => form, () => emit("close"));
-const busy = ref(false), error = ref("");
-const errorBox = ref<HTMLElement>();
-// 勾选依赖模块时自动补齐父模块；取消活动或名单同时取消依赖项，服务端仍独立校验。
-watch(() => [...form.modules], (current, previous) => {
-  if (previous.includes("activities") && !current.includes("activities")) form.modules = current.filter(module => module === "enterpriseService");
-  else if (previous.includes("roster") && !current.includes("roster")) form.modules = current.filter(module => module !== "attendance");
-  else {
-    if (current.some(module => ["lecturers", "roster", "attendance", "evaluation"].includes(module)) && !current.includes("activities")) form.modules.push("activities");
-    if (current.includes("attendance") && !current.includes("roster")) form.modules.push("roster");
-  }
+<script>
+/** ProjectTypeEditor 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/TemplatesView-Owi0ZxG-.css";
+import {
+  defineComponent,
+  watch,
+  createBlock,
+  resolveDynamicComponent,
+  unref,
+  ElDialog,
+  withCtx,
+  reactive,
+  ref,
+  openBlock,
+  createElementBlock,
+  toDisplayString,
+  createCommentVNode,
+  withDirectives,
+  createElementVNode,
+  createTextVNode,
+  vModelText,
+  Fragment,
+  renderList,
+  vModelCheckbox,
+  vModelSelect,
+  withModifiers,
+  useFormFeedback,
+  nextTick,
+  resolveDirective,
+} from "../../modules/runtime.js";
+import { m as N, c as P, t as H } from "../../modules/project-api.js";
+import { u as re } from "../../modules/form-exit.js";
+import {
+  shared_ve,
+  shared_me,
+  shared_pe,
+  shared_ye,
+  shared_be,
+  shared_fe,
+  shared__e,
+  shared_ke,
+  shared_Ce,
+  shared_he,
+} from "../../modules/templates-view.js";
+const ProjectTypeEditor = defineComponent({
+  __name: "ProjectTypeEditor",
+  props: { record: {}, embedded: { type: Boolean } },
+  emits: ["close", "saved"],
+  setup(b, { emit: R }) {
+    const T = useFormFeedback(),
+      x = b,
+      w = R,
+      n = reactive({
+        code: "",
+        name: "",
+        description: "",
+        status: "ACTIVE",
+        sortOrder: 0,
+        revision: void 0,
+        modules: [],
+        confirmationRole: "SYSTEM_ADMIN",
+      });
+    x.record && Object.assign(n, x.record, { modules: [...(x.record.modules || [])] });
+    const { requestClose: C } = re(
+        () => n,
+        () => w("close"),
+      ),
+      c = ref(!1),
+      f = ref(""),
+      _ = ref();
+    watch(
+      () => [...n.modules],
+      (i, l) => {
+        l.includes("activities") && !i.includes("activities")
+          ? (n.modules = i.filter((u) => u === "enterpriseService"))
+          : l.includes("roster") && !i.includes("roster")
+            ? (n.modules = i.filter((u) => u !== "attendance"))
+            : (i.some((u) => ["lecturers", "roster", "attendance", "evaluation"].includes(u)) &&
+                !i.includes("activities") &&
+                n.modules.push("activities"),
+              i.includes("attendance") && !i.includes("roster") && n.modules.push("roster"));
+      },
+    );
+    async function V() {
+      if (!c.value) {
+        ((c.value = !0), (f.value = ""));
+        try {
+          const i = await H.saveType(x.record?.id, { ...n, reason: "" });
+          w("saved", i);
+        } catch (i) {
+          ((f.value = T.message(i, "保存失败，请重试。")),
+            await nextTick(),
+            Object.keys(T.errors.value).length || _.value?.focus());
+        } finally {
+          c.value = !1;
+        }
+      }
+    }
+    return (i, l) => {
+      const u = resolveDirective("field-errors");
+      return (
+        openBlock(),
+        createBlock(
+          resolveDynamicComponent(b.embedded ? "section" : unref(ElDialog)),
+          {
+            "before-close": unref(C),
+            "append-to-body": "",
+            "model-value": !0,
+            title: b.record ? "编辑项目类型" : "新建项目类型",
+            width: "min(620px, calc(100vw - 32px))",
+            "close-on-click-modal": !1,
+            "close-on-press-escape": !c.value,
+            "show-close": !c.value,
+            onClose: l[5] || (l[5] = (d) => w("close")),
+          },
+          {
+            default: withCtx(() => [
+              b.embedded
+                ? (openBlock(),
+                  createElementBlock("h3", shared_ve, toDisplayString(b.record ? "编辑项目类型" : "新建项目类型"), 1))
+                : createCommentVNode("", !0),
+              withDirectives(
+                (openBlock(),
+                createElementBlock(
+                  "form",
+                  { class: "identity-form", "aria-busy": c.value, onSubmit: withModifiers(V, ["prevent"]) },
+                  [
+                    f.value
+                      ? (openBlock(),
+                        createElementBlock(
+                          "p",
+                          {
+                            key: 0,
+                            ref_key: "errorBox",
+                            ref: _,
+                            role: "alert",
+                            tabindex: "-1",
+                            class: "identity-error",
+                          },
+                          toDisplayString(f.value),
+                          513,
+                        ))
+                      : createCommentVNode("", !0),
+                    createElementVNode("label", null, [
+                      l[6] || (l[6] = createTextVNode("类型名称", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "input",
+                          {
+                            name: "name",
+                            "onUpdate:modelValue": l[0] || (l[0] = (d) => (n.name = d)),
+                            required: "",
+                            maxlength: "100",
+                          },
+                          null,
+                          512,
+                        ),
+                        [[vModelText, n.name]],
+                      ),
+                    ]),
+                    createElementVNode("fieldset", shared_pe, [
+                      l[7] || (l[7] = createElementVNode("legend", null, "默认模块", -1)),
+                      (openBlock(!0),
+                      createElementBlock(
+                        Fragment,
+                        null,
+                        renderList(
+                          unref(N),
+                          (d, h) => (
+                            openBlock(),
+                            createElementBlock("label", { key: h, class: "project-check" }, [
+                              withDirectives(
+                                createElementVNode(
+                                  "input",
+                                  {
+                                    name: "modules",
+                                    "onUpdate:modelValue": l[1] || (l[1] = (g) => (n.modules = g)),
+                                    type: "checkbox",
+                                    value: h,
+                                  },
+                                  null,
+                                  8,
+                                  shared_ye,
+                                ),
+                                [[vModelCheckbox, n.modules]],
+                              ),
+                              createTextVNode(toDisplayString(d), 1),
+                            ])
+                          ),
+                        ),
+                        128,
+                      )),
+                    ]),
+                    createElementVNode("label", null, [
+                      l[8] || (l[8] = createTextVNode("默认确认角色", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "select",
+                          {
+                            name: "confirmationRole",
+                            "onUpdate:modelValue": l[2] || (l[2] = (d) => (n.confirmationRole = d)),
+                          },
+                          [
+                            (openBlock(!0),
+                            createElementBlock(
+                              Fragment,
+                              null,
+                              renderList(
+                                unref(P),
+                                (d, h) => (
+                                  openBlock(),
+                                  createElementBlock("option", { key: h, value: h }, toDisplayString(d), 9, shared_be)
+                                ),
+                              ),
+                              128,
+                            )),
+                          ],
+                          512,
+                        ),
+                        [[vModelSelect, n.confirmationRole]],
+                      ),
+                    ]),
+                    createElementVNode("div", null, [
+                      createElementVNode("div", shared_fe, [
+                        createElementVNode("label", null, [
+                          l[10] || (l[10] = createTextVNode("使用状态", -1)),
+                          withDirectives(
+                            createElementVNode(
+                              "select",
+                              { name: "status", "onUpdate:modelValue": l[3] || (l[3] = (d) => (n.status = d)) },
+                              [
+                                ...(l[9] ||
+                                  (l[9] = [
+                                    createElementVNode("option", { value: "ACTIVE" }, "启用", -1),
+                                    createElementVNode("option", { value: "DISABLED" }, "停用", -1),
+                                  ])),
+                              ],
+                              512,
+                            ),
+                            [[vModelSelect, n.status]],
+                          ),
+                        ]),
+                      ]),
+                    ]),
+                    b.record && n.status === "DISABLED"
+                      ? (openBlock(), createElementBlock("p", shared__e, "停用后不能用于新建项目，已有项目保持不变。"))
+                      : createCommentVNode("", !0),
+                    createElementVNode("div", shared_ke, [
+                      createElementVNode(
+                        "button",
+                        {
+                          type: "button",
+                          class: "secondary-action",
+                          disabled: c.value,
+                          onClick: l[4] || (l[4] = (...d) => unref(C) && unref(C)(...d)),
+                        },
+                        "取消",
+                        8,
+                        shared_Ce,
+                      ),
+                      createElementVNode(
+                        "button",
+                        { class: "primary-action", disabled: c.value },
+                        toDisplayString(c.value ? "保存中…" : "保存类型"),
+                        9,
+                        shared_he,
+                      ),
+                    ]),
+                  ],
+                  40,
+                  shared_me,
+                )),
+                [[u, unref(T)]],
+              ),
+            ]),
+            _: 1,
+          },
+          40,
+          ["before-close", "title", "close-on-press-escape", "show-close"],
+        )
+      );
+    };
+  },
 });
-async function save() {
-  if (busy.value) return;
-  busy.value = true; error.value = "";
-  // 回传真实标识供创建流程刷新目录并选中，服务端继续负责角色、权限及版本校验。
-  try { const id = await templateApi.saveType(props.record?.id, { ...form, reason: "" }); emit("saved", id); }
-  catch (cause) { error.value = formFeedback.message(cause, "保存失败，请重试。"); await nextTick(); if (!Object.keys(formFeedback.errors.value).length) errorBox.value?.focus(); }
-  finally { busy.value = false; }
-}
-</script>
 
-<template>
-  <!-- 内嵌模式复用同一表单与权限接口，不产生第二层对话框。 -->
-  <component :is="embedded ? 'section' : ElDialog" :before-close="requestClose" append-to-body :model-value="true" :title="record ? '编辑项目类型' : '新建项目类型'" width="min(620px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <h3 v-if="embedded">{{ record ? "编辑项目类型" : "新建项目类型" }}</h3>
-    <form v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
-      <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ error }}</p>
-      <label>类型名称<input name="name" v-model="form.name" required maxlength="100" /></label>
-      <fieldset class="execution-collaborators"><legend>默认模块</legend><label v-for="(label, key) in moduleLabels" :key="key" class="project-check"><input name="modules" v-model="form.modules" type="checkbox" :value="key" />{{ label }}</label></fieldset>
-      <label>默认确认角色<select name="confirmationRole" v-model="form.confirmationRole"><option v-for="(name, key) in confirmationLabels" :key="key" :value="key">{{ name }}</option></select></label>
-      <details><summary>其他设置</summary><div class="identity-fields"><label>使用状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label><label>排序<input name="sortOrder" v-model.number="form.sortOrder" type="number" min="0" max="99999" required /></label></div><label>类型说明（选填）<textarea name="description" v-model="form.description" maxlength="1000" rows="2" /></label></details>
-      <p v-if="record && form.status === 'DISABLED'" class="identity-notice">停用后不能用于新建项目，已有项目保持不变。</p>
-      <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="requestClose">取消</button><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存类型' }}</button></div>
-    </form>
-  </component>
-</template>
+export default ProjectTypeEditor;
+</script>

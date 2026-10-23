@@ -1,10 +1,38 @@
-<script setup lang="ts">
-/** 工作台、项目和资源共用紧凑页头，标题与主操作同层，辅助说明不再占用独立卡片。 */
-defineProps<{ title: string; subtitle?: string }>();
+<script>
+/** WorkspacePageHeader 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/WorkspacePageHeader.css";
+import {
+  defineComponent,
+  createElementBlock,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  renderSlot,
+  openBlock,
+} from "../../modules/runtime.js";
+import { _ as l } from "../../modules/component-options.js";
+import { shared_d, shared_p, shared__, shared_m } from "../../modules/workspace-page-header.js";
+const WorkspacePageHeaderDefinition = defineComponent({
+  __name: "WorkspacePageHeader",
+  props: { title: {}, subtitle: {} },
+  setup(e) {
+    return (a, k) => (
+      openBlock(),
+      createElementBlock("header", shared_d, [
+        createElementVNode("div", shared_p, [
+          createElementVNode("h1", null, toDisplayString(e.title), 1),
+          e.subtitle
+            ? (openBlock(), createElementBlock("p", shared__, toDisplayString(e.subtitle), 1))
+            : createCommentVNode("", !0),
+        ]),
+        a.$slots.actions
+          ? (openBlock(), createElementBlock("div", shared_m, [renderSlot(a.$slots, "actions", {}, void 0, !0)]))
+          : createCommentVNode("", !0),
+      ])
+    );
+  },
+});
+const WorkspacePageHeader = l(WorkspacePageHeaderDefinition, [["__scopeId", "data-v-29730547"]]);
+
+export default WorkspacePageHeader;
 </script>
-<template>
-  <header class="workspace-page-heading"><div class="workspace-page-title"><h1>{{ title }}</h1><p v-if="subtitle">{{ subtitle }}</p></div><div v-if="$slots.actions" class="workspace-page-actions"><slot name="actions" /></div></header>
-</template>
-<style scoped>
-.workspace-page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding:4px 0 24px}.workspace-page-title{min-width:0}.workspace-page-title h1{margin:0;font-size:26px;font-weight:600;line-height:1.4;letter-spacing:-.6px}.workspace-page-title p{margin:8px 0 0;font-size:13px;color:var(--rs-text-secondary)}.workspace-page-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0}@media(max-width:700px){.workspace-page-heading{padding-bottom:20px;gap:16px;flex-wrap:wrap}.workspace-page-title h1{font-size:23px}.workspace-page-actions{gap:8px}}
-</style>

@@ -1,0 +1,22 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.owner-badge[data-v-35786436] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.owner-avatar[data-v-35786436] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 25px;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: #eaf1f7;
+  color: var(--rs-primary);
+  font-size: 11px;
+  font-weight: 600;
+}

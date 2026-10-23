@@ -1,0 +1,38 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.resource-type-options[data-v-16441ea8] {
+  display: flex;
+  gap: 16px;
+}
+.resource-type-options label[data-v-16441ea8] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.resource-type-options input[data-v-16441ea8] {
+  width: 16px;
+  min-height: 16px;
+}
+.resource-picker[data-v-008dbf4c] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.resource-picker legend[data-v-008dbf4c] {
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+.resource-picker-control[data-v-008dbf4c] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.resource-picker-control .el-select[data-v-008dbf4c] {
+  flex: 1;
+  min-width: 160px;
+}
+.resource-picker .identity-error[data-v-008dbf4c] {
+  margin-bottom: 0;
+}

@@ -1,72 +1,628 @@
-<script setup lang="ts">
-import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import ProjectCollection from "../components/projects/ProjectCollection.vue";
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import ProjectCreateWizard from "../components/projects/ProjectCreateWizard.vue";
-import { computed, onMounted, ref } from "vue";
-import { useWorkspacePreferences } from "../composables/useWorkspacePreferences";
-import ProjectReportPanel from "../components/projects/ProjectReportPanel.vue";
-import WorkspaceTodosPanel from "../components/projects/WorkspaceTodosPanel.vue";
+<script>
+/** DashboardView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/DashboardView.css";
+import { W as Q } from "../modules/workspace-page-header.js";
+import { P as X, a as V } from "../modules/project-create-wizard.js";
+import { u as Z } from "../modules/appearance.js";
+import { u as ee } from "../modules/workspace-widgets.js";
+import { W as T, P as q } from "../modules/workspace-panels.js";
+import { _ as w } from "../modules/app-icon.js";
+import {
+  defineComponent,
+  ref,
+  createElementBlock,
+  createElementVNode,
+  createVNode,
+  createTextVNode,
+  toDisplayString,
+  Fragment,
+  renderList,
+  createCommentVNode,
+  computed,
+  openBlock,
+  normalizeClass,
+  unref,
+  createBlock,
+  withCtx,
+  resolveComponent,
+  onMounted,
+  useAuthStore,
+  ApiError,
+} from "../modules/runtime.js";
+import { _ as I } from "../modules/component-options.js";
+import { _ as L } from "../modules/page-state.js";
+import { w as oe, u as H } from "../modules/workspace-api.js";
+import { p as ne, P as le, a as re } from "../modules/project-details-fields.js";
+import { O as ie } from "../modules/owner-badge.js";
 import WorkspaceCalendar from "../components/workspace/WorkspaceCalendar.vue";
 import WeatherWidget from "../components/workspace/WeatherWidget.vue";
-import AppIcon from "../components/AppIcon.vue";
-import PageState from "../components/PageState.vue";
-import { workspaceOverview, updateLabel, type WorkspaceOverview } from "../api/workspace";
-import { projectIcon } from "../api/project-presentation";
-import ProjectStatusBadge from "../components/projects/ProjectStatusBadge.vue";
-import ProjectProgress from "../components/projects/ProjectProgress.vue";
-import OwnerBadge from "../components/projects/OwnerBadge.vue";
-import { useAuthStore } from "../stores/auth";
-import { ApiError } from "../api/http";
-import "../styles/identity.css";
-import "../styles/projects.css";
-import "../styles/execution.css";
+import {
+  shared_We,
+  shared_Se,
+  shared_Ae,
+  shared_Ye,
+  shared_xe,
+  shared_Be,
+  shared_Ie,
+  shared_Re,
+  shared_Ee,
+  shared_Ve,
+  shared_Te,
+  shared_qe,
+  shared_He,
+  shared_Oe,
+  shared_Ue,
+  shared_Ge,
+  shared_Je,
+  shared_Ke,
+  shared_Qe,
+  shared_Xe,
+  shared_Ze,
+  shared_et,
+  shared_tt,
+  shared_at,
+  shared_st,
+  shared_ot,
+  shared_nt,
+  shared_lt,
+  shared_rt,
+  shared_it,
+  shared_ut,
+  shared_dt,
+  shared_ct,
+  shared_pt,
+  shared_vt,
+  shared_mt,
+} from "../modules/dashboard-view.js";
+const DashboardViewDefinition = defineComponent({
+  __name: "DashboardView",
+  setup(C) {
+    const h = useAuthStore(),
+      c = ref(),
+      y = ref(!1),
+      l = ref(""),
+      n = ref(!1),
+      p = ee(),
+      m = Z(),
+      S = computed(() => m.value === "linear"),
+      j = new Date(),
+      P = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(
+        j,
+      ),
+      z = computed(() => (j.getHours() < 12 ? "上午好" : j.getHours() < 18 ? "下午好" : "晚上好"));
+    async function k() {
+      ((y.value = !0), (l.value = ""), (c.value = void 0));
+      try {
+        c.value = await oe();
+      } catch (u) {
+        l.value = u instanceof ApiError ? u.message : "工作台加载失败。";
+      } finally {
+        y.value = !1;
+      }
+    }
+    return (
+      onMounted(() => {
+        h.can("project:read") && k();
+      }),
+      (u, t) => {
+        const _ = resolveComponent("RouterLink");
+        return S.value
+          ? (openBlock(),
+            createElementBlock("div", shared_We, [
+              createVNode(
+                Q,
+                { title: "工作台", subtitle: z.value + "，" + unref(h).user?.displayName + " · " + unref(P) },
+                {
+                  actions: withCtx(() => [
+                    unref(p).weather
+                      ? (openBlock(), createBlock(WeatherWidget, { key: 0 }))
+                      : createCommentVNode("", !0),
+                    unref(h).can("project:manage") || unref(h).can("project:assigned-manage")
+                      ? (openBlock(),
+                        createElementBlock(
+                          "button",
+                          { key: 1, class: "primary-action", onClick: t[0] || (t[0] = (s) => (n.value = !0)) },
+                          [
+                            createVNode(w, { name: "plus", size: 16 }),
+                            t[4] || (t[4] = createTextVNode("新建项目", -1)),
+                          ],
+                        ))
+                      : createCommentVNode("", !0),
+                  ]),
+                  _: 1,
+                },
+                8,
+                ["subtitle"],
+              ),
+              unref(h).can("project:read")
+                ? (openBlock(),
+                  createElementBlock("div", shared_Se, [
+                    createElementVNode("div", shared_Ae, [
+                      createVNode(T, { "initial-page-size": 5 }),
+                      createElementVNode("section", shared_Ye, [
+                        createElementVNode("header", null, [
+                          t[6] || (t[6] = createElementVNode("h2", null, "近期项目", -1)),
+                          createVNode(
+                            _,
+                            { to: "/projects", class: "identity-link" },
+                            {
+                              default: withCtx(() => [
+                                t[5] || (t[5] = createTextVNode("全部项目", -1)),
+                                createVNode(w, { name: "chevron", size: 14 }),
+                              ]),
+                              _: 1,
+                            },
+                          ),
+                        ]),
+                        y.value
+                          ? (openBlock(), createBlock(L, { key: 0, kind: "loading", title: "正在读取项目" }))
+                          : l.value
+                            ? (openBlock(),
+                              createBlock(
+                                L,
+                                { key: 1, kind: "error", title: "未能读取项目", description: l.value },
+                                {
+                                  default: withCtx(() => [
+                                    createElementVNode("button", { class: "secondary-action", onClick: k }, "重试"),
+                                  ]),
+                                  _: 1,
+                                },
+                                8,
+                                ["description"],
+                              ))
+                            : c.value?.projects.length
+                              ? (openBlock(),
+                                createBlock(X, { key: 3, projects: c.value.projects.slice(0, 3) }, null, 8, [
+                                  "projects",
+                                ]))
+                              : (openBlock(), createElementBlock("p", shared_xe, "暂无可查看的项目")),
+                      ]),
+                    ]),
+                    createElementVNode("aside", shared_Be, [
+                      createVNode(q),
+                      unref(p).calendar
+                        ? (openBlock(),
+                          createBlock(
+                            WorkspaceCalendar,
+                            {
+                              key: 0,
+                              events: c.value?.events || [],
+                              busy: y.value,
+                              error: l.value,
+                              partial: c.value?.calendarPartial,
+                              onRetry: k,
+                            },
+                            null,
+                            8,
+                            ["events", "busy", "error", "partial"],
+                          ))
+                        : createCommentVNode("", !0),
+                      unref(p).updates
+                        ? (openBlock(),
+                          createElementBlock("section", shared_Ie, [
+                            createElementVNode("header", null, [
+                              t[7] || (t[7] = createElementVNode("h2", null, "项目动态", -1)),
+                              createElementVNode(
+                                "button",
+                                { class: "identity-link", disabled: y.value, onClick: k },
+                                "刷新",
+                                8,
+                                shared_Re,
+                              ),
+                            ]),
+                            y.value
+                              ? (openBlock(), createElementBlock("p", shared_Ee, "正在读取动态…"))
+                              : l.value
+                                ? (openBlock(), createElementBlock("p", shared_Ve, toDisplayString(l.value), 1))
+                                : c.value?.updates.length
+                                  ? (openBlock(),
+                                    createElementBlock("ol", shared_qe, [
+                                      (openBlock(!0),
+                                      createElementBlock(
+                                        Fragment,
+                                        null,
+                                        renderList(
+                                          c.value.updates.slice(0, 5),
+                                          (s) => (
+                                            openBlock(),
+                                            createElementBlock("li", { key: s.id }, [
+                                              createVNode(
+                                                _,
+                                                { to: { path: "/projects/" + s.projectId, query: { tab: "audit" } } },
+                                                {
+                                                  default: withCtx(() => [
+                                                    createElementVNode(
+                                                      "strong",
+                                                      null,
+                                                      toDisplayString(s.actorName || "系统"),
+                                                      1,
+                                                    ),
+                                                    createTextVNode(" " + toDisplayString(unref(H)(s.action)), 1),
+                                                    createElementVNode(
+                                                      "small",
+                                                      null,
+                                                      toDisplayString(
+                                                        new Date(s.occurredAt).toLocaleString("zh-CN", {
+                                                          month: "numeric",
+                                                          day: "numeric",
+                                                          hour: "2-digit",
+                                                          minute: "2-digit",
+                                                          hour12: !1,
+                                                        }),
+                                                      ) +
+                                                        " · " +
+                                                        toDisplayString(s.projectName),
+                                                      1,
+                                                    ),
+                                                  ]),
+                                                  _: 2,
+                                                },
+                                                1032,
+                                                ["to"],
+                                              ),
+                                            ])
+                                          ),
+                                        ),
+                                        128,
+                                      )),
+                                    ]))
+                                  : (openBlock(), createElementBlock("p", shared_Te, "暂无项目动态")),
+                            c.value?.updatesPartial
+                              ? (openBlock(),
+                                createElementBlock("p", shared_He, [
+                                  t[8] || (t[8] = createTextVNode("部分动态未能读取 ", -1)),
+                                  createElementVNode("button", { class: "identity-link", onClick: k }, "重试"),
+                                ]))
+                              : createCommentVNode("", !0),
+                          ]))
+                        : createCommentVNode("", !0),
+                    ]),
+                  ]))
+                : (openBlock(),
+                  createBlock(
+                    L,
+                    { key: 1, kind: "empty", title: "暂无可查看的项目" },
+                    {
+                      default: withCtx(() => [
+                        createVNode(
+                          _,
+                          { to: "/settings/security", class: "secondary-action" },
+                          { default: withCtx(() => [...(t[9] || (t[9] = [createTextVNode("账号与密码", -1)]))]), _: 1 },
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                  )),
+              n.value
+                ? (openBlock(), createBlock(V, { key: 2, onClose: t[1] || (t[1] = (s) => (n.value = !1)) }))
+                : createCommentVNode("", !0),
+            ]))
+          : (openBlock(),
+            createElementBlock("div", shared_Oe, [
+              createElementVNode("header", shared_Ue, [
+                createElementVNode("div", null, [
+                  createElementVNode("p", shared_Ge, toDisplayString(unref(P)), 1),
+                  createElementVNode(
+                    "h1",
+                    null,
+                    toDisplayString(z.value) + "，" + toDisplayString(unref(h).user?.displayName) + "。",
+                    1,
+                  ),
+                ]),
+                createElementVNode("div", shared_Je, [
+                  unref(h).can("project:manage") || unref(h).can("project:assigned-manage")
+                    ? (openBlock(),
+                      createElementBlock(
+                        "button",
+                        { key: 0, class: "primary-action", onClick: t[2] || (t[2] = (s) => (n.value = !0)) },
+                        "新建项目",
+                      ))
+                    : createCommentVNode("", !0),
+                  unref(p).weather ? (openBlock(), createBlock(WeatherWidget, { key: 1 })) : createCommentVNode("", !0),
+                ]),
+              ]),
+              unref(h).can("project:read")
+                ? (openBlock(),
+                  createElementBlock(
+                    Fragment,
+                    { key: 0 },
+                    [
+                      createVNode(q),
+                      createElementVNode(
+                        "div",
+                        {
+                          class: normalizeClass([
+                            "dashboard-grid",
+                            { "dashboard-without-aside": !unref(p).calendar && !unref(p).updates },
+                          ]),
+                        },
+                        [
+                          createElementVNode("div", shared_Ke, [
+                            createVNode(T, { "initial-page-size": 5 }),
+                            createElementVNode("section", shared_Qe, [
+                              createElementVNode("header", shared_Xe, [
+                                createElementVNode("h2", null, [
+                                  createVNode(w, { name: "folder", size: 17 }),
+                                  t[10] || (t[10] = createTextVNode("近期项目", -1)),
+                                ]),
+                                createVNode(
+                                  _,
+                                  { class: "identity-link", to: "/projects" },
+                                  {
+                                    default: withCtx(() => [
+                                      ...(t[11] || (t[11] = [createTextVNode("查看全部 →", -1)])),
+                                    ]),
+                                    _: 1,
+                                  },
+                                ),
+                              ]),
+                              y.value
+                                ? (openBlock(),
+                                  createBlock(L, { key: 0, kind: "loading", title: "正在读取项目", compact: "" }))
+                                : l.value
+                                  ? (openBlock(),
+                                    createBlock(
+                                      L,
+                                      {
+                                        key: 1,
+                                        kind: "error",
+                                        title: "未能读取项目",
+                                        description: l.value,
+                                        compact: "",
+                                      },
+                                      {
+                                        default: withCtx(() => [
+                                          createElementVNode(
+                                            "button",
+                                            { class: "secondary-action", onClick: k },
+                                            "重试",
+                                          ),
+                                        ]),
+                                        _: 1,
+                                      },
+                                      8,
+                                      ["description"],
+                                    ))
+                                  : c.value?.projects.length
+                                    ? (openBlock(),
+                                      createElementBlock("div", shared_et, [
+                                        createElementVNode("table", shared_tt, [
+                                          t[12] ||
+                                            (t[12] = createElementVNode(
+                                              "thead",
+                                              null,
+                                              [
+                                                createElementVNode("tr", null, [
+                                                  createElementVNode("th", null, "项目"),
+                                                  createElementVNode("th", null, "状态"),
+                                                  createElementVNode("th", null, "完成进度"),
+                                                  createElementVNode("th", null, "负责人"),
+                                                ]),
+                                              ],
+                                              -1,
+                                            )),
+                                          createElementVNode("tbody", null, [
+                                            (openBlock(!0),
+                                            createElementBlock(
+                                              Fragment,
+                                              null,
+                                              renderList(
+                                                c.value.projects.slice(0, 3),
+                                                (s) => (
+                                                  openBlock(),
+                                                  createElementBlock("tr", { key: s.id }, [
+                                                    createElementVNode("td", null, [
+                                                      createVNode(
+                                                        _,
+                                                        { class: "project-name-link", to: "/projects/" + s.id },
+                                                        {
+                                                          default: withCtx(() => [
+                                                            createElementVNode("span", shared_at, [
+                                                              createVNode(
+                                                                w,
+                                                                { name: unref(ne)(s), size: 18 },
+                                                                null,
+                                                                8,
+                                                                ["name"],
+                                                              ),
+                                                            ]),
+                                                            createElementVNode("span", null, [
+                                                              createElementVNode(
+                                                                "strong",
+                                                                null,
+                                                                toDisplayString(s.name),
+                                                                1,
+                                                              ),
+                                                              createElementVNode(
+                                                                "small",
+                                                                null,
+                                                                toDisplayString(s.code) +
+                                                                  " · " +
+                                                                  toDisplayString(s.snapshot.typeName),
+                                                                1,
+                                                              ),
+                                                            ]),
+                                                          ]),
+                                                          _: 2,
+                                                        },
+                                                        1032,
+                                                        ["to"],
+                                                      ),
+                                                    ]),
+                                                    createElementVNode("td", null, [
+                                                      createVNode(le, { status: s.status }, null, 8, ["status"]),
+                                                    ]),
+                                                    createElementVNode("td", shared_st, [
+                                                      createVNode(re, { value: s.progress }, null, 8, ["value"]),
+                                                    ]),
+                                                    createElementVNode("td", null, [
+                                                      createVNode(ie, { name: s.managerName }, null, 8, ["name"]),
+                                                    ]),
+                                                  ])
+                                                ),
+                                              ),
+                                              128,
+                                            )),
+                                          ]),
+                                        ]),
+                                      ]))
+                                    : (openBlock(), createElementBlock("p", shared_Ze, "暂无可查看的项目")),
+                            ]),
+                          ]),
+                          unref(p).calendar || unref(p).updates
+                            ? (openBlock(),
+                              createElementBlock("aside", shared_ot, [
+                                unref(p).calendar
+                                  ? (openBlock(),
+                                    createBlock(
+                                      WorkspaceCalendar,
+                                      {
+                                        key: 0,
+                                        events: c.value?.events || [],
+                                        busy: y.value,
+                                        error: l.value,
+                                        partial: c.value?.calendarPartial,
+                                        onRetry: k,
+                                      },
+                                      null,
+                                      8,
+                                      ["events", "busy", "error", "partial"],
+                                    ))
+                                  : createCommentVNode("", !0),
+                                unref(p).updates
+                                  ? (openBlock(),
+                                    createElementBlock("section", shared_nt, [
+                                      createElementVNode("header", shared_lt, [
+                                        createElementVNode("h2", null, [
+                                          createVNode(w, { name: "clock", size: 17 }),
+                                          t[13] || (t[13] = createTextVNode("项目动态", -1)),
+                                        ]),
+                                        createElementVNode(
+                                          "button",
+                                          { class: "identity-link", disabled: y.value, onClick: k },
+                                          "刷新",
+                                          8,
+                                          shared_rt,
+                                        ),
+                                      ]),
+                                      createElementVNode("div", shared_it, [
+                                        y.value
+                                          ? (openBlock(), createElementBlock("p", shared_ut, "正在读取动态…"))
+                                          : l.value
+                                            ? (openBlock(),
+                                              createElementBlock("p", shared_dt, toDisplayString(l.value), 1))
+                                            : c.value?.updates.length
+                                              ? (openBlock(),
+                                                createElementBlock("ol", shared_pt, [
+                                                  (openBlock(!0),
+                                                  createElementBlock(
+                                                    Fragment,
+                                                    null,
+                                                    renderList(
+                                                      c.value.updates.slice(0, 5),
+                                                      (s) => (
+                                                        openBlock(),
+                                                        createElementBlock("li", { key: s.id }, [
+                                                          createVNode(
+                                                            _,
+                                                            {
+                                                              to: {
+                                                                path: "/projects/" + s.projectId,
+                                                                query: { tab: "audit" },
+                                                              },
+                                                            },
+                                                            {
+                                                              default: withCtx(() => [
+                                                                createElementVNode(
+                                                                  "strong",
+                                                                  null,
+                                                                  toDisplayString(s.actorName || "系统"),
+                                                                  1,
+                                                                ),
+                                                                createTextVNode(
+                                                                  " " + toDisplayString(unref(H)(s.action)),
+                                                                  1,
+                                                                ),
+                                                                createElementVNode(
+                                                                  "small",
+                                                                  null,
+                                                                  toDisplayString(
+                                                                    new Date(s.occurredAt).toLocaleString("zh-CN", {
+                                                                      month: "numeric",
+                                                                      day: "numeric",
+                                                                      hour: "2-digit",
+                                                                      minute: "2-digit",
+                                                                      hour12: !1,
+                                                                    }),
+                                                                  ) +
+                                                                    " · " +
+                                                                    toDisplayString(s.projectName),
+                                                                  1,
+                                                                ),
+                                                              ]),
+                                                              _: 2,
+                                                            },
+                                                            1032,
+                                                            ["to"],
+                                                          ),
+                                                        ])
+                                                      ),
+                                                    ),
+                                                    128,
+                                                  )),
+                                                ]))
+                                              : (openBlock(), createElementBlock("p", shared_ct, "暂无项目动态")),
+                                        c.value?.updatesPartial
+                                          ? (openBlock(),
+                                            createElementBlock("p", shared_vt, [
+                                              t[14] || (t[14] = createTextVNode("部分动态未能读取 ", -1)),
+                                              createElementVNode(
+                                                "button",
+                                                { class: "identity-link", onClick: k },
+                                                "重试",
+                                              ),
+                                            ]))
+                                          : createCommentVNode("", !0),
+                                      ]),
+                                    ]))
+                                  : createCommentVNode("", !0),
+                              ]))
+                            : createCommentVNode("", !0),
+                        ],
+                        2,
+                      ),
+                    ],
+                    64,
+                  ))
+                : (openBlock(),
+                  createElementBlock("section", shared_mt, [
+                    createVNode(
+                      L,
+                      { kind: "empty", title: "暂无可查看的项目" },
+                      {
+                        default: withCtx(() => [
+                          createVNode(
+                            _,
+                            { to: "/account/security", class: "secondary-action" },
+                            {
+                              default: withCtx(() => [...(t[15] || (t[15] = [createTextVNode("账号与密码", -1)]))]),
+                              _: 1,
+                            },
+                          ),
+                        ]),
+                        _: 1,
+                      },
+                    ),
+                  ])),
+              n.value
+                ? (openBlock(), createBlock(V, { key: 2, onClose: t[3] || (t[3] = (s) => (n.value = !1)) }))
+                : createCommentVNode("", !0),
+            ]));
+      }
+    );
+  },
+});
+const DashboardView = I(DashboardViewDefinition, [["__scopeId", "data-v-92a66399"]]);
 
-/** 工作台将授权统计、真实待办和辅助日程组合；组件设置只影响显示，不改变业务数据。 */
-const auth=useAuthStore(), data=ref<WorkspaceOverview>(),busy=ref(false),error=ref("");
-// 工作台与项目列表复用同一创建流程，入口仍按现有项目管理权限展示。
-const creating=ref(false);
-const widgets=useWorkspacePreferences(), appearance=useAppearancePreferences();
-const linear=computed(()=>appearance.value==='linear');
-const now=new Date(),dateLabel=new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"}).format(now);
-const greeting=computed(()=>now.getHours()<12 ? "上午好" : now.getHours()<18 ? "下午好" : "晚上好");
-async function load(){busy.value=true;error.value="";data.value=undefined;try{data.value=await workspaceOverview();}catch(cause){error.value=cause instanceof ApiError ? cause.message : "工作台加载失败。";}finally{busy.value=false;}}
-onMounted(()=>{if(auth.can("project:read"))void load();});
+export default DashboardView;
 </script>
-<template>
-  <div v-if="linear" class="page-wrap home-workspace">
-    <WorkspacePageHeader title="工作台" :subtitle="greeting+'，'+auth.user?.displayName+' · '+dateLabel"><template #actions><WeatherWidget v-if="widgets.weather" /><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />新建项目</button></template></WorkspacePageHeader>
-    <div v-if="auth.can('project:read')" class="home-workspace-columns"><div class="home-workspace-main"><WorkspaceTodosPanel :initial-page-size="5" /><section class="home-projects"><header><h2>近期项目</h2><RouterLink to="/projects" class="identity-link">全部项目<AppIcon name="chevron" :size="14" /></RouterLink></header><PageState v-if="busy" kind="loading" title="正在读取项目" /><PageState v-else-if="error" kind="error" title="未能读取项目" :description="error"><button class="secondary-action" @click="load">重试</button></PageState><p v-else-if="!data?.projects.length" class="dashboard-empty">暂无可查看的项目</p><ProjectCollection v-else :projects="data.projects.slice(0,3)" /></section></div><aside class="home-workspace-aside"><ProjectReportPanel /><WorkspaceCalendar v-if="widgets.calendar" :events="data?.events || []" :busy="busy" :error="error" :partial="data?.calendarPartial" @retry="load" /><section v-if="widgets.updates" class="home-updates"><header><h2>项目动态</h2><button class="identity-link" :disabled="busy" @click="load">刷新</button></header><p v-if="busy" role="status">正在读取动态…</p><p v-else-if="error" class="identity-error" role="alert">{{ error }}</p><p v-else-if="!data?.updates.length" class="dashboard-empty">暂无项目动态</p><ol v-else class="updates-list"><li v-for="item in data.updates.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{ item.actorName || '系统' }}</strong> {{ updateLabel(item.action) }}<small>{{ new Date(item.occurredAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) }} · {{ item.projectName }}</small></RouterLink></li></ol><p v-if="data?.updatesPartial" class="dashboard-scope" role="status">部分动态未能读取 <button class="identity-link" @click="load">重试</button></p></section></aside></div>
-    <PageState v-else kind="empty" title="暂无可查看的项目"><RouterLink to="/settings/security" class="secondary-action">账号与密码</RouterLink></PageState>
-    <ProjectCreateWizard v-if="creating" @close="creating=false" />
-  </div>
-  <div v-else class="page-wrap redesigned-dashboard">
-    <header class="page-heading dashboard-heading"><div><p class="dashboard-date">{{ dateLabel }}</p><h1>{{ greeting }}，{{ auth.user?.displayName }}。</h1></div><div class="dashboard-heading-actions"><button v-if="auth.can('project:manage') || auth.can('project:assigned-manage')" class="primary-action" @click="creating=true">新建项目</button><WeatherWidget v-if="widgets.weather" /></div></header>
-    <template v-if="auth.can('project:read')">
-      <ProjectReportPanel />
-      <div class="dashboard-grid" :class="{'dashboard-without-aside':!widgets.calendar && !widgets.updates}">
-        <div class="dashboard-primary"><WorkspaceTodosPanel :initial-page-size="5" />
-          <section class="content-panel recent-projects"><header class="widget-heading"><h2><AppIcon name="folder" :size="17" />近期项目</h2><RouterLink class="identity-link" to="/projects">查看全部 →</RouterLink></header>
-            <PageState v-if="busy" kind="loading" title="正在读取项目" compact />
-            <PageState v-else-if="error" kind="error" title="未能读取项目" :description="error" compact><button class="secondary-action" @click="load">重试</button></PageState>
-            <p v-else-if="!data?.projects.length" class="dashboard-empty">暂无可查看的项目</p>
-            <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>项目</th><th>状态</th><th>完成进度</th><th>负责人</th></tr></thead><tbody><tr v-for="project in data.projects.slice(0,3)" :key="project.id"><td><RouterLink class="project-name-link" :to="'/projects/'+project.id"><span class="recent-project-icon"><AppIcon :name="projectIcon(project)" :size="18" /></span><span><strong>{{ project.name }}</strong><small>{{ project.code }} · {{ project.snapshot.typeName }}</small></span></RouterLink></td><td><ProjectStatusBadge :status="project.status" /></td><td class="recent-progress"><ProjectProgress :value="project.progress" /></td><td><OwnerBadge :name="project.managerName" /></td></tr></tbody></table></div>
-          </section>
-        </div>
-        <aside v-if="widgets.calendar || widgets.updates" class="dashboard-secondary">
-          <WorkspaceCalendar v-if="widgets.calendar" :events="data?.events || []" :busy="busy" :error="error" :partial="data?.calendarPartial" @retry="load" />
-          <section v-if="widgets.updates" id="project-updates" class="content-panel project-updates"><header class="widget-heading"><h2><AppIcon name="clock" :size="17" />项目动态</h2><button class="identity-link" :disabled="busy" @click="load">刷新</button></header><div class="updates-body"><p v-if="busy" class="dashboard-empty" role="status">正在读取动态…</p><p v-else-if="error" class="identity-error" role="alert">{{ error }}</p><p v-else-if="!data?.updates.length" class="dashboard-empty">暂无项目动态</p><ol v-else class="updates-list"><li v-for="item in data.updates.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{ item.actorName || '系统' }}</strong> {{ updateLabel(item.action) }}<small>{{ new Date(item.occurredAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) }} · {{ item.projectName }}</small></RouterLink></li></ol><p v-if="data?.updatesPartial" class="dashboard-scope" role="status">部分动态未能读取 <button class="identity-link" @click="load">重试</button></p></div></section>
-        </aside>
-      </div>
-    </template>
-    <section v-else class="content-panel"><PageState kind="empty" title="暂无可查看的项目"><RouterLink to="/account/security" class="secondary-action">账号与密码</RouterLink></PageState></section>
-    <ProjectCreateWizard v-if="creating" @close="creating=false" />
-  </div>
-</template>
-<style scoped>
-/* 主业务与辅助栏随可用空间分配宽度；超宽屏并排呈现待办和近期项目，窄屏依阅读顺序堆叠。 */
-.dashboard-heading{align-items:center;margin-bottom:26px}.dashboard-date{margin:0 0 9px;color:var(--rs-primary);font-size:11px;font-weight:600;letter-spacing:1px}.dashboard-heading h1{font-size:27px;letter-spacing:-.6px}.dashboard-heading-actions{display:flex;align-items:center;gap:22px;flex-wrap:wrap}.dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,24vw,420px);gap:24px;align-items:start}.dashboard-without-aside{grid-template-columns:minmax(0,1fr)}.dashboard-primary,.dashboard-secondary{display:grid;gap:20px;min-width:0}.dashboard-primary :deep(.execution-section){margin:0}.widget-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--rs-border)}.widget-heading h2{display:flex;align-items:center;gap:9px;font-size:15px;margin:0}.widget-heading h2 svg{color:var(--rs-primary)}.recent-projects .identity-table-scroll{border:0}.recent-projects .identity-table{min-width:620px}.recent-progress{min-width:130px}.project-name-link{display:flex;align-items:center;gap:12px;color:var(--rs-text);text-decoration:none;min-width:200px}.project-name-link strong{font-size:13px;font-weight:500}.project-name-link small{color:var(--rs-text-secondary)}.recent-project-icon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:6px;background:var(--rs-primary-soft);color:var(--rs-primary)}.dashboard-empty{margin:0;padding:24px;color:var(--rs-text-secondary);font-size:13px}.updates-body{padding:22px}.updates-body .dashboard-empty{padding:4px 0}.updates-list{list-style:none;padding:0;margin:0}.updates-list li{position:relative;padding:0 0 20px 18px;border-left:1px solid var(--rs-border)}.updates-list li:last-child{padding-bottom:0;border-left-color:transparent}.updates-list li::before{content:"";position:absolute;left:-3px;top:5px;width:5px;height:5px;border-radius:50%;background:#8cb4d0}.updates-list a{font-size:12px;text-decoration:none;color:var(--rs-text);overflow-wrap:anywhere;line-height:1.7}.updates-list strong{font-weight:500}.updates-list small{display:block;color:var(--rs-text-secondary);font-size:10px;margin-top:6px}.dashboard-scope{font-size:10px;line-height:1.7;color:var(--rs-text-secondary);margin:16px 0 0}
-@media(min-width:2200px){.dashboard-grid{grid-template-columns:minmax(0,1fr) clamp(360px,20vw,480px)}.dashboard-without-aside{grid-template-columns:minmax(0,1fr)}.dashboard-primary{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}}
-@media(max-width:1180px){.dashboard-grid{grid-template-columns:minmax(0,1fr)}.dashboard-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-heading-actions{gap:14px}.dashboard-heading h1{font-size:25px}}
-@media(max-width:700px){.dashboard-secondary{grid-template-columns:minmax(0,1fr)}.dashboard-heading{align-items:flex-start;gap:20px}.dashboard-heading-actions{width:100%;justify-content:space-between}.dashboard-date{font-size:10px}.dashboard-heading h1{font-size:24px}.widget-heading{padding-inline:18px}.updates-body{padding:20px}}
-</style>

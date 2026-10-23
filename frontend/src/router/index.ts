@@ -42,6 +42,10 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "项目管理", permission: "project:read" },
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
+      // 页面设计与场地方案单独进入；路径作为实例键，切换活动时不会复用未保存的编辑器状态。
+      { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: route => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
+      { path: "projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },
+      { path: "resources/:id/layout", name: "venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "场地底图与布置", permission: "resource:read" } },
       // 场次入口与控制台在工作区内，独立播放路由使用同样的员工权限但不加载后台外壳。
       { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
       { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },

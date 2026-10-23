@@ -1,93 +1,519 @@
-<script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
-import { useRoute } from "vue-router";
-import AppIcon from "../components/AppIcon.vue";
-import PersonalSecurityView from "./PersonalSecurityView.vue";
-import { useAuthStore } from "../stores/auth";
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import { useWorkspacePreferences } from "../composables/useWorkspacePreferences";
+<script>
+/** SettingsView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/SettingsView.css";
+import {
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  createElementVNode,
+  createCommentVNode,
+  toDisplayString,
+  Fragment,
+  renderList,
+  ref,
+  useAuthStore,
+  useUserPreferences,
+  watch,
+  createVNode,
+  withCtx,
+  createTextVNode,
+  unref,
+  withDirectives,
+  vModelSelect,
+  vModelCheckbox,
+  NOTICE_KINDS,
+  createBlock,
+  Suspense,
+  computed,
+  defineAsyncComponent,
+  resolveComponent,
+  preloadModule,
+  normalizeClass,
+  resolveDynamicComponent,
+  useRoute,
+  nextTick,
+} from "../modules/runtime.js";
+import { _ as T } from "../modules/app-icon.js";
+import { _ as z } from "../modules/component-options.js";
+import { u as te } from "../modules/workspace-widgets.js";
+import PersonalSessions from "../components/online/PersonalSessions.vue";
+import {
+  shared_ve,
+  shared_me,
+  shared__e,
+  shared_ye,
+  shared_fe,
+  shared_ge,
+  shared_be,
+  shared_ke,
+  shared_he,
+  shared_Ee,
+  shared_Se,
+  shared_Te,
+  shared_Ie,
+  shared_Ve,
+  shared_Ce,
+  shared_we,
+  shared_Ae,
+  shared_Ne,
+  shared_xe,
+  shared_Re,
+  shared_$e,
+} from "../modules/settings-view.js";
+const SettingsViewDefinition = defineComponent({
+  __name: "SettingsView",
+  setup(j) {
+    const k = useRoute(),
+      i = useAuthStore(),
+      l = useUserPreferences(),
+      _ = te(),
+      f = ref(),
+      h = computed(() =>
+        [
+          {
+            id: "identity",
+            name: "组织与权限",
+            icon: "users",
+            visible: i.user?.roles.includes("SYSTEM_ADMIN") && i.can("identity:manage"),
+          },
+          {
+            id: "recycle",
+            name: "回收站",
+            icon: "trash",
+            visible:
+              (i.can("project:read") && (i.can("project:manage") || i.can("project:assigned-manage"))) ||
+              (i.can("resource:read") && i.can("resource:manage")) ||
+              (i.user?.roles.includes("SYSTEM_ADMIN") && i.can("template:manage")),
+          },
+          { id: "audit", name: "审计记录", icon: "shield", visible: i.can("audit:read") },
+        ].filter((o) => o.visible),
+      ),
+      V = computed(() => [
+        { id: "preferences", name: "工作习惯", icon: "settings" },
+        { id: "workspace", name: "工作台", icon: "grid" },
+        { id: "notifications", name: "通知偏好", icon: "bell" },
+        { id: "security", name: "账号与密码", icon: "lock" },
+        { id: "sessions", name: "登录设备", icon: "users" },
+        ...h.value,
+      ]),
+      r = computed(() => {
+        const o = k.name === "settings-security" ? "security" : String(k.query.section || "preferences");
+        return o === "appearance"
+          ? "preferences"
+          : o === "management"
+            ? h.value[0]?.id || "unavailable"
+            : V.value.some((s) => s.id === o)
+              ? o
+              : "unavailable";
+      }),
+      d = computed(() => V.value.find((o) => o.id === r.value)?.name || "设置不可用"),
+      g = {
+        preferences: "调整当前账号在本浏览器的使用习惯，修改后自动保存。",
+        workspace: "选择工作台需要显示的辅助信息。",
+        notifications: "筛选铃铛内显示的事项，不影响真实待办和审批职责。",
+        security: "查看本人资料并管理登录密码。",
+        sessions: "查看本人有效登录，并退出其他设备。",
+      },
+      p = {
+        identity: defineAsyncComponent(() => (() => import("../modules/identity-view.js"))()),
+        recycle: defineAsyncComponent(() => (() => import("../modules/recycle-bin-view.js"))()),
+        audit: defineAsyncComponent(() => (() => import("../modules/audit-view.js"))()),
+      },
+      C = computed(() => {
+        const o = k.query.returnTo;
+        return typeof o == "string" &&
+          o.startsWith("/") &&
+          !o.startsWith("//") &&
+          !o.startsWith("/settings") &&
+          !/[\\\u0000-\u001f]/.test(o)
+          ? o
+          : "/";
+      });
+    function U(o) {
+      return {
+        path: o === "security" ? "/settings/security" : "/settings",
+        query: {
+          ...(o !== "preferences" && o !== "security" ? { section: o } : {}),
+          ...(C.value !== "/" ? { returnTo: C.value } : {}),
+        },
+      };
+    }
+    const q = [
+        { id: "weather", name: "天气", description: "显示当前位置的天气。", icon: "sun" },
+        { id: "calendar", name: "日程日历", description: "显示活动和待办日期。", icon: "calendar" },
+        { id: "updates", name: "项目动态", description: "显示近期项目操作。", icon: "clock" },
+      ],
+      B = {
+        CONFIRMATION: "立项确认",
+        CLOSURE: "结项确认",
+        STAGE: "项目阶段",
+        MILESTONE: "里程碑",
+        TASK: "工作任务",
+        EXECUTION: "日常执行",
+        ACTIVITY: "活动安排",
+        MATERIAL: "材料归档",
+        INDICATOR: "项目指标",
+        ISSUE: "风险与问题",
+        ENTERPRISE_SERVICE: "企业服务",
+      };
+    return (
+      watch(r, async () => {
+        (await nextTick(), f.value?.focus({ preventScroll: !0 }));
+      }),
+      (o, s) => {
+        const N = resolveComponent("RouterLink");
+        return (
+          openBlock(),
+          createElementBlock("div", shared_ve, [
+            createVNode(
+              N,
+              { class: "settings-back", to: C.value },
+              {
+                default: withCtx(() => [
+                  createVNode(T, { name: "chevron", size: 14 }),
+                  s[5] || (s[5] = createTextVNode("返回工作空间", -1)),
+                ]),
+                _: 1,
+              },
+              8,
+              ["to"],
+            ),
+            createElementVNode("section", shared_me, [
+              createElementVNode("header", shared__e, [
+                s[6] ||
+                  (s[6] = createElementVNode(
+                    "div",
+                    null,
+                    [
+                      createElementVNode("h1", null, "系统设置"),
+                      createElementVNode("p", null, "按日常需要调整你的工作空间。"),
+                    ],
+                    -1,
+                  )),
+                createElementVNode("div", shared_ye, [
+                  createElementVNode("span", shared_fe, [
+                    createVNode(T, { name: "user", size: 15 }),
+                    createTextVNode(toDisplayString(unref(i).user?.displayName || unref(i).user?.username), 1),
+                  ]),
+                  createVNode(
+                    N,
+                    { class: "settings-close", to: C.value, "aria-label": "关闭设置" },
+                    { default: withCtx(() => [createVNode(T, { name: "close", size: 18 })]), _: 1 },
+                    8,
+                    ["to"],
+                  ),
+                ]),
+              ]),
+              createElementVNode("div", shared_ge, [
+                createElementVNode("nav", shared_be, [
+                  (openBlock(!0),
+                  createElementBlock(
+                    Fragment,
+                    null,
+                    renderList(
+                      V.value,
+                      (t) => (
+                        openBlock(),
+                        createBlock(
+                          N,
+                          {
+                            key: t.id,
+                            to: U(t.id),
+                            class: normalizeClass({ selected: r.value === t.id }),
+                            "aria-current": r.value === t.id ? "page" : void 0,
+                          },
+                          {
+                            default: withCtx(() => [
+                              createVNode(T, { name: t.icon, size: 17 }, null, 8, ["name"]),
+                              createTextVNode(toDisplayString(t.name), 1),
+                            ]),
+                            _: 2,
+                          },
+                          1032,
+                          ["to", "class", "aria-current"],
+                        )
+                      ),
+                    ),
+                    128,
+                  )),
+                ]),
+                createElementVNode(
+                  "section",
+                  { class: "settings-content", "aria-label": d.value },
+                  [
+                    p[r.value]
+                      ? createCommentVNode("", !0)
+                      : (openBlock(),
+                        createElementBlock("header", shared_he, [
+                          createElementVNode(
+                            "h2",
+                            { ref_key: "heading", ref: f, tabindex: "-1" },
+                            toDisplayString(d.value),
+                            513,
+                          ),
+                          createElementVNode("p", null, toDisplayString(g[r.value]), 1),
+                        ])),
+                    r.value === "preferences"
+                      ? (openBlock(),
+                        createElementBlock("div", shared_Ee, [
+                          createElementVNode("label", null, [
+                            s[8] || (s[8] = createTextVNode("登录后默认首页", -1)),
+                            withDirectives(
+                              createElementVNode(
+                                "select",
+                                {
+                                  "onUpdate:modelValue": s[0] || (s[0] = (t) => (unref(l).home = t)),
+                                  "aria-label": "登录后默认首页",
+                                },
+                                [
+                                  s[7] || (s[7] = createElementVNode("option", { value: "/" }, "工作台", -1)),
+                                  unref(i).can("project:read")
+                                    ? (openBlock(), createElementBlock("option", shared_Se, "项目管理"))
+                                    : createCommentVNode("", !0),
+                                  unref(i).can("race:read")
+                                    ? (openBlock(), createElementBlock("option", shared_Te, "赛事大屏"))
+                                    : createCommentVNode("", !0),
+                                ],
+                                512,
+                              ),
+                              [[vModelSelect, unref(l).home]],
+                            ),
+                            s[9] ||
+                              (s[9] = createElementVNode(
+                                "small",
+                                null,
+                                "重新登录后生效；无权访问的首页会回到工作台。",
+                                -1,
+                              )),
+                          ]),
+                          createElementVNode("label", null, [
+                            s[10] || (s[10] = createTextVNode("默认每页条数", -1)),
+                            withDirectives(
+                              createElementVNode(
+                                "select",
+                                {
+                                  "onUpdate:modelValue": s[1] || (s[1] = (t) => (unref(l).pageSize = t)),
+                                  "aria-label": "默认每页条数",
+                                },
+                                [
+                                  (openBlock(),
+                                  createElementBlock(
+                                    Fragment,
+                                    null,
+                                    renderList([10, 20, 25, 50, 100], (t) =>
+                                      createElementVNode(
+                                        "option",
+                                        { key: t, value: t },
+                                        toDisplayString(t) + " 条",
+                                        9,
+                                        shared_Ie,
+                                      ),
+                                    ),
+                                    64,
+                                  )),
+                                ],
+                                512,
+                              ),
+                              [[vModelSelect, unref(l).pageSize, void 0, { number: !0 }]],
+                            ),
+                            s[11] ||
+                              (s[11] = createElementVNode(
+                                "small",
+                                null,
+                                "用于新打开且支持条数选择的业务列表；工作台摘要保持简短。",
+                                -1,
+                              )),
+                          ]),
+                          createElementVNode("label", null, [
+                            s[13] || (s[13] = createTextVNode("表格信息密度", -1)),
+                            withDirectives(
+                              createElementVNode(
+                                "select",
+                                {
+                                  "onUpdate:modelValue": s[2] || (s[2] = (t) => (unref(l).density = t)),
+                                  "aria-label": "表格信息密度",
+                                },
+                                [
+                                  ...(s[12] ||
+                                    (s[12] = [
+                                      createElementVNode("option", { value: "comfortable" }, "舒适", -1),
+                                      createElementVNode("option", { value: "compact" }, "紧凑", -1),
+                                    ])),
+                                ],
+                                512,
+                              ),
+                              [[vModelSelect, unref(l).density]],
+                            ),
+                          ]),
+                        ]))
+                      : r.value === "workspace"
+                        ? (openBlock(),
+                          createElementBlock("div", shared_Ve, [
+                            (openBlock(),
+                            createElementBlock(
+                              Fragment,
+                              null,
+                              renderList(q, (t) =>
+                                createElementVNode("label", { key: t.id }, [
+                                  createVNode(T, { name: t.icon, size: 20 }, null, 8, ["name"]),
+                                  createElementVNode("span", null, [
+                                    createElementVNode("strong", null, toDisplayString(t.name), 1),
+                                    createElementVNode("small", null, toDisplayString(t.description), 1),
+                                  ]),
+                                  withDirectives(
+                                    createElementVNode(
+                                      "input",
+                                      {
+                                        "onUpdate:modelValue": (R) => (unref(_)[t.id] = R),
+                                        type: "checkbox",
+                                        "aria-label": t.name,
+                                      },
+                                      null,
+                                      8,
+                                      shared_Ce,
+                                    ),
+                                    [[vModelCheckbox, unref(_)[t.id]]],
+                                  ),
+                                ]),
+                              ),
+                              64,
+                            )),
+                          ]))
+                        : r.value === "notifications"
+                          ? (openBlock(),
+                            createElementBlock(
+                              Fragment,
+                              { key: 3 },
+                              [
+                                createElementVNode("label", shared_we, [
+                                  withDirectives(
+                                    createElementVNode(
+                                      "input",
+                                      {
+                                        "onUpdate:modelValue": s[3] || (s[3] = (t) => (unref(l).unreadOnly = t)),
+                                        type: "checkbox",
+                                      },
+                                      null,
+                                      512,
+                                    ),
+                                    [[vModelCheckbox, unref(l).unreadOnly]],
+                                  ),
+                                  s[14] || (s[14] = createTextVNode("仅显示未读事项", -1)),
+                                ]),
+                                createElementVNode("fieldset", shared_Ae, [
+                                  s[15] || (s[15] = createElementVNode("legend", null, "显示的事项类型", -1)),
+                                  (openBlock(!0),
+                                  createElementBlock(
+                                    Fragment,
+                                    null,
+                                    renderList(
+                                      unref(NOTICE_KINDS),
+                                      (t) => (
+                                        openBlock(),
+                                        createElementBlock("label", { key: t, class: "settings-checkbox" }, [
+                                          withDirectives(
+                                            createElementVNode(
+                                              "input",
+                                              {
+                                                "onUpdate:modelValue":
+                                                  s[4] || (s[4] = (R) => (unref(l).noticeKinds = R)),
+                                                type: "checkbox",
+                                                value: t,
+                                              },
+                                              null,
+                                              8,
+                                              shared_Ne,
+                                            ),
+                                            [[vModelCheckbox, unref(l).noticeKinds]],
+                                          ),
+                                          createTextVNode(toDisplayString(B[t]), 1),
+                                        ])
+                                      ),
+                                    ),
+                                    128,
+                                  )),
+                                ]),
+                                s[16] ||
+                                  (s[16] = createElementVNode(
+                                    "p",
+                                    { class: "settings-help" },
+                                    "铃铛按每页授权结果筛选；被隐藏的事项仍可从工作台处理。本系统当前不发送短信或微信通知。",
+                                    -1,
+                                  )),
+                              ],
+                              64,
+                            ))
+                          : r.value === "security"
+                            ? (openBlock(),
+                              createElementBlock(
+                                Fragment,
+                                { key: 4 },
+                                [
+                                  createVNode(
+                                    N,
+                                    { class: "settings-inline-back", to: U("preferences") },
+                                    {
+                                      default: withCtx(() => [
+                                        ...(s[17] || (s[17] = [createTextVNode("← 返回工作习惯", -1)])),
+                                      ]),
+                                      _: 1,
+                                    },
+                                    8,
+                                    ["to"],
+                                  ),
+                                  createVNode(se, { embedded: "" }),
+                                ],
+                                64,
+                              ))
+                            : r.value === "sessions"
+                              ? (openBlock(), createBlock(PersonalSessions, { key: 5 }))
+                              : p[r.value]
+                                ? (openBlock(),
+                                  createElementBlock("div", shared_xe, [
+                                    (openBlock(),
+                                    createBlock(
+                                      Suspense,
+                                      { timeout: 0 },
+                                      {
+                                        fallback: withCtx(() => [
+                                          ...(s[18] ||
+                                            (s[18] = [
+                                              createElementVNode("p", { role: "status" }, "正在打开设置…", -1),
+                                            ])),
+                                        ]),
+                                        default: withCtx(() => [
+                                          (openBlock(), createBlock(resolveDynamicComponent(p[r.value]))),
+                                        ]),
+                                        _: 1,
+                                      },
+                                    )),
+                                  ]))
+                                : (openBlock(),
+                                  createElementBlock(
+                                    "p",
+                                    shared_Re,
+                                    "当前账号没有可管理的系统配置，请从左侧选择可用设置。",
+                                  )),
+                    ["preferences", "workspace", "notifications"].includes(r.value)
+                      ? (openBlock(),
+                        createElementBlock("p", shared_$e, [
+                          createVNode(T, { name: "check", size: 15 }),
+                          s[19] || (s[19] = createTextVNode("已自动保存", -1)),
+                        ]))
+                      : createCommentVNode("", !0),
+                  ],
+                  8,
+                  shared_ke,
+                ),
+              ]),
+            ]),
+          ])
+        );
+      }
+    );
+  },
+});
+const SettingsView = z(SettingsViewDefinition, [["__scopeId", "data-v-5e235287"]]);
 
-/** 设置保留分类与上级出口；个人偏好独立保存，管理功能继续由原页面与接口鉴权。 */
-const route = useRoute(), auth = useAuthStore();
-const appearance = useAppearancePreferences(), widgets = useWorkspacePreferences();
-const heading = ref<HTMLElement>();
-type Section = "appearance" | "workspace" | "security" | "management";
-const section = computed<Section>(() => route.name === "settings-security" ? "security" : route.query.section === "workspace" ? "workspace" : route.query.section === "management" ? "management" : "appearance");
-const sections = [
-  { id: "appearance", name: "外观", icon: "sun", to: { path: "/settings" } },
-  { id: "workspace", name: "工作台", icon: "grid", to: { path: "/settings", query: { section: "workspace" } } },
-  { id: "security", name: "账号与密码", icon: "lock", to: { path: "/settings/security" } },
-];
-const titles: Record<Section, string> = { appearance: "外观", workspace: "工作台", security: "账号与密码", management: "系统管理" };
-// 两个选项沿用原有偏好值，新黑白版兼容紧凑模板；切换不重建业务页面或改动项目数据。
-const appearances = [{ id: "linear", name: "简约黑白" }, { id: "classic", name: "原系统" }] as const;
-const management = computed(() => [
-  { to: "/admin/identity", name: "组织与权限", description: "管理部门、员工账号与角色权限。", icon: "users", visible: auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("identity:manage") },
-  { to: "/audit", name: "审计记录", description: "查询有权限查看的系统操作记录。", icon: "shield", visible: auth.can("audit:read") },
-  { to: "/recycle-bin", name: "回收站", description: "查找并恢复有权限管理的已删除记录。", icon: "trash", visible: (auth.can("project:read") && (auth.can("project:manage") || auth.can("project:assigned-manage"))) || (auth.can("resource:read") && auth.can("resource:manage")) || (auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("template:manage")) },
-].filter(item => item.visible));
-const widgetOptions = [
-  { id: "weather", name: "天气", description: "在工作台显示当前位置的天气。", icon: "sun" },
-  { id: "calendar", name: "日程日历", description: "查看活动安排与待办日期。", icon: "calendar" },
-  { id: "updates", name: "项目动态", description: "显示近期项目的操作动态。", icon: "clock" },
-] as const;
-// 分类切换聚焦正文标题，键盘用户无需重新穿过全部侧边导航。
-watch(section, async () => { await nextTick(); heading.value?.focus({ preventScroll: true }); });
+export default SettingsView;
 </script>
-
-<template>
-  <div class="settings-page page-wrap" :class="{'settings-document':appearance==='linear'}">
-    <header class="settings-page-heading"><div><RouterLink class="settings-back" to="/"><AppIcon name="chevron" :size="14" />返回工作空间</RouterLink><h1>系统设置</h1></div><span class="settings-account"><AppIcon name="user" :size="15" />{{ auth.user?.displayName || auth.user?.username }}</span></header>
-    <div class="settings-layout">
-      <nav class="settings-nav" aria-label="设置分类">
-        <span class="settings-nav-label">个人设置</span>
-        <RouterLink v-for="item in sections" :key="item.id" :to="item.to" :class="{selected:section===item.id}" :aria-current="section===item.id ? 'page' : undefined"><AppIcon :name="item.icon" :size="17" />{{ item.name }}</RouterLink>
-        <template v-if="management.length"><span class="settings-nav-label settings-group-label">管理设置</span><RouterLink :to="{path:'/settings',query:{section:'management'}}" :class="{selected:section==='management'}" :aria-current="section==='management' ? 'page' : undefined"><AppIcon name="settings" :size="17" />系统管理<span class="settings-nav-count">{{ management.length }}</span></RouterLink></template>
-      </nav>
-      <section class="settings-content" aria-labelledby="settings-section-title">
-        <nav class="settings-breadcrumb" aria-label="设置路径"><RouterLink to="/settings">系统设置</RouterLink><AppIcon name="chevron" :size="12" /><span>{{ titles[section] }}</span></nav>
-        <header class="settings-section-heading"><h2 id="settings-section-title" ref="heading" tabindex="-1">{{ titles[section] }}</h2><p v-if="section!=='appearance'">{{ section==='workspace' ? '保留重要内容，调整工作台里的辅助信息。' : section==='security' ? '查看本人账号资料并管理登录密码。' : '从这里进入已有的系统管理功能。' }}</p></header>
-        <template v-if="section==='appearance'">
-          <!-- 预览只表达配色和版式，单选框保留键盘操作与清晰的当前选择。 -->
-          <fieldset class="appearance-options appearance-selector" aria-label="界面样式">
-            <label v-for="item in appearances" :key="item.id" class="appearance-option" :class="{chosen:appearance===item.id}">
-              <input v-model="appearance" type="radio" name="appearance" :value="item.id" :aria-label="item.name" />
-              <span class="appearance-preview" :data-preview="item.id==='linear' ? 'vercel' : 'classic'" aria-hidden="true"><span class="preview-sidebar"><span class="preview-brand"><i />工作空间</span><span class="preview-nav">工作台</span><span class="preview-nav preview-active">项目管理</span><span class="preview-nav">共享资源</span><span class="preview-settings">系统设置</span></span><span class="preview-main"><span class="preview-header">项目管理<span>＋ 新建</span></span><span class="preview-tabs">全部项目 <b>进行中</b> 已结项</span><template v-if="item.id==='linear'"><span class="preview-list-title">项目<span>状态</span></span><span class="preview-project"><i />培训项目<span>进行中</span></span><span class="preview-project"><i />会展项目<span>筹备中</span></span><span class="preview-project"><i />专题活动<span>已结项</span></span></template><span v-else class="preview-card-grid"><span class="preview-card"><i />培训项目<small>进行中</small><span /></span><span class="preview-card"><i />会展项目<small>筹备中</small><span /></span></span></span></span>
-              <span class="appearance-option-title"><span class="appearance-radio" aria-hidden="true"><AppIcon v-if="appearance===item.id" name="check" :size="11" /></span>{{ item.name }}<span v-if="appearance===item.id" class="appearance-selected">当前</span></span>
-            </label>
-          </fieldset>
-          <div class="settings-save-status" role="status"><AppIcon name="check" :size="15" /><span>已自动保存</span></div>
-        </template>
-        <template v-else-if="section==='workspace'"><div class="settings-widget-options"><label v-for="widget in widgetOptions" :key="widget.id"><span class="settings-widget-icon"><AppIcon :name="widget.icon" :size="20" /></span><span class="settings-widget-copy"><strong>{{ widget.name }}</strong><small>{{ widget.description }}</small></span><span class="settings-switch"><input v-model="widgets[widget.id]" type="checkbox" :aria-label="widget.name" /><span aria-hidden="true" /></span></label></div><div class="settings-save-status" role="status"><AppIcon name="check" :size="15" /><span>显示设置已自动应用<small>回到工作台即可查看调整后的内容。</small></span><RouterLink to="/">查看工作台<AppIcon name="arrow" :size="14" /></RouterLink></div></template>
-        <template v-else-if="section==='security'"><RouterLink class="settings-inline-back" to="/settings"><AppIcon name="chevron" :size="14" />返回外观设置</RouterLink><PersonalSecurityView embedded /></template>
-        <template v-else><div v-if="management.length" class="settings-management"><RouterLink v-for="item in management" :key="item.to" :to="{path:item.to,query:{fromSettings:'1'}}"><span class="settings-widget-icon"><AppIcon :name="item.icon" :size="20" /></span><span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span><AppIcon name="chevron" :size="16" /></RouterLink></div><p v-else class="settings-empty">当前账号没有可管理的系统配置。</p><p class="settings-management-note">管理入口按你的现有权限显示。</p></template>
-      </section>
-    </div>
-  </div>
-</template>
-
-<style scoped>
-/* 设置正文直接承载完整表单，左侧分类始终提供明确位置；窄屏按阅读顺序折为顶部导航。 */
-.settings-page{max-width:1232px;margin-inline:auto}.settings-page-heading{display:flex;justify-content:space-between;gap:24px;align-items:center;padding-bottom:32px}.settings-page-heading h1{font-size:24px;letter-spacing:-.6px;margin:16px 0 0;font-weight:650}.settings-back,.settings-inline-back{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--rs-text-secondary)}.settings-back svg,.settings-inline-back svg{transform:rotate(180deg)}.settings-back:hover,.settings-inline-back:hover{color:var(--rs-text)}.settings-account{display:flex;align-items:center;gap:8px;color:var(--rs-text-secondary);font-size:12px}.settings-layout{display:grid;grid-template-columns:192px minmax(0,1fr);gap:48px;padding-top:24px;border-top:1px solid var(--rs-border)}.settings-nav{display:flex;flex-direction:column;align-self:start;gap:4px}.settings-nav-label{padding:8px 12px;font-size:11px;color:var(--rs-text-secondary);font-weight:500}.settings-nav .settings-group-label{margin-top:24px}.settings-nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:5px;font-size:13px;color:var(--rs-text-secondary)}.settings-nav a:hover{background:var(--rs-surface-subtle);color:var(--rs-text)}.settings-nav a.selected{background:var(--rs-surface-subtle);color:var(--rs-text);font-weight:600}.settings-nav-count{margin-left:auto;font-size:11px;color:var(--rs-text-secondary)}.settings-nav-note{margin:28px 12px 0;font-size:11px;line-height:1.8;color:var(--rs-text-secondary)}.settings-content{min-width:0;padding:8px 0 48px}.settings-breadcrumb{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--rs-text-secondary)}.settings-breadcrumb a:hover{color:var(--rs-text)}.settings-section-heading{margin:24px 0 32px}.settings-section-heading h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.3px;outline:none}.settings-section-heading p{font-size:13px;line-height:1.8;color:var(--rs-text-secondary);margin:8px 0 0}.appearance-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:0;padding:0;border:0;min-width:0}.appearance-options legend{padding:0;margin-bottom:16px;font-size:12px;font-weight:600}.appearance-option{position:relative;display:flex;flex-direction:column;cursor:pointer;min-width:0;border:1px solid var(--rs-border);border-radius:8px;padding:12px 12px 16px;background:var(--rs-surface);transition:border-color .16s,box-shadow .16s}.appearance-option:hover{border-color:var(--rs-border-strong)}.appearance-option.chosen{border-color:var(--rs-primary);box-shadow:0 0 0 1px var(--rs-primary)}.appearance-option:focus-within{outline:2px solid var(--rs-primary);outline-offset:4px}.appearance-option>input{position:absolute;opacity:0;width:1px;height:1px}.appearance-option-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-top:16px}.appearance-radio{display:grid;place-items:center;width:15px;height:15px;border:1px solid var(--rs-border-strong);border-radius:50%;color:white}.chosen .appearance-radio{border-color:var(--rs-primary);background:var(--rs-primary)}.appearance-selected{margin-left:auto;font-size:10px;font-weight:500;color:var(--rs-primary)}.appearance-description{font-size:12px;line-height:1.8;color:var(--rs-text-secondary);margin:8px 0 16px 23px}.appearance-features{display:flex;flex-direction:column;gap:8px;padding:16px 0 0 23px;border-top:1px solid var(--rs-border)}.appearance-features>span{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--rs-text-secondary)}.settings-save-status{display:flex;align-items:flex-start;gap:8px;margin-top:24px;padding-top:24px;border-top:1px solid var(--rs-border);color:var(--rs-text-secondary);font-size:12px}.settings-save-status>svg{color:var(--rs-success);flex-shrink:0}.settings-save-status small{display:block;font-size:11px;margin-top:8px;line-height:1.8}.settings-save-status>a{display:flex;align-items:center;gap:6px;white-space:nowrap;margin-left:auto}.settings-widget-options label{display:flex;align-items:center;gap:16px;padding:24px 0;border-top:1px solid var(--rs-border)}.settings-widget-options label:last-child{border-bottom:1px solid var(--rs-border)}.settings-widget-icon{display:grid;place-items:center;width:36px;height:36px;background:var(--rs-surface-subtle);border:1px solid var(--rs-border);border-radius:6px;color:var(--rs-text-secondary);flex-shrink:0}.settings-widget-copy{flex:1}.settings-widget-options strong,.settings-management strong{display:block;font-size:13px;font-weight:500}.settings-widget-options small,.settings-management small{display:block;font-size:12px;line-height:1.8;color:var(--rs-text-secondary);margin-top:4px}.settings-switch{display:flex;position:relative;flex-shrink:0}.settings-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.settings-switch>span{width:32px;height:19px;border-radius:12px;background:var(--rs-border-strong);padding:3px;transition:background .15s;pointer-events:none}.settings-switch>span:before{content:"";display:block;width:13px;height:13px;border-radius:50%;background:white;transition:transform .15s}.settings-switch input:checked+span{background:var(--rs-primary)}.settings-switch input:checked+span:before{transform:translateX(13px)}.settings-switch input:focus-visible+span{outline:2px solid var(--rs-primary);outline-offset:3px}.settings-inline-back{margin-bottom:20px}.settings-management>a{display:flex;align-items:center;gap:16px;padding:24px 0;border-top:1px solid var(--rs-border)}.settings-management>a:last-child{border-bottom:1px solid var(--rs-border)}.settings-management>a>span:nth-child(2){flex:1}.settings-management>a:hover strong{color:var(--rs-primary)}.settings-management-note,.settings-empty{font-size:12px;line-height:1.8;color:var(--rs-text-secondary);margin-top:24px}
-/* 固定预览颜色保证切换前后可比较差异；简约为整页列表，经典为独立蓝白卡片。 */
-.appearance-preview{height:200px;display:flex;border:1px solid #e4e5e9;border-radius:5px;overflow:hidden;background:#fff;color:#4d515a;font-size:8px}.preview-sidebar{display:flex;flex-direction:column;flex:0 0 28%;gap:4px;padding:12px 7px;background:#f4f4f0;border-right:1px solid #e8e9e5}.preview-brand{display:flex;gap:4px;align-items:center;white-space:nowrap;font-size:8px;font-weight:600;margin-bottom:12px;color:#262724}.preview-brand i{width:10px;height:10px;flex-shrink:0;border-radius:3px;background:#777972}.preview-nav{padding:5px 4px;white-space:nowrap;color:#777972}.preview-active{background:#e8e9e5;border-radius:3px;color:#262724}.preview-settings{margin-top:8px;padding:5px 4px;white-space:nowrap;color:#777972}.preview-main{flex:1;min-width:0}.preview-header{display:flex;align-items:center;justify-content:space-between;padding:12px 10px;font-size:9px;font-weight:600;border-bottom:1px solid #ececef}.preview-header>span{font-size:6px;font-weight:400;background:#262724;color:white;border-radius:3px;padding:4px}.preview-tabs{display:block;padding:10px;color:#858791;font-size:6px;word-spacing:7px;border-bottom:1px solid #ececef}.preview-tabs b{font-weight:600;color:#373941}.preview-list-title{display:flex;justify-content:space-between;padding:7px 10px;font-size:6px;background:#fafafa;color:#999ba3}.preview-project{display:flex;align-items:center;gap:5px;padding:10px;border-top:1px solid #f0f0f2;font-size:7px;white-space:nowrap}.preview-project>i{width:7px;height:7px;border:1px solid #999ca5;border-radius:50%}.preview-project>span{margin-left:auto;font-size:6px;color:#90939b}.appearance-preview[data-preview="classic"]{background:#eff3f8}.appearance-preview[data-preview="classic"] .preview-sidebar{background:#f6f9fd;border-color:#dce4ef;flex-basis:24%}.appearance-preview[data-preview="classic"] .preview-brand{color:#303239}.appearance-preview[data-preview="classic"] .preview-nav,.appearance-preview[data-preview="classic"] .preview-settings{color:#71747c}.appearance-preview[data-preview="classic"] .preview-active{background:#dceaf9;color:#1769aa}.appearance-preview[data-preview="classic"] .preview-header{background:white;color:#172d44}.appearance-preview[data-preview="classic"] .preview-header>span{background:#1267a7}.appearance-preview[data-preview="classic"] .preview-tabs{background:white;margin:10px 10px 0;border:1px solid #dde5ef;border-radius:4px}.preview-card-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px}.preview-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:10px 7px;border:1px solid #d9e3ef;border-radius:5px;background:white;color:#26435e;font-size:7px;white-space:nowrap}.preview-card>i{width:14px;height:14px;background:#dcecf9;border-radius:4px}.preview-card>small{font-size:6px;background:#e5f2fc;color:#1267a7;padding:3px 4px;border-radius:3px}.preview-card>span{height:3px;width:90%;background:#e6ecf3;margin-top:2px}
-@media(max-width:1100px){.settings-layout{grid-template-columns:168px minmax(0,1fr);gap:32px}.appearance-options{gap:16px}.appearance-preview{height:176px}.preview-sidebar{flex-basis:27%;padding-inline:4px}.preview-nav{padding-inline:3px}.preview-project{padding:8px}.appearance-features{padding-left:0}.appearance-description{margin-left:0}}
-@media(max-width:780px){.settings-layout{grid-template-columns:1fr;gap:24px;padding-top:16px}.settings-nav{flex-direction:row;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--rs-border)}.settings-nav-label,.settings-nav-note{display:none}.settings-nav a{padding:9px 10px;font-size:12px}.settings-section-heading{margin:20px 0 24px}.settings-page-heading{padding-bottom:24px}.settings-page-heading h1{font-size:22px}.settings-account{display:none}}
-@media(max-width:520px){.appearance-options{grid-template-columns:1fr}.appearance-preview{height:200px}.settings-save-status{flex-wrap:wrap}.settings-save-status>a{margin-left:23px}.settings-widget-options label,.settings-management>a{padding:20px 0}.settings-widget-options small,.settings-management small{font-size:11px}.settings-nav{gap:3px}.settings-nav a{gap:6px;padding:8px}.settings-content{padding-top:0}}
-
-/* 简约设置按选项行组织信息；预览与说明并排，减少连续卡片和重复状态的视觉负担。 */
-.settings-document{max-width:1160px}.settings-document .settings-page-heading{padding-bottom:28px}.settings-document .settings-page-heading h1{font-size:27px;font-weight:600;letter-spacing:-.7px;margin-top:14px}.settings-document .settings-layout{grid-template-columns:176px minmax(0,1fr);gap:48px;padding-top:28px}.settings-document .settings-content{max-width:800px}.settings-document .settings-section-heading{margin:20px 0 28px}.settings-document .settings-section-heading h2{font-size:22px;font-weight:600}.settings-document .settings-section-heading p{font-size:12px;max-width:56ch}.settings-document .settings-nav a{border-radius:4px;min-height:40px}.settings-document .appearance-options{grid-template-columns:1fr;gap:16px}.settings-document .appearance-options legend{margin-bottom:18px;color:var(--rs-text-secondary);font-weight:500}.settings-document .appearance-option{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:24px;padding:16px;border-radius:6px;box-shadow:none;align-items:center}.settings-document .appearance-option.chosen{border-color:var(--rs-text);box-shadow:none}.settings-document .appearance-option-copy{display:block;min-width:0}.settings-document .appearance-option-title{margin:0;font-size:14px;gap:8px;flex-wrap:wrap}.settings-document .appearance-selected{font-size:9px;margin-left:0;padding:3px 6px;background:var(--rs-surface-subtle);color:var(--rs-text-secondary);border-radius:3px}.settings-document .appearance-description{margin:10px 0 16px;font-size:12px}.settings-document .appearance-features{padding:0;border:0;gap:9px}.settings-document .appearance-features>span{font-size:11px}.settings-document .appearance-preview{height:168px}.settings-document .settings-save-status{border:0;padding-top:8px;font-size:11px}.settings-document .settings-save-status small{font-size:10px;margin-top:6px}.settings-document .settings-widget-icon{background:transparent;border:0;width:28px}.settings-document .settings-widget-options label,.settings-document .settings-management>a{gap:18px;padding:22px 0}.settings-document .settings-widget-options strong,.settings-document .settings-management strong{font-size:14px;font-weight:500}.settings-document .settings-management>a:hover{background:var(--rs-surface-subtle)}.settings-document .settings-widget-options label:first-child,.settings-document .settings-management>a:first-child{border-top:0}
-@media(max-width:1100px){.settings-document .settings-layout{grid-template-columns:152px minmax(0,1fr);gap:28px}.settings-document .appearance-option{grid-template-columns:minmax(0,1fr);gap:20px}.settings-document .appearance-preview{height:188px}.settings-document .appearance-option-title{flex-wrap:nowrap}}
-@media(max-width:780px){.settings-document .settings-layout{grid-template-columns:minmax(0,1fr);gap:20px}.settings-document .settings-nav .settings-group-label{margin:0}.settings-document .settings-page-heading h1{font-size:24px}.settings-document .settings-section-heading{margin-top:16px}.settings-document .settings-content{max-width:none}.settings-document .appearance-options{gap:20px}.settings-document .appearance-option{grid-template-columns:minmax(0,1fr);padding:14px;gap:20px}.settings-document .appearance-preview{height:196px}}
-/* 两种外观并排比较，选项只保留预览和名称；窄屏折为单列，避免裁切缩略图和单选状态。 */
-.settings-document .appearance-selector{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-.settings-document .appearance-selector .appearance-option{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:12px 12px 16px}
-.settings-document .appearance-selector .appearance-option-title{margin-top:16px}
-.appearance-selector .appearance-selected{margin-left:auto}
-.settings-document .appearance-selector .appearance-preview{height:200px}
-.appearance-preview[data-preview="vercel"] .preview-sidebar{background:#fafafa;border-color:#e5e5e5}
-.appearance-preview[data-preview="vercel"] .preview-brand{color:#171717}
-.appearance-preview[data-preview="vercel"] .preview-brand i{background:#171717}
-.appearance-preview[data-preview="vercel"] .preview-active{background:#ededed;color:#171717}
-@media(max-width:600px){.settings-document .appearance-selector{grid-template-columns:minmax(0,1fr)}}
-</style>

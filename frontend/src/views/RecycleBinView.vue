@@ -1,83 +1,404 @@
-<script setup lang="ts">
-import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import AppIcon from "../components/AppIcon.vue";
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import { computed, onMounted, ref } from "vue";
-import { ApiError } from "../api/http";
-import { recycleApi, type RecycleItem, type RecycleKind } from "../api/recycle-bin";
-import { useAuthStore } from "../stores/auth";
-import { useTransientMessage } from "../composables/useTransientMessage";
-import PageState from "../components/PageState.vue";
-import PaginationControl from "../components/PaginationControl.vue";
-import { resourceLabels } from "../api/resources";
-import "../styles/identity.css";
+<script>
+/** RecycleBinView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/RecycleBinView.css";
+import {
+  defineComponent,
+  useAuthStore,
+  ref,
+  usePreferredPageSize,
+  onMounted,
+  createElementBlock,
+  createBlock,
+  withCtx,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  Fragment,
+  renderList,
+  unref,
+  normalizeClass,
+  computed,
+  ApiError,
+  openBlock,
+  createVNode,
+  createTextVNode,
+} from "../modules/runtime.js";
+import { W as K } from "../modules/workspace-page-header.js";
+import { _ as T } from "../modules/app-icon.js";
+import { u as G } from "../modules/appearance.js";
+import { r as M } from "../modules/recycle.js";
+import { u as Q } from "../modules/operation-message.js";
+import { _ as w } from "../modules/page-state.js";
+import { P as X } from "../modules/pagination-control.js";
+import { r as j } from "../modules/resource-api.js";
+import { _ as Z } from "../modules/component-options.js";
+import {
+  shared_ee,
+  shared_ae,
+  shared_le,
+  shared_te,
+  shared_ne,
+  shared_se,
+  shared_oe,
+  shared_re,
+  shared_ie,
+  shared_ue,
+  shared_de,
+  shared_ce,
+  shared_ve,
+  shared_ye,
+  shared__e,
+  shared_pe,
+  shared_ke,
+  shared_fe,
+  shared_he,
+  shared_be,
+  shared_ge,
+} from "../modules/recycle-bin-view.js";
+const RecycleBinViewDefinition = defineComponent({
+  __name: "RecycleBinView",
+  setup(Ce) {
+    const c = useAuthStore(),
+      J = G(),
+      g = computed(() => J.value === "linear"),
+      v = computed(() =>
+        [
+          {
+            kind: "PROJECT",
+            label: "项目",
+            allowed: c.can("project:read") && (c.can("project:manage") || c.can("project:assigned-manage")),
+          },
+          { kind: "RESOURCE", label: "共享资源", allowed: c.can("resource:read") && c.can("resource:manage") },
+          {
+            kind: "PROJECT_TYPE",
+            label: "项目类型",
+            allowed: c.user?.roles.includes("SYSTEM_ADMIN") && c.can("template:manage"),
+          },
+        ].filter((t) => t.allowed),
+      ),
+      i = ref(v.value[0]?.kind || "PROJECT"),
+      f = ref([]),
+      _ = ref(!1),
+      r = ref(""),
+      h = ref(""),
+      b = ref(""),
+      L = Q(),
+      p = ref(0),
+      E = usePreferredPageSize(),
+      m = ref(0),
+      F = computed(() => v.value.find((t) => t.kind === i.value)?.label || "记录");
+    let C = 0;
+    async function u() {
+      const t = ++C;
+      ((_.value = !0), (h.value = ""));
+      try {
+        const n = await M.list(i.value, p.value, E.value);
+        if (t !== C) return;
+        ((f.value = n.items), (m.value = n.total), !f.value.length && p.value > 0 && (p.value--, await u()));
+      } catch (n) {
+        t === C && (h.value = n instanceof ApiError ? n.message : "回收站读取失败，请重试。");
+      } finally {
+        t === C && (_.value = !1);
+      }
+    }
+    function I(t) {
+      ((i.value = t), (p.value = 0), (b.value = ""), u());
+    }
+    function U(t, n) {
+      ((p.value = t), (E.value = n), u());
+    }
+    async function N(t) {
+      if (!r.value) {
+        ((r.value = t.id), (b.value = ""));
+        try {
+          (await M.restore(i.value, t.id, t.revision), (L.value = `“${t.name}”已恢复。`), await u());
+        } catch (n) {
+          b.value = n instanceof ApiError ? n.message : "恢复失败，请重试。";
+        } finally {
+          r.value = "";
+        }
+      }
+    }
+    function O(t) {
+      return new Date(t).toLocaleString("zh-CN", { hour12: !1 });
+    }
+    return (
+      onMounted(() => {
+        v.value.length && u();
+      }),
+      (t, n) => (
+        openBlock(),
+        createElementBlock(
+          "div",
+          { class: normalizeClass(["page-wrap identity-page", { "recycle-document": g.value }]) },
+          [
+            g.value
+              ? (openBlock(),
+                createBlock(
+                  K,
+                  { key: 0, title: "回收站", subtitle: "已移除的记录保留在这里，需要时可恢复。" },
+                  {
+                    actions: withCtx(() => [
+                      createElementVNode(
+                        "button",
+                        { class: "secondary-action", disabled: _.value || !!r.value || !v.value.length, onClick: u },
+                        [createVNode(T, { name: "refresh", size: 16 }), n[0] || (n[0] = createTextVNode("刷新", -1))],
+                        8,
+                        shared_ee,
+                      ),
+                    ]),
+                    _: 1,
+                  },
+                ))
+              : (openBlock(),
+                createElementBlock("header", shared_ae, [
+                  n[1] || (n[1] = createElementVNode("h1", null, "回收站", -1)),
+                  createElementVNode(
+                    "button",
+                    { class: "secondary-action", disabled: _.value || !!r.value || !v.value.length, onClick: u },
+                    "刷新",
+                    8,
+                    shared_le,
+                  ),
+                ])),
+            b.value
+              ? (openBlock(), createElementBlock("p", shared_te, toDisplayString(b.value), 1))
+              : createCommentVNode("", !0),
+            v.value.length
+              ? (openBlock(),
+                createElementBlock("section", shared_ne, [
+                  createElementVNode("nav", shared_se, [
+                    (openBlock(!0),
+                    createElementBlock(
+                      Fragment,
+                      null,
+                      renderList(
+                        v.value,
+                        (e) => (
+                          openBlock(),
+                          createElementBlock(
+                            "button",
+                            {
+                              key: e.kind,
+                              class: normalizeClass({ selected: i.value === e.kind }),
+                              "aria-pressed": i.value === e.kind,
+                              disabled: !!r.value,
+                              onClick: (V) => I(e.kind),
+                            },
+                            toDisplayString(e.label),
+                            11,
+                            shared_oe,
+                          )
+                        ),
+                      ),
+                      128,
+                    )),
+                  ]),
+                  createElementVNode("div", shared_re, [
+                    g.value
+                      ? (openBlock(),
+                        createElementBlock("header", shared_ie, [
+                          createElementVNode("div", null, [
+                            createElementVNode("h2", null, toDisplayString(F.value), 1),
+                            n[2] || (n[2] = createElementVNode("p", null, "恢复后可在原列表中继续查看与管理。", -1)),
+                          ]),
+                          createElementVNode("span", null, toDisplayString(m.value) + " 条已回收", 1),
+                        ]))
+                      : createCommentVNode("", !0),
+                    _.value
+                      ? (openBlock(), createBlock(w, { key: 1, kind: "loading", title: "正在读取回收站" }))
+                      : h.value
+                        ? (openBlock(),
+                          createBlock(
+                            w,
+                            { key: 2, kind: "error", title: "回收站读取失败", description: h.value },
+                            {
+                              default: withCtx(() => [
+                                createElementVNode("button", { class: "secondary-action", onClick: u }, "重试"),
+                              ]),
+                              _: 1,
+                            },
+                            8,
+                            ["description"],
+                          ))
+                        : f.value.length
+                          ? g.value
+                            ? (openBlock(),
+                              createElementBlock("ul", shared_ue, [
+                                (openBlock(!0),
+                                createElementBlock(
+                                  Fragment,
+                                  null,
+                                  renderList(
+                                    f.value,
+                                    (e) => (
+                                      openBlock(),
+                                      createElementBlock("li", { key: e.id }, [
+                                        createElementVNode("span", shared_de, [
+                                          createVNode(
+                                            T,
+                                            {
+                                              name:
+                                                i.value === "PROJECT"
+                                                  ? "folder"
+                                                  : i.value === "RESOURCE"
+                                                    ? "layers"
+                                                    : "file",
+                                              size: 19,
+                                            },
+                                            null,
+                                            8,
+                                            ["name"],
+                                          ),
+                                        ]),
+                                        createElementVNode("div", shared_ce, [
+                                          createElementVNode("h3", null, toDisplayString(e.name), 1),
+                                          e.code || e.kind
+                                            ? (openBlock(),
+                                              createElementBlock("p", shared_ve, [
+                                                createTextVNode(toDisplayString(e.code), 1),
+                                                e.kind
+                                                  ? (openBlock(),
+                                                    createElementBlock(
+                                                      "span",
+                                                      shared_ye,
+                                                      toDisplayString(unref(j)[e.kind]),
+                                                      1,
+                                                    ))
+                                                  : createCommentVNode("", !0),
+                                              ]))
+                                            : createCommentVNode("", !0),
+                                          createElementVNode(
+                                            "small",
+                                            null,
+                                            "由 " + toDisplayString(e.deletedBy || "系统") + " 移入回收站",
+                                            1,
+                                          ),
+                                        ]),
+                                        createElementVNode(
+                                          "time",
+                                          { class: "recycle-record-time", datetime: e.deletedAt },
+                                          toDisplayString(O(e.deletedAt)),
+                                          9,
+                                          shared__e,
+                                        ),
+                                        createElementVNode(
+                                          "button",
+                                          {
+                                            class: "secondary-action",
+                                            disabled: !!r.value,
+                                            "aria-label": "恢复" + e.name,
+                                            onClick: (V) => N(e),
+                                          },
+                                          [
+                                            createVNode(T, { name: "refresh", size: 14 }),
+                                            createTextVNode(toDisplayString(r.value === e.id ? "恢复中…" : "恢复"), 1),
+                                          ],
+                                          8,
+                                          shared_pe,
+                                        ),
+                                      ])
+                                    ),
+                                  ),
+                                  128,
+                                )),
+                              ]))
+                            : (openBlock(),
+                              createElementBlock("div", shared_ke, [
+                                createElementVNode("table", shared_fe, [
+                                  n[3] ||
+                                    (n[3] = createElementVNode(
+                                      "thead",
+                                      null,
+                                      [
+                                        createElementVNode("tr", null, [
+                                          createElementVNode("th", null, "名称"),
+                                          createElementVNode("th", null, "回收时间"),
+                                          createElementVNode("th", null, "操作人"),
+                                          createElementVNode("th", null, "操作"),
+                                        ]),
+                                      ],
+                                      -1,
+                                    )),
+                                  createElementVNode("tbody", null, [
+                                    (openBlock(!0),
+                                    createElementBlock(
+                                      Fragment,
+                                      null,
+                                      renderList(
+                                        f.value,
+                                        (e) => (
+                                          openBlock(),
+                                          createElementBlock("tr", { key: e.id }, [
+                                            createElementVNode("td", null, [
+                                              createElementVNode("strong", null, toDisplayString(e.name), 1),
+                                              e.code
+                                                ? (openBlock(),
+                                                  createElementBlock("small", shared_he, toDisplayString(e.code), 1))
+                                                : createCommentVNode("", !0),
+                                              e.kind
+                                                ? (openBlock(),
+                                                  createElementBlock(
+                                                    "small",
+                                                    shared_be,
+                                                    toDisplayString(unref(j)[e.kind]),
+                                                    1,
+                                                  ))
+                                                : createCommentVNode("", !0),
+                                            ]),
+                                            createElementVNode("td", null, toDisplayString(O(e.deletedAt)), 1),
+                                            createElementVNode("td", null, toDisplayString(e.deletedBy || "—"), 1),
+                                            createElementVNode("td", null, [
+                                              createElementVNode(
+                                                "button",
+                                                {
+                                                  class: "identity-link",
+                                                  disabled: !!r.value,
+                                                  "aria-label": "恢复" + e.name,
+                                                  onClick: (V) => N(e),
+                                                },
+                                                toDisplayString(r.value === e.id ? "恢复中…" : "恢复"),
+                                                9,
+                                                shared_ge,
+                                              ),
+                                            ]),
+                                          ])
+                                        ),
+                                      ),
+                                      128,
+                                    )),
+                                  ]),
+                                ]),
+                              ]))
+                          : (openBlock(), createBlock(w, { key: 3, kind: "empty", title: "回收站为空" })),
+                    !h.value && m.value > 0
+                      ? (openBlock(),
+                        createBlock(
+                          X,
+                          {
+                            key: 6,
+                            page: p.value,
+                            "page-size": unref(E),
+                            total: m.value,
+                            busy: _.value || !!r.value,
+                            onChange: U,
+                          },
+                          null,
+                          8,
+                          ["page", "page-size", "total", "busy"],
+                        ))
+                      : createCommentVNode("", !0),
+                  ]),
+                ]))
+              : (openBlock(), createBlock(w, { key: 3, kind: "forbidden", title: "无回收站管理权限" })),
+          ],
+          2,
+        )
+      )
+    );
+  },
+});
+const RecycleBinView = Z(RecycleBinViewDefinition, [["__scopeId", "data-v-49f08861"]]);
 
-// 入口与各模块现有权限一致；页面只展示名称和回收信息，恢复仍由服务端实时复核权限及版本。
-const auth = useAuthStore();
-const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
-const tabs = computed(() => [
-  { kind: "PROJECT" as RecycleKind, label: "项目", allowed: auth.can("project:read") && (auth.can("project:manage") || auth.can("project:assigned-manage")) },
-  { kind: "RESOURCE" as RecycleKind, label: "共享资源", allowed: auth.can("resource:read") && auth.can("resource:manage") },
-  { kind: "PROJECT_TYPE" as RecycleKind, label: "项目类型", allowed: auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("template:manage") },
-].filter(tab => tab.allowed));
-const kind = ref<RecycleKind>(tabs.value[0]?.kind || "PROJECT"), rows = ref<RecycleItem[]>([]);
-const busy = ref(false), restoring = ref(""), error = ref(""), actionError = ref(""), notice = useTransientMessage();
-const page = ref(0), pageSize = ref(10), total = ref(0);
-const currentCategory = computed(() => tabs.value.find(item => item.kind === kind.value)?.label || "记录");
-let requestNumber = 0;
-async function load() {
-  const current = ++requestNumber; busy.value = true; error.value = "";
-  try {
-    const result = await recycleApi.list(kind.value, page.value, pageSize.value);
-    if (current !== requestNumber) return;
-    rows.value = result.items; total.value = result.total;
-    if (!rows.value.length && page.value > 0) { page.value--; await load(); }
-  } catch (cause) { if (current === requestNumber) error.value = cause instanceof ApiError ? cause.message : "回收站读取失败，请重试。"; }
-  finally { if (current === requestNumber) busy.value = false; }
-}
-function changeKind(value: RecycleKind) { kind.value = value; page.value = 0; actionError.value = ""; void load(); }
-function turn(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
-async function restore(item: RecycleItem) {
-  if (restoring.value) return;
-  restoring.value = item.id; actionError.value = "";
-  try { await recycleApi.restore(kind.value, item.id, item.revision); notice.value = `“${item.name}”已恢复。`; await load(); }
-  catch (cause) { actionError.value = cause instanceof ApiError ? cause.message : "恢复失败，请重试。"; }
-  finally { restoring.value = ""; }
-}
-function formatTime(value: string) { return new Date(value).toLocaleString("zh-CN", { hour12: false }); }
-onMounted(() => { if (tabs.value.length) void load(); });
+export default RecycleBinView;
 </script>
-<template>
-  <div class="page-wrap identity-page" :class="{'recycle-document':linear}">
-    <WorkspacePageHeader v-if="linear" title="回收站" subtitle="已移除的记录保留在这里，需要时可恢复。"><template #actions><button class="secondary-action" :disabled="busy || !!restoring || !tabs.length" @click="load"><AppIcon name="refresh" :size="16" />刷新</button></template></WorkspacePageHeader>
-    <header v-else class="page-heading"><h1>回收站</h1><button class="secondary-action" :disabled="busy || !!restoring || !tabs.length" @click="load">刷新</button></header>
-
-    <p v-if="actionError" role="alert" class="identity-error">{{ actionError }}</p>
-    <PageState v-if="!tabs.length" kind="forbidden" title="无回收站管理权限" />
-    <section v-else class="identity-panel">
-      <nav class="identity-tabs" aria-label="回收站分类"><button v-for="item in tabs" :key="item.kind" :class="{ selected: kind === item.kind }" :aria-pressed="kind === item.kind" :disabled="!!restoring" @click="changeKind(item.kind)">{{ item.label }}</button></nav>
-      <div class="identity-panel-body">
-        <header v-if="linear" class="recycle-list-heading"><div><h2>{{ currentCategory }}</h2><p>恢复后可在原列表中继续查看与管理。</p></div><span>{{ total }} 条已回收</span></header>
-        <PageState v-if="busy" kind="loading" title="正在读取回收站" />
-        <PageState v-else-if="error" kind="error" title="回收站读取失败" :description="error"><button class="secondary-action" @click="load">重试</button></PageState>
-        <PageState v-else-if="!rows.length" kind="empty" title="回收站为空" />
-        <!-- 恢复直接复用原记录版本与后端权限校验；目录仅改变展示，不增加永久删除动作。 -->
-        <ul v-else-if="linear" class="recycle-records" aria-label="回收记录"><li v-for="item in rows" :key="item.id"><span class="recycle-record-icon"><AppIcon :name="kind==='PROJECT' ? 'folder' : kind==='RESOURCE' ? 'layers' : 'file'" :size="19" /></span><div class="recycle-record-main"><h3>{{ item.name }}</h3><p v-if="item.code || item.kind">{{ item.code }}<span v-if="item.kind">{{ resourceLabels[item.kind as keyof typeof resourceLabels] }}</span></p><small>由 {{ item.deletedBy || '系统' }} 移入回收站</small></div><time class="recycle-record-time" :datetime="item.deletedAt">{{ formatTime(item.deletedAt) }}</time><button class="secondary-action" :disabled="!!restoring" :aria-label="'恢复' + item.name" @click="restore(item)"><AppIcon name="refresh" :size="14" />{{ restoring === item.id ? '恢复中…' : '恢复' }}</button></li></ul>
-        <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>名称</th><th>回收时间</th><th>操作人</th><th>操作</th></tr></thead><tbody><tr v-for="item in rows" :key="item.id"><td><strong>{{ item.name }}</strong><small v-if="item.code">{{ item.code }}</small><small v-if="item.kind">{{ resourceLabels[item.kind as keyof typeof resourceLabels] }}</small></td><td>{{ formatTime(item.deletedAt) }}</td><td>{{ item.deletedBy || '—' }}</td><td><button class="identity-link" :disabled="!!restoring" :aria-label="'恢复' + item.name" @click="restore(item)">{{ restoring === item.id ? '恢复中…' : '恢复' }}</button></td></tr></tbody></table></div>
-        <PaginationControl v-if="!error && total > 0" :page="page" :page-size="pageSize" :total="total" :busy="busy || !!restoring" @change="turn" />
-      </div>
-    </section>
-  </div>
-</template>
-
-<style scoped>
-/* 回收分类作为目录，记录保留原名、移除来源和恢复操作，窄屏按读取顺序展开。 */
-.recycle-document .identity-panel{display:grid;grid-template-columns:168px minmax(0,1fr);gap:32px;background:transparent;overflow:visible}
-.recycle-document .identity-tabs{flex-direction:column;gap:4px;padding:0 24px 0 0;border-bottom:0;border-right:1px solid var(--rs-border);overflow:visible}
-.recycle-document .identity-tabs button{min-height:40px;border:0;border-radius:4px;padding:10px 12px;font-size:12px;justify-content:flex-start}
-.recycle-document .identity-tabs button.selected{background:var(--rs-surface-subtle);color:var(--rs-text)}
-.recycle-document .identity-panel-body{padding:0;min-width:0}.recycle-list-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding:4px 0 24px;border-bottom:1px solid var(--rs-border)}.recycle-list-heading h2{font-size:16px;font-weight:600;margin:0}.recycle-list-heading p{font-size:12px;color:var(--rs-text-secondary);margin:8px 0 0;line-height:1.7}.recycle-list-heading>span{font-size:11px;color:var(--rs-text-secondary);white-space:nowrap;padding-top:4px}
-.recycle-records{list-style:none;margin:0;padding:0}.recycle-records>li{display:grid;grid-template-columns:36px minmax(0,1fr) 150px auto;align-items:center;gap:20px;padding:24px 0;border-bottom:1px solid var(--rs-border)}.recycle-record-icon{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--rs-border);color:var(--rs-text-secondary);border-radius:6px}.recycle-record-main{min-width:0}.recycle-record-main h3{margin:0;font-size:14px;font-weight:500;overflow-wrap:anywhere}.recycle-record-main p{margin:6px 0;font-size:11px;color:var(--rs-text-secondary);display:flex;gap:12px}.recycle-record-main>small{display:block;font-size:11px;color:var(--rs-text-secondary);margin-top:8px}.recycle-record-time{font-size:11px;color:var(--rs-text-secondary);font-variant-numeric:tabular-nums}
-@media(max-width:900px){.recycle-document .identity-panel{grid-template-columns:1fr;gap:24px}.recycle-document .identity-tabs{flex-direction:row;border:0;border-bottom:1px solid var(--rs-border);padding:0 0 16px}.recycle-records>li{grid-template-columns:32px minmax(0,1fr) auto;gap:12px}.recycle-record-time{grid-column:2;grid-row:2}.recycle-records>li>button{grid-column:3;grid-row:1}.recycle-record-icon{width:32px;height:32px}}
-@media(max-width:500px){.recycle-list-heading{flex-wrap:wrap;gap:12px}.recycle-list-heading>span{padding:0}.recycle-records>li{padding:20px 0}}
-</style>

@@ -1,0 +1,72 @@
+/* 线上界面规则按原作用域恢复；这里只负责呈现，不参与认证或业务数据处理。 */
+
+.login-visual[data-v-152f0cc0] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+.login-visual-art[data-v-152f0cc0] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 620px;
+  overflow: visible;
+}
+.visual-workspace[data-v-152f0cc0] {
+  animation: visual-workspace-float-152f0cc0 7s ease-in-out infinite !important;
+}
+.visual-note[data-v-152f0cc0] {
+  animation: visual-note-float-152f0cc0 6s ease-in-out -1s infinite !important;
+}
+.visual-people[data-v-152f0cc0] {
+  animation: visual-note-float-152f0cc0 6.8s ease-in-out -3.2s infinite !important;
+}
+.visual-spark[data-v-152f0cc0] {
+  animation: visual-workspace-float-152f0cc0 5.2s ease-in-out -2s infinite !important;
+}
+.visual-dot[data-v-152f0cc0] {
+  animation: visual-dot-float-152f0cc0 5s ease-in-out infinite !important;
+}
+.visual-dot-two[data-v-152f0cc0] {
+  animation-delay: -2s !important;
+}
+.visual-dot-three[data-v-152f0cc0] {
+  animation-delay: -3.5s !important;
+}
+.visual-progress[data-v-152f0cc0] {
+  animation: visual-progress-flow-152f0cc0 3.4s ease-in-out infinite !important;
+}
+.visual-orbit[data-v-152f0cc0] {
+  animation: visual-orbit-breathe-152f0cc0 8s ease-in-out infinite !important;
+  transform-origin: 303px 322px;
+}
+@keyframes visual-workspace-float-152f0cc0 {
+  50% {
+    transform: translateY(-12px);
+  }
+}
+@keyframes visual-note-float-152f0cc0 {
+  50% {
+    transform: translate(3px, -16px);
+  }
+}
+@keyframes visual-dot-float-152f0cc0 {
+  50% {
+    transform: translate(-5px, -10px);
+    opacity: 0.55;
+  }
+}
+@keyframes visual-progress-flow-152f0cc0 {
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes visual-orbit-breathe-152f0cc0 {
+  50% {
+    transform: scale(1.035);
+    opacity: 0.6;
+  }
+}

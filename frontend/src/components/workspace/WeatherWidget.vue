@@ -1,69 +1,206 @@
-<script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import AppIcon from "../AppIcon.vue";
+<script>
+/** WeatherWidget 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/DashboardView.css";
+import { _ as w } from "../../modules/app-icon.js";
+import {
+  defineComponent,
+  ref,
+  createElementBlock,
+  createElementVNode,
+  createVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  openBlock,
+  onMounted,
+  onUnmounted,
+} from "../../modules/runtime.js";
+import { _ as I } from "../../modules/component-options.js";
+import {
+  shared_Ce,
+  shared_je,
+  shared_De,
+  shared_Pe,
+  shared_ze,
+  shared_Ne,
+  shared_Fe,
+  shared_Le,
+} from "../../modules/dashboard-view.js";
+const WeatherWidgetDefinition = defineComponent({
+  __name: "WeatherWidget",
+  setup(C) {
+    const h = ref(),
+      c = ref(),
+      y = ref(""),
+      l = ref("idle"),
+      n = ref("locating");
+    let p,
+      m = 0;
+    const S = {
+        0: "晴",
+        1: "少云",
+        2: "多云",
+        3: "阴",
+        45: "雾",
+        48: "雾",
+        51: "毛毛雨",
+        53: "毛毛雨",
+        55: "毛毛雨",
+        56: "冻毛毛雨",
+        57: "冻毛毛雨",
+        61: "小雨",
+        63: "中雨",
+        65: "大雨",
+        66: "冻雨",
+        67: "冻雨",
+        71: "小雪",
+        73: "中雪",
+        75: "大雪",
+        77: "雪粒",
+        80: "阵雨",
+        81: "阵雨",
+        82: "强阵雨",
+        85: "阵雪",
+        86: "强阵雪",
+        95: "雷雨",
+        96: "雷雨伴冰雹",
+        99: "雷雨伴冰雹",
+      },
+      j = computed(() =>
+        n.value === "ready"
+          ? S[c.value] || "当前天气"
+          : {
+              locating: "正在定位…",
+              loading: "读取天气…",
+              denied: "定位未获授权",
+              unavailable: "暂时无法定位",
+              timeout: "定位超时",
+              unsupported: "浏览器不支持定位",
+              failed: "天气暂不可用",
+            }[n.value],
+      ),
+      P = computed(() => n.value === "locating" || n.value === "loading" || l.value === "loading");
+    async function z(u, t) {
+      if (t !== m) return;
+      const _ = new AbortController();
+      ((p = _), (n.value = "loading"), (l.value = "loading"));
+      const s = window.setTimeout(() => _.abort(), 7e3),
+        N = { latitude: u.coords.latitude.toFixed(2), longitude: u.coords.longitude.toFixed(2) },
+        Y = { signal: _.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" };
+      (await Promise.all([
+        (async () => {
+          try {
+            const x =
+                "https://api.open-meteo.com/v1/forecast?" +
+                new URLSearchParams({
+                  ...N,
+                  current: "temperature_2m,weather_code",
+                  timezone: "auto",
+                  forecast_days: "1",
+                }),
+              A = await fetch(x, Y);
+            if (!A.ok) throw new Error("weather");
+            const F = await A.json();
+            if (!Number.isFinite(F.current?.temperature_2m) || !Number.isInteger(F.current?.weather_code))
+              throw new Error("weather");
+            t === m &&
+              ((h.value = Math.round(F.current.temperature_2m)),
+              (c.value = F.current.weather_code),
+              (n.value = "ready"));
+          } catch {
+            t === m && (n.value = "failed");
+          }
+        })(),
+        (async () => {
+          try {
+            const x =
+                "https://api.bigdatacloud.net/data/reverse-geocode-client?" +
+                new URLSearchParams({ ...N, localityLanguage: "zh" }),
+              A = await fetch(x, Y);
+            if (!A.ok) throw new Error("city");
+            const F = await A.json(),
+              R = [F.city, F.locality].find((E) => typeof E == "string" && E.trim());
+            if (!R) throw new Error("city");
+            t === m && ((y.value = R.trim().replace(/市$/, "")), (l.value = "ready"));
+          } catch {
+            t === m && (l.value = "failed");
+          }
+        })(),
+      ]),
+        window.clearTimeout(s));
+    }
+    function k() {
+      const u = ++m;
+      if (
+        (p?.abort(), (h.value = void 0), (c.value = void 0), (y.value = ""), (l.value = "idle"), !navigator.geolocation)
+      ) {
+        n.value = "unsupported";
+        return;
+      }
+      n.value = "locating";
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (t) => {
+            z(t, u);
+          },
+          (t) => {
+            u === m && (n.value = t.code === 1 ? "denied" : t.code === 3 ? "timeout" : "unavailable");
+          },
+          { enableHighAccuracy: !1, timeout: 1e4, maximumAge: 3e5 },
+        );
+      } catch {
+        u === m && (n.value = "unavailable");
+      }
+    }
+    return (
+      onMounted(k),
+      onUnmounted(() => {
+        (m++, p?.abort());
+      }),
+      (u, t) => (
+        openBlock(),
+        createElementBlock("div", shared_Ce, [
+          createVNode(w, { name: "sun", class: "weather-sun", size: 22 }),
+          createElementVNode("div", null, [
+            createElementVNode("div", shared_je, [
+              h.value !== void 0
+                ? (openBlock(), createElementBlock("strong", shared_De, toDisplayString(h.value) + "°", 1))
+                : createCommentVNode("", !0),
+              createElementVNode("span", null, toDisplayString(j.value), 1),
+              !P.value && (n.value !== "ready" || l.value === "failed") && n.value !== "unsupported"
+                ? (openBlock(),
+                  createElementBlock(
+                    "button",
+                    {
+                      key: 1,
+                      type: "button",
+                      class: "identity-link",
+                      "aria-label": n.value === "failed" ? "重试天气" : "重新定位",
+                      onClick: k,
+                    },
+                    [createVNode(w, { name: "refresh", size: 13 })],
+                    8,
+                    shared_Pe,
+                  ))
+                : createCommentVNode("", !0),
+            ]),
+            createElementVNode("div", shared_ze, [
+              y.value
+                ? (openBlock(), createElementBlock("span", shared_Ne, toDisplayString(y.value), 1))
+                : l.value === "failed"
+                  ? (openBlock(), createElementBlock("span", shared_Fe, "城市暂不可用"))
+                  : createCommentVNode("", !0),
+              h.value !== void 0
+                ? (openBlock(), createElementBlock("a", shared_Le, "天气数据"))
+                : createCommentVNode("", !0),
+            ]),
+          ]),
+        ])
+      )
+    );
+  },
+});
+const WeatherWidget = I(WeatherWidgetDefinition, [["__scopeId", "data-v-077a0cc7"]]);
 
-/** 浏览器授权定位后按约1公里网格查询天气和中文城市，不保存坐标或发送账号资料；失败不回退任意城市。
- * 天气及 WMO 代码：https://open-meteo.com/en/docs；城市使用 https://www.bigdatacloud.com/docs/api-domains 的浏览器客户端接口。
- * 城市服务仅接收本次授权定位的网格坐标，不使用 IP 回退或后台调用，也不请求街道、门牌等精确地址。
- */
-const temperature = ref<number>(), code = ref<number>();
-const city = ref("");
-const cityPhase = ref<"idle" | "loading" | "ready" | "failed">("idle");
-const phase = ref<"locating" | "loading" | "ready" | "denied" | "unavailable" | "timeout" | "unsupported" | "failed">("locating");
-let controller: AbortController | undefined, requestNumber = 0;
-const weatherNames: Record<number, string> = { 0:"晴",1:"少云",2:"多云",3:"阴",45:"雾",48:"雾",51:"毛毛雨",53:"毛毛雨",55:"毛毛雨",56:"冻毛毛雨",57:"冻毛毛雨",61:"小雨",63:"中雨",65:"大雨",66:"冻雨",67:"冻雨",71:"小雪",73:"中雪",75:"大雪",77:"雪粒",80:"阵雨",81:"阵雨",82:"强阵雨",85:"阵雪",86:"强阵雪",95:"雷雨",96:"雷雨伴冰雹",99:"雷雨伴冰雹" };
-const label = computed(() => phase.value === "ready" ? weatherNames[code.value!] || "当前天气" : ({ locating:"正在定位…",loading:"读取天气…",denied:"定位未获授权",unavailable:"暂时无法定位",timeout:"定位超时",unsupported:"浏览器不支持定位",failed:"天气暂不可用" })[phase.value]);
-const busy = computed(() => phase.value === "locating" || phase.value === "loading" || cityPhase.value === "loading");
-async function readWeather(position: GeolocationPosition, current: number) {
-  if (current !== requestNumber) return;
-  const active = new AbortController(); controller = active; phase.value = "loading"; cityPhase.value = "loading";
-  const timer = window.setTimeout(() => active.abort(), 7000);
-  // 两个服务共享最小化后的临时坐标，并独立处理失败，城市服务异常不遮挡已取得的天气。
-  const coordinates = { latitude: position.coords.latitude.toFixed(2), longitude: position.coords.longitude.toFixed(2) };
-  const options: RequestInit = { signal: active.signal, credentials:"omit", referrerPolicy:"no-referrer", cache:"no-store" };
-  await Promise.all([
-    (async () => {
-      try {
-        const url = "https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({ ...coordinates, current:"temperature_2m,weather_code", timezone:"auto", forecast_days:"1" });
-        const response = await fetch(url, options);
-        if (!response.ok) throw new Error("weather");
-        const data = await response.json();
-        if (!Number.isFinite(data.current?.temperature_2m) || !Number.isInteger(data.current?.weather_code)) throw new Error("weather");
-        if (current === requestNumber) { temperature.value = Math.round(data.current.temperature_2m); code.value = data.current.weather_code; phase.value = "ready"; }
-      } catch { if (current === requestNumber) phase.value = "failed"; }
-    })(),
-    (async () => {
-      try {
-        const url = "https://api.bigdatacloud.net/data/reverse-geocode-client?" + new URLSearchParams({ ...coordinates, localityLanguage:"zh" });
-        const response = await fetch(url, options);
-        if (!response.ok) throw new Error("city");
-        const data = await response.json();
-        const name = [data.city, data.locality].find(value => typeof value === "string" && value.trim());
-        if (!name) throw new Error("city");
-        if (current === requestNumber) { city.value = name.trim().replace(/市$/, ""); cityPhase.value = "ready"; }
-      } catch { if (current === requestNumber) cityPhase.value = "failed"; }
-    })(),
-  ]);
-  window.clearTimeout(timer);
-}
-function load() {
-  const current = ++requestNumber; controller?.abort(); temperature.value = undefined; code.value = undefined; city.value = ""; cityPhase.value = "idle";
-  if (!navigator.geolocation) { phase.value = "unsupported"; return; }
-  phase.value = "locating";
-  try {
-    navigator.geolocation.getCurrentPosition(position => { void readWeather(position, current); }, error => {
-      if (current === requestNumber) phase.value = error.code === 1 ? "denied" : error.code === 3 ? "timeout" : "unavailable";
-    }, { enableHighAccuracy:false, timeout:10000, maximumAge:300000 });
-  } catch { if (current === requestNumber) phase.value = "unavailable"; }
-}
-onMounted(load);
-// 浏览器定位回调无法取消，离开页面后用序号拒绝迟到结果，并终止已经发出的天气请求。
-onUnmounted(() => { requestNumber++; controller?.abort(); });
+export default WeatherWidget;
 </script>
-<template>
-  <div class="weather-widget"><AppIcon name="sun" class="weather-sun" :size="22" /><div><div class="weather-value" aria-live="polite"><strong v-if="temperature !== undefined">{{ temperature }}°</strong><span>{{ label }}</span><button v-if="!busy && (phase !== 'ready' || cityPhase === 'failed') && phase !== 'unsupported'" type="button" class="identity-link" :aria-label="phase === 'failed' ? '重试天气' : '重新定位'" @click="load"><AppIcon name="refresh" :size="13" /></button></div><div class="weather-location"><span v-if="city">{{ city }}</span><span v-else-if="cityPhase === 'failed'">城市暂不可用</span><a v-if="temperature !== undefined" href="https://open-meteo.com/" target="_blank" rel="noreferrer" title="查看天气数据来源" aria-label="天气数据来源">天气数据</a></div></div></div>
-</template>
-<style scoped>
-/* 定位和服务失败显示真实状态；天气以小体量显示，不插入默认城市或模拟温度。 */
-.weather-widget{display:flex;align-items:center;gap:10px}.weather-sun{color:var(--rs-warning)}.weather-value{display:flex;align-items:center;gap:5px;font-size:12px;min-height:22px}.weather-value strong{font-size:17px;font-weight:500}.weather-location{display:flex;gap:8px;align-items:center;font-size:10px;color:var(--rs-text-secondary)}.weather-location a{color:var(--rs-text-secondary);font-size:9px;text-decoration:none}.weather-value button{padding:2px;min-height:28px;min-width:28px}
-</style>

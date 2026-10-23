@@ -1,32 +1,363 @@
-<script setup lang="ts">
-import { useTransientMessage } from "../../composables/useTransientMessage";
-// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
-const notice = useTransientMessage();
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import PaginationControl from "../PaginationControl.vue";
-import { readArrayPage } from "../../api/pagination";
-import AppIcon from "../AppIcon.vue";
-import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
-import "../../styles/project-module.css";
-import PageState from "../PageState.vue";
-// 日常保存不再要求填写操作原因，操作者、时间和前后值仍由服务端审计。
-import { computed, onMounted, ref } from "vue";
-import { apiRequest } from "../../api/http";
-import type { ProjectDetail } from "../../api/projects";
+<script>
+/** ProjectCommunicationsPanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelText,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  createVNode,
+  usePreferredPageSize,
+  apiRequest,
+} from "../../modules/runtime.js";
+import { u as He } from "../../modules/appearance.js";
+import { u as Te } from "../../modules/operation-message.js";
+import { _ as ce } from "../../modules/page-state.js";
+import { _ as be } from "../../modules/app-icon.js";
+import { P as Ve } from "../../modules/pagination-control.js";
+import { b as Pt } from "../../modules/pagination.js";
+import {
+  shared_Dp,
+  shared_Vp,
+  shared_Up,
+  shared_Op,
+  shared_Pp,
+  shared_Rp,
+  shared_Mp,
+  shared_Lp,
+  shared_qp,
+  shared_zp,
+} from "../../modules/project-detail-view.js";
+const ProjectCommunicationsPanel = defineComponent({
+  __name: "ProjectCommunicationsPanel",
+  props: { project: {} },
+  setup(i) {
+    const h = Te(),
+      g = useFormFeedback(),
+      f = i,
+      p = ref([]),
+      a = ref(!1),
+      n = ref(""),
+      v = ref(0),
+      y = usePreferredPageSize(),
+      I = ref(!1),
+      E = ref(!1),
+      j = ref({ recipient: "", channel: "", occurredAt: "", result: "", notes: "", reason: "" }),
+      d = He(),
+      $ = computed(() => d.value === "linear"),
+      x = computed(() => f.project.canManage && f.project.status === "ACTIVE");
+    async function m() {
+      ((a.value = !0), (n.value = ""));
+      try {
+        const w = await Pt((C) => apiRequest(`/projects/${f.project.id}/communications?page=${C}`), v.value, y.value);
+        ((p.value = w.items), (I.value = w.hasNext));
+      } catch (w) {
+        n.value = g.message(w, "沟通记录读取失败。");
+      } finally {
+        a.value = !1;
+      }
+    }
+    async function k() {
+      if (!a.value) {
+        ((a.value = !0), (n.value = ""));
+        try {
+          (await apiRequest(`/projects/${f.project.id}/communications`, {
+            method: "POST",
+            body: JSON.stringify({ ...j.value, occurredAt: new Date(j.value.occurredAt).toISOString() }),
+          }),
+            (E.value = !1),
+            (h.value = "沟通记录已保存。"),
+            await m());
+        } catch (w) {
+          n.value = g.message(w, "沟通记录保存失败。");
+        } finally {
+          a.value = !1;
+        }
+      }
+    }
+    function c(w, C) {
+      ((v.value = w), (y.value = C), m());
+    }
+    return (
+      onMounted(m),
+      (w, C) => {
+        const S = resolveComponent("el-dialog"),
+          R = resolveDirective("field-errors");
+        return (
+          openBlock(),
+          createElementBlock(
+            "section",
+            { class: "project-module", "aria-busy": a.value },
+            [
+              createElementVNode("header", shared_Vp, [
+                createElementVNode("h2", shared_Up, [
+                  createVNode(be, { name: "message", size: 20 }),
+                  C[7] || (C[7] = createTextVNode("线下沟通记录", -1)),
+                ]),
+                createElementVNode("div", shared_Op, [
+                  x.value
+                    ? (openBlock(),
+                      createElementBlock(
+                        "button",
+                        {
+                          key: 0,
+                          class: "primary-action",
+                          onClick:
+                            C[0] ||
+                            (C[0] = (r) => {
+                              ((E.value = !0),
+                                (j.value = {
+                                  recipient: "",
+                                  channel: "",
+                                  occurredAt: "",
+                                  result: "",
+                                  notes: "",
+                                  reason: "",
+                                }));
+                            }),
+                        },
+                        "登记沟通",
+                      ))
+                    : createCommentVNode("", !0),
+                ]),
+              ]),
+              n.value
+                ? (openBlock(), createElementBlock("p", shared_Pp, toDisplayString(n.value), 1))
+                : createCommentVNode("", !0),
+              a.value
+                ? (openBlock(), createBlock(ce, { key: 1, kind: "loading", title: "正在读取沟通记录" }))
+                : !p.value.length && !n.value
+                  ? (openBlock(), createBlock(ce, { key: 2, kind: "empty", title: "暂无沟通记录" }))
+                  : createCommentVNode("", !0),
+              $.value
+                ? (openBlock(),
+                  createElementBlock("ol", shared_Rp, [
+                    (openBlock(!0),
+                    createElementBlock(
+                      Fragment,
+                      null,
+                      renderList(
+                        p.value,
+                        (r) => (
+                          openBlock(),
+                          createElementBlock("li", { key: r.id }, [
+                            createElementVNode(
+                              "time",
+                              { datetime: r.occurred_at },
+                              [
+                                createTextVNode(toDisplayString(new Date(r.occurred_at).toLocaleString("zh-CN")), 1),
+                                createElementVNode("small", null, toDisplayString(r.actor_name), 1),
+                              ],
+                              8,
+                              shared_Mp,
+                            ),
+                            createElementVNode("div", null, [
+                              createElementVNode("h3", null, [
+                                createTextVNode(toDisplayString(r.recipient), 1),
+                                createElementVNode("span", null, toDisplayString(r.channel), 1),
+                              ]),
+                              createElementVNode("p", null, toDisplayString(r.result), 1),
+                              r.notes
+                                ? (openBlock(), createElementBlock("p", shared_Lp, toDisplayString(r.notes), 1))
+                                : createCommentVNode("", !0),
+                            ]),
+                          ])
+                        ),
+                      ),
+                      128,
+                    )),
+                  ]))
+                : (openBlock(!0),
+                  createElementBlock(
+                    Fragment,
+                    { key: 4 },
+                    renderList(
+                      p.value,
+                      (r) => (
+                        openBlock(),
+                        createElementBlock("article", { key: r.id, class: "project-preset-row" }, [
+                          createElementVNode(
+                            "h3",
+                            null,
+                            toDisplayString(r.recipient) + " · " + toDisplayString(r.channel),
+                            1,
+                          ),
+                          createElementVNode(
+                            "p",
+                            null,
+                            toDisplayString(new Date(r.occurred_at).toLocaleString("zh-CN")) +
+                              " · " +
+                              toDisplayString(r.actor_name),
+                            1,
+                          ),
+                          createElementVNode("p", null, toDisplayString(r.result), 1),
+                          createElementVNode("p", null, toDisplayString(r.notes), 1),
+                        ])
+                      ),
+                    ),
+                    128,
+                  )),
+              createVNode(
+                Ve,
+                { page: v.value, "page-size": unref(y), "has-next": I.value, busy: a.value, onChange: c },
+                null,
+                8,
+                ["page", "page-size", "has-next", "busy"],
+              ),
+              E.value
+                ? (openBlock(),
+                  createBlock(
+                    S,
+                    {
+                      key: 5,
+                      "model-value": !0,
+                      title: "登记线下沟通",
+                      width: "min(600px, calc(100vw - 32px))",
+                      "close-on-click-modal": !1,
+                      "close-on-press-escape": !a.value,
+                      "show-close": !a.value,
+                      onClose: C[6] || (C[6] = (r) => (E.value = !1)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        withDirectives(
+                          (openBlock(),
+                          createElementBlock(
+                            "form",
+                            { class: "identity-form", onSubmit: withModifiers(k, ["prevent"]) },
+                            [
+                              n.value
+                                ? (openBlock(), createElementBlock("p", shared_qp, toDisplayString(n.value), 1))
+                                : createCommentVNode("", !0),
+                              createElementVNode("label", null, [
+                                C[8] || (C[8] = createTextVNode("通知对象", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "recipient",
+                                      "onUpdate:modelValue": C[1] || (C[1] = (r) => (j.value.recipient = r)),
+                                      required: "",
+                                      maxlength: "200",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, j.value.recipient]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                C[9] || (C[9] = createTextVNode("渠道", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "channel",
+                                      "onUpdate:modelValue": C[2] || (C[2] = (r) => (j.value.channel = r)),
+                                      required: "",
+                                      maxlength: "100",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, j.value.channel]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                C[10] || (C[10] = createTextVNode("发生时间", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "occurredAt",
+                                      "onUpdate:modelValue": C[3] || (C[3] = (r) => (j.value.occurredAt = r)),
+                                      type: "datetime-local",
+                                      required: "",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, j.value.occurredAt]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                C[11] || (C[11] = createTextVNode("沟通结果", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "textarea",
+                                    {
+                                      name: "result",
+                                      "onUpdate:modelValue": C[4] || (C[4] = (r) => (j.value.result = r)),
+                                      required: "",
+                                      maxlength: "2000",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, j.value.result]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                C[12] || (C[12] = createTextVNode("备注", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "textarea",
+                                    {
+                                      name: "notes",
+                                      "onUpdate:modelValue": C[5] || (C[5] = (r) => (j.value.notes = r)),
+                                      maxlength: "2000",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, j.value.notes]],
+                                ),
+                              ]),
+                              createElementVNode(
+                                "button",
+                                { class: "primary-action", disabled: a.value },
+                                "保存记录",
+                                8,
+                                shared_zp,
+                              ),
+                            ],
+                            32,
+                          )),
+                          [[R, unref(g)]],
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["close-on-press-escape", "show-close"],
+                  ))
+                : createCommentVNode("", !0),
+            ],
+            8,
+            shared_Dp,
+          )
+        );
+      }
+    );
+  },
+});
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-/** 线下沟通仅登记已发生的人工通知，不自动发送任何邮件、短信或外部消息。 */
-const props = defineProps<{ project: ProjectDetail }>();
-const rows = ref<{ id: string; recipient: string; channel: string; occurred_at: string; result: string; notes: string; actor_name: string }[]>([]), busy = ref(false), error = ref(""), page = ref(0), pageSize = ref(10), hasNext = ref(false), editing = ref(false);
-const form = ref({ recipient: "", channel: "", occurredAt: "", result: "", notes: "", reason: "" });
-// 时间、接收对象和结果分列，记录仍只代表线下已发生的沟通，不触发消息发送。
-const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
-const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE");
-async function load() { busy.value = true; error.value = ""; try { const result = await readArrayPage(index => apiRequest<typeof rows.value>(`/projects/${props.project.id}/communications?page=${index}`), page.value, pageSize.value); rows.value = result.items; hasNext.value = result.hasNext; } catch (cause) { error.value = formFeedback.message(cause, "沟通记录读取失败。"); } finally { busy.value = false; } }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`/projects/${props.project.id}/communications`, { method: "POST", body: JSON.stringify({ ...form.value, occurredAt: new Date(form.value.occurredAt).toISOString() }) }); editing.value = false; notice.value = "沟通记录已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "沟通记录保存失败。"); } finally { busy.value = false; } }
-// 无总数明细按固定服务端页读取，仅预读判断下一页。
-function paginate(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
-onMounted(load);
+export default ProjectCommunicationsPanel;
 </script>
-<template><section class="project-module" :aria-busy="busy"><header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="message" :size="20" />线下沟通记录</h2><div class="identity-actions"><button v-if="canEdit" class="primary-action" @click="editing = true; form = { recipient: '', channel: '', occurredAt: '', result: '', notes: '', reason: '' }">登记沟通</button></div></header><p v-if="error" role="alert" class="identity-error">{{ error }}</p><PageState v-if="busy" kind="loading" title="正在读取沟通记录" /><PageState v-else-if="!rows.length && !error" kind="empty" title="暂无沟通记录" /><ol v-if="linear" class="communication-history"><li v-for="item in rows" :key="item.id"><time :datetime="item.occurred_at">{{ new Date(item.occurred_at).toLocaleString('zh-CN') }}<small>{{ item.actor_name }}</small></time><div><h3>{{ item.recipient }}<span>{{ item.channel }}</span></h3><p>{{ item.result }}</p><p v-if="item.notes" class="communication-note">{{ item.notes }}</p></div></li></ol><template v-else><article v-for="item in rows" :key="item.id" class="project-preset-row"><h3>{{ item.recipient }} · {{ item.channel }}</h3><p>{{ new Date(item.occurred_at).toLocaleString('zh-CN') }} · {{ item.actor_name }}</p><p>{{ item.result }}</p><p>{{ item.notes }}</p></article></template><PaginationControl :page="page" :page-size="pageSize" :has-next="hasNext" :busy="busy" @change="paginate" /><el-dialog v-if="editing" :model-value="true" title="登记线下沟通" width="min(600px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="error" role="alert">{{ error }}</p><label>通知对象<input name="recipient" v-model="form.recipient" required maxlength="200" /></label><label>渠道<input name="channel" v-model="form.channel" required maxlength="100" /></label><label>发生时间<input name="occurredAt" v-model="form.occurredAt" type="datetime-local" required /></label><label>沟通结果<textarea name="result" v-model="form.result" required maxlength="2000" /></label><label>备注<textarea name="notes" v-model="form.notes" maxlength="2000" /></label><button class="primary-action" :disabled="busy">保存记录</button></form></el-dialog></section></template>

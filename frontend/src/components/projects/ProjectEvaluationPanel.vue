@@ -1,76 +1,1204 @@
-<script setup lang="ts">
-import { useFormExit } from "../../composables/useFormExit";
-import { useActivitySelection } from "../../composables/useActivitySelection";
-import { useTransientMessage } from "../../composables/useTransientMessage";
-// 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
-const notice = useTransientMessage();
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import PaginationControl from "../PaginationControl.vue";
-import { readPage, requestPage } from "../../api/pagination";
-import AppIcon from "../AppIcon.vue";
-import ActionMenu from "../ActionMenu.vue";
-import "../../styles/project-module.css";
-import PageState from "../PageState.vue";
-// 日常保存不再要求填写操作原因，操作者、时间和前后值仍由服务端审计。
-import { computed, onMounted, ref } from "vue";
-import { apiRequest, downloadArchive } from "../../api/http";
-import { activityApi, type Activity, type Agenda } from "../../api/activities";
-import type { ProjectDetail, EvaluationQuestion, PageResult } from "../../api/projects";
+<script>
+/** ProjectEvaluationPanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../../styles/online/ProjectDetailView.css";
+import {
+  ref,
+  defineComponent,
+  openBlock,
+  createElementBlock,
+  Fragment,
+  renderList,
+  createElementVNode,
+  toDisplayString,
+  createCommentVNode,
+  computed,
+  onMounted,
+  createBlock,
+  withCtx,
+  withDirectives,
+  unref,
+  withModifiers,
+  createTextVNode,
+  vModelSelect,
+  vModelText,
+  vModelCheckbox,
+  useFormFeedback,
+  resolveComponent,
+  resolveDirective,
+  createVNode,
+  usePreferredPageSize,
+  downloadArchive,
+  apiRequest,
+} from "../../modules/runtime.js";
+import { u as Te } from "../../modules/operation-message.js";
+import { _ as ce } from "../../modules/page-state.js";
+import { _ as be } from "../../modules/app-icon.js";
+import { A as Ge } from "../../modules/action-menu.js";
+import { P as Ve } from "../../modules/pagination-control.js";
+import { e as St } from "../../modules/activity-api.js";
+import { u as Be } from "../../modules/form-exit.js";
+import { S as ut, _ as Tt } from "../../modules/resource-files-dialog.js";
+import { r as At, a as Ot } from "../../modules/pagination.js";
 import EvaluationQuestionsEditor from "./EvaluationQuestionsEditor.vue";
-import ExcelImportDialog from "./ExcelImportDialog.vue";
 import EvaluationFeedbackDialog from "./EvaluationFeedbackDialog.vue";
+import {
+  shared_Rt,
+  shared_Tv,
+  shared_Av,
+  shared_hv,
+  shared_Nv,
+  shared__v,
+  shared_Dv,
+  shared_Vv,
+  shared_Uv,
+  shared_Ov,
+  shared_Pv,
+  shared_Rv,
+  shared_Mv,
+  shared_Lv,
+  shared_qv,
+  shared_zv,
+  shared_Bv,
+  shared_Fv,
+  shared_Gv,
+  shared_Jv,
+  shared_Kv,
+  shared_Wv,
+  shared_Xv,
+  shared_Hv,
+  shared_Yv,
+  shared_Zv,
+  shared_Qv,
+  shared_ec,
+  shared_tc,
+  shared_lc,
+  shared_ac,
+  shared_nc,
+  shared_sc,
+  shared_oc,
+  shared_ic,
+  shared_uc,
+  shared_rc,
+  shared_dc,
+  shared_vc,
+  shared_cc,
+  shared_pc,
+  shared_mc,
+} from "../../modules/project-detail-view.js";
+const ProjectEvaluationPanel = defineComponent({
+  __name: "ProjectEvaluationPanel",
+  props: { project: {}, embedded: { type: Boolean } },
+  setup(i) {
+    const h = Te(),
+      g = useFormFeedback(),
+      f = i,
+      p = ref(null),
+      a = ref([]),
+      n = ref(""),
+      v = ref(0),
+      y = usePreferredPageSize(),
+      I = ref(0),
+      E = ref(""),
+      j = ref(),
+      d = ref(),
+      $ = ref([]),
+      x = ref(""),
+      m = ref([]),
+      k = ref([]),
+      c = ref(!1),
+      w = ref(""),
+      C = ref(!1),
+      S = ref(),
+      R = ref(),
+      r = ref(ue()),
+      z = ref({}),
+      V = ref(""),
+      O = ref(""),
+      A = ref(!1),
+      _ = ref(""),
+      K = ref(),
+      Z = ref(),
+      ie = ref(0),
+      M = usePreferredPageSize(),
+      { requestClose: oe, reset: Q } = Be(
+        () => r.value,
+        () => {
+          C.value = !1;
+        },
+      ),
+      { requestClose: B, reset: ae } = Be(
+        () => ({ rosterId: p.value, answers: z.value, respondentName: V.value, phone: O.value, duplicate: A.value }),
+        () => {
+          R.value = void 0;
+        },
+      ),
+      le = computed(() => f.project.canManage && f.project.status === "ACTIVE"),
+      ee = computed(() => `/projects/${f.project.id}/activities/${x.value}/surveys`);
+    function ue() {
+      return {
+        name: "",
+        targetKind: "ACTIVITY",
+        agendaId: null,
+        questions: JSON.parse(JSON.stringify(f.project.snapshot.definition.evaluationQuestions || [])),
+        enabled: !0,
+        revision: 0,
+        reason: "",
+      };
+    }
+    let U = 0;
+    async function J() {
+      const de = ++U,
+        F = x.value;
+      if (((k.value = []), (m.value = []), (w.value = ""), !F)) {
+        c.value = !1;
+        return;
+      }
+      c.value = !0;
+      try {
+        const [Ie, ze] = await Promise.all([
+          apiRequest(ee.value),
+          apiRequest(`/projects/${f.project.id}/activities/${F}`),
+        ]);
+        de === U && ((k.value = Ie.items), (m.value = ze.agenda));
+      } catch (Ie) {
+        de === U && (w.value = g.message(Ie, "评价读取失败。"));
+      } finally {
+        de === U && (c.value = !1);
+      }
+    }
+    const Ce = shared_Rt(x, at);
+    async function Ae() {
+      c.value = !0;
+      try {
+        (($.value = await St.list(f.project.id)), Ce($.value), await J());
+      } catch (de) {
+        w.value = g.message(de, "活动读取失败。");
+      } finally {
+        c.value = !1;
+      }
+    }
+    function W(de, F = !1) {
+      ((S.value = F ? void 0 : de?.id),
+        (r.value = de
+          ? {
+              name: de.name + (F ? "（副本）" : ""),
+              targetKind: de.target_kind,
+              agendaId: de.agenda_id,
+              questions: JSON.parse(JSON.stringify(de.questions)),
+              enabled: de.enabled,
+              revision: F ? 0 : de.revision,
+              reason: "",
+            }
+          : ue()),
+        Q(),
+        (C.value = !0));
+    }
+    async function ne() {
+      if (!c.value) {
+        ((c.value = !0), (w.value = ""));
+        try {
+          (await apiRequest(ee.value + (S.value ? `/${S.value}` : ""), {
+            method: S.value ? "PUT" : "POST",
+            body: JSON.stringify(r.value),
+          }),
+            (C.value = !1),
+            (h.value = "问卷已保存。"),
+            await J());
+        } catch (de) {
+          w.value = g.message(de, "问卷保存失败。");
+        } finally {
+          c.value = !1;
+        }
+      }
+    }
+    function Ne(de) {
+      if (!c.value) {
+        ((w.value = ""),
+          (p.value = null),
+          (E.value = ""),
+          (a.value = []),
+          (n.value = ""),
+          (v.value = 0),
+          (I.value = 0),
+          (R.value = de),
+          (z.value = {}));
+        for (const F of de.questions) F.type === "MULTI" && (z.value[F.code] = []);
+        ((V.value = ""), (O.value = ""), (_.value = ""), (A.value = !1), ae());
+      }
+    }
+    async function lt(de = !1) {
+      if (!(!R.value || c.value || !f.project.enabledModules.includes("roster"))) {
+        (de && (v.value = 0), (c.value = !0), (w.value = ""));
+        try {
+          const F = await At(
+            `/projects/${f.project.id}/activities/${x.value}/roster?${new URLSearchParams({ search: n.value })}`,
+            v.value,
+            y.value,
+          );
+          ((a.value = F.items), (I.value = F.total));
+        } catch (F) {
+          w.value = g.message(F, "名单读取失败，请重试。");
+        } finally {
+          c.value = !1;
+        }
+      }
+    }
+    function Fe() {
+      const de = a.value.find((F) => F.id === p.value);
+      E.value = de ? `${de.name} · ${de.enterprise_name || "未填企业"}${de.position ? " · " + de.position : ""}` : "";
+    }
+    async function qe() {
+      if (!(!R.value || c.value)) {
+        ((c.value = !0), (w.value = ""));
+        try {
+          (await apiRequest(`${ee.value}/${R.value.id}/responses`, {
+            method: "POST",
+            body: JSON.stringify({
+              respondentName: p.value ? "" : V.value,
+              phone: p.value ? "" : O.value,
+              rosterId: p.value,
+              answers: z.value,
+              duplicateAcknowledged: A.value,
+              reason: _.value,
+            }),
+          }),
+            (R.value = void 0),
+            (h.value = "答卷已保存。"),
+            await J());
+        } catch (de) {
+          w.value = g.message(de, "答卷保存失败。");
+        } finally {
+          c.value = !1;
+        }
+      }
+    }
+    async function dt(de, F = 0) {
+      ((c.value = !0), (w.value = ""));
+      try {
+        let Ie;
+        const ze = await Ot(
+          async (G) => {
+            const ye = await apiRequest(`${ee.value}/${de.id}/responses?page=${G}`);
+            return ((Ie = ye), ye);
+          },
+          F,
+          M.value,
+        );
+        ((K.value = { ...Ie, ...ze }), (Z.value = de), (ie.value = F));
+      } catch (Ie) {
+        w.value = g.message(Ie, "结果读取失败。");
+      } finally {
+        c.value = !1;
+      }
+    }
+    async function bt(de) {
+      ((c.value = !0), (w.value = ""));
+      try {
+        await downloadArchive(
+          `/projects/${f.project.id}/export?${new URLSearchParams({ kind: "EVALUATION", activityId: x.value, subjectId: de.id })}`,
+          "评价明细.xlsx",
+        );
+      } catch (F) {
+        w.value = g.message(F, "评价导出失败。");
+      } finally {
+        c.value = !1;
+      }
+    }
+    function vt(de, F) {
+      ((v.value = de), (y.value = F), lt());
+    }
+    function Ye(de, F) {
+      ((M.value = F), Z.value && dt(Z.value, de));
+    }
+    function at() {
+      ((R.value = void 0),
+        (p.value = null),
+        (K.value = void 0),
+        (C.value = !1),
+        (j.value = void 0),
+        (d.value = void 0),
+        J());
+    }
+    return (
+      onMounted(Ae),
+      (de, F) => {
+        const Ie = resolveComponent("el-dialog"),
+          ze = resolveDirective("field-errors");
+        return (
+          openBlock(),
+          createElementBlock(
+            "section",
+            { class: "project-module", "aria-busy": c.value },
+            [
+              createElementVNode("header", shared_Av, [
+                i.embedded
+                  ? createCommentVNode("", !0)
+                  : (openBlock(),
+                    createElementBlock("h2", shared_hv, [
+                      createVNode(be, { name: "sparkle", size: 20 }),
+                      F[20] || (F[20] = createTextVNode("活动与培训评价", -1)),
+                    ])),
+                createElementVNode("div", shared_Nv, [
+                  createVNode(ut, { kind: "EVALUATION" }),
+                  le.value && x.value
+                    ? (openBlock(),
+                      createElementBlock(
+                        "button",
+                        { key: 0, class: "primary-action", onClick: F[0] || (F[0] = (G) => W()) },
+                        "从项目模板创建问卷",
+                      ))
+                    : createCommentVNode("", !0),
+                ]),
+              ]),
+              i.embedded
+                ? createCommentVNode("", !0)
+                : (openBlock(),
+                  createElementBlock("div", shared__v, [
+                    createElementVNode("label", null, [
+                      F[22] || (F[22] = createTextVNode("活动", -1)),
+                      withDirectives(
+                        createElementVNode(
+                          "select",
+                          {
+                            name: "activity",
+                            "onUpdate:modelValue": F[1] || (F[1] = (G) => (x.value = G)),
+                            disabled: c.value,
+                            onChange: at,
+                          },
+                          [
+                            F[21] ||
+                              (F[21] = createElementVNode("option", { value: "", disabled: "" }, "请选择活动", -1)),
+                            (openBlock(!0),
+                            createElementBlock(
+                              Fragment,
+                              null,
+                              renderList(
+                                $.value,
+                                (G) => (
+                                  openBlock(),
+                                  createElementBlock(
+                                    "option",
+                                    { key: G.id, value: G.id },
+                                    toDisplayString(G.name),
+                                    9,
+                                    shared_Vv,
+                                  )
+                                ),
+                              ),
+                              128,
+                            )),
+                          ],
+                          40,
+                          shared_Dv,
+                        ),
+                        [[vModelSelect, x.value]],
+                      ),
+                    ]),
+                  ])),
+              w.value
+                ? (openBlock(), createElementBlock("p", shared_Uv, toDisplayString(w.value), 1))
+                : createCommentVNode("", !0),
+              c.value
+                ? (openBlock(), createBlock(ce, { key: 2, kind: "loading", title: "正在读取评价问卷" }))
+                : !x.value && !w.value
+                  ? (openBlock(),
+                    createBlock(ce, {
+                      key: 3,
+                      kind: "empty",
+                      title: "暂无活动场次",
+                      description: "请先在活动模块创建场次。",
+                    }))
+                  : !k.value.length && !w.value
+                    ? (openBlock(), createBlock(ce, { key: 4, kind: "empty", title: "暂无问卷" }))
+                    : createCommentVNode("", !0),
+              (openBlock(!0),
+              createElementBlock(
+                Fragment,
+                null,
+                renderList(
+                  k.value,
+                  (G) => (
+                    openBlock(),
+                    createElementBlock("article", { key: G.id, class: "project-preset-row" }, [
+                      createElementVNode("h3", null, [
+                        createTextVNode(toDisplayString(G.name), 1),
+                        createElementVNode(
+                          "span",
+                          { class: "module-status", "data-state": G.enabled ? "ACTIVE" : "DISABLED" },
+                          toDisplayString(G.enabled ? "接受录入" : "已停用"),
+                          9,
+                          shared_Ov,
+                        ),
+                      ]),
+                      createElementVNode("p", null, toDisplayString(G.questions.length) + " 道题", 1),
+                      createVNode(
+                        Ge,
+                        { label: G.name + "的问卷操作" },
+                        {
+                          primary: withCtx(() => [
+                            createElementVNode(
+                              "button",
+                              { class: "identity-link", onClick: (ye) => dt(G) },
+                              "查看统计与明细",
+                              8,
+                              shared_Pv,
+                            ),
+                            le.value && G.enabled
+                              ? (openBlock(),
+                                createElementBlock(
+                                  "button",
+                                  { key: 0, class: "identity-link", onClick: (ye) => Ne(G) },
+                                  "录入一份评价",
+                                  8,
+                                  shared_Rv,
+                                ))
+                              : createCommentVNode("", !0),
+                          ]),
+                          default: withCtx(() => [
+                            createElementVNode(
+                              "button",
+                              { class: "identity-link", disabled: c.value, onClick: (ye) => bt(G) },
+                              "导出明细",
+                              8,
+                              shared_Mv,
+                            ),
+                            le.value
+                              ? (openBlock(),
+                                createElementBlock(
+                                  Fragment,
+                                  { key: 0 },
+                                  [
+                                    createElementVNode(
+                                      "button",
+                                      { class: "identity-link", onClick: (ye) => (d.value = G) },
+                                      "登记线下反馈",
+                                      8,
+                                      shared_Lv,
+                                    ),
+                                    G.enabled
+                                      ? (openBlock(),
+                                        createElementBlock(
+                                          "button",
+                                          { key: 0, class: "identity-link", onClick: (ye) => (j.value = G) },
+                                          "Excel 导入",
+                                          8,
+                                          shared_qv,
+                                        ))
+                                      : createCommentVNode("", !0),
+                                    createElementVNode(
+                                      "button",
+                                      { class: "identity-link", onClick: (ye) => W(G) },
+                                      "调整问卷",
+                                      8,
+                                      shared_zv,
+                                    ),
+                                    createElementVNode(
+                                      "button",
+                                      { class: "identity-link", onClick: (ye) => W(G, !0) },
+                                      "复制问卷",
+                                      8,
+                                      shared_Bv,
+                                    ),
+                                  ],
+                                  64,
+                                ))
+                              : createCommentVNode("", !0),
+                          ]),
+                          _: 2,
+                        },
+                        1032,
+                        ["label"],
+                      ),
+                    ])
+                  ),
+                ),
+                128,
+              )),
+              d.value
+                ? (openBlock(),
+                  createBlock(
+                    EvaluationFeedbackDialog,
+                    {
+                      key: 5,
+                      "project-id": i.project.id,
+                      "activity-id": x.value,
+                      "survey-id": d.value.id,
+                      onClose: F[2] || (F[2] = (G) => (d.value = void 0)),
+                      onSaved:
+                        F[3] ||
+                        (F[3] = (G) => {
+                          ((d.value = void 0), (h.value = "反馈已保存。"), J());
+                        }),
+                    },
+                    null,
+                    8,
+                    ["project-id", "activity-id", "survey-id"],
+                  ))
+                : createCommentVNode("", !0),
+              j.value
+                ? (openBlock(),
+                  createBlock(
+                    Tt,
+                    {
+                      key: 6,
+                      "project-id": i.project.id,
+                      "activity-id": x.value,
+                      kind: "EVALUATION",
+                      "subject-id": j.value.id,
+                      onClose: F[4] || (F[4] = (G) => (j.value = void 0)),
+                      onSaved: J,
+                    },
+                    null,
+                    8,
+                    ["project-id", "activity-id", "subject-id"],
+                  ))
+                : createCommentVNode("", !0),
+              C.value
+                ? (openBlock(),
+                  createBlock(
+                    Ie,
+                    {
+                      key: 7,
+                      "before-close": unref(oe),
+                      "model-value": !0,
+                      title: "维护评价问卷",
+                      width: "min(760px, calc(100vw - 32px))",
+                      "close-on-click-modal": !1,
+                      "close-on-press-escape": !c.value,
+                      "show-close": !c.value,
+                      onClose: F[11] || (F[11] = (G) => (C.value = !1)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        withDirectives(
+                          (openBlock(),
+                          createElementBlock(
+                            "form",
+                            { class: "identity-form", onSubmit: withModifiers(ne, ["prevent"]) },
+                            [
+                              w.value
+                                ? (openBlock(), createElementBlock("p", shared_Fv, toDisplayString(w.value), 1))
+                                : createCommentVNode("", !0),
+                              createElementVNode("label", null, [
+                                F[23] || (F[23] = createTextVNode("问卷名称", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "name",
+                                      "onUpdate:modelValue": F[5] || (F[5] = (G) => (r.value.name = G)),
+                                      required: "",
+                                      maxlength: "160",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelText, r.value.name]],
+                                ),
+                              ]),
+                              createElementVNode("label", null, [
+                                F[26] || (F[26] = createTextVNode("评价对象", -1)),
+                                withDirectives(
+                                  createElementVNode(
+                                    "select",
+                                    {
+                                      name: "targetKind",
+                                      "onUpdate:modelValue": F[6] || (F[6] = (G) => (r.value.targetKind = G)),
+                                      onChange: F[7] || (F[7] = (G) => (r.value.agendaId = null)),
+                                    },
+                                    [
+                                      F[24] ||
+                                        (F[24] = createElementVNode("option", { value: "ACTIVITY" }, "活动整体", -1)),
+                                      F[25] || (F[25] = createElementVNode("option", { value: "COURSE" }, "课程", -1)),
+                                      i.project.enabledModules.includes("lecturers")
+                                        ? (openBlock(), createElementBlock("option", shared_Gv, "讲师"))
+                                        : createCommentVNode("", !0),
+                                    ],
+                                    544,
+                                  ),
+                                  [[vModelSelect, r.value.targetKind]],
+                                ),
+                              ]),
+                              r.value.targetKind !== "ACTIVITY"
+                                ? (openBlock(),
+                                  createElementBlock("label", shared_Jv, [
+                                    F[28] || (F[28] = createTextVNode("课程 / 授课安排", -1)),
+                                    withDirectives(
+                                      createElementVNode(
+                                        "select",
+                                        {
+                                          name: "agendaId",
+                                          "onUpdate:modelValue": F[8] || (F[8] = (G) => (r.value.agendaId = G)),
+                                          required: "",
+                                        },
+                                        [
+                                          F[27] ||
+                                            (F[27] = createElementVNode(
+                                              "option",
+                                              { value: null, disabled: "" },
+                                              "请选择课程",
+                                              -1,
+                                            )),
+                                          (openBlock(!0),
+                                          createElementBlock(
+                                            Fragment,
+                                            null,
+                                            renderList(
+                                              m.value.filter((G) => G.kind === "COURSE" && !G.cancelled),
+                                              (G) => (
+                                                openBlock(),
+                                                createElementBlock(
+                                                  "option",
+                                                  { key: G.id, value: G.id },
+                                                  toDisplayString(G.name),
+                                                  9,
+                                                  shared_Kv,
+                                                )
+                                              ),
+                                            ),
+                                            128,
+                                          )),
+                                        ],
+                                        512,
+                                      ),
+                                      [[vModelSelect, r.value.agendaId]],
+                                    ),
+                                  ]))
+                                : createCommentVNode("", !0),
+                              createVNode(
+                                EvaluationQuestionsEditor,
+                                {
+                                  modelValue: r.value.questions,
+                                  "onUpdate:modelValue": F[9] || (F[9] = (G) => (r.value.questions = G)),
+                                },
+                                null,
+                                8,
+                                ["modelValue"],
+                              ),
+                              createElementVNode("label", shared_Wv, [
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "enabled",
+                                      "onUpdate:modelValue": F[10] || (F[10] = (G) => (r.value.enabled = G)),
+                                      type: "checkbox",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelCheckbox, r.value.enabled]],
+                                ),
+                                F[29] || (F[29] = createTextVNode("启用问卷录入", -1)),
+                              ]),
+                              createElementVNode(
+                                "button",
+                                { class: "primary-action", disabled: c.value || !r.value.questions.length },
+                                "保存问卷",
+                                8,
+                                shared_Xv,
+                              ),
+                            ],
+                            32,
+                          )),
+                          [[ze, unref(g)]],
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["before-close", "close-on-press-escape", "show-close"],
+                  ))
+                : createCommentVNode("", !0),
+              R.value
+                ? (openBlock(),
+                  createBlock(
+                    Ie,
+                    {
+                      key: 8,
+                      "before-close": unref(B),
+                      "model-value": !0,
+                      title: `${R.value.name} · 录入评价`,
+                      width: "min(720px, calc(100vw - 32px))",
+                      "close-on-click-modal": !1,
+                      "close-on-press-escape": !c.value,
+                      "show-close": !c.value,
+                      onClose: F[18] || (F[18] = (G) => (R.value = void 0)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        withDirectives(
+                          (openBlock(),
+                          createElementBlock(
+                            "form",
+                            { class: "identity-form", onSubmit: withModifiers(qe, ["prevent"]) },
+                            [
+                              w.value
+                                ? (openBlock(), createElementBlock("p", shared_Hv, toDisplayString(w.value), 1))
+                                : createCommentVNode("", !0),
+                              i.project.enabledModules.includes("roster")
+                                ? (openBlock(),
+                                  createElementBlock("fieldset", shared_Yv, [
+                                    F[33] || (F[33] = createElementVNode("legend", null, "对应名单人员（可空）", -1)),
+                                    createElementVNode("div", shared_Zv, [
+                                      createElementVNode("label", null, [
+                                        F[30] || (F[30] = createTextVNode("搜索名单姓名或手机号", -1)),
+                                        withDirectives(
+                                          createElementVNode(
+                                            "input",
+                                            {
+                                              name: "rosterSearch",
+                                              "onUpdate:modelValue": F[12] || (F[12] = (G) => (n.value = G)),
+                                              maxlength: "100",
+                                            },
+                                            null,
+                                            512,
+                                          ),
+                                          [[vModelText, n.value]],
+                                        ),
+                                      ]),
+                                      createElementVNode(
+                                        "button",
+                                        {
+                                          type: "button",
+                                          class: "secondary-action",
+                                          disabled: c.value,
+                                          onClick: F[13] || (F[13] = (G) => lt(!0)),
+                                        },
+                                        "搜索名单",
+                                        8,
+                                        shared_Qv,
+                                      ),
+                                    ]),
+                                    createElementVNode("label", null, [
+                                      F[32] || (F[32] = createTextVNode("名单人员", -1)),
+                                      withDirectives(
+                                        createElementVNode(
+                                          "select",
+                                          {
+                                            name: "rosterId",
+                                            "onUpdate:modelValue": F[14] || (F[14] = (G) => (p.value = G)),
+                                            disabled: c.value,
+                                            onChange: Fe,
+                                          },
+                                          [
+                                            F[31] ||
+                                              (F[31] = createElementVNode(
+                                                "option",
+                                                { value: null },
+                                                "不关联名单人员",
+                                                -1,
+                                              )),
+                                            p.value && !a.value.some((G) => G.id === p.value)
+                                              ? (openBlock(),
+                                                createElementBlock(
+                                                  "option",
+                                                  { key: 0, value: p.value },
+                                                  toDisplayString(E.value),
+                                                  9,
+                                                  shared_tc,
+                                                ))
+                                              : createCommentVNode("", !0),
+                                            (openBlock(!0),
+                                            createElementBlock(
+                                              Fragment,
+                                              null,
+                                              renderList(
+                                                a.value,
+                                                (G) => (
+                                                  openBlock(),
+                                                  createElementBlock(
+                                                    "option",
+                                                    { key: G.id, value: G.id },
+                                                    toDisplayString(G.name) +
+                                                      " · " +
+                                                      toDisplayString(G.enterprise_name || "未填企业") +
+                                                      toDisplayString(G.position ? " · " + G.position : ""),
+                                                    9,
+                                                    shared_lc,
+                                                  )
+                                                ),
+                                              ),
+                                              128,
+                                            )),
+                                          ],
+                                          40,
+                                          shared_ec,
+                                        ),
+                                        [[vModelSelect, p.value]],
+                                      ),
+                                    ]),
+                                    createVNode(
+                                      Ve,
+                                      {
+                                        page: v.value,
+                                        "page-size": unref(y),
+                                        total: I.value,
+                                        busy: c.value,
+                                        onChange: vt,
+                                      },
+                                      null,
+                                      8,
+                                      ["page", "page-size", "total", "busy"],
+                                    ),
+                                  ]))
+                                : createCommentVNode("", !0),
+                              p.value
+                                ? createCommentVNode("", !0)
+                                : (openBlock(),
+                                  createElementBlock("label", shared_ac, [
+                                    F[34] || (F[34] = createTextVNode("评价人姓名（可空）", -1)),
+                                    withDirectives(
+                                      createElementVNode(
+                                        "input",
+                                        {
+                                          name: "respondentName",
+                                          "onUpdate:modelValue": F[15] || (F[15] = (G) => (V.value = G)),
+                                          maxlength: "100",
+                                        },
+                                        null,
+                                        512,
+                                      ),
+                                      [[vModelText, V.value]],
+                                    ),
+                                  ])),
+                              p.value
+                                ? createCommentVNode("", !0)
+                                : (openBlock(),
+                                  createElementBlock("label", shared_nc, [
+                                    F[35] || (F[35] = createTextVNode("手机号（可空）", -1)),
+                                    withDirectives(
+                                      createElementVNode(
+                                        "input",
+                                        {
+                                          name: "phone",
+                                          "onUpdate:modelValue": F[16] || (F[16] = (G) => (O.value = G)),
+                                          maxlength: "40",
+                                        },
+                                        null,
+                                        512,
+                                      ),
+                                      [[vModelText, O.value]],
+                                    ),
+                                  ])),
+                              (openBlock(!0),
+                              createElementBlock(
+                                Fragment,
+                                null,
+                                renderList(
+                                  R.value.questions,
+                                  (G) => (
+                                    openBlock(),
+                                    createElementBlock("fieldset", { key: G.code, class: "project-preset-row" }, [
+                                      createElementVNode(
+                                        "legend",
+                                        null,
+                                        toDisplayString(G.title) + toDisplayString(G.required ? "（必答）" : ""),
+                                        1,
+                                      ),
+                                      G.type === "SCORE"
+                                        ? (openBlock(),
+                                          createElementBlock("label", shared_sc, [
+                                            F[36] || (F[36] = createTextVNode("评分", -1)),
+                                            withDirectives(
+                                              createElementVNode(
+                                                "input",
+                                                {
+                                                  name: `answers[${G.code}]`,
+                                                  "onUpdate:modelValue": (ye) => (z.value[G.code] = ye),
+                                                  type: "number",
+                                                  min: "1",
+                                                  max: "5",
+                                                  step: "1",
+                                                  required: G.required,
+                                                },
+                                                null,
+                                                8,
+                                                shared_oc,
+                                              ),
+                                              [[vModelText, z.value[G.code], void 0, { number: !0 }]],
+                                            ),
+                                          ]))
+                                        : G.type === "TEXT"
+                                          ? (openBlock(),
+                                            createElementBlock("label", shared_ic, [
+                                              F[37] || (F[37] = createTextVNode("文字反馈", -1)),
+                                              withDirectives(
+                                                createElementVNode(
+                                                  "textarea",
+                                                  {
+                                                    name: `answers[${G.code}]`,
+                                                    "onUpdate:modelValue": (ye) => (z.value[G.code] = ye),
+                                                    maxlength: "2000",
+                                                    required: G.required,
+                                                  },
+                                                  null,
+                                                  8,
+                                                  shared_uc,
+                                                ),
+                                                [[vModelText, z.value[G.code]]],
+                                              ),
+                                            ]))
+                                          : G.type === "SINGLE"
+                                            ? (openBlock(),
+                                              createElementBlock("label", shared_rc, [
+                                                F[38] || (F[38] = createTextVNode("选择一项", -1)),
+                                                withDirectives(
+                                                  createElementVNode(
+                                                    "select",
+                                                    {
+                                                      name: `answers[${G.code}]`,
+                                                      "onUpdate:modelValue": (ye) => (z.value[G.code] = ye),
+                                                      required: G.required,
+                                                    },
+                                                    [
+                                                      (openBlock(!0),
+                                                      createElementBlock(
+                                                        Fragment,
+                                                        null,
+                                                        renderList(
+                                                          G.options,
+                                                          (ye) => (
+                                                            openBlock(),
+                                                            createElementBlock(
+                                                              "option",
+                                                              { key: ye, value: ye },
+                                                              toDisplayString(ye),
+                                                              9,
+                                                              shared_vc,
+                                                            )
+                                                          ),
+                                                        ),
+                                                        128,
+                                                      )),
+                                                    ],
+                                                    8,
+                                                    shared_dc,
+                                                  ),
+                                                  [[vModelSelect, z.value[G.code]]],
+                                                ),
+                                              ]))
+                                            : (openBlock(!0),
+                                              createElementBlock(
+                                                Fragment,
+                                                { key: 3 },
+                                                renderList(
+                                                  G.options,
+                                                  (ye) => (
+                                                    openBlock(),
+                                                    createElementBlock("label", { key: ye, class: "project-check" }, [
+                                                      withDirectives(
+                                                        createElementVNode(
+                                                          "input",
+                                                          {
+                                                            name: `answers[${G.code}]`,
+                                                            "onUpdate:modelValue": (Ze) => (z.value[G.code] = Ze),
+                                                            type: "checkbox",
+                                                            value: ye,
+                                                          },
+                                                          null,
+                                                          8,
+                                                          shared_cc,
+                                                        ),
+                                                        [[vModelCheckbox, z.value[G.code]]],
+                                                      ),
+                                                      createTextVNode(toDisplayString(ye), 1),
+                                                    ])
+                                                  ),
+                                                ),
+                                                128,
+                                              )),
+                                    ])
+                                  ),
+                                ),
+                                128,
+                              )),
+                              createElementVNode("label", shared_pc, [
+                                withDirectives(
+                                  createElementVNode(
+                                    "input",
+                                    {
+                                      name: "duplicateAcknowledged",
+                                      "onUpdate:modelValue": F[17] || (F[17] = (G) => (A.value = G)),
+                                      type: "checkbox",
+                                    },
+                                    null,
+                                    512,
+                                  ),
+                                  [[vModelCheckbox, A.value]],
+                                ),
+                                F[39] || (F[39] = createTextVNode("已核对疑似重复实名评价，确认保留独立明细", -1)),
+                              ]),
+                              createElementVNode(
+                                "button",
+                                { class: "primary-action", disabled: c.value },
+                                "保存评价明细",
+                                8,
+                                shared_mc,
+                              ),
+                            ],
+                            32,
+                          )),
+                          [[ze, unref(g)]],
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["before-close", "title", "close-on-press-escape", "show-close"],
+                  ))
+                : createCommentVNode("", !0),
+              K.value && Z.value
+                ? (openBlock(),
+                  createBlock(
+                    Ie,
+                    {
+                      key: 9,
+                      "model-value": !0,
+                      title: `${Z.value.name} · 结果`,
+                      width: "min(800px, calc(100vw - 32px))",
+                      onClose: F[19] || (F[19] = (G) => (K.value = void 0)),
+                    },
+                    {
+                      default: withCtx(() => [
+                        createElementVNode(
+                          "p",
+                          null,
+                          "有效明细 " + toDisplayString(K.value.total) + " 份，匿名明细同样计入。",
+                          1,
+                        ),
+                        F[40] || (F[40] = createElementVNode("h3", null, "线下反馈历史", -1)),
+                        (openBlock(!0),
+                        createElementBlock(
+                          Fragment,
+                          null,
+                          renderList(
+                            K.value.feedback,
+                            (G, ye) => (
+                              openBlock(),
+                              createElementBlock(
+                                "p",
+                                { key: ye },
+                                toDisplayString(G.feedback_date) +
+                                  " · " +
+                                  toDisplayString(G.channel) +
+                                  " · " +
+                                  toDisplayString(G.notes),
+                                1,
+                              )
+                            ),
+                          ),
+                          128,
+                        )),
+                        (openBlock(!0),
+                        createElementBlock(
+                          Fragment,
+                          null,
+                          renderList(
+                            K.value.scores,
+                            (G) => (
+                              openBlock(),
+                              createElementBlock(
+                                "p",
+                                { key: G.code },
+                                toDisplayString(Z.value.questions.find((ye) => ye.code === G.code)?.title) +
+                                  "：平均 " +
+                                  toDisplayString(Number(G.average).toFixed(2)) +
+                                  " 分 / " +
+                                  toDisplayString(G.count) +
+                                  " 份",
+                                1,
+                              )
+                            ),
+                          ),
+                          128,
+                        )),
+                        F[41] || (F[41] = createElementVNode("h3", null, "选择题统计", -1)),
+                        F[42] ||
+                          (F[42] = createElementVNode("p", null, "多选题按选项累计次数，合计可能超过答卷数量。", -1)),
+                        (openBlock(!0),
+                        createElementBlock(
+                          Fragment,
+                          null,
+                          renderList(
+                            K.value.choices,
+                            (G) => (
+                              openBlock(),
+                              createElementBlock(
+                                "p",
+                                { key: `${G.code}:${G.option}` },
+                                toDisplayString(Z.value.questions.find((ye) => ye.code === G.code)?.title) +
+                                  " · " +
+                                  toDisplayString(G.option) +
+                                  "：" +
+                                  toDisplayString(G.count) +
+                                  " 次",
+                                1,
+                              )
+                            ),
+                          ),
+                          128,
+                        )),
+                        createElementVNode("ul", null, [
+                          (openBlock(!0),
+                          createElementBlock(
+                            Fragment,
+                            null,
+                            renderList(
+                              K.value.items,
+                              (G) => (
+                                openBlock(),
+                                createElementBlock("li", { key: G.id }, [
+                                  createElementVNode("strong", null, toDisplayString(G.respondent_name || "匿名"), 1),
+                                  (openBlock(!0),
+                                  createElementBlock(
+                                    Fragment,
+                                    null,
+                                    renderList(
+                                      G.answers,
+                                      (ye, Ze) => (
+                                        openBlock(),
+                                        createElementBlock(
+                                          "p",
+                                          { key: Ze },
+                                          toDisplayString(Z.value.questions.find((nt) => nt.code === Ze)?.title) +
+                                            "：" +
+                                            toDisplayString(Array.isArray(ye) ? ye.join("、") : ye),
+                                          1,
+                                        )
+                                      ),
+                                    ),
+                                    128,
+                                  )),
+                                ])
+                              ),
+                            ),
+                            128,
+                          )),
+                        ]),
+                        createVNode(
+                          Ve,
+                          { page: ie.value, "page-size": unref(M), total: K.value.total, busy: c.value, onChange: Ye },
+                          null,
+                          8,
+                          ["page", "page-size", "total", "busy"],
+                        ),
+                      ]),
+                      _: 1,
+                    },
+                    8,
+                    ["title"],
+                  ))
+                : createCommentVNode("", !0),
+            ],
+            8,
+            shared_Tv,
+          )
+        );
+      }
+    );
+  },
+});
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-/** 单场工作区复用本面板并隐藏选场器；问卷从项目模板或既有问卷复制，答卷逐份录入，匿名不强制关联名单。 */
-const props = defineProps<{ project: ProjectDetail; embedded?: boolean }>();
-interface RosterPerson { id: string; name: string; enterprise_name: string; position: string }
-interface Survey { id: string; name: string; target_kind: string; agenda_id: string | null; questions: EvaluationQuestion[]; enabled: boolean; revision: number }
-// 名单按当前活动搜索分页，默认不关联；换问卷或活动清空选择，匿名录入不依赖名单模块。
-const rosterId = ref<string | null>(null), rosterRows = ref<RosterPerson[]>([]), rosterSearch = ref(""), rosterPage = ref(0), rosterPageSize = ref(10), rosterTotal = ref(0), rosterLabel = ref("");
-const importing = ref<Survey>(), feedbackTarget = ref<Survey>();
-const activities = ref<Activity[]>([]), activity = ref(""), agenda = ref<Agenda[]>([]), rows = ref<Survey[]>([]), busy = ref(false), error = ref(""), editing = ref(false), id = ref<string>(), entering = ref<Survey>();
-const form = ref(empty()), answers = ref<Record<string, string | number | string[]>>({}), respondentName = ref(""), phone = ref(""), duplicate = ref(false), reason = ref("");
-const results = ref<{ items: { id: string; respondent_name: string; answers: Record<string, unknown> }[]; total: number; page: number; choices: { code: string; option: string; count: number }[]; scores: { code: string; count: number; average: number }[]; feedback: { feedback_date: string; channel: string; notes: string }[] }>(), resultSurvey = ref<Survey>(), resultPage = ref(0), resultPageSize = ref(10);
-// 问卷与答卷分别记录初始值，关闭未保存输入时保留继续填写入口。
-const {requestClose:closeSurvey,reset:resetSurvey}=useFormExit(()=>form.value,()=>{editing.value=false;});
-const {requestClose:closeResponse,reset:resetResponse}=useFormExit(()=>({rosterId:rosterId.value,answers:answers.value,respondentName:respondentName.value,phone:phone.value,duplicate:duplicate.value}),()=>{entering.value=undefined;});
-const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE"), root = computed(() => `/projects/${props.project.id}/activities/${activity.value}/surveys`);
-function empty() { return { name: "", targetKind: "ACTIVITY", agendaId: null as string | null, questions: JSON.parse(JSON.stringify(props.project.snapshot.definition.evaluationQuestions || [])) as EvaluationQuestion[], enabled: true, revision: 0, reason: "" }; }
-let loadSequence = 0;
-async function load() { const sequence=++loadSequence, current=activity.value; rows.value=[]; agenda.value=[]; error.value=""; if(!current){busy.value=false;return;} busy.value=true; try { const [surveys,details]=await Promise.all([apiRequest<{items:Survey[]}>(root.value),apiRequest<{agenda:Agenda[]}>(`/projects/${props.project.id}/activities/${current}`)]); if(sequence===loadSequence){rows.value=surveys.items;agenda.value=details.agenda;} } catch(cause){if(sequence===loadSequence)error.value=formFeedback.message(cause,"评价读取失败。");}finally{if(sequence===loadSequence)busy.value=false;} }
-const selectInitialActivity = useActivitySelection(activity, changedEvaluationActivity);
-async function init() { busy.value = true; try { activities.value = await activityApi.list(props.project.id); selectInitialActivity(activities.value); await load(); } catch (cause) { error.value = formFeedback.message(cause, "活动读取失败。"); } finally { busy.value = false; } }
-function edit(item?: Survey, copy = false) { id.value = copy ? undefined : item?.id; form.value = item ? { name: item.name + (copy ? '（副本）' : ''), targetKind: item.target_kind, agendaId: item.agenda_id, questions: JSON.parse(JSON.stringify(item.questions)) as EvaluationQuestion[], enabled: item.enabled, revision: copy ? 0 : item.revision, reason: "" } : empty(); resetSurvey(); editing.value = true; }
-async function save() { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(root.value + (id.value ? `/${id.value}` : ""), { method: id.value ? "PUT" : "POST", body: JSON.stringify(form.value) }); editing.value = false; notice.value = "问卷已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "问卷保存失败。"); } finally { busy.value = false; } }
-function enter(item: Survey) { if (busy.value) return; error.value = ""; rosterId.value = null; rosterLabel.value = ""; rosterRows.value = []; rosterSearch.value = ""; rosterPage.value = 0; rosterTotal.value = 0; entering.value = item; answers.value = {}; for (const question of item.questions) if (question.type === "MULTI") answers.value[question.code] = []; respondentName.value = ""; phone.value = ""; reason.value = ""; duplicate.value = false; resetResponse(); }
-async function loadRoster(reset = false) {
-  if (!entering.value || busy.value || !props.project.enabledModules.includes("roster")) return;
-  if (reset) rosterPage.value = 0; busy.value = true; error.value = "";
-  try {
-    const data = await requestPage<RosterPerson>(`/projects/${props.project.id}/activities/${activity.value}/roster?${new URLSearchParams({ search: rosterSearch.value })}`, rosterPage.value, rosterPageSize.value);
-    rosterRows.value = data.items; rosterTotal.value = data.total;
-  } catch (cause) { error.value = formFeedback.message(cause, "名单读取失败，请重试。"); }
-  finally { busy.value = false; }
-}
-function selectRoster() { const person = rosterRows.value.find(item => item.id === rosterId.value); rosterLabel.value = person ? `${person.name} · ${person.enterprise_name || '未填企业'}${person.position ? ' · ' + person.position : ''}` : ""; }
-async function saveResponse() { if (!entering.value || busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`${root.value}/${entering.value.id}/responses`, { method: "POST", body: JSON.stringify({ respondentName: rosterId.value ? "" : respondentName.value, phone: rosterId.value ? "" : phone.value, rosterId: rosterId.value, answers: answers.value, duplicateAcknowledged: duplicate.value, reason: reason.value }) }); entering.value = undefined; notice.value = "答卷已保存。"; await load(); } catch (cause) { error.value = formFeedback.message(cause, "答卷保存失败。"); } finally { busy.value = false; } }
-async function showResults(item: Survey, page = 0) { busy.value = true; error.value = ""; try { let summary!: NonNullable<typeof results.value>; const data = await readPage(async index => { const response = await apiRequest<NonNullable<typeof results.value>>(`${root.value}/${item.id}/responses?page=${index}`); summary = response; return response; }, page, resultPageSize.value); results.value = { ...summary, ...data }; resultSurvey.value = item; resultPage.value = page; } catch (cause) { error.value = formFeedback.message(cause, "结果读取失败。"); } finally { busy.value = false; } }
-async function exportResponses(item: Survey) { busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/export?${new URLSearchParams({ kind: "EVALUATION", activityId: activity.value, subjectId: item.id })}`, "评价明细.xlsx"); } catch (cause) { error.value = formFeedback.message(cause, "评价导出失败。"); } finally { busy.value = false; } }
-function paginateRoster(next: number, size: number) { rosterPage.value = next; rosterPageSize.value = size; void loadRoster(); }
-function paginateResults(next: number, size: number) { resultPageSize.value = size; if (resultSurvey.value) void showResults(resultSurvey.value, next); }
-// 切换范围立即清空旧问卷与名单；异步返回仅更新当前活动。
-function changedEvaluationActivity() { entering.value=undefined; rosterId.value=null; results.value=undefined; editing.value=false; importing.value=undefined; feedbackTarget.value=undefined; void load(); }
-onMounted(init);
+export default ProjectEvaluationPanel;
 </script>
-<template><section class="project-module" :aria-busy="busy"><header class="project-module-heading"><h2 v-if="!embedded" class="project-module-title"><AppIcon name="sparkle" :size="20" />活动与培训评价</h2><div class="identity-actions"><button v-if="canEdit && activity" class="primary-action" @click="edit()">从项目模板创建问卷</button></div></header><div v-if="!embedded" class="identity-filters project-module-filters"><label>活动<select name="activity" v-model="activity" :disabled="busy" @change="changedEvaluationActivity"><option value="" disabled>请选择活动</option><option v-for="item in activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label></div><p v-if="error" role="alert" class="identity-error">{{ error }}</p><PageState v-if="busy" kind="loading" title="正在读取评价问卷" /><PageState v-else-if="!activity && !error" kind="empty" title="暂无活动场次" description="请先在活动模块创建场次。" /><PageState v-else-if="!rows.length && !error" kind="empty" title="暂无问卷" /><article v-for="item in rows" :key="item.id" class="project-preset-row"><h3>{{ item.name }}<span class="module-status" :data-state="item.enabled ? 'ACTIVE' : 'DISABLED'">{{ item.enabled ? '接受录入' : '已停用' }}</span></h3><p>{{ item.questions.length }} 道题</p><ActionMenu :label="item.name+'的问卷操作'"><template #primary><button class="identity-link" @click="showResults(item)">查看统计与明细</button><button v-if="canEdit && item.enabled" class="identity-link" @click="enter(item)">录入一份评价</button></template><button class="identity-link" :disabled="busy" @click="exportResponses(item)">导出明细</button><template v-if="canEdit"><button class="identity-link" @click="feedbackTarget = item">登记线下反馈</button><button v-if="item.enabled" class="identity-link" @click="importing = item">Excel 导入</button><button class="identity-link" @click="edit(item)">调整问卷</button><button class="identity-link" @click="edit(item, true)">复制问卷</button></template></ActionMenu></article>
-<EvaluationFeedbackDialog v-if="feedbackTarget" :project-id="project.id" :activity-id="activity" :survey-id="feedbackTarget.id" @close="feedbackTarget = undefined" @saved="feedbackTarget = undefined; notice = '反馈已保存。'; load()" />
-<ExcelImportDialog v-if="importing" :project-id="project.id" :activity-id="activity" kind="EVALUATION" :subject-id="importing.id" @close="importing = undefined" @saved="load" />
-<el-dialog :before-close="closeSurvey" v-if="editing" :model-value="true" title="维护评价问卷" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="error" role="alert">{{ error }}</p><label>问卷名称<input name="name" v-model="form.name" required maxlength="160" /></label><label>评价对象<select name="targetKind" v-model="form.targetKind" @change="form.agendaId = null"><option value="ACTIVITY">活动整体</option><option value="COURSE">课程</option><option v-if="project.enabledModules.includes('lecturers')" value="LECTURER">讲师</option></select></label><label v-if="form.targetKind !== 'ACTIVITY'">课程 / 授课安排<select name="agendaId" v-model="form.agendaId" required><option :value="null" disabled>请选择课程</option><option v-for="item in agenda.filter(a => a.kind === 'COURSE' && !a.cancelled)" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><EvaluationQuestionsEditor v-model="form.questions" /><label class="project-check"><input name="enabled" v-model="form.enabled" type="checkbox" />启用问卷录入</label><button class="primary-action" :disabled="busy || !form.questions.length">保存问卷</button></form></el-dialog>
-<el-dialog :before-close="closeResponse" v-if="entering" :model-value="true" :title="`${entering.name} · 录入评价`" width="min(720px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="entering = undefined"><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="saveResponse"><p v-if="error" role="alert">{{ error }}</p><fieldset v-if="project.enabledModules.includes('roster')" class="project-preset-row"><legend>对应名单人员（可空）</legend><div class="identity-actions"><label>搜索名单姓名或手机号<input name="rosterSearch" v-model="rosterSearch" maxlength="100" /></label><button type="button" class="secondary-action" :disabled="busy" @click="loadRoster(true)">搜索名单</button></div><label>名单人员<select name="rosterId" v-model="rosterId" :disabled="busy" @change="selectRoster"><option :value="null">不关联名单人员</option><option v-if="rosterId && !rosterRows.some(person => person.id === rosterId)" :value="rosterId">{{ rosterLabel }}</option><option v-for="person in rosterRows" :key="person.id" :value="person.id">{{ person.name }} · {{ person.enterprise_name || '未填企业' }}{{ person.position ? ' · ' + person.position : '' }}</option></select></label><PaginationControl :page="rosterPage" :page-size="rosterPageSize" :total="rosterTotal" :busy="busy" @change="paginateRoster" /></fieldset><label v-if="!rosterId">评价人姓名（可空）<input name="respondentName" v-model="respondentName" maxlength="100" /></label><label v-if="!rosterId">手机号（可空）<input name="phone" v-model="phone" maxlength="40" /></label><fieldset v-for="question in entering.questions" :key="question.code" class="project-preset-row"><legend>{{ question.title }}{{ question.required ? '（必答）' : '' }}</legend><label v-if="question.type === 'SCORE'">评分<input :name="`answers[${question.code}]`" v-model.number="answers[question.code]" type="number" min="1" max="5" step="1" :required="question.required" /></label><label v-else-if="question.type === 'TEXT'">文字反馈<textarea :name="`answers[${question.code}]`" v-model="answers[question.code]" maxlength="2000" :required="question.required" /></label><label v-else-if="question.type === 'SINGLE'">选择一项<select :name="`answers[${question.code}]`" v-model="answers[question.code]" :required="question.required"><option v-for="option in question.options" :key="option" :value="option">{{ option }}</option></select></label><template v-else><label v-for="option in question.options" :key="option" class="project-check"><input :name="`answers[${question.code}]`" v-model="answers[question.code]" type="checkbox" :value="option" />{{ option }}</label></template></fieldset><label class="project-check"><input name="duplicateAcknowledged" v-model="duplicate" type="checkbox" />已核对疑似重复实名评价，确认保留独立明细</label><button class="primary-action" :disabled="busy">保存评价明细</button></form></el-dialog>
-<el-dialog v-if="results && resultSurvey" :model-value="true" :title="`${resultSurvey.name} · 结果`" width="min(800px, calc(100vw - 32px))" @close="results = undefined"><p>有效明细 {{ results.total }} 份，匿名明细同样计入。</p><h3>线下反馈历史</h3><p v-for="(record, index) in results.feedback" :key="index">{{ record.feedback_date }} · {{ record.channel }} · {{ record.notes }}</p><p v-for="score in results.scores" :key="score.code">{{ resultSurvey.questions.find(q => q.code === score.code)?.title }}：平均 {{ Number(score.average).toFixed(2) }} 分 / {{ score.count }} 份</p><h3>选择题统计</h3><p>多选题按选项累计次数，合计可能超过答卷数量。</p><p v-for="choice in results.choices" :key="`${choice.code}:${choice.option}`">{{ resultSurvey.questions.find(q => q.code === choice.code)?.title }} · {{ choice.option }}：{{ choice.count }} 次</p><ul><li v-for="response in results.items" :key="response.id"><strong>{{ response.respondent_name || '匿名' }}</strong><p v-for="(answer, code) in response.answers" :key="code">{{ resultSurvey.questions.find(q => q.code === code)?.title }}：{{ Array.isArray(answer) ? answer.join('、') : answer }}</p></li></ul><PaginationControl :page="resultPage" :page-size="resultPageSize" :total="results.total" :busy="busy" @change="paginateResults" /></el-dialog></section></template>
-
-
-
-
-

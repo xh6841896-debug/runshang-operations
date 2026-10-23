@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { watchEffect } from "vue";
-import { useRoute } from "vue-router";
-import { useAuthStore } from "./stores/auth";
-import { useAppearancePreferences } from "./composables/useAppearancePreferences";
+import { useUserPreferences } from "./composables/useUserPreferences";
 
-/** 员工外观同步至 body 浮层；登录与公众页使用新设计，独立赛事舞台始终保留原动画。 */
-const route = useRoute(), auth = useAuthStore(), appearance = useAppearancePreferences();
+/** 线上版统一使用 classic 业务布局；员工密度偏好即时同步至全部浮层。 */
+const preferences = useUserPreferences();
+document.documentElement.dataset.appearance = "classic";
 watchEffect(() => {
-  document.documentElement.dataset.appearance = route.name === "race-display" ? "classic"
-    : auth.authenticated && !route.meta.public && appearance.value === "classic" ? "classic" : "vercel";
+  document.documentElement.dataset.density = preferences.value.density;
 });
 </script>
 

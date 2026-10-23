@@ -1,242 +1,1545 @@
-<script setup lang="ts">
-import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import { useAppearancePreferences } from "../composables/useAppearancePreferences";
-import PaginationControl from "../components/PaginationControl.vue";
-import { computed, onMounted, ref, watch } from "vue";
-import { useTransientMessage } from "../composables/useTransientMessage";
-import { useRouter } from "vue-router";
-import { ApiError } from "../api/http";
-import { identityApi, type Department, type EditorKind, type Employee, type IdentityOverview, type IdentityRecord } from "../api/identity";
-import AppIcon from "../components/AppIcon.vue";
-import PageState from "../components/PageState.vue";
-import OwnerBadge from "../components/projects/OwnerBadge.vue";
+<script>
+/** IdentityView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+import "../styles/online/IdentityView.css";
+import {
+  defineComponent,
+  createBlock,
+  withCtx,
+  ref,
+  computed,
+  resolveComponent,
+  openBlock,
+  withDirectives,
+  unref,
+  createElementBlock,
+  toDisplayString,
+  createCommentVNode,
+  createElementVNode,
+  createTextVNode,
+  vModelText,
+  Fragment,
+  renderList,
+  vModelSelect,
+  createVNode,
+  usePreferredPageSize,
+  onMounted,
+  normalizeClass,
+  resolveDynamicComponent,
+  ApiError,
+  useAuthStore,
+  watch,
+  Transition,
+  useRouter,
+  normalizeStyle,
+} from "../modules/runtime.js";
+import { W as Te } from "../modules/workspace-page-header.js";
+import { u as be } from "../modules/appearance.js";
+import { P as ge } from "../modules/pagination-control.js";
+import { u as ze } from "../modules/operation-message.js";
+import { i as Q } from "../modules/identity-api.js";
+import { _ as R } from "../modules/app-icon.js";
+import { _ as Z } from "../modules/page-state.js";
+import { O as Oe } from "../modules/owner-badge.js";
+import { _ as re } from "../modules/component-options.js";
 import IdentityEditor from "../components/identity/IdentityEditor.vue";
 import EmployeeActionDialog from "../components/identity/EmployeeActionDialog.vue";
 import EmployeeBatchDialog from "../components/identity/EmployeeBatchDialog.vue";
 import IdentityAuditPanel from "../components/identity/IdentityAuditPanel.vue";
-import { useAuthStore } from "../stores/auth";
-import "../styles/identity.css";
+import {
+  shared_Bt,
+  shared_Lt,
+  shared_Ft,
+  shared_Wt,
+  shared_jt,
+  shared_Yt,
+  shared_Zt,
+  shared_Gt,
+  shared_Jt,
+  shared_Ht,
+  shared_Kt,
+  shared_Qt,
+  shared_Xt,
+  shared_el,
+  shared_tl,
+  shared_ll,
+  shared_sl,
+  shared_al,
+  shared_nl,
+  shared_ol,
+  shared_il,
+  shared_rl,
+  shared_dl,
+  shared_ul,
+  shared_vl,
+  shared_ml,
+  shared_pl,
+  shared_cl,
+  shared_yl,
+  shared_fl,
+  shared_kl,
+  shared_bl,
+  shared_gl,
+  shared_Il,
+  shared_$l,
+  shared_wl,
+  shared_Cl,
+  shared__l,
+  shared_El,
+  shared_hl,
+  shared_Al,
+  shared_xl,
+  shared_Vl,
+  shared_Sl,
+  shared_Nl,
+  shared_Rl,
+  shared_Dl,
+  shared_Tl,
+  shared_zl,
+  shared_Ol,
+  shared_Pl,
+  shared_Ul,
+  shared_Ml,
+  shared_ql,
+  shared_Bl,
+  shared_Ll,
+  shared_Fl,
+  shared_Wl,
+  shared_jl,
+  shared_Yl,
+  shared_Zl,
+  shared_Gl,
+  shared_Jl,
+  shared_Hl,
+  shared_Kl,
+  shared_Ql,
+  shared_Xl,
+  shared_es,
+  shared_ts,
+} from "../modules/identity-view.js";
+const IdentityViewDefinition = defineComponent({
+  __name: "IdentityView",
+  setup(w) {
+    const W = useRouter(),
+      S = useAuthStore(),
+      b = be(),
+      C = computed(() => b.value === "linear"),
+      u = ref({ departments: [], employees: [], roles: [], permissions: [] }),
+      E = ref(!0),
+      T = ref(""),
+      $ = ref(!1),
+      I = ze(),
+      n = ref("employees"),
+      O = ref(""),
+      _ = ref(""),
+      A = ref(""),
+      f = ref(1),
+      d = usePreferredPageSize();
+    function l(y, t) {
+      ((f.value = y + 1), (d.value = t));
+    }
+    const k = ref("table"),
+      v = ref(""),
+      r = ref(),
+      P = ref(),
+      Y = ref(!1),
+      $e = [
+        { key: "employees", label: "员工账号" },
+        { key: "departments", label: "部门架构" },
+        { key: "roles", label: "角色权限" },
+        { key: "audit", label: "操作记录" },
+      ],
+      se = (y) => u.value.departments.find((t) => t.id === y)?.name || "—",
+      we = (y) => u.value.employees.find((t) => t.id === y)?.displayName || "未指定",
+      de = (y) =>
+        u.value.roles
+          .filter((t) => y.includes(t.id))
+          .map((t) => t.name)
+          .join("、") || "未分配角色";
+    function ue(y) {
+      const t = new Set([y]);
+      function U(a) {
+        for (const p of u.value.departments.filter((M) => M.parentId === a && !t.has(M.id))) (t.add(p.id), U(p.id));
+      }
+      return (U(y), t);
+    }
+    const Ce = (y) => {
+        const t = ue(y);
+        return u.value.employees.filter((U) => t.has(U.departmentId)).length;
+      },
+      J = computed(() => {
+        const y = _.value ? ue(_.value) : null,
+          t = O.value.trim().toLowerCase();
+        return u.value.employees.filter(
+          (U) =>
+            (!y || y.has(U.departmentId)) &&
+            (!A.value || U.status === A.value) &&
+            (U.username + " " + U.displayName).toLowerCase().includes(t),
+        );
+      });
+    watch(J, (y) => {
+      f.value = Math.min(f.value, Math.max(1, Math.ceil(y.length / d.value)));
+    });
+    const ve = computed(() => J.value.slice((f.value - 1) * d.value, f.value * d.value)),
+      X = computed(() => {
+        const y = [];
+        function t(U, a) {
+          for (const p of u.value.departments
+            .filter((M) => M.parentId === U)
+            .sort((M, he) => M.sortOrder - he.sortOrder))
+            (y.push({ department: p, depth: a }), t(p.id, a + 1));
+        }
+        return (t(null, 0), y);
+      }),
+      z = computed(
+        () =>
+          u.value.roles.find((y) => y.id === v.value) ?? u.value.roles.find((y) => !y.systemRole) ?? u.value.roles[0],
+      ),
+      _e = computed(() =>
+        [
+          { name: "工作空间", icon: "home", items: u.value.permissions.filter((t) => t.code.startsWith("workspace:")) },
+          { name: "项目协作", icon: "folder", items: u.value.permissions.filter((t) => t.code.startsWith("project:")) },
+          {
+            name: "共享资源",
+            icon: "layers",
+            items: u.value.permissions.filter((t) => t.code.startsWith("resource:")),
+          },
+          {
+            name: "组织信息",
+            icon: "users",
+            items: u.value.permissions.filter((t) => t.code.startsWith("identity:") && t.code !== "identity:manage"),
+          },
+          {
+            name: "组织治理",
+            icon: "shield",
+            items: u.value.permissions.filter((t) => t.code === "identity:manage" || /^(audit|template):/.test(t.code)),
+          },
+          {
+            name: "其他权限",
+            icon: "settings",
+            items: u.value.permissions.filter(
+              (t) => !/^(workspace|project|resource|identity|audit|template):/.test(t.code),
+            ),
+          },
+        ].filter((t) => t.items.length),
+      );
+    async function H() {
+      ((E.value = !0), (T.value = ""), ($.value = !1));
+      try {
+        u.value = await Q.overview();
+      } catch (y) {
+        if (y instanceof ApiError && y.status === 401) {
+          (S.clearSession(), await W.replace({ name: "login", query: { reason: "expired" } }));
+          return;
+        }
+        (($.value = y instanceof ApiError && y.status === 403),
+          (T.value = y instanceof ApiError ? y.message : "暂时无法连接身份服务，请检查网络后重试。"));
+      } finally {
+        E.value = !1;
+      }
+    }
+    async function ae() {
+      ((r.value = void 0), (P.value = void 0), (Y.value = !1), (I.value = "已保存。"), await H());
+    }
+    function me() {
+      ((O.value = ""), (_.value = ""), (A.value = ""), (f.value = 1));
+    }
+    function Ee(y) {
+      ((n.value = y), me(), (I.value = ""));
+    }
+    return (
+      onMounted(H),
+      (y, t) => {
+        const U = resolveComponent("el-popover");
+        return (
+          openBlock(),
+          createElementBlock(
+            "div",
+            { class: normalizeClass(["page-wrap identity-page", { "management-document": C.value }]) },
+            [
+              C.value
+                ? (openBlock(),
+                  createBlock(
+                    Te,
+                    { key: 0, title: "组织与权限", subtitle: "管理组织中的人员、部门与访问范围。" },
+                    {
+                      actions: withCtx(() => [
+                        createElementVNode(
+                          "button",
+                          { class: "secondary-action", disabled: E.value, onClick: H },
+                          [
+                            createVNode(R, { name: "refresh", size: 16 }),
+                            t[18] || (t[18] = createTextVNode("刷新", -1)),
+                          ],
+                          8,
+                          shared_Bt,
+                        ),
+                        !E.value && !T.value && n.value !== "audit"
+                          ? (openBlock(),
+                            createElementBlock(
+                              "button",
+                              {
+                                key: 0,
+                                class: "primary-action",
+                                onClick:
+                                  t[0] ||
+                                  (t[0] = (a) =>
+                                    (r.value = {
+                                      kind:
+                                        n.value === "employees"
+                                          ? "employees"
+                                          : n.value === "departments"
+                                            ? "departments"
+                                            : "roles",
+                                    })),
+                              },
+                              [
+                                createVNode(R, { name: "plus", size: 16 }),
+                                createTextVNode(
+                                  toDisplayString(
+                                    n.value === "employees"
+                                      ? "新建员工"
+                                      : n.value === "departments"
+                                        ? "新建部门"
+                                        : "新建角色",
+                                  ),
+                                  1,
+                                ),
+                              ],
+                            ))
+                          : createCommentVNode("", !0),
+                      ]),
+                      _: 1,
+                    },
+                  ))
+                : (openBlock(),
+                  createElementBlock("div", shared_Lt, [
+                    t[20] || (t[20] = createElementVNode("h1", null, "组织与权限", -1)),
+                    createElementVNode(
+                      "button",
+                      { class: "secondary-action", disabled: E.value, onClick: H },
+                      [createVNode(R, { name: "refresh", size: 16 }), t[19] || (t[19] = createTextVNode("刷新", -1))],
+                      8,
+                      shared_Ft,
+                    ),
+                  ])),
+              E.value
+                ? (openBlock(), createBlock(Z, { key: 2, kind: "loading", title: "正在读取组织信息" }))
+                : T.value
+                  ? (openBlock(),
+                    createBlock(
+                      Z,
+                      {
+                        key: 3,
+                        kind: $.value ? "forbidden" : "error",
+                        title: $.value ? "无身份管理权限" : "加载失败",
+                        description: T.value,
+                      },
+                      {
+                        default: withCtx(() => [
+                          $.value
+                            ? createCommentVNode("", !0)
+                            : (openBlock(),
+                              createElementBlock(
+                                "button",
+                                { key: 0, class: "secondary-action", onClick: H },
+                                "重新加载",
+                              )),
+                        ]),
+                        _: 1,
+                      },
+                      8,
+                      ["kind", "title", "description"],
+                    ))
+                  : (openBlock(),
+                    createElementBlock("section", shared_Wt, [
+                      createElementVNode("nav", shared_jt, [
+                        (openBlock(),
+                        createElementBlock(
+                          Fragment,
+                          null,
+                          renderList($e, (a) =>
+                            createElementVNode(
+                              "button",
+                              {
+                                key: a.key,
+                                "aria-current": n.value === a.key ? "page" : void 0,
+                                class: normalizeClass({ selected: n.value === a.key }),
+                                onClick: (p) => Ee(a.key),
+                              },
+                              [
+                                createTextVNode(toDisplayString(a.label), 1),
+                                a.key !== "audit"
+                                  ? (openBlock(),
+                                    createElementBlock("span", shared_Zt, toDisplayString(u.value[a.key].length), 1))
+                                  : createCommentVNode("", !0),
+                              ],
+                              10,
+                              shared_Yt,
+                            ),
+                          ),
+                          64,
+                        )),
+                      ]),
+                      createVNode(
+                        Transition,
+                        { name: "workspace-tab", mode: "out-in" },
+                        {
+                          default: withCtx(() => [
+                            (openBlock(),
+                            createElementBlock("div", { key: n.value, class: "org-tab-content" }, [
+                              n.value === "employees" || n.value === "departments"
+                                ? (openBlock(),
+                                  createElementBlock("div", shared_Gt, [
+                                    createElementVNode("aside", shared_Jt, [
+                                      createElementVNode("div", shared_Ht, [
+                                        createElementVNode(
+                                          "h2",
+                                          null,
+                                          toDisplayString(n.value === "employees" ? "部门筛选" : "层级关系"),
+                                          1,
+                                        ),
+                                        createElementVNode(
+                                          "small",
+                                          null,
+                                          toDisplayString(
+                                            n.value === "employees"
+                                              ? "含下级部门"
+                                              : u.value.departments.length + " 个部门",
+                                          ),
+                                          1,
+                                        ),
+                                      ]),
+                                      createElementVNode("nav", shared_Kt, [
+                                        n.value === "employees"
+                                          ? (openBlock(),
+                                            createElementBlock(
+                                              "button",
+                                              {
+                                                key: 0,
+                                                class: normalizeClass(["org-tree-item", { selected: !_.value }]),
+                                                "aria-current": _.value ? void 0 : "true",
+                                                onClick:
+                                                  t[1] ||
+                                                  (t[1] = (a) => {
+                                                    ((_.value = ""), (f.value = 1));
+                                                  }),
+                                              },
+                                              [
+                                                createVNode(R, { name: "users", size: 17 }),
+                                                t[21] || (t[21] = createElementVNode("span", null, "全部员工", -1)),
+                                                createElementVNode(
+                                                  "small",
+                                                  null,
+                                                  toDisplayString(u.value.employees.length),
+                                                  1,
+                                                ),
+                                              ],
+                                              10,
+                                              shared_Qt,
+                                            ))
+                                          : createCommentVNode("", !0),
+                                        (openBlock(!0),
+                                        createElementBlock(
+                                          Fragment,
+                                          null,
+                                          renderList(
+                                            X.value,
+                                            ({ department: a, depth: p }) => (
+                                              openBlock(),
+                                              createBlock(
+                                                resolveDynamicComponent(n.value === "employees" ? "button" : "div"),
+                                                {
+                                                  key: a.id,
+                                                  class: normalizeClass([
+                                                    "org-tree-item",
+                                                    { selected: n.value === "employees" && _.value === a.id },
+                                                  ]),
+                                                  style: normalizeStyle({ "--depth": Math.min(p, 3) }),
+                                                  "aria-current":
+                                                    n.value === "employees" && _.value === a.id ? "true" : void 0,
+                                                  onClick: (M) =>
+                                                    n.value === "employees" && ((_.value = a.id), (f.value = 1)),
+                                                },
+                                                {
+                                                  default: withCtx(() => [
+                                                    createVNode(
+                                                      R,
+                                                      { name: p ? "folder" : "building", size: 17 },
+                                                      null,
+                                                      8,
+                                                      ["name"],
+                                                    ),
+                                                    createElementVNode("span", null, toDisplayString(a.name), 1),
+                                                    createElementVNode("small", null, toDisplayString(Ce(a.id)), 1),
+                                                  ]),
+                                                  _: 2,
+                                                },
+                                                1032,
+                                                ["class", "style", "aria-current", "onClick"],
+                                              )
+                                            ),
+                                          ),
+                                          128,
+                                        )),
+                                      ]),
+                                    ]),
+                                    n.value === "employees"
+                                      ? (openBlock(),
+                                        createElementBlock("section", shared_Xt, [
+                                          createElementVNode("div", shared_el, [
+                                            createElementVNode("div", shared_tl, [
+                                              createElementVNode("label", shared_ll, [
+                                                t[22] || (t[22] = createTextVNode("查找员工", -1)),
+                                                createElementVNode("span", null, [
+                                                  createVNode(R, { name: "search", size: 17 }),
+                                                  withDirectives(
+                                                    createElementVNode(
+                                                      "input",
+                                                      {
+                                                        "onUpdate:modelValue": t[2] || (t[2] = (a) => (O.value = a)),
+                                                        type: "search",
+                                                        placeholder: "姓名或账号",
+                                                        onInput: t[3] || (t[3] = (a) => (f.value = 1)),
+                                                      },
+                                                      null,
+                                                      544,
+                                                    ),
+                                                    [[vModelText, O.value]],
+                                                  ),
+                                                ]),
+                                              ]),
+                                              createElementVNode("label", null, [
+                                                t[24] || (t[24] = createTextVNode("所属部门", -1)),
+                                                withDirectives(
+                                                  createElementVNode(
+                                                    "select",
+                                                    {
+                                                      "onUpdate:modelValue": t[4] || (t[4] = (a) => (_.value = a)),
+                                                      onChange: t[5] || (t[5] = (a) => (f.value = 1)),
+                                                    },
+                                                    [
+                                                      t[23] ||
+                                                        (t[23] = createElementVNode(
+                                                          "option",
+                                                          { value: "" },
+                                                          "全部部门",
+                                                          -1,
+                                                        )),
+                                                      (openBlock(!0),
+                                                      createElementBlock(
+                                                        Fragment,
+                                                        null,
+                                                        renderList(
+                                                          X.value,
+                                                          ({ department: a, depth: p }) => (
+                                                            openBlock(),
+                                                            createElementBlock(
+                                                              "option",
+                                                              { key: a.id, value: a.id },
+                                                              toDisplayString("　".repeat(p) + a.name),
+                                                              9,
+                                                              shared_sl,
+                                                            )
+                                                          ),
+                                                        ),
+                                                        128,
+                                                      )),
+                                                    ],
+                                                    544,
+                                                  ),
+                                                  [[vModelSelect, _.value]],
+                                                ),
+                                              ]),
+                                              createElementVNode("label", null, [
+                                                t[26] || (t[26] = createTextVNode("账号状态", -1)),
+                                                withDirectives(
+                                                  createElementVNode(
+                                                    "select",
+                                                    {
+                                                      "onUpdate:modelValue": t[6] || (t[6] = (a) => (A.value = a)),
+                                                      onChange: t[7] || (t[7] = (a) => (f.value = 1)),
+                                                    },
+                                                    [
+                                                      ...(t[25] ||
+                                                        (t[25] = [
+                                                          createElementVNode("option", { value: "" }, "全部状态", -1),
+                                                          createElementVNode("option", { value: "ACTIVE" }, "启用", -1),
+                                                          createElementVNode(
+                                                            "option",
+                                                            { value: "DISABLED" },
+                                                            "停用",
+                                                            -1,
+                                                          ),
+                                                        ])),
+                                                    ],
+                                                    544,
+                                                  ),
+                                                  [[vModelSelect, A.value]],
+                                                ),
+                                              ]),
+                                              createElementVNode(
+                                                "button",
+                                                { class: "identity-link", onClick: me },
+                                                "清除",
+                                              ),
+                                            ]),
+                                            createElementVNode("div", shared_al, [
+                                              createElementVNode(
+                                                "button",
+                                                {
+                                                  class: "secondary-action",
+                                                  onClick: t[8] || (t[8] = (a) => (Y.value = !0)),
+                                                },
+                                                "批量创建",
+                                              ),
+                                              C.value
+                                                ? createCommentVNode("", !0)
+                                                : (openBlock(),
+                                                  createElementBlock(
+                                                    "button",
+                                                    {
+                                                      key: 0,
+                                                      class: "primary-action",
+                                                      onClick:
+                                                        t[9] || (t[9] = (a) => (r.value = { kind: "employees" })),
+                                                    },
+                                                    [
+                                                      createVNode(R, { name: "plus", size: 17 }),
+                                                      t[27] || (t[27] = createTextVNode("新建员工", -1)),
+                                                    ],
+                                                  )),
+                                            ]),
+                                          ]),
+                                          createElementVNode("div", shared_nl, [
+                                            createElementVNode("span", null, [
+                                              t[28] || (t[28] = createTextVNode("共 ", -1)),
+                                              createElementVNode("strong", null, toDisplayString(J.value.length), 1),
+                                              t[29] || (t[29] = createTextVNode(" 位员工", -1)),
+                                            ]),
+                                            createElementVNode("div", shared_ol, [
+                                              createElementVNode(
+                                                "button",
+                                                {
+                                                  "aria-label": "表格视图",
+                                                  "aria-pressed": k.value === "table",
+                                                  onClick: t[10] || (t[10] = (a) => (k.value = "table")),
+                                                },
+                                                [createVNode(R, { name: "list", size: 18 })],
+                                                8,
+                                                shared_il,
+                                              ),
+                                              createElementVNode(
+                                                "button",
+                                                {
+                                                  "aria-label": "卡片视图",
+                                                  "aria-pressed": k.value === "cards",
+                                                  onClick: t[11] || (t[11] = (a) => (k.value = "cards")),
+                                                },
+                                                [createVNode(R, { name: "grid", size: 18 })],
+                                                8,
+                                                shared_rl,
+                                              ),
+                                            ]),
+                                          ]),
+                                          J.value.length
+                                            ? k.value === "table"
+                                              ? (openBlock(),
+                                                createElementBlock("div", shared_dl, [
+                                                  createElementVNode("table", shared_ul, [
+                                                    t[31] ||
+                                                      (t[31] = createElementVNode(
+                                                        "thead",
+                                                        null,
+                                                        [
+                                                          createElementVNode("tr", null, [
+                                                            createElementVNode("th", { scope: "col" }, "员工 / 账号"),
+                                                            createElementVNode("th", { scope: "col" }, "所属部门"),
+                                                            createElementVNode("th", { scope: "col" }, "角色"),
+                                                            createElementVNode("th", { scope: "col" }, "状态"),
+                                                            createElementVNode("th", { scope: "col" }, "操作"),
+                                                          ]),
+                                                        ],
+                                                        -1,
+                                                      )),
+                                                    createElementVNode("tbody", null, [
+                                                      (openBlock(!0),
+                                                      createElementBlock(
+                                                        Fragment,
+                                                        null,
+                                                        renderList(
+                                                          ve.value,
+                                                          (a) => (
+                                                            openBlock(),
+                                                            createElementBlock(
+                                                              "tr",
+                                                              { key: a.id, class: "employee-row" },
+                                                              [
+                                                                createElementVNode("td", null, [
+                                                                  createElementVNode("div", shared_vl, [
+                                                                    createElementVNode(
+                                                                      "span",
+                                                                      shared_ml,
+                                                                      toDisplayString(
+                                                                        Array.from(a.displayName.trim())[0] || "员",
+                                                                      ),
+                                                                      1,
+                                                                    ),
+                                                                    createElementVNode("div", null, [
+                                                                      createElementVNode(
+                                                                        "strong",
+                                                                        null,
+                                                                        toDisplayString(a.displayName),
+                                                                        1,
+                                                                      ),
+                                                                      createElementVNode(
+                                                                        "small",
+                                                                        null,
+                                                                        toDisplayString(a.username),
+                                                                        1,
+                                                                      ),
+                                                                      a.passwordChangeRequired
+                                                                        ? (openBlock(),
+                                                                          createElementBlock(
+                                                                            "small",
+                                                                            shared_pl,
+                                                                            "待修改临时密码",
+                                                                          ))
+                                                                        : createCommentVNode("", !0),
+                                                                    ]),
+                                                                  ]),
+                                                                ]),
+                                                                createElementVNode(
+                                                                  "td",
+                                                                  null,
+                                                                  toDisplayString(se(a.departmentId)),
+                                                                  1,
+                                                                ),
+                                                                createElementVNode("td", null, [
+                                                                  createElementVNode(
+                                                                    "span",
+                                                                    shared_cl,
+                                                                    toDisplayString(de(a.roleIds)),
+                                                                    1,
+                                                                  ),
+                                                                ]),
+                                                                createElementVNode("td", null, [
+                                                                  createElementVNode(
+                                                                    "span",
+                                                                    {
+                                                                      class: normalizeClass([
+                                                                        "identity-status",
+                                                                        { disabled: a.status === "DISABLED" },
+                                                                      ]),
+                                                                    },
+                                                                    [
+                                                                      t[30] ||
+                                                                        (t[30] = createElementVNode(
+                                                                          "i",
+                                                                          null,
+                                                                          null,
+                                                                          -1,
+                                                                        )),
+                                                                      createTextVNode(
+                                                                        toDisplayString(
+                                                                          a.status === "ACTIVE" ? "启用" : "停用",
+                                                                        ),
+                                                                        1,
+                                                                      ),
+                                                                    ],
+                                                                    2,
+                                                                  ),
+                                                                ]),
+                                                                createElementVNode("td", null, [
+                                                                  createElementVNode("div", shared_yl, [
+                                                                    createElementVNode(
+                                                                      "button",
+                                                                      {
+                                                                        class: "identity-link",
+                                                                        onClick: (p) =>
+                                                                          (r.value = { kind: "employees", record: a }),
+                                                                      },
+                                                                      "编辑资料",
+                                                                      8,
+                                                                      shared_fl,
+                                                                    ),
+                                                                    createVNode(
+                                                                      U,
+                                                                      {
+                                                                        placement: "bottom-end",
+                                                                        trigger: "click",
+                                                                        width: 172,
+                                                                      },
+                                                                      {
+                                                                        reference: withCtx(() => [
+                                                                          createElementVNode(
+                                                                            "button",
+                                                                            {
+                                                                              class: "secondary-action employee-more",
+                                                                              "aria-label":
+                                                                                a.displayName + "的账号操作",
+                                                                            },
+                                                                            [
+                                                                              createVNode(R, {
+                                                                                name: "more",
+                                                                                size: 16,
+                                                                              }),
+                                                                            ],
+                                                                            8,
+                                                                            shared_kl,
+                                                                          ),
+                                                                        ]),
+                                                                        default: withCtx(() => [
+                                                                          createElementVNode("div", shared_bl, [
+                                                                            a.id !== unref(S).user?.id
+                                                                              ? (openBlock(),
+                                                                                createElementBlock(
+                                                                                  "button",
+                                                                                  {
+                                                                                    key: 0,
+                                                                                    class: "identity-link",
+                                                                                    onClick: (p) =>
+                                                                                      (P.value = {
+                                                                                        employee: a,
+                                                                                        action: "password",
+                                                                                      }),
+                                                                                  },
+                                                                                  "重置密码",
+                                                                                  8,
+                                                                                  shared_gl,
+                                                                                ))
+                                                                              : createCommentVNode("", !0),
+                                                                            createElementVNode(
+                                                                              "button",
+                                                                              {
+                                                                                class: "identity-link",
+                                                                                onClick: (p) =>
+                                                                                  (P.value = {
+                                                                                    employee: a,
+                                                                                    action: "sessions/revoke",
+                                                                                  }),
+                                                                              },
+                                                                              "撤销登录会话",
+                                                                              8,
+                                                                              shared_Il,
+                                                                            ),
+                                                                          ]),
+                                                                        ]),
+                                                                        _: 2,
+                                                                      },
+                                                                      1024,
+                                                                    ),
+                                                                  ]),
+                                                                ]),
+                                                              ],
+                                                            )
+                                                          ),
+                                                        ),
+                                                        128,
+                                                      )),
+                                                    ]),
+                                                  ]),
+                                                ]))
+                                              : (openBlock(),
+                                                createElementBlock("div", shared_$l, [
+                                                  (openBlock(!0),
+                                                  createElementBlock(
+                                                    Fragment,
+                                                    null,
+                                                    renderList(
+                                                      ve.value,
+                                                      (a) => (
+                                                        openBlock(),
+                                                        createElementBlock(
+                                                          "article",
+                                                          { key: a.id, class: "team-card employee-row" },
+                                                          [
+                                                            createElementVNode("header", null, [
+                                                              createElementVNode(
+                                                                "span",
+                                                                shared_wl,
+                                                                toDisplayString(
+                                                                  Array.from(a.displayName.trim())[0] || "员",
+                                                                ),
+                                                                1,
+                                                              ),
+                                                              createElementVNode("div", null, [
+                                                                createElementVNode(
+                                                                  "h3",
+                                                                  null,
+                                                                  toDisplayString(a.displayName),
+                                                                  1,
+                                                                ),
+                                                                createElementVNode(
+                                                                  "small",
+                                                                  null,
+                                                                  toDisplayString(a.username),
+                                                                  1,
+                                                                ),
+                                                              ]),
+                                                              createElementVNode(
+                                                                "span",
+                                                                {
+                                                                  class: normalizeClass([
+                                                                    "identity-status",
+                                                                    { disabled: a.status === "DISABLED" },
+                                                                  ]),
+                                                                },
+                                                                [
+                                                                  t[32] ||
+                                                                    (t[32] = createElementVNode("i", null, null, -1)),
+                                                                  createTextVNode(
+                                                                    toDisplayString(
+                                                                      a.status === "ACTIVE" ? "启用" : "停用",
+                                                                    ),
+                                                                    1,
+                                                                  ),
+                                                                ],
+                                                                2,
+                                                              ),
+                                                            ]),
+                                                            createElementVNode("dl", shared_Cl, [
+                                                              createElementVNode("div", null, [
+                                                                t[33] ||
+                                                                  (t[33] = createElementVNode(
+                                                                    "dt",
+                                                                    null,
+                                                                    "所属部门",
+                                                                    -1,
+                                                                  )),
+                                                                createElementVNode(
+                                                                  "dd",
+                                                                  null,
+                                                                  toDisplayString(se(a.departmentId)),
+                                                                  1,
+                                                                ),
+                                                              ]),
+                                                              createElementVNode("div", null, [
+                                                                t[34] ||
+                                                                  (t[34] = createElementVNode(
+                                                                    "dt",
+                                                                    null,
+                                                                    "分配角色",
+                                                                    -1,
+                                                                  )),
+                                                                createElementVNode(
+                                                                  "dd",
+                                                                  null,
+                                                                  toDisplayString(de(a.roleIds)),
+                                                                  1,
+                                                                ),
+                                                              ]),
+                                                            ]),
+                                                            a.passwordChangeRequired
+                                                              ? (openBlock(),
+                                                                createElementBlock(
+                                                                  "small",
+                                                                  shared__l,
+                                                                  "待修改临时密码",
+                                                                ))
+                                                              : createCommentVNode("", !0),
+                                                            createElementVNode("footer", null, [
+                                                              createElementVNode(
+                                                                "button",
+                                                                {
+                                                                  class: "identity-link",
+                                                                  onClick: (p) =>
+                                                                    (r.value = { kind: "employees", record: a }),
+                                                                },
+                                                                "编辑资料",
+                                                                8,
+                                                                shared_El,
+                                                              ),
+                                                              createVNode(
+                                                                U,
+                                                                {
+                                                                  placement: "bottom-end",
+                                                                  trigger: "click",
+                                                                  width: 172,
+                                                                },
+                                                                {
+                                                                  reference: withCtx(() => [
+                                                                    createElementVNode(
+                                                                      "button",
+                                                                      {
+                                                                        class: "secondary-action employee-more",
+                                                                        "aria-label": a.displayName + "的账号操作",
+                                                                      },
+                                                                      [createVNode(R, { name: "more", size: 16 })],
+                                                                      8,
+                                                                      shared_hl,
+                                                                    ),
+                                                                  ]),
+                                                                  default: withCtx(() => [
+                                                                    createElementVNode("div", shared_Al, [
+                                                                      a.id !== unref(S).user?.id
+                                                                        ? (openBlock(),
+                                                                          createElementBlock(
+                                                                            "button",
+                                                                            {
+                                                                              key: 0,
+                                                                              class: "identity-link",
+                                                                              onClick: (p) =>
+                                                                                (P.value = {
+                                                                                  employee: a,
+                                                                                  action: "password",
+                                                                                }),
+                                                                            },
+                                                                            "重置密码",
+                                                                            8,
+                                                                            shared_xl,
+                                                                          ))
+                                                                        : createCommentVNode("", !0),
+                                                                      createElementVNode(
+                                                                        "button",
+                                                                        {
+                                                                          class: "identity-link",
+                                                                          onClick: (p) =>
+                                                                            (P.value = {
+                                                                              employee: a,
+                                                                              action: "sessions/revoke",
+                                                                            }),
+                                                                        },
+                                                                        "撤销登录会话",
+                                                                        8,
+                                                                        shared_Vl,
+                                                                      ),
+                                                                    ]),
+                                                                  ]),
+                                                                  _: 2,
+                                                                },
+                                                                1024,
+                                                              ),
+                                                            ]),
+                                                          ],
+                                                        )
+                                                      ),
+                                                    ),
+                                                    128,
+                                                  )),
+                                                ]))
+                                            : (openBlock(),
+                                              createBlock(Z, {
+                                                key: 0,
+                                                kind: "empty",
+                                                title: "暂无符合条件的员工",
+                                                compact: "",
+                                              })),
+                                          J.value.length
+                                            ? (openBlock(),
+                                              createBlock(
+                                                ge,
+                                                {
+                                                  key: 3,
+                                                  page: f.value - 1,
+                                                  "page-size": unref(d),
+                                                  total: J.value.length,
+                                                  busy: E.value,
+                                                  onChange: l,
+                                                },
+                                                null,
+                                                8,
+                                                ["page", "page-size", "total", "busy"],
+                                              ))
+                                            : createCommentVNode("", !0),
+                                        ]))
+                                      : (openBlock(),
+                                        createElementBlock("section", shared_Sl, [
+                                          createElementVNode("div", shared_Nl, [
+                                            t[36] || (t[36] = createElementVNode("h2", null, "部门明细", -1)),
+                                            C.value
+                                              ? createCommentVNode("", !0)
+                                              : (openBlock(),
+                                                createElementBlock(
+                                                  "button",
+                                                  {
+                                                    key: 0,
+                                                    class: "primary-action",
+                                                    onClick:
+                                                      t[12] || (t[12] = (a) => (r.value = { kind: "departments" })),
+                                                  },
+                                                  [
+                                                    createVNode(R, { name: "plus", size: 17 }),
+                                                    t[35] || (t[35] = createTextVNode("新建部门", -1)),
+                                                  ],
+                                                )),
+                                          ]),
+                                          X.value.length
+                                            ? (openBlock(),
+                                              createElementBlock("div", shared_Rl, [
+                                                createElementVNode("table", shared_Dl, [
+                                                  t[38] ||
+                                                    (t[38] = createElementVNode(
+                                                      "thead",
+                                                      null,
+                                                      [
+                                                        createElementVNode("tr", null, [
+                                                          createElementVNode("th", { scope: "col" }, "部门名称"),
+                                                          createElementVNode("th", { scope: "col" }, "编码"),
+                                                          createElementVNode("th", { scope: "col" }, "负责人"),
+                                                          createElementVNode("th", { scope: "col" }, "直属员工"),
+                                                          createElementVNode("th", { scope: "col" }, "状态"),
+                                                          createElementVNode("th", { scope: "col" }, "操作"),
+                                                        ]),
+                                                      ],
+                                                      -1,
+                                                    )),
+                                                  createElementVNode("tbody", null, [
+                                                    (openBlock(!0),
+                                                    createElementBlock(
+                                                      Fragment,
+                                                      null,
+                                                      renderList(
+                                                        X.value,
+                                                        ({ department: a, depth: p }) => (
+                                                          openBlock(),
+                                                          createElementBlock("tr", { key: a.id }, [
+                                                            createElementVNode("td", null, [
+                                                              createElementVNode(
+                                                                "div",
+                                                                {
+                                                                  class: "org-dept-name",
+                                                                  style: normalizeStyle({ "--depth": Math.min(p, 3) }),
+                                                                },
+                                                                [
+                                                                  createVNode(
+                                                                    R,
+                                                                    { name: p ? "folder" : "building", size: 17 },
+                                                                    null,
+                                                                    8,
+                                                                    ["name"],
+                                                                  ),
+                                                                  createElementVNode("div", null, [
+                                                                    createElementVNode(
+                                                                      "strong",
+                                                                      null,
+                                                                      toDisplayString(a.name),
+                                                                      1,
+                                                                    ),
+                                                                    createElementVNode(
+                                                                      "small",
+                                                                      null,
+                                                                      toDisplayString(
+                                                                        a.parentId
+                                                                          ? "上级：" + se(a.parentId)
+                                                                          : "顶级组织",
+                                                                      ),
+                                                                      1,
+                                                                    ),
+                                                                  ]),
+                                                                ],
+                                                                4,
+                                                              ),
+                                                            ]),
+                                                            createElementVNode("td", null, [
+                                                              createElementVNode(
+                                                                "span",
+                                                                shared_Tl,
+                                                                toDisplayString(a.code),
+                                                                1,
+                                                              ),
+                                                            ]),
+                                                            createElementVNode("td", null, [
+                                                              createVNode(
+                                                                Oe,
+                                                                {
+                                                                  name: a.managerEmployeeId
+                                                                    ? we(a.managerEmployeeId)
+                                                                    : void 0,
+                                                                },
+                                                                null,
+                                                                8,
+                                                                ["name"],
+                                                              ),
+                                                            ]),
+                                                            createElementVNode(
+                                                              "td",
+                                                              null,
+                                                              toDisplayString(
+                                                                u.value.employees.filter((M) => M.departmentId === a.id)
+                                                                  .length,
+                                                              ) + " 人",
+                                                              1,
+                                                            ),
+                                                            createElementVNode("td", null, [
+                                                              createElementVNode(
+                                                                "span",
+                                                                {
+                                                                  class: normalizeClass([
+                                                                    "identity-status",
+                                                                    { disabled: a.status === "DISABLED" },
+                                                                  ]),
+                                                                },
+                                                                [
+                                                                  t[37] ||
+                                                                    (t[37] = createElementVNode("i", null, null, -1)),
+                                                                  createTextVNode(
+                                                                    toDisplayString(
+                                                                      a.status === "ACTIVE" ? "启用" : "停用",
+                                                                    ),
+                                                                    1,
+                                                                  ),
+                                                                ],
+                                                                2,
+                                                              ),
+                                                            ]),
+                                                            createElementVNode("td", null, [
+                                                              createElementVNode(
+                                                                "button",
+                                                                {
+                                                                  class: "identity-link",
+                                                                  "aria-label": "编辑" + a.name,
+                                                                  onClick: (M) =>
+                                                                    (r.value = { kind: "departments", record: a }),
+                                                                },
+                                                                "编辑",
+                                                                8,
+                                                                shared_zl,
+                                                              ),
+                                                            ]),
+                                                          ])
+                                                        ),
+                                                      ),
+                                                      128,
+                                                    )),
+                                                  ]),
+                                                ]),
+                                              ]))
+                                            : (openBlock(),
+                                              createBlock(Z, {
+                                                key: 0,
+                                                kind: "empty",
+                                                title: "尚未建立部门",
+                                                compact: "",
+                                              })),
+                                        ])),
+                                  ]))
+                                : n.value === "roles"
+                                  ? (openBlock(),
+                                    createElementBlock("div", shared_Ol, [
+                                      createElementVNode("aside", shared_Pl, [
+                                        createElementVNode("div", shared_Ul, [
+                                          t[40] || (t[40] = createElementVNode("h2", null, "角色列表", -1)),
+                                          C.value
+                                            ? createCommentVNode("", !0)
+                                            : (openBlock(),
+                                              createElementBlock(
+                                                "button",
+                                                {
+                                                  key: 0,
+                                                  class: "identity-link",
+                                                  "aria-label": "新建角色",
+                                                  onClick: t[13] || (t[13] = (a) => (r.value = { kind: "roles" })),
+                                                },
+                                                [
+                                                  createVNode(R, { name: "plus", size: 16 }),
+                                                  t[39] || (t[39] = createTextVNode("新建", -1)),
+                                                ],
+                                              )),
+                                        ]),
+                                        (openBlock(),
+                                        createElementBlock(
+                                          Fragment,
+                                          null,
+                                          renderList(
+                                            [!0, !1],
+                                            (a) => (
+                                              openBlock(),
+                                              createElementBlock(
+                                                Fragment,
+                                                { key: String(a) },
+                                                [
+                                                  createElementVNode(
+                                                    "h3",
+                                                    shared_Ml,
+                                                    toDisplayString(a ? "系统预设" : "自定义角色"),
+                                                    1,
+                                                  ),
+                                                  createElementVNode("div", shared_ql, [
+                                                    (openBlock(!0),
+                                                    createElementBlock(
+                                                      Fragment,
+                                                      null,
+                                                      renderList(
+                                                        u.value.roles.filter((p) => p.systemRole === a),
+                                                        (p) => (
+                                                          openBlock(),
+                                                          createElementBlock(
+                                                            "button",
+                                                            {
+                                                              key: p.id,
+                                                              class: normalizeClass([
+                                                                "org-role-select",
+                                                                { selected: z.value?.id === p.id },
+                                                              ]),
+                                                              "aria-current": z.value?.id === p.id ? "true" : void 0,
+                                                              onClick: (M) => (v.value = p.id),
+                                                            },
+                                                            [
+                                                              createElementVNode("span", shared_Ll, [
+                                                                createVNode(
+                                                                  R,
+                                                                  { name: a ? "shield" : "user", size: 18 },
+                                                                  null,
+                                                                  8,
+                                                                  ["name"],
+                                                                ),
+                                                              ]),
+                                                              createElementVNode("span", null, [
+                                                                createElementVNode(
+                                                                  "strong",
+                                                                  null,
+                                                                  toDisplayString(p.name),
+                                                                  1,
+                                                                ),
+                                                                createElementVNode(
+                                                                  "small",
+                                                                  null,
+                                                                  toDisplayString(
+                                                                    u.value.employees.filter((M) =>
+                                                                      M.roleIds.includes(p.id),
+                                                                    ).length,
+                                                                  ) +
+                                                                    " 位员工 · " +
+                                                                    toDisplayString(
+                                                                      p.status === "ACTIVE" ? "启用" : "停用",
+                                                                    ),
+                                                                  1,
+                                                                ),
+                                                              ]),
+                                                              createVNode(R, { name: "chevron", size: 14 }),
+                                                            ],
+                                                            10,
+                                                            shared_Bl,
+                                                          )
+                                                        ),
+                                                      ),
+                                                      128,
+                                                    )),
+                                                  ]),
+                                                ],
+                                                64,
+                                              )
+                                            ),
+                                          ),
+                                          64,
+                                        )),
+                                      ]),
+                                      z.value
+                                        ? (openBlock(),
+                                          createElementBlock("section", shared_Fl, [
+                                            createElementVNode("div", shared_Wl, [
+                                              createElementVNode("div", null, [
+                                                createElementVNode("div", shared_jl, [
+                                                  createElementVNode(
+                                                    "span",
+                                                    shared_Yl,
+                                                    toDisplayString(z.value.systemRole ? "系统预设" : "自定义角色"),
+                                                    1,
+                                                  ),
+                                                  createElementVNode(
+                                                    "span",
+                                                    {
+                                                      class: normalizeClass([
+                                                        "identity-status",
+                                                        { disabled: z.value.status === "DISABLED" },
+                                                      ]),
+                                                    },
+                                                    [
+                                                      t[41] || (t[41] = createElementVNode("i", null, null, -1)),
+                                                      createTextVNode(
+                                                        toDisplayString(z.value.status === "ACTIVE" ? "启用" : "停用"),
+                                                        1,
+                                                      ),
+                                                    ],
+                                                    2,
+                                                  ),
+                                                  z.value.importantRole
+                                                    ? (openBlock(), createElementBlock("span", shared_Zl, "重要角色"))
+                                                    : createCommentVNode("", !0),
+                                                ]),
+                                                createElementVNode("h2", null, toDisplayString(z.value.name), 1),
+                                                z.value.description
+                                                  ? (openBlock(),
+                                                    createElementBlock(
+                                                      "p",
+                                                      shared_Gl,
+                                                      toDisplayString(z.value.description),
+                                                      1,
+                                                    ))
+                                                  : createCommentVNode("", !0),
+                                                createElementVNode("span", shared_Jl, toDisplayString(z.value.code), 1),
+                                              ]),
+                                              createElementVNode(
+                                                "button",
+                                                {
+                                                  class: "secondary-action",
+                                                  "aria-label": "编辑" + z.value.name,
+                                                  onClick:
+                                                    t[14] ||
+                                                    (t[14] = (a) => (r.value = { kind: "roles", record: z.value })),
+                                                },
+                                                "编辑角色",
+                                                8,
+                                                shared_Hl,
+                                              ),
+                                            ]),
+                                            createElementVNode("div", shared_Kl, [
+                                              t[42] || (t[42] = createElementVNode("h3", null, "菜单与操作权限", -1)),
+                                              createElementVNode(
+                                                "span",
+                                                null,
+                                                toDisplayString(z.value.permissionIds.length) + " 项已授予",
+                                                1,
+                                              ),
+                                            ]),
+                                            createElementVNode("div", shared_Ql, [
+                                              (openBlock(!0),
+                                              createElementBlock(
+                                                Fragment,
+                                                null,
+                                                renderList(
+                                                  _e.value,
+                                                  (a) => (
+                                                    openBlock(),
+                                                    createElementBlock(
+                                                      "section",
+                                                      { key: a.name, class: "org-permission-group" },
+                                                      [
+                                                        createElementVNode("h4", null, [
+                                                          createVNode(R, { name: a.icon, size: 17 }, null, 8, ["name"]),
+                                                          createTextVNode(toDisplayString(a.name), 1),
+                                                        ]),
+                                                        (openBlock(!0),
+                                                        createElementBlock(
+                                                          Fragment,
+                                                          null,
+                                                          renderList(
+                                                            a.items,
+                                                            (p) => (
+                                                              openBlock(),
+                                                              createElementBlock(
+                                                                "div",
+                                                                {
+                                                                  key: p.id,
+                                                                  class: normalizeClass([
+                                                                    "org-permission-row",
+                                                                    { granted: z.value.permissionIds.includes(p.id) },
+                                                                  ]),
+                                                                },
+                                                                [
+                                                                  createElementVNode("span", shared_Xl, [
+                                                                    z.value.permissionIds.includes(p.id)
+                                                                      ? (openBlock(),
+                                                                        createBlock(R, {
+                                                                          key: 0,
+                                                                          name: "check",
+                                                                          size: 13,
+                                                                        }))
+                                                                      : (openBlock(),
+                                                                        createElementBlock("span", shared_es, "—")),
+                                                                  ]),
+                                                                  createElementVNode("span", null, [
+                                                                    createTextVNode(toDisplayString(p.description), 1),
+                                                                    createElementVNode(
+                                                                      "small",
+                                                                      null,
+                                                                      toDisplayString(p.code),
+                                                                      1,
+                                                                    ),
+                                                                  ]),
+                                                                  createElementVNode(
+                                                                    "small",
+                                                                    null,
+                                                                    toDisplayString(
+                                                                      z.value.permissionIds.includes(p.id)
+                                                                        ? "已授予"
+                                                                        : "未授予",
+                                                                    ),
+                                                                    1,
+                                                                  ),
+                                                                ],
+                                                                2,
+                                                              )
+                                                            ),
+                                                          ),
+                                                          128,
+                                                        )),
+                                                      ],
+                                                    )
+                                                  ),
+                                                ),
+                                                128,
+                                              )),
+                                            ]),
+                                          ]))
+                                        : (openBlock(),
+                                          createBlock(Z, {
+                                            key: 1,
+                                            kind: "empty",
+                                            title: "尚未建立角色",
+                                            compact: "",
+                                          })),
+                                    ]))
+                                  : (openBlock(),
+                                    createElementBlock("div", shared_ts, [createVNode(IdentityAuditPanel)])),
+                            ])),
+                          ]),
+                          _: 1,
+                        },
+                      ),
+                    ])),
+              r.value
+                ? (openBlock(),
+                  createBlock(
+                    IdentityEditor,
+                    {
+                      key: 5,
+                      kind: r.value.kind,
+                      record: r.value.record,
+                      data: u.value,
+                      onClose: t[15] || (t[15] = (a) => (r.value = void 0)),
+                      onSaved: ae,
+                    },
+                    null,
+                    8,
+                    ["kind", "record", "data"],
+                  ))
+                : createCommentVNode("", !0),
+              P.value
+                ? (openBlock(),
+                  createBlock(
+                    EmployeeActionDialog,
+                    {
+                      key: 6,
+                      employee: P.value.employee,
+                      action: P.value.action,
+                      onClose: t[16] || (t[16] = (a) => (P.value = void 0)),
+                      onSaved: ae,
+                    },
+                    null,
+                    8,
+                    ["employee", "action"],
+                  ))
+                : createCommentVNode("", !0),
+              Y.value
+                ? (openBlock(),
+                  createBlock(
+                    EmployeeBatchDialog,
+                    { key: 7, data: u.value, onClose: t[17] || (t[17] = (a) => (Y.value = !1)), onSaved: ae },
+                    null,
+                    8,
+                    ["data"],
+                  ))
+                : createCommentVNode("", !0),
+            ],
+            2,
+          )
+        );
+      }
+    );
+  },
+});
+const IdentityView = re(IdentityViewDefinition, [["__scopeId", "data-v-e0c0e883"]]);
 
-/** 组织工作区按部门树、员工名单和角色明细展示真实资料；本地筛选不改变服务端授权边界。 */
-const router = useRouter(), auth = useAuthStore();
-const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
-const data = ref<IdentityOverview>({ departments: [], employees: [], roles: [], permissions: [] });
-const loading = ref(true), error = ref(""), forbidden = ref(false), notice = useTransientMessage();
-const tab = ref<EditorKind | "audit">("employees"), search = ref(""), departmentFilter = ref(""), statusFilter = ref(""), page = ref(1);
-// 员工已由组织接口按权限提供，显示分页只切片当前筛选结果。
-const pageSize = ref(10);
-function paginate(next: number, size: number) { page.value = next + 1; pageSize.value = size; }
-const employeeView = ref<"table" | "cards">("table"), selectedRoleId = ref("");
-const editor = ref<{ kind: EditorKind; record?: IdentityRecord }>();
-const action = ref<{ employee: Employee; action: "password" | "sessions/revoke" | "mfa/reset" }>();
-const batch = ref(false);
-const tabs = [{ key: "employees", label: "员工账号" }, { key: "departments", label: "部门架构" }, { key: "roles", label: "角色权限" }, { key: "audit", label: "操作记录" }] as const;
-const departmentName = (id: string | null) => data.value.departments.find(row => row.id === id)?.name || "—";
-const employeeName = (id: string | null) => data.value.employees.find(row => row.id === id)?.displayName || "未指定";
-const roleNames = (ids: string[]) => data.value.roles.filter(row => ids.includes(row.id)).map(row => row.name).join("、") || "未分配角色";
-// 部门树人数与员工筛选均含下级部门；明细中的直属人数仍按员工实际归属统计。
-function descendants(id: string) {
-  const ids = new Set([id]);
-  function append(parent: string) {
-    for (const department of data.value.departments.filter(row => row.parentId === parent && !ids.has(row.id))) {
-      ids.add(department.id); append(department.id);
-    }
-  }
-  append(id); return ids;
-}
-const departmentCount = (id: string) => { const ids = descendants(id); return data.value.employees.filter(row => ids.has(row.departmentId)).length; };
-const filteredEmployees = computed(() => {
-  const ids = departmentFilter.value ? descendants(departmentFilter.value) : null;
-  const keyword = search.value.trim().toLowerCase();
-  return data.value.employees.filter(row => (!ids || ids.has(row.departmentId))
-    && (!statusFilter.value || row.status === statusFilter.value)
-    && (row.username + " " + row.displayName).toLowerCase().includes(keyword));
-});
-watch(filteredEmployees, rows => { page.value = Math.min(page.value, Math.max(1, Math.ceil(rows.length / pageSize.value))); });
-const employeeRows = computed(() => filteredEmployees.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
-const departmentRows = computed(() => {
-  const ordered: { department: Department; depth: number }[] = [];
-  function append(parent: string | null, depth: number) {
-    for (const department of data.value.departments.filter(row => row.parentId === parent).sort((a, b) => a.sortOrder - b.sortOrder)) {
-      ordered.push({ department, depth }); append(department.id, depth + 1);
-    }
-  }
-  append(null, 0); return ordered;
-});
-const selectedRole = computed(() => data.value.roles.find(row => row.id === selectedRoleId.value) ?? data.value.roles.find(row => !row.systemRole) ?? data.value.roles[0]);
-const permissionGroups = computed(() => {
-  const groups = [
-    { name: "工作空间", icon: "home", items: data.value.permissions.filter(row => row.code.startsWith("workspace:")) },
-    { name: "项目协作", icon: "folder", items: data.value.permissions.filter(row => row.code.startsWith("project:")) },
-    { name: "共享资源", icon: "layers", items: data.value.permissions.filter(row => row.code.startsWith("resource:")) },
-    { name: "组织信息", icon: "users", items: data.value.permissions.filter(row => row.code.startsWith("identity:") && row.code !== "identity:manage") },
-    { name: "组织治理", icon: "shield", items: data.value.permissions.filter(row => row.code === "identity:manage" || /^(audit|template):/.test(row.code)) },
-    { name: "其他权限", icon: "settings", items: data.value.permissions.filter(row => !/^(workspace|project|resource|identity|audit|template):/.test(row.code)) },
-  ];
-  return groups.filter(group => group.items.length);
-});
-async function load() {
-  loading.value = true; error.value = ""; forbidden.value = false;
-  try { data.value = await identityApi.overview(); }
-  catch (cause) {
-    if (cause instanceof ApiError && cause.status === 401) { auth.clearSession(); await router.replace({ name: "login", query: { reason: "expired" } }); return; }
-    forbidden.value = cause instanceof ApiError && cause.status === 403;
-    error.value = cause instanceof ApiError ? cause.message : "暂时无法连接身份服务，请检查网络后重试。";
-  } finally { loading.value = false; }
-}
-async function saved() { editor.value = undefined; action.value = undefined; batch.value = false; notice.value = "已保存。"; await load(); }
-function clearFilters() { search.value = ""; departmentFilter.value = ""; statusFilter.value = ""; page.value = 1; }
-function selectTab(value: typeof tab.value) { tab.value = value; clearFilters(); notice.value = ""; }
-onMounted(load);
+export default IdentityView;
 </script>
-
-<template>
-  <div class="page-wrap identity-page" :class="{'management-document':linear}">
-    <WorkspacePageHeader v-if="linear" title="组织与权限" subtitle="管理组织中的人员、部门与访问范围。"><template #actions><button class="secondary-action" :disabled="loading" @click="load"><AppIcon name="refresh" :size="16" />刷新</button><button v-if="!loading && !error && tab !== 'audit'" class="primary-action" @click="editor = { kind: tab === 'employees' ? 'employees' : tab === 'departments' ? 'departments' : 'roles' }"><AppIcon name="plus" :size="16" />{{ tab === 'employees' ? '新建员工' : tab === 'departments' ? '新建部门' : '新建角色' }}</button></template></WorkspacePageHeader>
-    <div v-else class="page-heading"><h1>组织与权限</h1><button class="secondary-action" :disabled="loading" @click="load"><AppIcon name="refresh" :size="16" />刷新</button></div>
-
-    <PageState v-if="loading" kind="loading" title="正在读取组织信息" />
-    <PageState v-else-if="error" :kind="forbidden ? 'forbidden' : 'error'" :title="forbidden ? '无身份管理权限' : '加载失败'" :description="error"><button v-if="!forbidden" class="secondary-action" @click="load">重新加载</button></PageState>
-    <section v-else class="identity-panel">
-      <nav class="identity-tabs" aria-label="身份管理分类"><button v-for="item in tabs" :key="item.key" :aria-current="tab === item.key ? 'page' : undefined" :class="{ selected: tab === item.key }" @click="selectTab(item.key)">{{ item.label }}<span v-if="item.key !== 'audit'">{{ data[item.key].length }}</span></button></nav>
-      <Transition name="workspace-tab" mode="out-in"><div :key="tab" class="org-tab-content"><div v-if="tab === 'employees' || tab === 'departments'" class="org-layout">
-        <aside class="org-department-aside">
-          <div class="org-aside-heading"><h2>{{ tab === 'employees' ? '部门筛选' : '层级关系' }}</h2><small>{{ tab === 'employees' ? '含下级部门' : data.departments.length + ' 个部门' }}</small></div>
-          <nav class="org-dept-tree" aria-label="部门层级">
-            <button v-if="tab === 'employees'" class="org-tree-item" :class="{ selected: !departmentFilter }" :aria-current="!departmentFilter ? 'true' : undefined" @click="departmentFilter = ''; page = 1"><AppIcon name="users" :size="17" /><span>全部员工</span><small>{{ data.employees.length }}</small></button>
-            <component :is="tab === 'employees' ? 'button' : 'div'" v-for="{ department, depth } in departmentRows" :key="department.id"
-              class="org-tree-item" :class="{ selected: tab === 'employees' && departmentFilter === department.id }"
-              :style="{ '--depth': Math.min(depth, 3) }" :aria-current="tab === 'employees' && departmentFilter === department.id ? 'true' : undefined"
-              @click="tab === 'employees' && (departmentFilter = department.id, page = 1)">
-              <AppIcon :name="depth ? 'folder' : 'building'" :size="17" /><span>{{ department.name }}</span><small>{{ departmentCount(department.id) }}</small>
-            </component>
-          </nav>
-        </aside>
-        <section v-if="tab === 'employees'" class="org-roster">
-          <div class="identity-toolbar">
-            <div class="identity-filters">
-              <label class="org-search">查找员工<span><AppIcon name="search" :size="17" /><input v-model="search" type="search" placeholder="姓名或账号" @input="page = 1" /></span></label>
-              <label>所属部门<select v-model="departmentFilter" @change="page = 1"><option value="">全部部门</option><option v-for="{ department, depth } in departmentRows" :key="department.id" :value="department.id">{{ '　'.repeat(depth) + department.name }}</option></select></label>
-              <label>账号状态<select v-model="statusFilter" @change="page = 1"><option value="">全部状态</option><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
-              <button class="identity-link" @click="clearFilters">清除</button>
-            </div>
-            <div class="identity-actions"><button class="secondary-action" @click="batch = true">批量创建</button><button v-if="!linear" class="primary-action" @click="editor = { kind: 'employees' }"><AppIcon name="plus" :size="17" />新建员工</button></div>
-          </div>
-          <div class="org-list-heading"><span>共 <strong>{{ filteredEmployees.length }}</strong> 位员工</span><div class="org-view-group" role="group" aria-label="名单显示方式"><button aria-label="表格视图" :aria-pressed="employeeView === 'table'" @click="employeeView = 'table'"><AppIcon name="list" :size="18" /></button><button aria-label="卡片视图" :aria-pressed="employeeView === 'cards'" @click="employeeView = 'cards'"><AppIcon name="grid" :size="18" /></button></div></div>
-          <PageState v-if="!filteredEmployees.length" kind="empty" title="暂无符合条件的员工" compact />
-          <div v-else-if="employeeView === 'table'" class="identity-table-scroll" tabindex="0" role="region" aria-label="员工账号列表，可横向滚动">
-            <table class="identity-table org-employee-table"><thead><tr><th scope="col">员工 / 账号</th><th scope="col">所属部门</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
-              <tbody><tr v-for="employee in employeeRows" :key="employee.id" class="employee-row">
-                <td><div class="org-person"><span class="team-avatar" aria-hidden="true">{{ Array.from(employee.displayName.trim())[0] || '员' }}</span><div><strong>{{ employee.displayName }}</strong><small>{{ employee.username }}</small><small v-if="employee.passwordChangeRequired" class="org-password-pending">待修改临时密码</small></div></div></td>
-                <td>{{ departmentName(employee.departmentId) }}</td><td><span class="org-role-name">{{ roleNames(employee.roleIds) }}</span></td>
-                <td><span class="identity-status" :class="{ disabled: employee.status === 'DISABLED' }"><i />{{ employee.status === 'ACTIVE' ? '启用' : '停用' }}</span></td>
-                <td><div class="identity-row-actions"><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><el-popover v-if="linear" placement="bottom-end" trigger="click" :width="172"><template #reference><button class="secondary-action employee-more" :aria-label="employee.displayName + '的账号操作'"><AppIcon name="more" :size="16" /></button></template><div class="employee-action-menu"><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销登录会话</button></div></el-popover><template v-else><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销会话</button></template></div></td>
-              </tr></tbody>
-            </table>
-          </div>
-          <div v-else class="team-grid"><article v-for="employee in employeeRows" :key="employee.id" class="team-card employee-row">
-            <header><span class="team-avatar" aria-hidden="true">{{ Array.from(employee.displayName.trim())[0] || '员' }}</span><div><h3>{{ employee.displayName }}</h3><small>{{ employee.username }}</small></div><span class="identity-status" :class="{ disabled: employee.status === 'DISABLED' }"><i />{{ employee.status === 'ACTIVE' ? '启用' : '停用' }}</span></header>
-            <dl class="org-card-meta"><div><dt>所属部门</dt><dd>{{ departmentName(employee.departmentId) }}</dd></div><div><dt>分配角色</dt><dd>{{ roleNames(employee.roleIds) }}</dd></div></dl><small v-if="employee.passwordChangeRequired" class="org-password-pending">待修改临时密码</small>
-            <footer><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><el-popover v-if="linear" placement="bottom-end" trigger="click" :width="172"><template #reference><button class="secondary-action employee-more" :aria-label="employee.displayName + '的账号操作'"><AppIcon name="more" :size="16" /></button></template><div class="employee-action-menu"><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销登录会话</button></div></el-popover><template v-else><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销会话</button></template></footer>
-          </article></div>
-          <PaginationControl v-if="filteredEmployees.length" :page="page-1" :page-size="pageSize" :total="filteredEmployees.length" :busy="loading" @change="paginate" />
-        </section>
-        <section v-else class="org-roster">
-          <div class="org-section-heading"><h2>部门明细</h2><button v-if="!linear" class="primary-action" @click="editor = { kind: 'departments' }"><AppIcon name="plus" :size="17" />新建部门</button></div>
-          <PageState v-if="!departmentRows.length" kind="empty" title="尚未建立部门" compact />
-          <div v-else class="identity-table-scroll" tabindex="0" role="region" aria-label="部门层级，可横向滚动"><table class="identity-table"><thead><tr><th scope="col">部门名称</th><th scope="col">编码</th><th scope="col">负责人</th><th scope="col">直属员工</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody>
-            <tr v-for="{ department, depth } in departmentRows" :key="department.id"><td><div class="org-dept-name" :style="{ '--depth': Math.min(depth, 3) }"><AppIcon :name="depth ? 'folder' : 'building'" :size="17" /><div><strong>{{ department.name }}</strong><small>{{ department.parentId ? '上级：' + departmentName(department.parentId) : '顶级组织' }}</small></div></div></td><td><span class="org-code">{{ department.code }}</span></td><td><OwnerBadge :name="department.managerEmployeeId ? employeeName(department.managerEmployeeId) : undefined" /></td><td>{{ data.employees.filter(row => row.departmentId === department.id).length }} 人</td><td><span class="identity-status" :class="{ disabled: department.status === 'DISABLED' }"><i />{{ department.status === 'ACTIVE' ? '启用' : '停用' }}</span></td><td><button class="identity-link" :aria-label="'编辑' + department.name" @click="editor = { kind: 'departments', record: department }">编辑</button></td></tr>
-          </tbody></table></div>
-        </section>
-      </div>
-      <div v-else-if="tab === 'roles'" class="org-role-layout">
-        <aside class="org-role-aside"><div class="org-aside-heading"><h2>角色列表</h2><button v-if="!linear" class="identity-link" aria-label="新建角色" @click="editor = { kind: 'roles' }"><AppIcon name="plus" :size="16" />新建</button></div>
-          <template v-for="system in [true, false]" :key="String(system)"><h3 class="org-role-label">{{ system ? '系统预设' : '自定义角色' }}</h3><div class="org-role-list">
-            <button v-for="role in data.roles.filter(row => row.systemRole === system)" :key="role.id" class="org-role-select" :class="{ selected: selectedRole?.id === role.id }" :aria-current="selectedRole?.id === role.id ? 'true' : undefined" @click="selectedRoleId = role.id">
-              <span class="org-role-icon"><AppIcon :name="system ? 'shield' : 'user'" :size="18" /></span><span><strong>{{ role.name }}</strong><small>{{ data.employees.filter(row => row.roleIds.includes(role.id)).length }} 位员工 · {{ role.status === 'ACTIVE' ? '启用' : '停用' }}</small></span><AppIcon name="chevron" :size="14" />
-            </button>
-          </div></template>
-        </aside>
-        <!-- 权限明细只读呈现服务端返回值；系统角色不提供编辑入口，授权仍由原有确认表单与后端校验完成。 -->
-        <section v-if="selectedRole" class="org-role-detail">
-          <div class="org-role-title"><div><div class="org-inline-tags"><span class="org-role-type">{{ selectedRole.systemRole ? '系统预设' : '自定义角色' }}</span><span class="identity-status" :class="{ disabled: selectedRole.status === 'DISABLED' }"><i />{{ selectedRole.status === 'ACTIVE' ? '启用' : '停用' }}</span><span v-if="selectedRole.importantRole" class="org-important">重要角色</span></div><h2>{{ selectedRole.name }}</h2><p v-if="selectedRole.description">{{ selectedRole.description }}</p><span class="org-code">{{ selectedRole.code }}</span></div>
-            <!-- 预设角色与自定义角色共用权限编辑；稳定编码和最后管理员检查由服务端执行。 -->
-            <button class="secondary-action" :aria-label="'编辑' + selectedRole.name" @click="editor = { kind: 'roles', record: selectedRole }">编辑角色</button>
-          </div>
-          <div class="org-permission-heading"><h3>菜单与操作权限</h3><span>{{ selectedRole.permissionIds.length }} 项已授予</span></div>
-          <div class="org-permission-grid"><section v-for="group in permissionGroups" :key="group.name" class="org-permission-group"><h4><AppIcon :name="group.icon" :size="17" />{{ group.name }}</h4>
-            <div v-for="permission in group.items" :key="permission.id" class="org-permission-row" :class="{ granted: selectedRole.permissionIds.includes(permission.id) }"><span class="org-permission-mark"><AppIcon v-if="selectedRole.permissionIds.includes(permission.id)" name="check" :size="13" /><span v-else aria-hidden="true">—</span></span><span>{{ permission.description }}<small>{{ permission.code }}</small></span><small>{{ selectedRole.permissionIds.includes(permission.id) ? '已授予' : '未授予' }}</small></div>
-          </section></div>
-        </section>
-        <PageState v-else kind="empty" title="尚未建立角色" compact />
-      </div>
-      <div v-else class="identity-panel-body"><IdentityAuditPanel /></div></div></Transition>
-    </section>
-    <IdentityEditor v-if="editor" :kind="editor.kind" :record="editor.record" :data="data" @close="editor = undefined" @saved="saved" />
-    <EmployeeActionDialog v-if="action" :employee="action.employee" :action="action.action" @close="action = undefined" @saved="saved" />
-    <EmployeeBatchDialog v-if="batch" :data="data" @close="batch = false" @saved="saved" />
-  </div>
-</template>
-
-<style scoped>
-/* 组织页面复用设计稿的部门树与名单分区；窄屏改为上下排列，表格仅保留局部横向滚动。操作按钮沿用全局的文字宽度换行，避免挤成竖排。 */
-.identity-page .page-heading button,.identity-actions button,.org-section-heading button{display:inline-flex;gap:8px;align-items:center}
-.org-layout{display:grid;grid-template-columns:210px minmax(0,1fr);min-width:0;min-height:460px}.org-department-aside,.org-role-aside{min-width:0;padding:24px 16px;background:#fbfcfe;border-right:1px solid var(--rs-border)}
-.org-aside-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px;margin-bottom:16px}.org-aside-heading h2{font-size:14px;margin:0}.org-aside-heading small{font-size:11px;color:var(--rs-text-secondary)}
-.org-dept-tree{display:grid;gap:4px}.org-tree-item{display:flex;align-items:center;gap:9px;width:100%;min-width:0;min-height:44px;text-align:left;border:0;border-radius:8px;background:transparent;color:var(--rs-text);padding:10px 8px 10px calc(8px + var(--depth,0)*14px);font-size:13px}
-.org-tree-item>svg{flex-shrink:0;color:#7a90a7}.org-tree-item>span{min-width:0;overflow-wrap:anywhere}.org-tree-item>small{margin-left:auto;color:var(--rs-text-secondary);font-size:11px}
-button.org-tree-item:hover,.org-role-select:hover{background:var(--rs-primary-soft)}.org-tree-item.selected{background:var(--rs-primary-soft);color:var(--rs-primary);font-weight:600}.org-tree-item.selected>svg{color:var(--rs-primary)}
-.org-roster{min-width:0;padding:24px}.identity-toolbar{gap:16px;margin-bottom:20px}.identity-filters{gap:12px;flex:1}.identity-filters label{flex:1;min-width:110px}.identity-filters .org-search{min-width:180px;flex:2}.org-search>span{position:relative}.org-search svg{position:absolute;left:12px;top:14px;color:var(--rs-text-secondary)}.org-search input{padding-left:36px}.identity-actions{margin-left:auto}.org-list-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;color:var(--rs-text-secondary);font-size:13px}.org-list-heading strong{color:var(--rs-text);font-weight:600}
-.org-view-group{display:flex;padding:3px;border:1px solid var(--rs-border);border-radius:8px;background:var(--rs-surface-subtle);gap:2px}.org-view-group button{display:grid;place-items:center;width:36px;height:34px;border:0;border-radius:5px;background:transparent;color:var(--rs-text-secondary)}.org-view-group button[aria-pressed='true']{background:white;color:var(--rs-primary);box-shadow:0 1px 4px #203f7714}.org-view-group button:hover{color:var(--rs-primary)}
-.identity-table-scroll{border-color:var(--rs-border);border-radius:10px}.identity-table{min-width:760px}.org-employee-table{min-width:800px}.org-person{display:flex;align-items:center;gap:12px;min-width:160px}.org-person strong{display:block}.org-person small{font-size:12px}.team-avatar{display:grid;place-items:center;width:38px;height:38px;flex-shrink:0;border-radius:10px;background:var(--rs-primary-soft);color:var(--rs-primary);font-weight:600}
-.identity-status{align-items:center;gap:6px;border-radius:5px;white-space:nowrap;font-size:12px;padding:3px 8px}.identity-status i{width:5px;height:5px;border-radius:50%;background:currentColor}
-.org-role-name{display:block;max-width:180px;line-height:1.7;overflow-wrap:anywhere}.identity-row-actions{min-width:210px;gap:4px}.identity-row-actions .identity-link{padding:4px 6px;font-size:13px}.org-password-pending{color:#986518!important;font-size:11px!important}
-.team-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.team-card{display:flex;flex-direction:column;border:1px solid var(--rs-border);border-radius:10px;padding:18px;min-width:0}.team-card header{display:flex;align-items:center;gap:12px}.team-card h3{margin:0 0 4px;font-size:15px;overflow-wrap:anywhere}.team-card small{color:var(--rs-text-secondary)}.team-card header>.identity-status{margin-left:auto}.team-card footer{border-top:1px solid var(--rs-border);padding-top:10px;margin-top:auto;display:flex;flex-wrap:wrap;gap:4px}.team-card:hover{border-color:#b6c9eb;box-shadow:0 8px 24px #203f7710}.org-card-meta{display:grid;gap:12px;margin:20px 0;font-size:13px}.org-card-meta>div{display:grid;grid-template-columns:60px minmax(0,1fr);gap:8px}.org-card-meta dt{color:var(--rs-text-secondary)}.org-card-meta dd{margin:0;overflow-wrap:anywhere}
-.org-section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.org-section-heading h2{font-size:16px;margin:0}.org-dept-name{display:flex;align-items:center;gap:9px;min-width:160px;padding-left:calc(var(--depth,0)*12px)}.org-dept-name>svg{color:#7a90a7;flex-shrink:0}.org-code{font-size:12px;color:var(--rs-text-secondary);overflow-wrap:anywhere}
-.org-role-layout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:520px}.org-role-aside .org-aside-heading{padding:0;margin-bottom:8px}.org-role-label{font-size:12px;font-weight:400;color:var(--rs-text-secondary);margin:20px 8px 10px}.org-role-list{display:grid;gap:6px}
-.org-role-select{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-width:0;padding:12px 8px;border:1px solid transparent;background:transparent;border-radius:8px;color:var(--rs-text)}.org-role-select.selected{background:white;border-color:#c7dbea;box-shadow:0 3px 10px #172b4205}.org-role-select>span:nth-child(2){min-width:0;flex:1}.org-role-select strong{display:block;font-size:13px;font-weight:500;overflow-wrap:anywhere}.org-role-select small{display:block;font-size:11px;color:var(--rs-text-secondary);margin-top:5px}.org-role-select>svg{color:var(--rs-text-secondary);flex-shrink:0}
-.org-role-icon{display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;border-radius:8px;background:var(--rs-surface-subtle);color:#758ba1}.selected .org-role-icon{background:var(--rs-primary-soft);color:var(--rs-primary)}
-.org-role-detail{padding:28px;min-width:0}.org-role-title{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.org-role-title>div{min-width:0}.org-inline-tags{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.org-role-type,.org-important{display:inline-flex;border-radius:5px;background:var(--rs-primary-soft);color:var(--rs-primary);padding:3px 8px;font-size:12px}.org-important{background:#fff5e8;color:#986518}.org-role-title h2{font-size:24px;margin:16px 0 8px;overflow-wrap:anywhere}.org-role-title p{font-size:14px;line-height:1.8;color:var(--rs-text-secondary);margin:0 0 8px;overflow-wrap:anywhere}.org-protected-label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--rs-text-secondary);white-space:nowrap}
-.org-permission-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:30px 0 16px}.org-permission-heading h3{margin:0;font-size:15px}.org-permission-heading>span{color:var(--rs-text-secondary);font-size:12px}
-.org-permission-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.org-permission-group{border:1px solid var(--rs-border);border-radius:10px;padding:16px;min-width:0}.org-permission-group h4{display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 12px}.org-permission-group h4 svg{color:#758ba1}.org-permission-row{display:flex;align-items:center;gap:8px;padding:10px 0;font-size:12px;color:var(--rs-text-secondary)}.org-permission-row>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}.org-permission-row small{display:block;font-size:10px;color:var(--rs-text-secondary);margin-top:4px;overflow-wrap:anywhere}.org-permission-row>small{flex-shrink:0}.org-permission-mark{display:grid;place-items:center;width:19px;height:19px;flex-shrink:0;border:1px solid var(--rs-border);border-radius:5px}.org-permission-row.granted{color:var(--rs-text)}.granted .org-permission-mark{background:var(--rs-primary-soft);border-color:#d3e3f0;color:var(--rs-primary)}
-@media(max-width:1300px){.org-layout{grid-template-columns:180px minmax(0,1fr)}.org-role-layout{grid-template-columns:215px minmax(0,1fr)}.org-roster{padding:20px}.org-permission-grid{grid-template-columns:1fr}.team-grid{grid-template-columns:1fr}}
-@media(max-width:1000px){.org-layout,.org-role-layout{grid-template-columns:1fr}.org-department-aside,.org-role-aside{border-right:0;border-bottom:1px solid var(--rs-border);padding:18px 20px}.org-dept-tree{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}.org-tree-item{padding-left:8px}.org-role-list{grid-template-columns:repeat(2,minmax(0,1fr))}.org-role-detail{padding:24px}.org-permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.team-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.identity-tabs{gap:12px;padding:0 12px}.identity-tabs button{font-size:12px;gap:5px}.identity-tabs button span{padding:0 4px}.org-roster,.org-role-detail{padding:16px}.org-department-aside,.org-role-aside{padding:16px}.org-tree-item{font-size:12px;gap:6px}.org-aside-heading{padding:0}.identity-filters .org-search{flex-basis:100%}.identity-actions{margin-left:0}.team-grid,.org-permission-grid,.org-role-list{grid-template-columns:1fr}.org-role-title{flex-wrap:wrap}.org-role-title h2{font-size:22px}.identity-pagination{gap:7px}.identity-pagination .secondary-action{padding:6px 8px}.org-permission-heading{gap:8px}.org-permission-heading h3{font-size:14px}}
-
-/* 简约工作空间将人员与权限当作文档目录；安全动作收束到显式菜单，仍调用原确认对话框。 */
-.management-document .identity-panel{overflow:visible;background:transparent}
-.management-document .identity-tabs{padding-inline:0;gap:28px}
-.management-document .identity-tabs button{min-height:48px;border-bottom-width:2px}
-.management-document .org-layout{grid-template-columns:184px minmax(0,1fr);min-height:0}
-.management-document .org-department-aside,.management-document .org-role-aside{padding:24px 20px 24px 0;background:transparent}
-.management-document .org-roster{padding:24px 0 0 28px}
-.management-document .identity-toolbar{margin-bottom:20px;gap:12px}
-.management-document .identity-filters{gap:12px}
-.management-document .identity-filters label{font-size:11px;min-width:100px}
-.management-document .org-aside-heading{padding-inline:8px}
-.management-document .org-aside-heading h2{font-size:12px;font-weight:500;color:var(--rs-text-secondary)}
-.management-document .org-tree-item{border-radius:4px;font-size:12px}
-.management-document .org-tree-item>svg,.management-document .org-role-icon,.management-document .org-permission-group h4 svg{color:var(--rs-text-secondary)}
-.management-document .org-list-heading{font-size:12px}
-.management-document .identity-table{min-width:680px}
-.management-document .identity-row-actions{min-width:108px;flex-wrap:nowrap;gap:8px}
-.management-document .employee-more{width:32px;min-height:32px;padding:4px;background:transparent;border-color:transparent}
-.employee-action-menu{display:grid;padding:2px}.employee-action-menu .identity-link{justify-content:flex-start;color:var(--rs-text);width:100%;font-size:12px}
-.management-document .team-avatar{width:32px;height:32px;border-radius:5px;background:var(--rs-surface-subtle);color:var(--rs-text);font-size:12px}
-.management-document .org-role-layout{grid-template-columns:216px minmax(0,1fr)}
-.management-document .org-role-select{border:0;border-radius:4px;padding:12px 8px;box-shadow:none}
-.management-document .org-role-select.selected{background:var(--rs-surface-subtle)}
-.management-document .org-role-detail{padding:28px 0 0 32px}
-.management-document .org-role-title h2{font-size:22px;font-weight:600;margin-top:12px}
-.management-document .org-permission-grid{grid-template-columns:1fr;gap:28px}
-.management-document .org-permission-group{padding:0;border:0;border-radius:0}
-.management-document .org-permission-group h4{font-size:12px;margin-bottom:8px;padding-bottom:12px;border-bottom:1px solid var(--rs-border)}
-.management-document .org-permission-row{border-bottom:1px solid var(--rs-border);padding:12px 0}
-.management-document .org-permission-row>small{font-size:10px}
-.management-document .org-permission-mark{border:0;color:var(--rs-text-secondary);background:transparent}
-.management-document .granted .org-permission-mark{background:transparent;color:var(--rs-text)}
-.management-document .team-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
-.management-document .team-card{padding:20px 0;border:0;border-bottom:1px solid var(--rs-border);border-radius:0;box-shadow:none;background:transparent}
-@media(max-width:1100px){.management-document .org-layout,.management-document .org-role-layout{grid-template-columns:1fr}.management-document .org-department-aside,.management-document .org-role-aside{padding:16px 0;border-right:0;border-bottom:1px solid var(--rs-border)}.management-document .org-roster,.management-document .org-role-detail{padding:24px 0 0}.management-document .org-dept-tree,.management-document .org-role-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:680px){.management-document .identity-tabs{gap:20px}.management-document .identity-tabs button{font-size:12px}.management-document .org-dept-tree,.management-document .org-role-list{grid-template-columns:repeat(2,minmax(0,1fr))}.management-document .identity-toolbar{align-items:flex-start}.management-document .identity-filters{flex-basis:100%}.management-document .team-grid{grid-template-columns:1fr}.management-document .org-permission-row>small{display:none}}
-</style>
