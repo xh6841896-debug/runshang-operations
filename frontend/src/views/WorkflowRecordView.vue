@@ -34,11 +34,13 @@ watch(() => [route.params.project, route.params.record, route.params.activity].j
 </script>
 <template>
   <div class="module-record-workspace">
-    <RouterLink class="module-back-link" :to="back">返回{{ sectionLabels[section] }}</RouterLink>
+    <header class="module-context-heading">
+      <RouterLink class="module-back-link" :to="back">返回{{ sectionLabels[section] }}</RouterLink>
+      <p v-if="project" class="module-project-context">所属项目 <span>{{ project.name }}</span></p>
+    </header>
     <div v-if="loading" class="workflow-skeleton" role="status" aria-label="正在读取详情"><div v-for="n in 3" :key="n"></div></div>
     <p v-else-if="error" class="identity-error" role="alert">{{ error }}</p>
     <template v-else-if="project">
-      <p class="module-project-context">所属项目 <span>{{ project.name }}</span></p>
       <ProjectActivitiesPanel v-if="kind === 'activities' && project.enabledModules.includes('activities')" :project="project" standalone @context="record = $event" />
       <p v-else-if="kind === 'activities'" class="identity-error" role="alert">此项目未启用活动管理。</p>
       <template v-else>

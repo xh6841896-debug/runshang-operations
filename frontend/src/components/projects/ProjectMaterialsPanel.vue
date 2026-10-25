@@ -513,10 +513,10 @@ const ProjectMaterialsPanel = defineComponent({
                   ])),
             createVNode(
               Ve,
-              { page: I.value, "page-size": unref(E), total: j.value, busy: d.value, onChange: ue },
+              { style: g.recordId ? { display: "none" } : undefined, page: I.value, "page-size": unref(E), total: j.value, busy: d.value, onChange: ue },
               null,
               8,
-              ["page", "page-size", "total", "busy"],
+              ["style", "page", "page-size", "total", "busy"],
             ),
             m.value
               ? (openBlock(),

@@ -503,10 +503,10 @@ const ProjectWorkPanel = defineComponent({
                           ]),
                           createVNode(
                             Ve,
-                            { page: a.value, "page-size": unref(n), total: g.value.total, busy: f.value, onChange: r },
+                            { style: h.recordId ? { display: "none" } : undefined, page: a.value, "page-size": unref(n), total: g.value.total, busy: f.value, onChange: r },
                             null,
                             8,
-                            ["page", "page-size", "total", "busy"],
+                            ["style", "page", "page-size", "total", "busy"],
                           ),
                         ],
                         64,

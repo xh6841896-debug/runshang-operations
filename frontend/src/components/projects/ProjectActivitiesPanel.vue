@@ -256,7 +256,7 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                                 shared_jc,
                               ),
                             ]),
-                            createElementVNode("h2", null, toDisplayString(r.value.name), 1),
+                            createElementVNode(h.standalone ? "h1" : "h2", null, toDisplayString(r.value.name), 1),
                             createElementVNode("p", null, [
                               createTextVNode(
                                 toDisplayString(B(r.value.starts_at)) +
@@ -348,8 +348,7 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                                     to: {
                                       query: {
                                         ...unref(g).query,
-                                        tab: "activities",
-                                        activity: r.value.id,
+                                        ...(h.standalone ? {} : { tab: "activities", activity: r.value.id }),
                                         activityTab: ne.id,
                                         focus: void 0,
                                       },
