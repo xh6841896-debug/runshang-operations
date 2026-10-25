@@ -8,6 +8,8 @@ import FormDraftNotice from "../src/components/FormDraftNotice.vue";
 import LecturerProfile from "../src/components/projects/LecturerProfile.vue";
 import AgendaCourseware from "../src/components/projects/AgendaCourseware.vue";
 import ProjectDetailsFields from "../src/components/projects/ProjectDetailsFields.vue";
+import ProjectDetailView from "../src/views/ProjectDetailView.vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 // 定向验证草稿异步竞争和实际组件操作，不向本机后台创建、覆盖或删除业务数据。
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
@@ -62,6 +64,24 @@ describe("员工草稿", () => {
 });
 
 describe("项目创建与讲师课件操作", () => {
+  it("项目四个分区反复切换不残留空白或破坏节点", async () => {
+    const project = { id: "p", name: "测试项目", code: "P-1", status: "ACTIVE", canManage: false, executionInitialized: true, snapshot: { typeName: "培训", typeCode: "TRAINING", definition: {} }, enabledModules: ["activities", "lecturers"], revision: 0, departmentName: "部门", managerName: "员工", region: "福州" };
+    mocks.request.mockResolvedValue(project);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/projects/:id", component: ProjectDetailView }, { path: "/projects", component: { template: "<div />" } }] });
+    await router.push("/projects/p?tab=overview"); await router.isReady();
+    const failures: unknown[] = [];
+    wrapper = mount(ProjectDetailView, { global: { plugins: [router], config: { errorHandler: error => failures.push(error) }, stubs: {
+      ProjectOverviewPanel: { template: "<div>概览内容</div>" }, ProjectActivitiesPanel: { template: "<div>活动内容</div>" },
+      ProjectMaterialsPanel: { template: "<div>材料内容</div>" }, ProjectWorkPanel: { template: "<div>任务内容</div>" },
+      ProjectLifecyclePanel: true, ProjectIndicatorsPanel: true, ProjectClosurePanel: true, ElPopover: true,
+    } } });
+    await flushPromises();
+    for (const tab of ["activities", "tasks", "materials", "overview", "activities"] as const) {
+      await router.push({ query: { tab } }); await flushPromises();
+      expect(wrapper!.text()).toContain({ activities: "活动内容", tasks: "任务内容", materials: "材料内容", overview: "概览内容" }[tab]);
+    }
+    expect(failures).toEqual([]);
+  });
   it("创建时只展开必要项目字段，补充资料仍可在同一表单填写", () => {
     wrapper = mount(ProjectDetailsFields, {
       props: {

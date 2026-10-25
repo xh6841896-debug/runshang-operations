@@ -431,13 +431,13 @@ const ProjectDetailViewDefinition = defineComponent({
                                 ),
                               ]),
                             ]),
-                            createElementVNode("nav", { class: "project-collaboration-links", "aria-label": "项目协作" },
-                              collaborationTabs.value.map((tab) => createVNode(ee, {
+                            createElementVNode("nav", { class: "project-collaboration-links", "aria-label": "项目协作" }, [
+                              (openBlock(true), createElementBlock(Fragment, null, renderList(collaborationTabs.value, (tab) => createVNode(ee, {
                                 key: tab.id, to: sectionLink(tab.id),
                                 class: { selected: m.value === tab.id },
                                 "aria-current": m.value === tab.id ? "page" : undefined,
-                              }, { default: () => [createVNode(be, { name: r[tab.id] || "folder", size: 15 }), tab.name] })),
-                            ),
+                              }, { default: () => [createVNode(be, { name: r[tab.id] || "folder", size: 15 }), tab.name] })), 128)),
+                            ]),
                             createElementVNode("div", shared_sm, [
                               createElementVNode("span", null, [
                                 createVNode(be, { name: "user", size: 15 }),
@@ -471,19 +471,20 @@ const ProjectDetailViewDefinition = defineComponent({
                               style: normalizeStyle({ minHeight: String(ie.value) + "px" }),
                             },
                             [
-                              createElementVNode("nav", shared_om, c.value.map((tab) => createVNode(ee, {
+                              // 可变链接列表必须建立独立 keyed 块，避免分区数量变化破坏恢复源码的编译索引。
+                              createElementVNode("nav", shared_om, [(openBlock(true), createElementBlock(Fragment, null, renderList(c.value, (tab) => createVNode(ee, {
                                 key: tab.id,
                                 to: sectionLink(tab.id),
                                 class: { selected: primaryTab.value === tab.id },
                                 "aria-current": primaryTab.value === tab.id ? "page" : undefined,
-                              }, { default: () => tab.name }))),
-                              sectionTabs.value.length ? createElementVNode("nav", {
-                                class: "project-section-links", "aria-label": primaryTab.value === "overview" ? "概览内容" : "任务内容",
-                              }, sectionTabs.value.map((tab) => createVNode(ee, {
+                              }, { default: () => tab.name })), 128))]),
+                              sectionTabs.value.length ? (openBlock(), createElementBlock("nav", {
+                                key: "section-links", class: "project-section-links", "aria-label": primaryTab.value === "overview" ? "概览内容" : "任务内容",
+                              }, [(openBlock(true), createElementBlock(Fragment, null, renderList(sectionTabs.value, (tab) => createVNode(ee, {
                                 key: tab.id, to: sectionLink(tab.id),
                                 class: { selected: m.value === tab.id },
                                 "aria-current": m.value === tab.id ? "page" : undefined,
-                              }, { default: () => tab.id === "overview" ? "基本情况" : tab.id === "tasks" ? "任务清单" : tab.name }))) : null,
+                              }, { default: () => tab.id === "overview" ? "基本情况" : tab.id === "tasks" ? "任务清单" : tab.name })), 128))])) : createCommentVNode("", true),
                               createElementVNode("div", shared_dm, [
                                 m.value === "materials" && unref(h).query.fromActivity && x.value
                                   ? (openBlock(),
