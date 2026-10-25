@@ -89,8 +89,12 @@ const AppShellDefinition = defineComponent({
       I = [
         { to: "/", label: "工作台", icon: "grid", permission: "" },
         { to: "/projects", label: "项目管理", icon: "folder", permission: "project:read" },
-        { to: "/resources", label: "共享资源", icon: "users", permission: "resource:read" },
+        // 常用业务从侧栏直达同一份项目记录，赛事入口固定在第五项。
+        { to: "/activities", label: "活动管理", icon: "calendar", permission: "project:read" },
+        { to: "/tasks", label: "任务中心", icon: "check", permission: "project:read" },
         { to: "/races", label: "赛事大屏", icon: "flag", permission: "race:read" },
+        { to: "/materials", label: "材料中心", icon: "file", permission: "project:read" },
+        { to: "/resources", label: "共享资源", icon: "users", permission: "resource:read" },
       ],
       R = computed(() => I.filter((b) => !b.permission || r.can(b.permission))),
       z = computed(() => A.meta.title || "工作台");

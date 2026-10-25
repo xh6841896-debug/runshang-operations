@@ -36,6 +36,7 @@ import { p as ne, P as le, a as re } from "../modules/project-details-fields.js"
 import { O as ie } from "../modules/owner-badge.js";
 import WorkspaceCalendar from "../components/workspace/WorkspaceCalendar.vue";
 import WeatherWidget from "../components/workspace/WeatherWidget.vue";
+import WorkspaceActionPanel from "../components/workspace/WorkspaceActionPanel.vue";
 import {
   shared_We,
   shared_Se,
@@ -138,6 +139,7 @@ const DashboardViewDefinition = defineComponent({
                 ? (openBlock(),
                   createElementBlock("div", shared_Se, [
                     createElementVNode("div", shared_Ae, [
+                      createVNode(WorkspaceActionPanel),
                       createVNode(T, { "initial-page-size": 5 }),
                       createElementVNode("section", shared_Ye, [
                         createElementVNode("header", null, [
@@ -338,6 +340,7 @@ const DashboardViewDefinition = defineComponent({
                         },
                         [
                           createElementVNode("div", shared_Ke, [
+                            createVNode(WorkspaceActionPanel),
                             createVNode(T, { "initial-page-size": 5 }),
                             createElementVNode("section", shared_Qe, [
                               createElementVNode("header", shared_Xe, [

@@ -1,6 +1,7 @@
 <script>
-/** ProjectDetailView 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+/** 项目详情按概览、任务、活动、材料组织；旧链接仍直达对应内容，服务端继续复核权限。 */
 import "../styles/online/ProjectDetailView.css";
+import "../styles/project-workflow.css";
 import {
   ref,
   watch,
@@ -26,7 +27,6 @@ import {
   useRoute,
   Transition,
   normalizeStyle,
-  withKeys,
   provide,
 } from "../modules/runtime.js";
 import { u as He } from "../modules/appearance.js";
@@ -67,9 +67,6 @@ import {
   shared_nm,
   shared_sm,
   shared_om,
-  shared_im,
-  shared_um,
-  shared_rm,
   shared_dm,
 } from "../modules/project-detail-view.js";
 const ProjectDetailViewDefinition = defineComponent({
@@ -86,23 +83,23 @@ const ProjectDetailViewDefinition = defineComponent({
       I = ref(!1),
       E = Te(),
       j = [
-        { id: "overview", name: "概览" },
+        { id: "overview", name: "项目概览" },
         { id: "stages", name: "阶段" },
-        { id: "tasks", name: "任务" },
+        { id: "tasks", name: "任务进度" },
         { id: "indicators", name: "指标" },
         { id: "executions", name: "执行记录" },
         { id: "issues", name: "问题" },
-        { id: "materials", name: "材料" },
+        { id: "materials", name: "项目材料" },
         { id: "resources", name: "资源快照" },
-        { id: "communications", name: "沟通" },
+        { id: "communications", name: "沟通记录" },
         { id: "members", name: "成员" },
-        { id: "audit", name: "日志" },
+        { id: "audit", name: "操作记录" },
       ],
       d = ["activities", "lecturers", "roster", "attendance", "evaluation"],
       $ = computed(() => [
         ...j,
         ...(a.value?.enabledModules || []).filter((ae) => !d.includes(ae)).map((ae) => ({ id: ae, name: wt[ae] })),
-        ...(a.value?.enabledModules.some((ae) => d.includes(ae)) ? [{ id: "activities", name: "活动" }] : []),
+        ...(a.value?.enabledModules.some((ae) => d.includes(ae)) ? [{ id: "activities", name: "活动安排" }] : []),
       ]),
       x = computed({
         get: () => (typeof h.query.activity == "string" ? h.query.activity : ""),
@@ -121,28 +118,20 @@ const ProjectDetailViewDefinition = defineComponent({
       },
       { immediate: !0 },
     );
+    // 四个主分区固定可识别，低频协作入口直接展示；子内容保留原 tab，旧书签无需迁移。
     const k = ["overview", "tasks", "activities", "materials"],
-      c = computed(() => k.flatMap((ae) => $.value.filter((le) => le.id === ae))),
-      w = [
-        { name: "项目概览", ids: ["overview", "indicators", "stages"] },
-        { name: "日常执行", ids: ["tasks", "executions", "issues", "enterpriseService"] },
-        { name: "活动安排", ids: ["activities"] },
-        { name: "材料归档", ids: ["materials"] },
-        { name: "项目协作", ids: ["members", "resources", "communications", "audit"] },
-      ],
-      C = computed(() =>
-        w
-          .map((ae) => ({
-            name: ae.name,
-            tabs: ae.ids.flatMap((le) => $.value.filter((ee) => ee.id === le && !k.includes(le))),
-          }))
-          .filter((ae) => ae.tabs.length),
-      ),
-      S = ref(!1),
-      R = computed(() => $.value.find((ae) => ae.id === m.value && !k.includes(ae.id)));
-    watch(m, () => {
-      S.value = !1;
-    });
+      c = computed(() => k.flatMap((id) => $.value.filter((tab) => tab.id === id))),
+      overviewTabs = ["overview", "stages", "indicators"],
+      workTabs = ["tasks", "executions", "issues", "enterpriseService"],
+      primaryTab = computed(() => overviewTabs.includes(m.value) ? "overview" : workTabs.includes(m.value) ? "tasks" : m.value),
+      sectionTabs = computed(() => {
+        const ids = primaryTab.value === "overview" ? overviewTabs : primaryTab.value === "tasks" ? workTabs : [];
+        return ids.flatMap((id) => $.value.filter((tab) => tab.id === id));
+      }),
+      collaborationTabs = computed(() => ["members", "communications", "resources", "audit"].flatMap((id) => $.value.filter((tab) => tab.id === id)));
+    function sectionLink(tab) {
+      return { path: h.path, query: { ...h.query, tab, focus: undefined } };
+    }
     const r = {
         overview: "home",
         indicators: "chart",
@@ -442,6 +431,13 @@ const ProjectDetailViewDefinition = defineComponent({
                                 ),
                               ]),
                             ]),
+                            createElementVNode("nav", { class: "project-collaboration-links", "aria-label": "项目协作" },
+                              collaborationTabs.value.map((tab) => createVNode(ee, {
+                                key: tab.id, to: sectionLink(tab.id),
+                                class: { selected: m.value === tab.id },
+                                "aria-current": m.value === tab.id ? "page" : undefined,
+                              }, { default: () => [createVNode(be, { name: r[tab.id] || "folder", size: 15 }), tab.name] })),
+                            ),
                             createElementVNode("div", shared_sm, [
                               createElementVNode("span", null, [
                                 createVNode(be, { name: "user", size: 15 }),
@@ -475,179 +471,19 @@ const ProjectDetailViewDefinition = defineComponent({
                               style: normalizeStyle({ minHeight: String(ie.value) + "px" }),
                             },
                             [
-                              createElementVNode("nav", shared_om, [
-                                (openBlock(!0),
-                                createElementBlock(
-                                  Fragment,
-                                  null,
-                                  renderList(
-                                    c.value,
-                                    (U) => (
-                                      openBlock(),
-                                      createBlock(
-                                        ee,
-                                        {
-                                          key: U.id,
-                                          to: {
-                                            path: unref(h).path,
-                                            query: { ...unref(h).query, tab: U.id, focus: void 0 },
-                                          },
-                                          class: normalizeClass({ selected: m.value === U.id }),
-                                          "aria-current": m.value === U.id ? "page" : void 0,
-                                          onClick: le[9] || (le[9] = (J) => (S.value = !1)),
-                                        },
-                                        { default: withCtx(() => [createTextVNode(toDisplayString(U.name), 1)]), _: 2 },
-                                        1032,
-                                        ["to", "class", "aria-current"],
-                                      )
-                                    ),
-                                  ),
-                                  128,
-                                )),
-                                C.value.length
-                                  ? (openBlock(),
-                                    createBlock(
-                                      ue,
-                                      {
-                                        key: m.value,
-                                        visible: S.value,
-                                        "onUpdate:visible": le[12] || (le[12] = (U) => (S.value = U)),
-                                        placement: "bottom-start",
-                                        trigger: "click",
-                                        "show-after": 0,
-                                        "hide-after": 0,
-                                        width: 280,
-                                      },
-                                      {
-                                        reference: withCtx(() => [
-                                          createElementVNode("span", shared_im, [
-                                            createElementVNode(
-                                              "button",
-                                              {
-                                                type: "button",
-                                                class: normalizeClass([
-                                                  "project-feature-more",
-                                                  { selected: !!R.value },
-                                                ]),
-                                                "aria-expanded": S.value,
-                                                "aria-controls": "project-feature-menu",
-                                              },
-                                              [
-                                                le[18] || (le[18] = createTextVNode("更多功能", -1)),
-                                                R.value
-                                                  ? (openBlock(),
-                                                    createElementBlock(
-                                                      "span",
-                                                      shared_rm,
-                                                      " · " + toDisplayString(R.value.name),
-                                                      1,
-                                                    ))
-                                                  : createCommentVNode("", !0),
-                                                createVNode(be, { name: "chevron", size: 14 }),
-                                              ],
-                                              10,
-                                              shared_um,
-                                            ),
-                                          ]),
-                                        ]),
-                                        default: withCtx(() => [
-                                          createElementVNode(
-                                            "nav",
-                                            {
-                                              id: "project-feature-menu",
-                                              class: "project-feature-menu",
-                                              "aria-label": "项目其他功能",
-                                              onKeydown:
-                                                le[11] ||
-                                                (le[11] = withKeys(
-                                                  withModifiers((U) => (S.value = !1), ["stop"]),
-                                                  ["esc"],
-                                                )),
-                                            },
-                                            [
-                                              (openBlock(!0),
-                                              createElementBlock(
-                                                Fragment,
-                                                null,
-                                                renderList(
-                                                  C.value,
-                                                  (U) => (
-                                                    openBlock(),
-                                                    createElementBlock("section", { key: U.name }, [
-                                                      createElementVNode("h2", null, toDisplayString(U.name), 1),
-                                                      (openBlock(!0),
-                                                      createElementBlock(
-                                                        Fragment,
-                                                        null,
-                                                        renderList(
-                                                          U.tabs,
-                                                          (J) => (
-                                                            openBlock(),
-                                                            createBlock(
-                                                              ee,
-                                                              {
-                                                                key: J.id,
-                                                                to: {
-                                                                  path: unref(h).path,
-                                                                  query: {
-                                                                    ...unref(h).query,
-                                                                    tab: J.id,
-                                                                    focus: void 0,
-                                                                  },
-                                                                },
-                                                                class: normalizeClass({ selected: m.value === J.id }),
-                                                                "aria-current": m.value === J.id ? "page" : void 0,
-                                                                onClick: le[10] || (le[10] = (Ce) => (S.value = !1)),
-                                                              },
-                                                              {
-                                                                default: withCtx(() => [
-                                                                  createVNode(
-                                                                    be,
-                                                                    { name: r[J.id] || "folder", size: 16 },
-                                                                    null,
-                                                                    8,
-                                                                    ["name"],
-                                                                  ),
-                                                                  createElementVNode(
-                                                                    "span",
-                                                                    null,
-                                                                    toDisplayString(J.name),
-                                                                    1,
-                                                                  ),
-                                                                  m.value === J.id
-                                                                    ? (openBlock(),
-                                                                      createBlock(be, {
-                                                                        key: 0,
-                                                                        name: "check",
-                                                                        size: 14,
-                                                                      }))
-                                                                    : createCommentVNode("", !0),
-                                                                ]),
-                                                                _: 2,
-                                                              },
-                                                              1032,
-                                                              ["to", "class", "aria-current"],
-                                                            )
-                                                          ),
-                                                        ),
-                                                        128,
-                                                      )),
-                                                    ])
-                                                  ),
-                                                ),
-                                                128,
-                                              )),
-                                            ],
-                                            32,
-                                          ),
-                                        ]),
-                                        _: 1,
-                                      },
-                                      8,
-                                      ["visible"],
-                                    ))
-                                  : createCommentVNode("", !0),
-                              ]),
+                              createElementVNode("nav", shared_om, c.value.map((tab) => createVNode(ee, {
+                                key: tab.id,
+                                to: sectionLink(tab.id),
+                                class: { selected: primaryTab.value === tab.id },
+                                "aria-current": primaryTab.value === tab.id ? "page" : undefined,
+                              }, { default: () => tab.name }))),
+                              sectionTabs.value.length ? createElementVNode("nav", {
+                                class: "project-section-links", "aria-label": primaryTab.value === "overview" ? "概览内容" : "任务内容",
+                              }, sectionTabs.value.map((tab) => createVNode(ee, {
+                                key: tab.id, to: sectionLink(tab.id),
+                                class: { selected: m.value === tab.id },
+                                "aria-current": m.value === tab.id ? "page" : undefined,
+                              }, { default: () => tab.id === "overview" ? "基本情况" : tab.id === "tasks" ? "任务清单" : tab.name }))) : null,
                               createElementVNode("div", shared_dm, [
                                 m.value === "materials" && unref(h).query.fromActivity && x.value
                                   ? (openBlock(),

@@ -1,0 +1,45 @@
+<script setup lang="ts">
+/** 工作台和中心列表共享直达操作；进度与私有文件沿用原组件及服务端权限复核。 */
+import { ref } from "vue";
+import { RouterLink } from "vue-router";
+import type { WorkflowKind, WorkflowRecord } from "../../api/workflow";
+import { workflowDate, workflowLocation } from "../../api/workflow";
+import WorkProgressDialog from "../projects/WorkProgressDialog.vue";
+import MaterialFilesDialog from "../projects/MaterialFilesDialog.vue";
+const props = defineProps<{ kind: WorkflowKind; items: WorkflowRecord[] }>();
+const emit = defineEmits<{ updated: [] }>();
+const editing = ref<WorkflowRecord>();
+const files = ref<WorkflowRecord>();
+const labels: Record<string, string> = { PLANNED: "待开展", COMPLETED: "已完成", CANCELLED: "已取消", NOT_STARTED: "未开始", IN_PROGRESS: "进行中", BLOCKED: "受阻", MISSING: "待补材料", UPLOADED: "已上传", PENDING: "待确认", EXEMPT: "已豁免" };
+function saved() { editing.value = undefined; emit("updated"); }
+function closeFiles() { files.value = undefined; emit("updated"); }
+</script>
+
+<template>
+  <ul class="workflow-rows">
+    <li v-for="row in items" :key="row.id" class="workflow-row">
+      <div class="workflow-row-copy">
+        <RouterLink class="workflow-row-title" :to="workflowLocation(props.kind, row)">{{ row.name }}</RouterLink>
+        <div class="workflow-row-meta">
+          <RouterLink :to="`/projects/${row.projectId}`">{{ row.projectName }}</RouterLink>
+          <span v-if="props.kind === 'activities'">{{ workflowDate(row.startsAt) }}{{ row.region ? ` · ${row.region}` : '' }}</span>
+          <span v-else>{{ row.ownerName || '未分配负责人' }} · {{ workflowDate(row.dueDate) }}</span>
+          <span v-if="row.activityName">{{ row.activityName }}</span>
+        </div>
+      </div>
+      <span class="workflow-status" :class="{ 'workflow-status-attention': row.status === 'BLOCKED' || row.status === 'MISSING' }">{{ labels[row.status] || row.status }}</span>
+      <div class="workflow-row-actions">
+        <template v-if="props.kind === 'activities'">
+          <RouterLink class="identity-link" :to="workflowLocation(props.kind, row)">议程</RouterLink>
+          <RouterLink v-if="row.enabledModules?.includes('roster')" class="identity-link" :to="workflowLocation(props.kind, row, 'roster')">报名名单</RouterLink>
+          <RouterLink v-if="row.enabledModules?.includes('attendance')" class="identity-link" :to="workflowLocation(props.kind, row, 'attendance')">签到</RouterLink>
+        </template>
+        <button v-else-if="props.kind === 'tasks' && row.canExecute && !['COMPLETED', 'CANCELLED'].includes(row.status)" type="button" class="secondary-action" @click="editing = row">更新进度</button>
+        <button v-else-if="props.kind === 'materials'" type="button" class="secondary-action" @click="files = row">{{ row.canUpload ? '补充材料' : '查看文件' }}</button>
+        <RouterLink v-else class="identity-link" :to="workflowLocation(props.kind, row)">查看详情</RouterLink>
+      </div>
+    </li>
+  </ul>
+  <WorkProgressDialog v-if="editing" :project-id="editing.projectId" :work="editing" :can-manage="editing.canManage" @close="editing = undefined" @saved="saved" />
+  <MaterialFilesDialog v-if="files" :project-id="files.projectId" :item="files" :can-edit="files.canManage && ['DRAFT', 'ACTIVE'].includes(files.projectStatus)" @close="closeFiles" />
+</template>

@@ -42,6 +42,11 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "项目管理", permission: "project:read" },
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
+      // 聚合页查询始终由后端按员工项目范围分页；详情沿用原项目记录和权限。
+      ...(["activities", "tasks", "materials"] as const).map(kind => ({
+        path: kind, name: kind, component: () => import("../views/WorkflowCenterView.vue"), props: { kind },
+        meta: { title: { activities: "活动管理", tasks: "任务中心", materials: "材料中心" }[kind], permission: "project:read" },
+      })),
       // 页面设计与场地方案单独进入；路径作为实例键，切换活动时不会复用未保存的编辑器状态。
       { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: route => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
       { path: "projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },

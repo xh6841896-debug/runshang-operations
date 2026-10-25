@@ -1,8 +1,9 @@
 <script>
-/** ProjectActivitiesPanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+/** 活动按议程、报名、签到、评价展开，常用动作直接显示并遵守项目模块开关。 */
 import "../../styles/online/ProjectDetailView.css";
 import {
   inject,
+  watch,
   ref,
   defineComponent,
   openBlock,
@@ -101,9 +102,9 @@ const ProjectActivitiesPanelDefinition = defineComponent({
       m = ref("COMPLETED"),
       k = ref(""),
       c = ref(""),
-      w = ref(0),
+      w = ref(Math.max(0, Number(g.query.activityPage) || 0)),
       C = usePreferredPageSize(),
-      S = ref(""),
+      S = ref(typeof g.query.activitySearch === "string" ? g.query.activitySearch : ""),
       R = shared_rt(y),
       r = computed(() => v.value.find((ue) => ue.id === n.value)),
       z = computed(
@@ -112,18 +113,37 @@ const ProjectActivitiesPanelDefinition = defineComponent({
       V = computed(() => v.value.filter((ue) => ue.name.toLowerCase().includes(S.value.trim().toLowerCase()))),
       O = computed(() => V.value.slice(w.value * C.value, (w.value + 1) * C.value)),
       A = computed(() => [
-        { id: "agenda", name: h.project.enabledModules.includes("lecturers") ? "议程与讲师" : "议程", icon: "list" },
+        { id: "agenda", name: "议程安排", icon: "list" },
         ...["roster", "attendance", "evaluation"]
           .filter((ue) => h.project.enabledModules.includes(ue))
           .map((ue) => ({
             id: ue,
-            name: { roster: "名单", attendance: "签到", evaluation: "评价" }[ue],
+            name: { roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价" }[ue],
             icon: { roster: "users", attendance: "check-square", evaluation: "sparkle" }[ue],
           })),
       ]),
       _ = computed(() => (typeof g.query.activityTab == "string" ? g.query.activityTab : "agenda")),
       K = computed(() => A.value.some((ue) => ue.id === _.value));
-    function Z(ue, U = _.value) {
+    // 列表筛选写入当前地址，进入活动再返回时不会丢失位置；不保存人员等敏感内容。
+    watch([S, w], () => f.replace({ query: { ...g.query, activitySearch: S.value || undefined, activityPage: w.value || undefined } }));
+    function workspaceActions(activity) {
+      const link = resolveComponent("RouterLink");
+      const actions = [createVNode(link, { class: "secondary-action", to: `/projects/${h.project.id}/activities/${activity.id}/venue-layout` }, { default: () => "场地布置" })];
+      if (h.project.enabledModules.includes("roster")) actions.push(createVNode(link, { class: "secondary-action", to: `/projects/${h.project.id}/activities/${activity.id}/registration-design` }, { default: () => "报名设计" }));
+      actions.push(createVNode(link, { class: "secondary-action", to: { query: { ...g.query, tab: "materials", activity: activity.id, activityTab: _.value, fromActivity: "1", focus: undefined } } }, { default: () => "本场材料" }));
+      return actions;
+    }
+    function listActions(activity) {
+      const actions = [];
+      if (h.project.enabledModules.includes("roster")) {
+        actions.push(createElementVNode("button", { class: "identity-link", onClick: () => Z(activity, "roster") }, "名单"));
+        actions.push(createElementVNode("button", { class: "identity-link", onClick: () => ($.value = activity) }, "报名码"));
+      }
+      if (h.project.enabledModules.includes("attendance")) actions.push(createElementVNode("button", { class: "identity-link", onClick: () => Z(activity, "attendance") }, "签到"));
+      if (z.value) actions.push(createElementVNode("button", { class: "identity-link", onClick: () => oe(activity, true) }, "复制"));
+      return actions;
+    }
+    function Z(ue, U = "agenda") {
       f.push({ query: { ...g.query, tab: "activities", activity: ue.id, activityTab: U, focus: void 0 } });
     }
     function ie() {
@@ -247,6 +267,7 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                             ]),
                           ]),
                           createElementVNode("div", shared_Ic, [
+                            ...workspaceActions(r.value),
                             i.project.enabledModules.includes("roster")
                               ? (openBlock(),
                                 createElementBlock(
@@ -274,59 +295,6 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                                 ]),
                                 default: withCtx(() => [
                                   createElementVNode("div", shared_wc, [
-                                    createVNode(
-                                      J,
-                                      { to: `/projects/${i.project.id}/activities/${r.value.id}/venue-layout` },
-                                      {
-                                        default: withCtx(() => [
-                                          ...(U[15] || (U[15] = [createTextVNode("场地布置", -1)])),
-                                        ]),
-                                        _: 1,
-                                      },
-                                      8,
-                                      ["to"],
-                                    ),
-                                    i.project.enabledModules.includes("roster")
-                                      ? (openBlock(),
-                                        createBlock(
-                                          J,
-                                          {
-                                            key: 0,
-                                            to: `/projects/${i.project.id}/activities/${r.value.id}/registration-design`,
-                                          },
-                                          {
-                                            default: withCtx(() => [
-                                              ...(U[16] || (U[16] = [createTextVNode("报名页面设计", -1)])),
-                                            ]),
-                                            _: 1,
-                                          },
-                                          8,
-                                          ["to"],
-                                        ))
-                                      : createCommentVNode("", !0),
-                                    createVNode(
-                                      J,
-                                      {
-                                        to: {
-                                          query: {
-                                            ...unref(g).query,
-                                            tab: "materials",
-                                            activity: r.value.id,
-                                            activityTab: _.value,
-                                            fromActivity: "1",
-                                            focus: void 0,
-                                          },
-                                        },
-                                      },
-                                      {
-                                        default: withCtx(() => [
-                                          ...(U[17] || (U[17] = [createTextVNode("归档本场材料", -1)])),
-                                        ]),
-                                        _: 1,
-                                      },
-                                      8,
-                                      ["to"],
-                                    ),
                                     z.value && r.value.status === "PLANNED"
                                       ? (openBlock(),
                                         createElementBlock(
@@ -448,16 +416,9 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                         createElementVNode("header", shared_Tc, [
                           createElementVNode("div", null, [
                             createElementVNode("h2", null, [
-                              U[18] || (U[18] = createTextVNode("活动中心 ", -1)),
+                              U[18] || (U[18] = createTextVNode("活动安排 ", -1)),
                               createElementVNode("span", null, toDisplayString(v.value.length), 1),
                             ]),
-                            U[19] ||
-                              (U[19] = createElementVNode(
-                                "p",
-                                null,
-                                "选定一场活动，集中处理议程、人员和现场执行。",
-                                -1,
-                              )),
                           ]),
                           z.value
                             ? (openBlock(),
@@ -593,6 +554,7 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                                               ]),
                                               createElementVNode("td", null, [
                                                 createElementVNode("div", shared_Pc, [
+                                                  ...listActions(ne),
                                                   createElementVNode(
                                                     "button",
                                                     { class: "secondary-action", onClick: (Ne) => Z(ne) },
