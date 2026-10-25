@@ -74,7 +74,8 @@ public class ResourceFileService {
         audit.record("RESOURCE_FILE_DOWNLOAD","resource_file_version",file,project,"授权资源文件短时下载",null,Map.of("resourceId",resource)); return Map.of("url",url);
     }
     private List<Map<String,Object>> files(UUID resource,Object cutoff) {
-        return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description FROM resource_file_version WHERE resource_id=? AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff);
+        // 同名同分类资料按上传顺序展示版本号；文件 ID 始终是不可变的关联依据。
+        return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description,(SELECT count(*) FROM resource_file_version v WHERE v.resource_id=f.resource_id AND v.name=f.name AND v.category=f.category AND (v.uploaded_at,v.id)<=(f.uploaded_at,f.id)) AS version FROM resource_file_version f WHERE resource_id=? AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff);
     }
     private Map<String,Object> usage(UUID project,UUID usage) { var rows=jdbc.queryForList("SELECT * FROM project_resource_usage WHERE project_id=? AND id=?",project,usage); if (rows.isEmpty()) missing(); return rows.getFirst(); }
     private void requireResource(UUID resource) { var r=resources.require(resource); if (!directory.canManageResources() && !"ACTIVE".equals(r.get("status"))) missing(); }

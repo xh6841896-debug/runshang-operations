@@ -105,7 +105,8 @@ public class MaterialFileService {
                 && item.get("final_version_id")==null && !"EXEMPT".equals(item.get("status")) && !Boolean.TRUE.equals(item.get("supplementary")),"material",item,
                 "versions",jdbc.queryForList("""
                     SELECT f.id,f.version,f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",f.sha256,
-                        f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description
+                        f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description,
+                        f.source_resource_file_id AS "sourceResourceFileId",f.source_material_version_id AS "sourceMaterialVersionId"
                     FROM material_file_version f JOIN iam_employee e ON e.id=f.uploaded_by
                     WHERE f.project_id=? AND f.material_id=? ORDER BY f.version DESC
                     """,project,material),"reviews",jdbc.queryForList("""

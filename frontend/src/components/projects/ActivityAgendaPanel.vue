@@ -36,6 +36,7 @@ import { A as Ge } from "../../modules/action-menu.js";
 import { l as We } from "../../modules/activity-api.js";
 import { R as Xe } from "../../modules/resource-picker.js";
 import ActivityPartnersPanel from "./ActivityPartnersPanel.vue";
+import AgendaCourseware from "./AgendaCourseware.vue";
 import {
   shared_Mt,
   shared__u,
@@ -277,10 +278,15 @@ const ActivityAgendaPanel = defineComponent({
                                   shared_Lu,
                                   "授课" +
                                     toDisplayString(M.confirmed_at ? "已确认" : "待确认") +
-                                    "；聘请依据与课件在材料页维护。",
+                                    "；聘请依据在项目材料中维护。",
                                   1,
                                 ))
                               : createCommentVNode("", !0),
+                            // 议程已包含项目和讲师，课件直接在本行关联并同步到项目材料。
+                            M.lecturer_id && E.value ? createVNode(AgendaCourseware, {
+                              projectId: f.project.id, activityId: f.activity.id, agendaId: M.id,
+                              canEdit: I.value && !M.cancelled, onUpdated: R,
+                            }) : null,
                             createElementVNode("ul", null, [
                               (openBlock(!0),
                               createElementBlock(

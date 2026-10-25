@@ -31,6 +31,7 @@ import { A as Ke } from "../../modules/action-menu.js";
 import { P as Ge } from "../../modules/resource-files-dialog.js";
 import { _ as ve } from "../../modules/component-options.js";
 import VenueSketch from "./VenueSketch.vue";
+import LecturerProfile from "./LecturerProfile.vue";
 import {
   shared_ds,
   shared_cs,
@@ -254,7 +255,12 @@ const ResourceDetailDrawerDefinition = defineComponent({
                 ]),
               ]),
               default: withCtx(() => [
-                createElementVNode("div", shared_ds, [
+                // 讲师使用活动与课件视图，其余资源保留原详情、合并和附件操作。
+                n.resource.kind === "LECTURER" ? createVNode(LecturerProfile, {
+                  resource: n.resource, files: x.value, history: b.value,
+                  filesLoading: k.value, historyLoading: $.value, filesError: _.value, historyError: f.value,
+                  onFiles: () => m("files"), onRetryFiles: () => H(), onRetryHistory: () => O(),
+                }) : createElementVNode("div", shared_ds, [
                   createElementVNode("div", shared_cs, [
                     createElementVNode("span", shared_vs, [createVNode(T, { name: L.value }, null, 8, ["name"])]),
                     createElementVNode("span", shared_fs, toDisplayString(w.value), 1),
