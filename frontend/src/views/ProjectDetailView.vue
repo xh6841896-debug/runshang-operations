@@ -115,7 +115,7 @@ const ProjectDetailViewDefinition = defineComponent({
       if (!a.value) return [root, { label: "项目详情" }];
       const projectCrumb = { label: a.value.name, to: { path: h.path, query: { ...h.query, tab: "overview", activity: undefined } } };
       const current = String(h.query.tab || "overview"), label = $.value.find(tab => tab.id === current)?.name || "项目概览";
-      return current === "activities" && activityContext.value ? [root, projectCrumb, { label: "活动安排", to: { path: h.path, query: { tab: "activities" } } }, { label: activityContext.value.name }] : [root, projectCrumb, { label }];
+      return current === "activities" && activityContext.value ? [root, projectCrumb, { label: "活动安排", to: { path: h.path, query: { ...h.query, tab: "activities", activity: undefined, activityTab: undefined } } }, { label: activityContext.value.name }] : [root, projectCrumb, { label }];
     });
     const m = computed(() => String(h.query.tab || "overview"));
     watch(
@@ -166,7 +166,7 @@ const ProjectDetailViewDefinition = defineComponent({
       A = ref(),
       _ = ref();
     async function K() {
-      (await g.replace({ query: { tab: "overview" } }), A.value?.review());
+      (await g.replace({ query: { ...h.query, tab: "overview", returnToClosure: undefined } }), A.value?.review());
     }
     const Z = ref(),
       ie = ref(0);
@@ -264,7 +264,7 @@ const ProjectDetailViewDefinition = defineComponent({
                                   onSaved:
                                     le[1] ||
                                     (le[1] = (U) => {
-                                      ((V.value = !1), (E.value = "项目已移入回收站。"), unref(g).push("/projects"));
+                                      ((V.value = !1), (E.value = "项目已移入回收站。"), unref(g).push(workspaceSection(h) === "resources" ? workspaceReturn(h) : "/projects"));
                                     }),
                                 },
                                 null,

@@ -143,7 +143,8 @@ const ResourcesViewDefinition = defineComponent({
       void router.replace({ query: { ...$.query, resource: u.id } });
     }
     function fe() {
-      void router.replace({ query: { ...$.query, resource: undefined } });
+      // 抽屉退场可能晚于路由切换，不能用旧资源回调修改新页面的返回上下文。
+      if ($.path === "/resources") void router.replace({ query: { ...$.query, resource: undefined } });
       ((l.value = void 0),
         nextTick(() => {
           i?.isConnected && i.focus();
