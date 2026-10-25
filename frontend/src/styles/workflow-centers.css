@@ -37,5 +37,16 @@
 .workspace-actions-footer { padding: 12px 20px; text-align: right; }
 .workflow-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 @keyframes workflow-pulse { from { opacity: .5; } to { opacity: 1; } }
-@media (max-width: 760px) { .workflow-row { flex-wrap: wrap; gap: 12px; padding: 16px; } .workflow-row-copy { flex-basis: calc(100% - 90px); } .workflow-row-actions { width: 100%; } .workflow-pagination { flex-wrap: wrap; } .workspace-action-tabs { gap: 16px; } .workflow-filters>label:not(.workflow-mine) { flex: 1; } .workflow-filters select { width: 100%; } }
+/* 手机搜索独占一行，两个筛选各占半行，确保中文选项完整可读。 */
+@media (max-width: 760px) {
+  .workflow-row { flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .workflow-row-copy { flex-basis: calc(100% - 90px); }
+  .workflow-row-actions { width: 100%; }
+  .workflow-row-actions a.identity-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+  .workflow-pagination { flex-wrap: wrap; }
+  .workspace-action-tabs { gap: 16px; }
+  .workflow-filters .workflow-search { flex: 1 1 100%; min-width: 0; }
+  .workflow-filters>label:not(.workflow-mine):not(.workflow-search) { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .workflow-filters select { width: 100%; }
+}
 @media (prefers-reduced-motion: reduce) { .workflow-skeleton div { animation: none; } .workflow-row,.workspace-action-tabs button { transition: none; } }

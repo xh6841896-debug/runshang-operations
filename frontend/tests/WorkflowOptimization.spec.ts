@@ -79,6 +79,7 @@ describe("项目创建与讲师课件操作", () => {
     for (const tab of ["activities", "tasks", "materials", "overview", "activities"] as const) {
       await router.push({ query: { tab } }); await flushPromises();
       expect(wrapper!.text()).toContain({ activities: "活动内容", tasks: "任务内容", materials: "材料内容", overview: "概览内容" }[tab]);
+      if (tab === "overview" || tab === "tasks") expect(wrapper!.find(`nav[aria-label="${tab === "overview" ? "概览内容" : "任务内容"}"]`).exists()).toBe(true);
     }
     expect(failures).toEqual([]);
   });

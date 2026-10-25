@@ -479,7 +479,7 @@ const ProjectDetailViewDefinition = defineComponent({
                                 "aria-current": primaryTab.value === tab.id ? "page" : undefined,
                               }, { default: () => tab.name })), 128))]),
                               sectionTabs.value.length ? (openBlock(), createElementBlock("nav", {
-                                key: "section-links", class: "project-section-links", "aria-label": primaryTab.value === "overview" ? "概览内容" : "任务内容",
+                                key: primaryTab.value, class: "project-section-links", "aria-label": primaryTab.value === "overview" ? "概览内容" : "任务内容",
                               }, [(openBlock(true), createElementBlock(Fragment, null, renderList(sectionTabs.value, (tab) => createVNode(ee, {
                                 key: tab.id, to: sectionLink(tab.id),
                                 class: { selected: m.value === tab.id },
