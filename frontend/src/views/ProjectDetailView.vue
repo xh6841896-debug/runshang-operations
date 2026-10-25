@@ -37,6 +37,7 @@ import { _ as ce } from "../modules/page-state.js";
 import { _ as be } from "../modules/app-icon.js";
 import { _ as Oe } from "../modules/component-options.js";
 import { _ as ol } from "../modules/recycle-action.js";
+import { useWorkspaceTrail, workspaceReturn, workspaceSection } from "../composables/useWorkspaceNavigation";
 import PresetSummary from "../components/projects/PresetSummary.vue";
 import ProjectMembersPanel from "../components/projects/ProjectMembersPanel.vue";
 import ProjectAuditPanel from "../components/projects/ProjectAuditPanel.vue";
@@ -108,6 +109,14 @@ const ProjectDetailViewDefinition = defineComponent({
         },
       });
     provide(shared_kt, x);
+    const activityContext = ref();
+    useWorkspaceTrail(() => {
+      const section = workspaceSection(h), root = { label: section === "resources" ? "共享资源" : "项目管理", to: section === "resources" ? workspaceReturn(h) : "/projects" };
+      if (!a.value) return [root, { label: "项目详情" }];
+      const projectCrumb = { label: a.value.name, to: { path: h.path, query: { ...h.query, tab: "overview", activity: undefined } } };
+      const current = String(h.query.tab || "overview"), label = $.value.find(tab => tab.id === current)?.name || "项目概览";
+      return current === "activities" && activityContext.value ? [root, projectCrumb, { label: "活动安排", to: { path: h.path, query: { tab: "activities" } } }, { label: activityContext.value.name }] : [root, projectCrumb, { label }];
+    });
     const m = computed(() => String(h.query.tab || "overview"));
     watch(
       [() => h.query.tab, () => a.value],
@@ -267,10 +276,10 @@ const ProjectDetailViewDefinition = defineComponent({
                             createElementVNode("div", shared_Xp, [
                               createVNode(
                                 ee,
-                                { to: "/projects", class: "project-back" },
+                                { to: workspaceSection(h) === "resources" ? workspaceReturn(h) : "/projects", class: "project-back" },
                                 {
                                   default: withCtx(() => [
-                                    ...(le[17] || (le[17] = [createTextVNode("← 返回项目列表", -1)])),
+                                    createTextVNode(workspaceSection(h) === "resources" ? "← 返回共享资源" : "← 返回项目列表"),
                                   ]),
                                   _: 1,
                                 },
@@ -592,7 +601,7 @@ const ProjectDetailViewDefinition = defineComponent({
                                                           ? (openBlock(),
                                                             createBlock(
                                                               ProjectActivitiesPanel,
-                                                              { key: a.value.id, project: a.value },
+                                                              { key: a.value.id, project: a.value, onContext: value => activityContext.value = value },
                                                               null,
                                                               8,
                                                               ["project"],

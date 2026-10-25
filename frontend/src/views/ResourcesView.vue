@@ -37,6 +37,7 @@ import { u as we } from "../modules/appearance.js";
 import { W as Me } from "../modules/workspace-page-header.js";
 import { u as Ae } from "../modules/operation-message.js";
 import { u as Be } from "../modules/form-exit.js";
+import { useWorkspaceTrail } from "../composables/useWorkspaceNavigation";
 import { useFormDraft } from "../composables/useFormDraft";
 import FormDraftNotice from "../components/FormDraftNotice.vue";
 import { P as qe } from "../modules/pagination-control.js";
@@ -120,6 +121,14 @@ const ResourcesViewDefinition = defineComponent({
       d = ref(),
       l = ref(),
       V = ref(0);
+    useWorkspaceTrail(() => [
+      { label: "共享资源", to: "/resources" },
+      { label: W[f.value], to: { path: "/resources", query: { ...$.query, resource: undefined } } },
+      ...(l.value ? [{ label: l.value.name }] : []),
+      ...(A.value ? [{ label: J.value ? "编辑资料" : "新建资源" }] : []),
+    ]);
+    // 资源详情写入地址，查看历史活动后返回可恢复同一抽屉及列表位置。
+    watch(() => $.query.resource, value => { l.value = j.value.find(item => item.id === value); });
     // 编辑器在本页反复打开：关闭后暂停监听，避免把下一位资源的初值保存到上一份草稿。
     const draft = useFormDraft({ key: () => J.value ? `resource-edit:${J.value}` : `resource-new:${f.value}`,
       value: () => O.value, apply: value => { O.value = value; } });
@@ -131,8 +140,10 @@ const ResourcesViewDefinition = defineComponent({
     let i;
     function Z(u, s) {
       ((l.value = u), (i = s.currentTarget));
+      void router.replace({ query: { ...$.query, resource: u.id } });
     }
     function fe() {
+      void router.replace({ query: { ...$.query, resource: undefined } });
       ((l.value = void 0),
         nextTick(() => {
           i?.isConnected && i.focus();
@@ -182,7 +193,7 @@ const ResourcesViewDefinition = defineComponent({
     async function P(fromRoute = false) {
       // 资源类别、搜索和页码写入地址，回到列表时保持用户刚才的位置。
       if (!fromRoute) {
-        const query = { kind: f.value, ...(I.value ? { search: I.value } : {}), ...(R.value ? { page: String(R.value) } : {}) };
+        const query = { kind: f.value, ...(f.value === $.query.kind && $.query.resource ? { resource: $.query.resource } : {}), ...(I.value ? { search: I.value } : {}), ...(R.value ? { page: String(R.value) } : {}) };
         if (JSON.stringify($.query) !== JSON.stringify(query)) { await router.replace({ path: $.path, query }); return; }
       }
       const u = ++se;
@@ -192,7 +203,7 @@ const ResourcesViewDefinition = defineComponent({
         u === se &&
           ((j.value = s.items),
           (w.value = s.total),
-          l.value && (l.value = s.items.find((ne) => ne.id === l.value?.id) || l.value));
+          (l.value = s.items.find((ne) => ne.id === $.query.resource) || (l.value?.id === $.query.resource ? l.value : undefined)));
       } catch (s) {
         u === se && (y.value = p.message(s, "资源读取失败。"));
       } finally {

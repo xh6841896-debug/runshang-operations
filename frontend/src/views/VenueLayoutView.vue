@@ -32,6 +32,7 @@ import {
   normalizeStyle,
   preloadModule,
 } from "../modules/runtime.js";
+import { activityLocation, sectionLabels, useWorkspaceTrail, workspaceReturn, workspaceSection } from "../composables/useWorkspaceNavigation";
 import { E as Qe } from "../modules/message-box.js";
 import { p as Pt } from "../modules/project-api.js";
 import { e as Ft } from "../modules/activity-api.js";
@@ -196,6 +197,7 @@ const VenueLayoutViewDefinition = defineComponent({
       }),
       F = ref([]),
       le = ref([]);
+    useWorkspaceTrail(() => U ? [{ label: sectionLabels[workspaceSection(r)] || "项目管理", to: workspaceReturn(r) }, { label: y.value || "活动", to: activityLocation(r, s, E) }, { label: "场地布置" }] : [{ label: "共享资源", to: "/resources?kind=VENUE" }, { label: "场地底图与布置" }]);
     let pe = "";
     const { dirty: ot, reset: it, confirmDiscard: Ne } = Xt(() => ({ venueId: M.value, document: o.value })),
       X = computed(() => o.value.objects.find((l) => l.id === g.value[0])),
@@ -706,7 +708,7 @@ const VenueLayoutViewDefinition = defineComponent({
                   unref(RouterLink),
                   {
                     to: unref(U)
-                      ? `/projects/${unref(s)}?tab=activities&activity=${unref(E)}`
+                      ? activityLocation(r, s, E)
                       : "/resources?kind=VENUE",
                   },
                   {

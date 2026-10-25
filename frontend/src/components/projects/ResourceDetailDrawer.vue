@@ -22,6 +22,7 @@ import {
   RouterLink,
   computed,
   apiRequest,
+  useRoute,
   ApiError,
 } from "../../modules/runtime.js";
 import { u as we } from "../../modules/appearance.js";
@@ -65,6 +66,7 @@ const ResourceDetailDrawerDefinition = defineComponent({
   props: { resource: {}, canEdit: { type: Boolean }, canMerge: { type: Boolean }, refreshKey: {} },
   emits: ["close", "edit", "files", "merge", "trash"],
   setup(n, { emit: q }) {
+    const route = useRoute();
     const p = n,
       m = q,
       E = ref(!0),
@@ -257,7 +259,7 @@ const ResourceDetailDrawerDefinition = defineComponent({
               default: withCtx(() => [
                 // 讲师使用活动与课件视图，其余资源保留原详情、合并和附件操作。
                 n.resource.kind === "LECTURER" ? createVNode(LecturerProfile, {
-                  resource: n.resource, files: x.value, history: b.value,
+                  resource: n.resource, files: x.value, history: b.value, returnTo: route.fullPath,
                   filesLoading: k.value, historyLoading: $.value, filesError: _.value, historyError: f.value,
                   onFiles: () => m("files"), onRetryFiles: () => H(), onRetryHistory: () => O(),
                 }) : createElementVNode("div", shared_ds, [
@@ -459,7 +461,7 @@ const ResourceDetailDrawerDefinition = defineComponent({
                                     createElementBlock("li", { key: i.id }, [
                                       createVNode(
                                         unref(RouterLink),
-                                        { to: "/projects/" + i.projectId },
+                                        { to: { path: `/resources/${p.resource.id}/projects/${i.projectId}`, query: { returnTo: route.fullPath } } },
                                         {
                                           default: withCtx(() => [
                                             createVNode(T, { name: "folder", size: 16 }),

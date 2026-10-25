@@ -1,0 +1,111 @@
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
+import { defineComponent, h } from "vue";
+import { createRouter, createMemoryHistory, RouterView, type RouteRecordRaw } from "vue-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { routes } from "../src/router";
+import { useAuthStore } from "../src/stores/auth";
+import { provideWorkspaceTrail, workspaceReturn } from "../src/composables/useWorkspaceNavigation";
+import WorkspaceBreadcrumbs from "../src/components/workspace/WorkspaceBreadcrumbs.vue";
+import WorkflowRows from "../src/components/workspace/WorkflowRows.vue";
+import WorkflowRecordView from "../src/views/WorkflowRecordView.vue";
+import WorkflowProjectPicker from "../src/components/workspace/WorkflowProjectPicker.vue";
+import ProjectWorkPanel from "../src/components/projects/ProjectWorkPanel.vue";
+import ProjectMaterialsPanel from "../src/components/projects/ProjectMaterialsPanel.vue";
+import AppShell from "../src/layout/AppShell.vue";
+
+// 使用真实组件和正式路由配置验证模块归属、深链接及返回；接口替身不改本机业务数据。
+const mocks = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("../src/api/http", async original => ({ ...(await original<typeof import("../src/api/http")>()), apiRequest: mocks.request }));
+const project = { id: "p", name: "培训项目", code: "P-1", status: "ACTIVE", canManage: false, enabledModules: ["activities", "lecturers", "roster", "attendance"], revision: 0 };
+const activity = { id: "a", name: "专题培训", kind: "TRAINING", status: "PLANNED", starts_at: "2030-01-01T01:00:00Z", ends_at: "2030-01-01T03:00:00Z", region: "福州", revision: 0 };
+let wrapper: VueWrapper | undefined;
+beforeEach(() => {
+  mocks.request.mockReset();
+  useAuthStore().user = { id: "employee", departmentId: "d", username: "staff", displayName: "员工", roles: [], permissions: ["project:read", "race:read", "resource:read"], passwordChangeRequired: false };
+  mocks.request.mockImplementation(async (path: string) => path === "/projects/p" ? project : path === "/projects/p/activities" ? [activity] : path === "/material-categories" ? [] : path === "/projects/p/work-options" ? { stages: [], executions: [], members: [] } : { items: [], total: 0 });
+});
+afterEach(() => { wrapper?.unmount(); wrapper = undefined; });
+function routerFor(records: RouteRecordRaw[] = routes) { return createRouter({ history: createMemoryHistory(), routes: records }); }
+const Host = defineComponent({ setup() { provideWorkspaceTrail(); return () => h("div", [h(WorkspaceBreadcrumbs), h(RouterView)]); } });
+
+describe("模块导航与页面层级", () => {
+  it("活动、任务、材料和资源历史的正式深链接均属于自己的模块", () => {
+    const router = routerFor();
+    for (const [path, section] of [["/activities/p/a", "activities"], ["/activities/p/a/registration-design", "activities"], ["/activities/p/a/venue-layout", "activities"], ["/tasks/p/t", "tasks"], ["/materials/p/m", "materials"], ["/resources/l/activities/p/a", "resources"], ["/resources/l/projects/p", "resources"]] as const) {
+      const resolved = router.resolve(path); expect(resolved.meta.section).toBe(section); expect(resolved.name).not.toBe("not-found");
+    }
+    expect(router.resolve("/projects/p").name).toBe("project-detail");
+  });
+  it("赛事放最后，页头从当前业务模块开始", async () => {
+    const router = routerFor([{ path: "/projects", component: { template: "<div>项目列表</div>" }, meta: { title: "项目管理" } }]);
+    await router.push("/projects"); await router.isReady();
+    wrapper = mount(AppShell, { global: { plugins: [router], stubs: { AccountMenu: true, WorkspaceNotifications: true, ElDrawer: true } } });
+    await flushPromises();
+    expect(wrapper.findAll(".sidebar-nav a").map(a => a.text())).toEqual(["工作台", "项目管理", "活动管理", "任务中心", "材料中心", "共享资源", "赛事大屏"]);
+    expect(wrapper.get("nav[aria-label='页面位置']").text()).toBe("项目管理");
+    expect(wrapper.get(".workspace-header").text()).not.toContain("培训及会展项目管理系统");
+  });
+  it("活动内切换议程、名单和材料不重载项目；设计器链接也留在活动模块", async () => {
+    const router = routerFor([{ path: "/activities/:project/:activity", component: WorkflowRecordView, props: { kind: "activities" }, meta: { section: "activities" } }]);
+    await router.push({ path: "/activities/p/a", query: { returnTo: "/activities?status=PLANNED&page=2" } }); await router.isReady();
+    const failures: unknown[] = [];
+    wrapper = mount(Host, { global: { plugins: [router], config: { errorHandler: error => failures.push(error) }, stubs: {
+      ActivityAgendaPanel: { template: "<div>议程正文</div>" }, ProjectRosterPanel: { template: "<div>名单正文</div>" }, ProjectMaterialsPanel: { template: "<div>本场材料正文</div>" }, ElPopover: true,
+    } } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("议程正文");
+    const crumb = () => wrapper!.get("nav[aria-label='页面位置']");
+    expect(crumb().text()).toContain("活动管理/专题培训/议程安排");
+    expect(crumb().findAll("a")[0]!.attributes("href")).toContain("status=PLANNED");
+    expect(wrapper.findAll("a").find(a => a.text() === "报名设计")!.attributes("href")).toContain("/activities/p/a/registration-design");
+    for (const [label, content] of [["报名与名单", "名单正文"], ["本场材料", "本场材料正文"], ["议程安排", "议程正文"]]) {
+      await wrapper.findAll("a").find(a => a.text() === label && a.classes().includes("selected") === false)!.trigger("click"); await flushPromises();
+      expect(router.currentRoute.value.path).toBe("/activities/p/a"); expect(wrapper.text()).toContain(content);
+    }
+    expect(mocks.request.mock.calls.filter(([path]) => path === "/projects/p")).toHaveLength(1);
+    expect(failures).toEqual([]);
+  });
+  it("三个列表的详情链接保留原筛选，所属项目作为上下文文本", async () => {
+    for (const kind of ["activities", "tasks", "materials"] as const) {
+      const router = routerFor([{ path: `/${kind}`, component: { template: "<div />" } }, { path: `/${kind}/:project/:record`, component: { template: "<div />" } }]);
+      await router.push(`/${kind}?search=培训&page=2`); await router.isReady();
+      wrapper = mount(WorkflowRows, { props: { kind, items: [{ id: "r", projectId: "p", projectName: "项目", projectStatus: "ACTIVE", name: "记录", status: "PLANNED", canManage: false }] }, global: { plugins: [router] } });
+      const target = router.resolve(wrapper.get(".workflow-row-title").attributes("href")!);
+      expect(target.path).toBe(`/${kind}/p/r`); expect(target.query.returnTo).toBe(`/${kind}?search=培训&page=2`);
+      expect(wrapper.find(".workflow-row-meta a").exists()).toBe(false); wrapper.unmount(); wrapper = undefined;
+    }
+  });
+  it("返回链不接受其他模块或站外地址", () => {
+    const router = routerFor();
+    for (const returnTo of ["https://example.com", "//example.com", "/projects", "/activities/p/a"]) {
+      expect(workspaceReturn(router.resolve({ path: "/activities/p/a", query: { returnTo } }) as any)).toBe("/activities");
+    }
+  });
+});
+
+describe("模块详情和新建上下文", () => {
+  it("任务详情定位目标页后只出现目标任务及其操作", async () => {
+    mocks.request.mockImplementation(async (path: string) => ({ items: [{ id: "other", name: "其他任务", status: "IN_PROGRESS", progress: 0 }, { id: "t", name: "目标任务", status: "IN_PROGRESS", progress: 10, canExecute: true }], total: 2 }));
+    const router = routerFor([{ path: "/tasks/:project/:record", component: { template: "<div />" } }]); await router.push("/tasks/p/t"); await router.isReady();
+    wrapper = mount(ProjectWorkPanel, { props: { project, kind: "TASK", recordId: "t" }, global: { plugins: [router] } }); await flushPromises();
+    expect(wrapper.text()).toContain("目标任务"); expect(wrapper.text()).not.toContain("其他任务"); expect(wrapper.text()).toContain("更新进度"); expect(wrapper.emitted("context")?.[0]?.[0]).toMatchObject({ id: "t" });
+  });
+  it("本场材料跨页过滤，其他活动及项目级材料不会混入", async () => {
+    const other = Array.from({ length: 25 }, (_, index) => ({ id: `m${index}`, name: "其他活动材料", activityId: "other", status: "MISSING", directoryName: "材料" }));
+    mocks.request.mockImplementation(async (path: string) => {
+      if (path.includes("/materials?")) return { items: path.includes("page=1") ? [{ id: "target", name: "本场课件", activityId: "a", status: "MISSING", directoryName: "材料" }] : other, total: 26 };
+      if (path.endsWith("work-options")) return { stages: [], executions: [], members: [] };
+      if (path.endsWith("/activities")) return [activity];
+      return [];
+    });
+    const router = routerFor([{ path: "/activities/:project/:activity", component: { template: "<div />" } }]); await router.push("/activities/p/a?activityTab=materials"); await router.isReady();
+    wrapper = mount(ProjectMaterialsPanel, { props: { project, activityId: "a" }, global: { plugins: [router] } }); await flushPromises();
+    expect(wrapper.text()).toContain("本场课件"); expect(wrapper.text()).not.toContain("其他活动材料");
+  });
+  it("只读项目不能进入创建，错误后仍可重新选择", async () => {
+    mocks.request.mockImplementation(async (path: string) => path.startsWith("/projects?") ? { items: [project], total: 1 } : project);
+    wrapper = mount(WorkflowProjectPicker, { props: { kind: "activities" }, global: { stubs: { ElDialog: { template: "<div><slot /></div>" } } } }); await flushPromises();
+    await wrapper.get(".workflow-project-options button").trigger("click"); await flushPromises();
+    expect(wrapper.text()).toContain("此项目只有查看权限"); expect(wrapper.emitted("selected")).toBeUndefined(); expect(wrapper.find(".workflow-project-options button").exists()).toBe(true);
+  });
+});

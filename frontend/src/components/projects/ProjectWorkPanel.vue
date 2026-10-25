@@ -22,6 +22,7 @@ import {
   createVNode,
   usePreferredPageSize,
   ApiError,
+  useRoute,
 } from "../../modules/runtime.js";
 import { u as Te } from "../../modules/operation-message.js";
 import { a as Yt } from "../../modules/project-details-fields.js";
@@ -67,8 +68,10 @@ import {
 } from "../../modules/project-detail-view.js";
 const ProjectWorkPanel = defineComponent({
   __name: "ProjectWorkPanel",
-  props: { project: {}, kind: {} },
-  setup(i) {
+  props: { project: {}, kind: {}, recordId: String },
+  emits: ["context"],
+  setup(i, { emit }) {
+    const route = useRoute();
     const h = i,
       g = ref(),
       f = ref(!1),
@@ -83,14 +86,21 @@ const ProjectWorkPanel = defineComponent({
       d = ref(""),
       $ = shared_rt(f);
     let x = !0;
+    let xCreate = route?.query.create === "1";
     const m = computed(() => h.project.canManage && h.project.status === "ACTIVE");
     let k = 0;
     async function c() {
       const z = ++k;
       ((f.value = !0), (p.value = ""), (g.value = void 0));
       try {
-        const V = await shared_yt((O) => he.work(h.project.id, h.kind, O, n.value), a.value, n.value, x ? $() : void 0);
-        k === z && ((g.value = V.data), (a.value = V.page), (x = !1));
+        const V = await shared_yt((O) => he.work(h.project.id, h.kind, O, n.value), a.value, n.value, h.recordId || (x ? $() : void 0));
+        if (k === z) {
+          // 模块详情仅显示目标记录，翻页定位沿用原接口，防止出现其他任务的操作行。
+          g.value = h.recordId ? { ...V.data, items: V.data.items.filter(item => item.id === h.recordId), total: V.data.items.some(item => item.id === h.recordId) ? 1 : 0 } : V.data;
+          a.value = h.recordId ? 0 : V.page; x = false;
+          emit("context", h.recordId ? g.value.items[0] : undefined);
+          if (xCreate && !h.recordId && m.value) { xCreate = false; w("edit"); }
+        }
       } catch (V) {
         k === z && (p.value = V instanceof ApiError ? V.message : "执行记录读取失败。");
       } finally {
@@ -166,7 +176,7 @@ const ProjectWorkPanel = defineComponent({
                 createTextVNode(toDisplayString(unref(Ke)[i.kind]), 1),
               ]),
               createElementVNode("div", shared_Wn, [
-                m.value
+                m.value && !h.recordId
                   ? (openBlock(),
                     createElementBlock(
                       "button",
@@ -292,8 +302,8 @@ const ProjectWorkPanel = defineComponent({
                                                     key: 5,
                                                     class: "identity-link",
                                                     to: {
-                                                      path: `/projects/${i.project.id}`,
-                                                      query: { tab: "enterpriseService", service: A.serviceId },
+                                                      path: route?.path.startsWith("/tasks/") ? route.path : `/projects/${i.project.id}`,
+                                                      query: route?.path.startsWith("/tasks/") ? { ...route.query, sourceService: A.serviceId } : { tab: "enterpriseService", service: A.serviceId },
                                                     },
                                                   },
                                                   {

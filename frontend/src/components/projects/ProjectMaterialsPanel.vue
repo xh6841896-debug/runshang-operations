@@ -32,6 +32,7 @@ import {
   downloadArchive,
   apiRequest,
   useAuthStore,
+  useRoute,
 } from "../../modules/runtime.js";
 import { u as Te } from "../../modules/operation-message.js";
 import { _ as ce } from "../../modules/page-state.js";
@@ -87,8 +88,11 @@ import {
 } from "../../modules/project-detail-view.js";
 const ProjectMaterialsPanel = defineComponent({
   __name: "ProjectMaterialsPanel",
-  props: { project: {} },
-  setup(i) {
+  props: { project: {}, recordId: String, activityId: String },
+  emits: ["context"],
+  setup(i, { emit }) {
+    const route = useRoute();
+    let createPending = route?.query.create === "1";
     const h = useFormFeedback(),
       g = i,
       f = useAuthStore(),
@@ -167,13 +171,25 @@ const ProjectMaterialsPanel = defineComponent({
       ((d.value = !0), ($.value = ""));
       try {
         const [U, J, Ce] = await Promise.all([
-          shared_yt((Ae) => shared_Le.list(g.project.id, Ae, E.value), I.value, E.value, A ? O() : void 0),
+          shared_yt((Ae) => shared_Le.list(g.project.id, Ae, E.value), g.activityId ? 0 : I.value, E.value, g.recordId || (A ? O() : void 0)),
           shared_Le.categories(),
           he.options(g.project.id),
         ]);
-        ((n.value = U.data.items),
-          (j.value = U.data.total),
-          (I.value = U.page),
+        // 独立材料详情只展示目标项，活动材料从完整分页中过滤，不能只筛当前页。
+        let items = U.data.items;
+        if (g.activityId) {
+          for (let page = 0; page < Math.ceil(U.data.total / E.value); page++) {
+            if (page !== U.page) items.push(...(await shared_Le.list(g.project.id, page, E.value)).items);
+          }
+          items = items.filter(item => item.activityId === g.activityId);
+        }
+        if (g.recordId) items = items.filter(item => item.id === g.recordId);
+        const filteredTotal = items.length;
+        const currentPage = g.activityId ? Math.min(I.value, Math.max(0, Math.ceil(filteredTotal / E.value) - 1)) : U.page;
+        if (g.activityId) items = items.slice(currentPage * E.value, (currentPage + 1) * E.value);
+        ((n.value = items),
+          (j.value = g.recordId || g.activityId ? filteredTotal : U.data.total),
+          (I.value = g.recordId ? 0 : currentPage),
           (A = !1),
           (v.value = J),
           (y.value = [...Ce.stages, ...Ce.executions]),
@@ -181,6 +197,8 @@ const ProjectMaterialsPanel = defineComponent({
             (S.value = await apiRequest(`/projects/${g.project.id}/activities`)),
           g.project.enabledModules.includes("enterpriseService") &&
             (R.value = await apiRequest(`/projects/${g.project.id}/enterprise-services`)));
+        emit("context", g.recordId ? n.value[0] : undefined);
+        if (createPending && !g.recordId && _.value) { createPending = false; B(); }
       } catch (U) {
         $.value = h.message(U, "材料清单读取失败，请重试。");
       } finally {
@@ -291,7 +309,7 @@ const ProjectMaterialsPanel = defineComponent({
                           "补充归档",
                         ))
                       : createCommentVNode("", !0),
-                    _.value
+                    _.value && !g.recordId
                       ? (openBlock(),
                         createElementBlock(
                           "button",

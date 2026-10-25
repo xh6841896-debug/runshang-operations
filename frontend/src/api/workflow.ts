@@ -17,11 +17,12 @@ export const workflowApi = {
     return apiRequest<WorkflowPage>(`/workflow/${kind}?${query}`);
   },
 };
-/** 直达原业务记录并保留页内定位，避免为同一条任务或材料另建编辑逻辑。 */
-export function workflowLocation(kind: WorkflowKind, row: WorkflowRecord, activityTab = "agenda") {
-  return { path: `/projects/${row.projectId}`, query: kind === "activities"
-    ? { tab: "activities", activity: row.id, activityTab }
-    : { tab: kind, focus: row.id } };
+/** 详情地址归属原业务模块；返回列表携带非敏感筛选条件，业务对象仍使用原项目标识。 */
+export function workflowLocation(kind: WorkflowKind, row: WorkflowRecord, activityTab = "agenda", returnTo?: string) {
+  return { path: `/${kind}/${row.projectId}/${row.id}`, query: {
+    ...(kind === "activities" ? { activityTab } : kind === "tasks" ? { kind: row.kind || "TASK" } : {}),
+    ...(returnTo ? { returnTo } : {}),
+  } };
 }
 export function workflowDate(value?: string) {
   if (!value) return "未设日期";

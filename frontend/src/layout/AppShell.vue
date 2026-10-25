@@ -35,6 +35,8 @@ import { _ as X } from "../modules/component-options.js";
 import { u as he } from "../modules/appearance.js";
 import { b as F } from "../modules/brand-logo.js";
 import { u as we } from "../modules/interface-motion.js";
+import { provideWorkspaceTrail } from "../composables/useWorkspaceNavigation";
+import WorkspaceBreadcrumbs from "../components/workspace/WorkspaceBreadcrumbs.vue";
 import AccountMenu from "../components/workspace/AccountMenu.vue";
 import WorkspaceSearch from "../components/workspace/WorkspaceSearch.vue";
 import WorkspaceNotifications from "../components/workspace/WorkspaceNotifications.vue";
@@ -56,7 +58,6 @@ import {
   shared_ya,
   shared_ba,
   shared_ga,
-  shared_ha,
   shared_wa,
   shared_$a,
   shared_Ca,
@@ -67,15 +68,12 @@ import {
 const AppShellDefinition = defineComponent({
   __name: "AppShell",
   setup(D) {
+    provideWorkspaceTrail();
     const A = useRoute(),
       _ = useRouter(),
       r = useAuthStore(),
       $ = he(),
       n = computed(() => $.value === "linear"),
-      k = computed(
-        () =>
-          ["identity", "templates", "audit", "recycle-bin"].includes(String(A.name)) && A.query.fromSettings === "1",
-      ),
       y = ref(!1),
       C = ref(!1),
       x = ref(!1),
@@ -89,15 +87,14 @@ const AppShellDefinition = defineComponent({
       I = [
         { to: "/", label: "工作台", icon: "grid", permission: "" },
         { to: "/projects", label: "项目管理", icon: "folder", permission: "project:read" },
-        // 常用业务从侧栏直达同一份项目记录，赛事入口固定在第五项。
+        // 业务入口各自保留工作上下文，赛事播放与控制统一放在导航末尾。
         { to: "/activities", label: "活动管理", icon: "calendar", permission: "project:read" },
         { to: "/tasks", label: "任务中心", icon: "check", permission: "project:read" },
-        { to: "/races", label: "赛事大屏", icon: "flag", permission: "race:read" },
         { to: "/materials", label: "材料中心", icon: "file", permission: "project:read" },
         { to: "/resources", label: "共享资源", icon: "users", permission: "resource:read" },
+        { to: "/races", label: "赛事大屏", icon: "flag", permission: "race:read" },
       ],
-      R = computed(() => I.filter((b) => !b.permission || r.can(b.permission))),
-      z = computed(() => A.meta.title || "工作台");
+      R = computed(() => I.filter((b) => !b.permission || r.can(b.permission)));
     function d(b) {
       return b === "/" ? A.path === "/" : A.path.startsWith(b);
     }
@@ -307,33 +304,7 @@ const AppShellDefinition = defineComponent({
                       },
                       [createVNode(w, { name: "menu" })],
                     ),
-                    k.value
-                      ? (openBlock(),
-                        createBlock(
-                          i,
-                          {
-                            key: 0,
-                            class: "header-settings-return",
-                            to: { path: "/settings", query: { section: "management" } },
-                          },
-                          {
-                            default: withCtx(() => [...(a[10] || (a[10] = [createTextVNode("← 返回系统设置", -1)]))]),
-                            _: 1,
-                          },
-                        ))
-                      : n.value
-                        ? (openBlock(),
-                          createBlock(
-                            i,
-                            { key: 1, to: "/", class: "header-home-link" },
-                            {
-                              default: withCtx(() => [...(a[11] || (a[11] = [createTextVNode("工作空间", -1)]))]),
-                              _: 1,
-                            },
-                          ))
-                        : (openBlock(), createElementBlock("span", shared_ha, "培训及会展项目管理系统")),
-                    createVNode(w, { class: "breadcrumb-divider", name: "chevron", size: 14 }),
-                    createElementVNode("strong", null, toDisplayString(z.value), 1),
+                    createVNode(WorkspaceBreadcrumbs),
                   ]),
                   createElementVNode("div", shared_wa, [
                     unref(r).can("project:read")

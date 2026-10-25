@@ -1,0 +1,41 @@
+<script setup lang="ts">
+/** 全局新建先明确所属项目；选择时复核管理权限，再进入原有创建表单，服务端仍独立授权。 */
+import { ref, watch } from "vue";
+import type { WorkflowKind } from "../../api/workflow";
+import { apiRequest, ApiError } from "../../api/http";
+const props = defineProps<{ kind: WorkflowKind }>();
+const emit = defineEmits<{ close: []; selected: [project: string] }>();
+const search = ref(""); const page = ref(0); const items = ref<any[]>([]); const total = ref(0); const loading = ref(false); const error = ref("");
+let request = 0;
+async function load() {
+  const current = ++request; loading.value = true; error.value = "";
+  try {
+    const result = await apiRequest<any>(`/projects?${new URLSearchParams({ search: search.value, page: String(page.value) })}`);
+    if (current !== request) return;
+    total.value = result.total;
+    items.value = result.items.filter((project: any) => (props.kind === "materials" ? ["DRAFT", "ACTIVE"].includes(project.status) : project.status === "ACTIVE") && (props.kind !== "activities" || project.enabledModules?.includes("activities")));
+  } catch (failure) { if (current === request) error.value = failure instanceof ApiError ? failure.message : "项目读取失败，请重试。"; }
+  finally { if (current === request) loading.value = false; }
+}
+watch(page, load, { immediate: true });
+function submit() { if (page.value) page.value = 0; else void load(); }
+async function selectProject(id: string) {
+  loading.value = true; error.value = "";
+  try {
+    const project = await apiRequest<any>(`/projects/${id}`);
+    if (!project.canManage) { error.value = "此项目只有查看权限，请选择你负责的项目。"; return; }
+    emit("selected", id);
+  } catch (failure) { error.value = failure instanceof ApiError ? failure.message : "项目读取失败，请重试。"; }
+  finally { loading.value = false; }
+}
+</script>
+<template>
+  <ElDialog :model-value="true" title="选择所属项目" width="560px" class="workflow-project-picker" @close="emit('close')">
+    <form class="workflow-project-search" @submit.prevent="submit"><input v-model="search" type="search" aria-label="搜索所属项目" placeholder="搜索项目名称" maxlength="160" /><button type="submit" class="secondary-action" :disabled="loading">搜索</button></form>
+    <p v-if="error" role="alert" class="identity-error">{{ error }} <button type="button" class="identity-link" @click="load">重试</button></p>
+    <p v-else-if="loading" role="status">正在读取项目…</p>
+    <ul v-if="!loading && items.length" class="workflow-project-options"><li v-for="item in items" :key="item.id"><button type="button" @click="selectProject(item.id)"><strong>{{ item.name }}</strong><span>{{ item.code }} · {{ item.managerName }}</span></button></li></ul>
+    <p v-else-if="!loading && !error" class="workflow-empty">{{ search ? '本页没有匹配的项目' : '本页没有可新建此业务的项目' }}</p>
+    <footer class="workflow-pagination"><button class="secondary-action" type="button" :disabled="loading || page === 0" @click="page--">上一页</button><span>第 {{ page + 1 }} 页</span><button class="secondary-action" type="button" :disabled="loading || (page + 1) * 25 >= total" @click="page++">下一页</button></footer>
+  </ElDialog>
+</template>

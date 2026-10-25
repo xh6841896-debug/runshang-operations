@@ -45,6 +45,8 @@ import ActivityAgendaPanel from "./ActivityAgendaPanel.vue";
 import ActivityRegistrationDialog from "./ActivityRegistrationDialog.vue";
 import ProjectRosterPanel from "./ProjectRosterPanel.vue";
 import ProjectEvaluationPanel from "./ProjectEvaluationPanel.vue";
+import ProjectMaterialsPanel from "./ProjectMaterialsPanel.vue";
+import { activityLocation, activityEditorLocation, workspaceReturn } from "../../composables/useWorkspaceNavigation";
 import {
   shared_kt,
   shared_rt,
@@ -83,8 +85,9 @@ import {
 } from "../../modules/project-detail-view.js";
 const ProjectActivitiesPanelDefinition = defineComponent({
   __name: "ProjectActivitiesPanel",
-  props: { project: {} },
-  setup(i) {
+  props: { project: {}, standalone: Boolean },
+  emits: ["context"],
+  setup(i, { emit }) {
     const h = i,
       g = useRoute(),
       f = useRouter(),
@@ -114,6 +117,7 @@ const ProjectActivitiesPanelDefinition = defineComponent({
       O = computed(() => V.value.slice(w.value * C.value, (w.value + 1) * C.value)),
       A = computed(() => [
         { id: "agenda", name: "议程安排", icon: "list" },
+        ...(h.standalone ? [{ id: "materials", name: "本场材料", icon: "file" }] : []),
         ...["roster", "attendance", "evaluation"]
           .filter((ue) => h.project.enabledModules.includes(ue))
           .map((ue) => ({
@@ -124,13 +128,14 @@ const ProjectActivitiesPanelDefinition = defineComponent({
       ]),
       _ = computed(() => (typeof g.query.activityTab == "string" ? g.query.activityTab : "agenda")),
       K = computed(() => A.value.some((ue) => ue.id === _.value));
+    watch(r, value => emit("context", value), { immediate: true });
     // 列表筛选写入当前地址，进入活动再返回时不会丢失位置；不保存人员等敏感内容。
     watch([S, w], () => f.replace({ query: { ...g.query, activitySearch: S.value || undefined, activityPage: w.value || undefined } }));
     function workspaceActions(activity) {
       const link = resolveComponent("RouterLink");
-      const actions = [createVNode(link, { class: "secondary-action", to: `/projects/${h.project.id}/activities/${activity.id}/venue-layout` }, { default: () => "场地布置" })];
-      if (h.project.enabledModules.includes("roster")) actions.push(createVNode(link, { class: "secondary-action", to: `/projects/${h.project.id}/activities/${activity.id}/registration-design` }, { default: () => "报名设计" }));
-      actions.push(createVNode(link, { class: "secondary-action", to: { query: { ...g.query, tab: "materials", activity: activity.id, activityTab: _.value, fromActivity: "1", focus: undefined } } }, { default: () => "本场材料" }));
+      const actions = [createVNode(link, { class: "secondary-action", to: activityEditorLocation(g, h.project.id, activity.id, "venue-layout") }, { default: () => "场地布置" })];
+      if (h.project.enabledModules.includes("roster")) actions.push(createVNode(link, { class: "secondary-action", to: activityEditorLocation(g, h.project.id, activity.id, "registration-design") }, { default: () => "报名设计" }));
+      actions.push(createVNode(link, { class: "secondary-action", to: h.standalone ? { path: g.path, query: { ...g.query, activityTab: "materials" } } : { query: { ...g.query, tab: "materials", activity: activity.id, activityTab: _.value, fromActivity: "1", focus: undefined } } }, { default: () => "本场材料" }));
       return actions;
     }
     function listActions(activity) {
@@ -144,10 +149,10 @@ const ProjectActivitiesPanelDefinition = defineComponent({
       return actions;
     }
     function Z(ue, U = "agenda") {
-      f.push({ query: { ...g.query, tab: "activities", activity: ue.id, activityTab: U, focus: void 0 } });
+      f.push(h.standalone ? activityLocation(g, h.project.id, ue.id, U) : { query: { ...g.query, tab: "activities", activity: ue.id, activityTab: U, focus: void 0 } });
     }
     function ie() {
-      f.push({ query: { ...g.query, tab: "activities", activity: void 0, activityTab: void 0, focus: void 0 } });
+      f.push(h.standalone ? workspaceReturn(g) : { query: { ...g.query, tab: "activities", activity: void 0, activityTab: void 0, focus: void 0 } });
     }
     function M(ue, U) {
       ((w.value = ue), (C.value = U));
@@ -203,7 +208,7 @@ const ProjectActivitiesPanelDefinition = defineComponent({
       }
     }
     return (
-      onMounted(ae),
+      onMounted(async () => { await ae(); if (g.query.create === "1" && h.standalone && z.value && !n.value) oe(); }),
       (ue, U) => {
         const J = resolveComponent("RouterLink"),
           Ce = resolveComponent("el-popover"),
@@ -378,6 +383,8 @@ const ProjectActivitiesPanelDefinition = defineComponent({
                                   8,
                                   ["project", "activity"],
                                 ))
+                              : _.value === "materials"
+                                ? (openBlock(), createBlock(ProjectMaterialsPanel, { key: `${r.value.id}-materials`, project: i.project, activityId: r.value.id }, null, 8, ["project", "activityId"]))
                               : _.value === "roster" || _.value === "attendance"
                                 ? (openBlock(),
                                   createBlock(

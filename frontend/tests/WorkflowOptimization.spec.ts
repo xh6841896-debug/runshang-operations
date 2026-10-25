@@ -101,7 +101,7 @@ describe("项目创建与讲师课件操作", () => {
     wrapper = mount(LecturerProfile, { props: { resource: { id: "l", name: "王老师", region: "福州", profile: { organization: "学院" } }, files: [], history: [{ id: "u", projectId: "p", projectName: "培训项目", activityId: "a", activityName: "春季培训", agendaId: "g", agendaName: "专题课程", startsAt: "2035-06-01T01:00:00Z", activityStatus: "PLANNED", confirmedAt: null }] }, global: { stubs: { RouterLink: { props: ["to"], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } });
     await wrapper!.findAll("button").find(button => button.text() === "活动记录")!.trigger("click");
     expect(wrapper!.text()).toContain("春季培训"); expect(wrapper!.text()).toContain("培训项目"); expect(wrapper!.text()).toContain("授课未确认");
-    expect(wrapper!.get("a").attributes("data-to")).toContain('"activity":"a"');
+    expect(wrapper!.get("a").attributes("data-to")).toContain('/resources/l/activities/p/a');
   });
   it("在议程中选定课件版本，提交项目与议程上下文及当前修订号", async () => {
     const state = { material: { id: "m", revision: 7 }, versions: [], canLink: true, sharedFiles: [{ id: "file-v2", name: "课程", version: 2, uploadedAt: "2035-01-01T00:00:00Z" }] };

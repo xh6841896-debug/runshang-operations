@@ -19,6 +19,8 @@ import { fieldErrorsDirective } from "./composables/useFormFeedback";
 import "./styles/online/global.css";
 // 交互规则只补充工作区状态反馈与窄屏适配，沿用当前配色和赛事独立播放逻辑。
 import "./styles/workflow-interactions.css";
+// 业务层级和模块内详情使用统一导航样式，两套外观继续继承同一组令牌。
+import "./styles/workspace-navigation.css";
 
 const app = createApp(App);
 // 业务表单显式启用字段反馈；请求和授权逻辑保持在原有接口层，不通过全局网络拦截猜测表单。

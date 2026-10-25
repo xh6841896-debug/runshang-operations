@@ -7,7 +7,7 @@ import CoursewareUsage from "./CoursewareUsage.vue";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
 
 /** 讲师详情围绕资料、活动和固定课件版本组织；项目内容沿用服务端实时可见范围。 */
-const props = defineProps<{ resource: any; files: any[]; history: any[]; filesLoading?: boolean; historyLoading?: boolean; filesError?: string; historyError?: string }>();
+const props = defineProps<{ resource: any; files: any[]; history: any[]; filesLoading?: boolean; historyLoading?: boolean; filesError?: string; historyError?: string; returnTo?: string }>();
 const emit = defineEmits<{ files: []; retryFiles: []; retryHistory: [] }>();
 const auth = useAuthStore(), tab = ref("profile"), projectFiles = ref<any[]>([]), busy = ref(false), error = ref("");
 const tabs = computed<[string, string][]>(() => auth.can("project:read") ? [["profile", "基本资料"], ["activities", "活动记录"], ["courseware", "课件资料"]] : [["profile", "基本资料"], ["courseware", "课件资料"]]);
@@ -47,7 +47,7 @@ function activityState(item: any) { return item.cancelled || item.activityStatus
       <p v-if="historyError" role="alert">{{ historyError }} <button type="button" class="identity-link" @click="emit('retryHistory')">重试</button></p>
       <p v-else-if="historyLoading" class="muted">正在读取活动记录…</p>
       <p v-else-if="!activityHistory.length" class="muted">暂无可查看的活动记录。</p>
-      <ul v-else class="lecturer-list"><li v-for="item in activityHistory" :key="item.id"><RouterLink :to="{ path: `/projects/${item.projectId}`, query: { tab: 'activities', activity: item.activityId, activityTab: 'agenda' } }">{{ item.activityName }}</RouterLink><strong>{{ item.agendaName }}</strong><small>{{ item.projectName }} · {{ date(item.startsAt) }}</small><div class="history-state">{{ activityState(item) }}<span v-if="!item.cancelled">{{ item.confirmedAt ? '授课已确认' : '授课未确认' }}</span></div></li></ul>
+      <ul v-else class="lecturer-list"><li v-for="item in activityHistory" :key="item.id"><RouterLink :to="{ path: `/resources/${resource.id}/activities/${item.projectId}/${item.activityId}`, query: { activityTab: 'agenda', returnTo: returnTo || `/resources?kind=LECTURER&resource=${resource.id}` } }">{{ item.activityName }}</RouterLink><strong>{{ item.agendaName }}</strong><small>{{ item.projectName }} · {{ date(item.startsAt) }}</small><div class="history-state">{{ activityState(item) }}<span v-if="!item.cancelled">{{ item.confirmedAt ? '授课已确认' : '授课未确认' }}</span></div></li></ul>
     </section>
     <section v-else :aria-busy="filesLoading || busy">
       <div class="courseware-heading"><h3>课件版本</h3><button type="button" class="identity-link" @click="emit('files')">上传课件</button></div>
@@ -56,8 +56,8 @@ function activityState(item: any) { return item.cancelled || item.activityStatus
       <p v-if="filesLoading || busy" class="muted">正在读取课件…</p>
       <p v-if="!filesLoading && !busy && !courseware.length && !projectFiles.length" class="muted">暂无课件，可上传资料或在活动议程中添加。</p>
       <ul class="lecturer-list">
-        <li v-for="item in courseware" :key="item.id"><div class="courseware-heading"><strong>{{ item.name }}</strong><button type="button" class="identity-link" @click="download(item)">下载</button></div><small>V{{ item.version }} · {{ date(item.uploaded_at) }} · 共享课件</small><CoursewareUsage v-if="auth.can('project:read')" :lecturer-id="resource.id" :resource-file-id="item.id" :history="history" /></li>
-        <li v-for="item in projectFiles" :key="item.id"><div class="courseware-heading"><strong>{{ item.filename }}</strong><button type="button" class="identity-link" @click="download(item, true)">下载</button></div><small>V{{ item.version }} · {{ date(item.uploadedAt) }} · {{ item.projectName }} / {{ item.activityName }}</small><CoursewareUsage :lecturer-id="resource.id" :material-version-id="item.id" :history="history" /></li>
+        <li v-for="item in courseware" :key="item.id"><div class="courseware-heading"><strong>{{ item.name }}</strong><button type="button" class="identity-link" @click="download(item)">下载</button></div><small>V{{ item.version }} · {{ date(item.uploaded_at) }} · 共享课件</small><CoursewareUsage v-if="auth.can('project:read')" :lecturer-id="resource.id" :resource-file-id="item.id" :history="history" :return-to="returnTo" /></li>
+        <li v-for="item in projectFiles" :key="item.id"><div class="courseware-heading"><strong>{{ item.filename }}</strong><button type="button" class="identity-link" @click="download(item, true)">下载</button></div><small>V{{ item.version }} · {{ date(item.uploadedAt) }} · {{ item.projectName }} / {{ item.activityName }}</small><CoursewareUsage :lecturer-id="resource.id" :material-version-id="item.id" :history="history" :return-to="returnTo" /></li>
       </ul>
     </section>
   </div>

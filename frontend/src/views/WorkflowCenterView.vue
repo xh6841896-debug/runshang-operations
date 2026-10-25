@@ -4,6 +4,8 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "../api/http";
 import { workflowApi, type WorkflowKind, type WorkflowPage } from "../api/workflow";
+import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
+import WorkflowProjectPicker from "../components/workspace/WorkflowProjectPicker.vue";
 import WorkflowRows from "../components/workspace/WorkflowRows.vue";
 import "../styles/workflow-centers.css";
 const props = defineProps<{ kind: WorkflowKind }>();
@@ -11,6 +13,10 @@ const route = useRoute();
 const router = useRouter();
 const titles = { activities: "活动管理", tasks: "任务中心", materials: "材料中心" };
 const title = computed(() => titles[props.kind]);
+const creating = ref(false);
+const createLabels = { activities: "新建活动", tasks: "新建任务", materials: "新增材料" };
+function createInProject(project: string) { creating.value = false; void router.push({ path: `/${props.kind}/${project}`, query: { create: "1", returnTo: route.fullPath } }); }
+function reset() { search.value = ""; state.value = ""; period.value = ""; mine.value = false; apply(); }
 const search = ref(""); const state = ref(""); const period = ref(""); const mine = ref(false);
 const page = computed(() => Math.max(0, Number(route.query.page) || 0));
 const result = ref<WorkflowPage>(); const loading = ref(false); const error = ref("");
@@ -42,13 +48,14 @@ watch(() => [props.kind, route.fullPath], () => {
 
 <template>
   <div class="workflow-center">
-    <header class="workflow-heading"><h1>{{ title }}</h1><button type="button" class="secondary-action" :disabled="loading" @click="load">刷新</button></header>
+    <WorkspacePageHeader :title="title"><template #actions><button type="button" class="secondary-action" :disabled="loading" @click="load">刷新</button><button type="button" class="primary-action" @click="creating = true">{{ createLabels[kind] }}</button></template></WorkspacePageHeader>
     <form class="workflow-filters" role="search" @submit.prevent="apply()">
       <label class="workflow-search"><span class="workflow-visually-hidden">搜索名称或项目</span><input v-model="search" type="search" maxlength="160" placeholder="搜索名称或所属项目" /></label>
       <label><span class="workflow-visually-hidden">状态</span><select v-model="state" @change="apply()"><option value="">全部状态</option><option v-for="(label, value) in states" :key="value" :value="value">{{ label }}</option></select></label>
       <label><span class="workflow-visually-hidden">时间</span><select v-model="period" @change="apply()"><option value="">全部时间</option><option value="TODAY">今天</option><option value="UPCOMING">{{ props.kind === 'activities' ? '即将开展' : '七天内到期' }}</option><option v-if="props.kind !== 'activities'" value="OVERDUE">已过截止日期</option></select></label>
       <label class="workflow-mine"><input v-model="mine" type="checkbox" @change="apply()" />{{ props.kind === 'activities' ? '我参与的项目' : '分配给我' }}</label>
       <button type="submit" class="primary-action" :disabled="loading">搜索</button>
+      <button v-if="search || state || period || mine" type="button" class="identity-link" @click="reset">重置</button>
     </form>
     <div v-if="error" class="identity-error workflow-error" role="alert">{{ error }} <button class="identity-link" type="button" @click="load">重试</button></div>
     <section class="content-panel workflow-results" :aria-label="title" :aria-busy="loading">
@@ -59,5 +66,6 @@ watch(() => [props.kind, route.fullPath], () => {
         <footer class="workflow-pagination"><span>共 {{ result.total }} 条</span><div><button type="button" class="secondary-action" :disabled="page === 0" @click="apply(page - 1)">上一页</button><span>第 {{ page + 1 }} 页</span><button type="button" class="secondary-action" :disabled="(page + 1) * 25 >= result.total" @click="apply(page + 1)">下一页</button></div></footer>
       </template>
     </section>
+    <WorkflowProjectPicker v-if="creating" :kind="kind" @close="creating = false" @selected="createInProject" />
   </div>
 </template>

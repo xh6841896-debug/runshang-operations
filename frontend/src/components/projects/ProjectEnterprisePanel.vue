@@ -1,5 +1,5 @@
 <script>
-/** ProjectEnterprisePanel 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+/** 企业服务使用原项目权限；从任务查看来源时只展示目标服务，继续在任务工作区内办理。 */
 import "../../styles/online/ProjectDetailView.css";
 import {
   ref,
@@ -61,7 +61,7 @@ import {
 } from "../../modules/project-detail-view.js";
 const ProjectEnterprisePanel = defineComponent({
   __name: "ProjectEnterprisePanel",
-  props: { project: {} },
+  props: { project: {}, recordId: String },
   setup(i) {
     const h = Te(),
       g = useFormFeedback(),
@@ -121,7 +121,8 @@ const ProjectEnterprisePanel = defineComponent({
     async function r() {
       ((a.value = !0), (n.value = ""));
       try {
-        p.value = await apiRequest(`/projects/${f.project.id}/enterprise-services`);
+        const items = await apiRequest(`/projects/${f.project.id}/enterprise-services`);
+        p.value = f.recordId ? items.filter(item => item.id === f.recordId) : items;
       } catch (_) {
         n.value = g.message(_, "企业服务读取失败。");
       } finally {
@@ -221,7 +222,7 @@ const ProjectEnterprisePanel = defineComponent({
                   { label: "企业服务更多操作" },
                   {
                     primary: withCtx(() => [
-                      S.value
+                      S.value && !f.recordId
                         ? (openBlock(),
                           createElementBlock(
                             "button",

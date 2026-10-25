@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router";
 import { ApiError, apiRequest } from "../../api/http";
 
 /** 从固定课件版本反查活动；关联目标用一个议程选项表达完整上下文，避免三级下拉重复填写。 */
-const props = defineProps<{ lecturerId: string; resourceFileId?: string; materialVersionId?: string; history?: any[] }>();
+const props = defineProps<{ lecturerId: string; resourceFileId?: string; materialVersionId?: string; history?: any[]; returnTo?: string }>();
 const opened = ref(false), busy = ref(false), error = ref(""), message = ref("");
 const usages = ref<any[]>([]), targets = ref<any[]>([]), target = ref("");
 const writableTargets = computed(() => targets.value.filter(x => x.agendaId && x.canLink));
@@ -41,7 +41,7 @@ function state(item: any) { return item.cancelled || item.activityStatus === "CA
       <p v-if="message" role="status">{{ message }}</p>
       <p v-if="busy && !usages.length">正在读取关联活动…</p>
       <ul v-else-if="usages.length">
-        <li v-for="item in usages" :key="item.id"><RouterLink :to="{ path: `/projects/${item.projectId}`, query: { tab: 'activities', activity: item.activityId, activityTab: 'agenda' } }">{{ item.activityName }} · {{ item.agendaName }}</RouterLink><small>{{ item.projectName }} · {{ new Date(item.startsAt).toLocaleDateString('zh-CN') }} · {{ state(item) }}</small></li>
+        <li v-for="item in usages" :key="item.id"><RouterLink :to="{ path: `/resources/${lecturerId}/activities/${item.projectId}/${item.activityId}`, query: { activityTab: 'agenda', returnTo: returnTo || `/resources?kind=LECTURER&resource=${lecturerId}` } }">{{ item.activityName }} · {{ item.agendaName }}</RouterLink><small>{{ item.projectName }} · {{ new Date(item.startsAt).toLocaleDateString('zh-CN') }} · {{ state(item) }}</small></li>
       </ul>
       <p v-else-if="!error">尚未关联活动。</p>
       <form v-if="writableTargets.length" @submit.prevent="link">

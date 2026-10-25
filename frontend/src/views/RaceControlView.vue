@@ -24,6 +24,7 @@ import {
   useRouter,
   useRoute,
 } from "../modules/runtime.js";
+import { useWorkspaceTrail } from "../composables/useWorkspaceNavigation";
 import { b as J, r as V, a as se } from "../modules/race-api.js";
 import { u as we, a as Se } from "../modules/race-output.js";
 import { _ as ue } from "../modules/page-state.js";
@@ -117,6 +118,7 @@ const RaceControlViewDefinition = defineComponent({
         const g = J(a.value.state);
         return g[4]?.round2Score === g[5]?.round2Score;
       });
+    useWorkspaceTrail(() => [{ label: "赛事大屏", to: "/races" }, { label: a.value?.name || "比赛控制台", to: { path: U.path, query: { section: "score" } } }, { label: _.find(item => item.id === u.value)?.name || "比赛控制" }]);
     let X = 0;
     (onBeforeUnmount(() => {
       X++;

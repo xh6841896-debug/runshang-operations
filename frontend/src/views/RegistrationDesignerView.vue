@@ -29,6 +29,7 @@ import {
   withModifiers,
   withKeys,
 } from "../modules/runtime.js";
+import { activityLocation, sectionLabels, useWorkspaceTrail, workspaceReturn, workspaceSection } from "../composables/useWorkspaceNavigation";
 import { E as z } from "../modules/message-box.js";
 import { p as we } from "../modules/project-api.js";
 import { e as Ce } from "../modules/activity-api.js";
@@ -136,6 +137,7 @@ const RegistrationDesignerView = defineComponent({
     function I(s) {
       ((m.value = s), (a.value = J(s.draft)), ae());
     }
+    useWorkspaceTrail(() => [{ label: sectionLabels[workspaceSection(X)] || "项目管理", to: workspaceReturn(X) }, { label: B.value, to: activityLocation(X, C, V) }, { label: "报名页面设计" }]);
     async function Z() {
       ((E.value = !0), (N.value = ""));
       try {
@@ -279,7 +281,7 @@ const RegistrationDesignerView = defineComponent({
             createElementVNode("div", null, [
               createVNode(
                 unref(RouterLink),
-                { to: `/projects/${unref(C)}?tab=activities&activity=${unref(V)}` },
+                { to: activityLocation(X, C, V) },
                 { default: withCtx(() => [...(e[24] || (e[24] = [createTextVNode("← 返回活动", -1)]))]), _: 1 },
                 8,
                 ["to"],
