@@ -37,6 +37,7 @@ import { _ as T } from "../modules/app-icon.js";
 import { _ as z } from "../modules/component-options.js";
 import { u as te } from "../modules/workspace-widgets.js";
 import PersonalSessions from "../components/online/PersonalSessions.vue";
+import BuildVersion from "../components/BuildVersion.vue";
 import {
   shared_ve,
   shared_me,
@@ -501,6 +502,7 @@ const SettingsViewDefinition = defineComponent({
                           s[19] || (s[19] = createTextVNode("已自动保存", -1)),
                         ]))
                       : createCommentVNode("", !0),
+                    createVNode(BuildVersion),
                   ],
                   8,
                   shared_ke,

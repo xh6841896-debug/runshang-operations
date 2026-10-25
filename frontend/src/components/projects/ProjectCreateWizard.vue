@@ -1,6 +1,8 @@
 <script>
 /** ProjectCreateWizard 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
 import "../../styles/online/ProjectCreateWizard.css";
+import { useFormDraft } from "../../composables/useFormDraft";
+import FormDraftNotice from "../FormDraftNotice.vue";
 import { _ as ne } from "../../modules/project-details-fields.js";
 import {
   defineComponent,
@@ -108,6 +110,10 @@ const ProjectCreateWizardDefinition = defineComponent({
         () => ({ form: p.value, typeId: i.value }),
         () => h("close"),
       );
+    // 类型与项目资料一并恢复，恢复前仍由员工确认；草稿不创建项目或占用编号。
+    const draft = useFormDraft({ key: () => "project-create", value: () => ({ form: p.value, typeId: i.value }),
+      apply: (value) => { p.value = value.form; i.value = b.value.types.some(type => type.id === value.typeId) ? value.typeId : ""; } });
+    async function closeForm() { await draft.flush(); if (draft.isSaved()) h("close"); else await N(); }
     async function V() {
       ((A.value = !0), (j.value = ""));
       try {
@@ -117,6 +123,7 @@ const ProjectCreateWizardDefinition = defineComponent({
           (p.value.departmentId ||= e.departmentId),
           (p.value.managerId ||= e.employeeId),
           X());
+        await draft.load();
       } catch (o) {
         j.value = v.message(o, "创建资料加载失败，请重试。");
       } finally {
@@ -134,6 +141,7 @@ const ProjectCreateWizardDefinition = defineComponent({
             typeId: i.value,
             details: { ...p.value, startDate: p.value.startDate || null, endDate: p.value.endDate || null },
           });
+          await draft.clear();
           (h("close"), await l.push({ name: "project-detail", params: { id: o }, query: { created: "1" } }));
         } catch (o) {
           ((w.value = v.message(o, "请求未完成，请先核对项目列表后再重试。")),
@@ -155,7 +163,7 @@ const ProjectCreateWizardDefinition = defineComponent({
           createBlock(
             z,
             {
-              "before-close": unref(N),
+              "before-close": closeForm,
               "model-value": !0,
               title: m.value ? "新建项目类型" : y.value ? "管理项目类型" : "新建项目",
               width: "min(760px, calc(100vw - 32px))",
@@ -193,6 +201,7 @@ const ProjectCreateWizardDefinition = defineComponent({
                             onSubmit: withModifiers(ee, ["prevent"]),
                           },
                           [
+                            createVNode(FormDraftNotice, { draft }),
                             w.value
                               ? (openBlock(),
                                 createElementBlock(
@@ -323,6 +332,7 @@ const ProjectCreateWizardDefinition = defineComponent({
                                     modelValue: p.value,
                                     "onUpdate:modelValue": e[3] || (e[3] = (a) => (p.value = a)),
                                     options: D.value,
+                                    compact: true,
                                   },
                                   null,
                                   8,
@@ -336,9 +346,9 @@ const ProjectCreateWizardDefinition = defineComponent({
                                   type: "button",
                                   class: "secondary-action",
                                   disabled: d.value,
-                                  onClick: e[4] || (e[4] = (...a) => unref(N) && unref(N)(...a)),
+                                  onClick: closeForm,
                                 },
-                                "取消",
+                                "关闭",
                                 8,
                                 shared_Le,
                               ),

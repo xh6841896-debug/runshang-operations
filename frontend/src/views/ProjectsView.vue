@@ -92,17 +92,25 @@ const ProjectsViewDefinition = defineComponent({
       m = ref("list"),
       V = usePreferredPageSize(),
       v = ref(typeof S.query.search == "string" ? S.query.search : ""),
-      f = ref(""),
-      z = ref(0);
+      f = ref(typeof S.query.type === "string" ? S.query.type : ""),
+      z = ref(Math.max(0, Number(S.query.page) || 0));
+    // 筛选和页码跟随地址保存，进入详情后返回不丢失当前列表上下文。
     watch(
-      () => S.query.search,
-      (o) => {
-        ((v.value = typeof o == "string" ? o : ""), h(!0));
+      () => [S.query.search, S.query.type, S.query.page],
+      () => {
+        v.value = typeof S.query.search === "string" ? S.query.search : "";
+        f.value = typeof S.query.type === "string" ? S.query.type : "";
+        z.value = Math.max(0, Number(S.query.page) || 0);
+        h(false, true);
       },
     );
     let N = 0;
-    async function h(o = !1) {
+    async function h(o = !1, fromRoute = false) {
       o && (z.value = 0);
+      if (!fromRoute) {
+        const query = { ...(v.value ? { search: v.value } : {}), ...(f.value ? { type: f.value } : {}), ...(z.value ? { page: String(z.value) } : {}) };
+        if (JSON.stringify(S.query) !== JSON.stringify(query)) { await U.replace({ path: S.path, query }); return; }
+      }
       const s = ++N;
       ((g.value = !0), (k.value = ""), (j.value = !1));
       try {

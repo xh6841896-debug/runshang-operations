@@ -1,0 +1,96 @@
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
+import { defineComponent, h, ref, nextTick } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "../src/stores/auth";
+import { useFormDraft } from "../src/composables/useFormDraft";
+import { ApiError } from "../src/api/http";
+import FormDraftNotice from "../src/components/FormDraftNotice.vue";
+import LecturerProfile from "../src/components/projects/LecturerProfile.vue";
+import AgendaCourseware from "../src/components/projects/AgendaCourseware.vue";
+import ProjectDetailsFields from "../src/components/projects/ProjectDetailsFields.vue";
+
+// 定向验证草稿异步竞争和实际组件操作，不向本机后台创建、覆盖或删除业务数据。
+const mocks = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("../src/api/http", async original => ({ ...(await original<typeof import("../src/api/http")>()), apiRequest: mocks.request }));
+let wrapper: VueWrapper | undefined;
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAuthStore().user = { id: "employee-1", departmentId: "dept-1", username: "staff", displayName: "员工", roles: [], permissions: ["resource:read", "project:read"], passwordChangeRequired: false };
+});
+afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers(); });
+
+function draftForm() {
+  const input = ref({ name: "" }); let draft!: ReturnType<typeof useFormDraft<typeof input.value>>;
+  wrapper = mount(defineComponent({ setup() {
+    draft = useFormDraft({ key: () => "project-create", value: () => input.value, apply: value => { input.value = value; } });
+    return () => h(FormDraftNotice, { draft });
+  } }));
+  return { input, get draft() { return draft; } };
+}
+
+describe("员工草稿", () => {
+  it("恢复前不替换输入，只有明确恢复才使用已有草稿", async () => {
+    mocks.request.mockResolvedValue({ content: { name: "昨天填写的项目" }, revision: 2, updatedAt: "2026-10-25T08:00:00Z" });
+    const form = draftForm(); await form.draft.load();
+    expect(form.input.value.name).toBe(""); expect(wrapper!.text()).toContain("恢复填写");
+    await wrapper!.findAll("button").find(button => button.text() === "恢复填写")!.trigger("click");
+    expect(form.input.value.name).toBe("昨天填写的项目");
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+  });
+  it("自动保存串行写入修订号，正式保存后清理且不重新创建草稿", async () => {
+    mocks.request.mockImplementation(async (_path: string, options?: RequestInit) => options?.method === "PUT"
+      ? { content: JSON.parse(String(options.body)).content, revision: 1, updatedAt: "2026-10-25T08:00:00Z" }
+      : { content: null, revision: 0, updatedAt: null });
+    const form = draftForm(); await form.draft.load();
+    form.input.value.name = "新项目"; await nextTick(); await form.draft.flush();
+    expect(mocks.request).toHaveBeenCalledWith("/form-drafts/project-create", expect.objectContaining({ method: "PUT", body: JSON.stringify({ content: { name: "新项目" }, revision: 0 }) }));
+    await form.draft.clear(); form.input.value.name = "已保存后的变化"; await nextTick(); await form.draft.flush();
+    expect(mocks.request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+    expect(mocks.request).toHaveBeenCalledWith("/form-drafts/project-create?revision=1", { method: "DELETE" });
+  });
+  it("另一个窗口冲突后停止写入，切换账号也不把旧输入写入新账号", async () => {
+    mocks.request.mockImplementation(async (_path: string, options?: RequestInit) => {
+      if (options?.method === "PUT") throw new ApiError(409, "DRAFT_CONFLICT", "另一个窗口已更新草稿");
+      return { content: null, revision: 0, updatedAt: null };
+    });
+    const form = draftForm(); await form.draft.load(); form.input.value.name = "旧窗口输入";
+    await nextTick(); await form.draft.flush(); expect(form.draft.status.value).toBe("conflict");
+    await form.draft.flush(); expect(mocks.request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+    useAuthStore().user = null; form.input.value.name = "退出后的输入"; await nextTick(); await form.draft.flush();
+    expect(mocks.request.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  });
+});
+
+describe("项目创建与讲师课件操作", () => {
+  it("创建时只展开必要项目字段，补充资料仍可在同一表单填写", () => {
+    wrapper = mount(ProjectDetailsFields, {
+      props: {
+        compact: true,
+        modelValue: { name: "", departmentId: "d", managerId: "u", serviceUnit: "", region: "", startDate: null, endDate: null, objective: "" },
+        options: { administrator: false, departments: [{ id: "d", name: "部门" }], employees: [{ id: "u", displayName: "员工", departmentId: "d", canManage: true }] },
+      },
+      global: { stubs: { RegionPicker: true } },
+    });
+    expect(wrapper!.get("details").attributes("open")).toBeUndefined();
+    expect(wrapper!.get("details summary").text()).toContain("可稍后填写");
+    expect(wrapper!.find("details input[name=serviceUnit]").exists()).toBe(true);
+    expect(wrapper!.get("input[name=name]").attributes("required")).toBeDefined();
+  });
+  it("讲师活动记录显示活动、议程和授课状态，并保留直达链接", async () => {
+    wrapper = mount(LecturerProfile, { props: { resource: { id: "l", name: "王老师", region: "福州", profile: { organization: "学院" } }, files: [], history: [{ id: "u", projectId: "p", projectName: "培训项目", activityId: "a", activityName: "春季培训", agendaId: "g", agendaName: "专题课程", startsAt: "2035-06-01T01:00:00Z", activityStatus: "PLANNED", confirmedAt: null }] }, global: { stubs: { RouterLink: { props: ["to"], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } });
+    await wrapper!.findAll("button").find(button => button.text() === "活动记录")!.trigger("click");
+    expect(wrapper!.text()).toContain("春季培训"); expect(wrapper!.text()).toContain("培训项目"); expect(wrapper!.text()).toContain("授课未确认");
+    expect(wrapper!.get("a").attributes("data-to")).toContain('"activity":"a"');
+  });
+  it("在议程中选定课件版本，提交项目与议程上下文及当前修订号", async () => {
+    const state = { material: { id: "m", revision: 7 }, versions: [], canLink: true, sharedFiles: [{ id: "file-v2", name: "课程", version: 2, uploadedAt: "2035-01-01T00:00:00Z" }] };
+    mocks.request.mockImplementation(async (path: string) => path.includes("policy") ? { available: true, extensions: ["pdf"] } : state);
+    wrapper = mount(AgendaCourseware, { props: { projectId: "p", activityId: "a", agendaId: "g", canEdit: true } });
+    // 用真实 details toggle 触发展开，验证用户选择后的请求而非模板快照。
+    (wrapper!.get("details").element as HTMLDetailsElement).open = true;
+    await wrapper!.get("details").trigger("toggle"); await flushPromises();
+    await wrapper!.get("select").setValue("file-v2");
+    await wrapper!.findAll("form")[0]!.trigger("submit"); await flushPromises();
+    expect(mocks.request).toHaveBeenCalledWith("/projects/p/activities/a/agenda/g/courseware", expect.objectContaining({ method: "POST", body: JSON.stringify({ resourceFileId: "file-v2", revision: 7 }) }));
+  });
+});

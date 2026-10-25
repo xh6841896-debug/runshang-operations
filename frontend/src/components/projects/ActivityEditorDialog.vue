@@ -1,6 +1,9 @@
 <script>
 /** ActivityEditorDialog 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
 import "../../styles/online/ProjectDetailView.css";
+import { onMounted, watch } from "vue";
+import { useFormDraft } from "../../composables/useFormDraft";
+import FormDraftNotice from "../FormDraftNotice.vue";
 import {
   ref,
   defineComponent,
@@ -53,7 +56,7 @@ const ActivityEditorDialog = defineComponent({
       p = h,
       a = f.item,
       n = ref({
-        name: a?.name || "",
+        name: f.copy && a ? `${a.name}（副本）` : a?.name || "",
         kind: jt(a?.kind || "集中培训"),
         deliveryMode: mt(a),
         startsAt: We(a?.starts_at),
@@ -73,6 +76,29 @@ const ActivityEditorDialog = defineComponent({
         () => n.value,
         () => p("close"),
       );
+    // 复制与编辑分别保留草稿，复制默认留出重新安排日期和讲师的机会。
+    const keepLecturers = ref(true);
+    let automaticDeadline = n.value.rosterDeadline;
+    const originalDuration = a ? new Date(a.ends_at).getTime() - new Date(a.starts_at).getTime() : 0;
+    // 复制时改变开始时间，仍未手工改动的结束时间和报名截止时间跟随平移，保留原活动时长。
+    watch(() => n.value.startsAt, (next, previous) => {
+      if (!f.copy || !previous || !next || !originalDuration) return;
+      const offset = new Date(next).getTime() - new Date(previous).getTime();
+      if (!Number.isFinite(offset)) return;
+      const previousEnd = We(new Date(new Date(previous).getTime() + originalDuration).toISOString());
+      if (n.value.endsAt === previousEnd) n.value.endsAt = We(new Date(new Date(next).getTime() + originalDuration).toISOString());
+      if (automaticDeadline && n.value.rosterDeadline === automaticDeadline) {
+        automaticDeadline = We(new Date(new Date(automaticDeadline).getTime() + offset).toISOString());
+        n.value.rosterDeadline = automaticDeadline;
+      }
+    });
+    const draft = useFormDraft({
+      key: () => f.copy ? `activity-copy:${f.projectId}:${a.id}` : a ? `activity-edit:${f.projectId}:${a.id}` : `activity-new:${f.projectId}`,
+      value: () => ({ ...n.value, keepLecturers: keepLecturers.value }),
+      apply: value => { const { keepLecturers: keep, ...fields } = value; n.value = fields; keepLecturers.value = keep !== false; },
+    });
+    onMounted(draft.load);
+    async function closeForm() { await draft.flush(); if (draft.isSaved()) p("close"); else await I(); }
     async function E() {
       if (!v.value) {
         ((v.value = !0), (y.value = ""));
@@ -80,7 +106,7 @@ const ActivityEditorDialog = defineComponent({
           const j = n.value.venueId,
             d = j ? (j === a?.venue_id && a?.venue_details) || "" : n.value.venueDetails,
             $ = await apiRequest(
-              `/projects/${f.projectId}/activities${f.copy && a ? `/${a.id}/copy` : a ? `/${a.id}` : ""}`,
+              `/projects/${f.projectId}/activities${f.copy && a ? `/${a.id}/copy?keepLecturers=${keepLecturers.value}` : a ? `/${a.id}` : ""}`,
               {
                 method: a && !f.copy ? "PUT" : "POST",
                 body: JSON.stringify({
@@ -94,6 +120,7 @@ const ActivityEditorDialog = defineComponent({
                 }),
               },
             );
+          await draft.clear();
           p("saved", $);
         } catch (j) {
           y.value = g.message(j, "活动保存失败，请检查日期。");
@@ -110,7 +137,7 @@ const ActivityEditorDialog = defineComponent({
         createBlock(
           $,
           {
-            "before-close": unref(I),
+            "before-close": closeForm,
             "model-value": !0,
             title: i.copy ? "复制活动计划" : unref(a) ? "编辑活动" : "新建活动",
             width: "min(720px, calc(100vw - 32px))",
@@ -127,6 +154,12 @@ const ActivityEditorDialog = defineComponent({
                   "form",
                   { class: "identity-form", onSubmit: withModifiers(E, ["prevent"]) },
                   [
+                    createVNode(FormDraftNotice, { draft }),
+                    f.copy ? createElementVNode("label", { class: "identity-checkbox" }, [
+                      createElementVNode("input", { type: "checkbox", checked: keepLecturers.value,
+                        onChange: event => { keepLecturers.value = event.target.checked; } }),
+                      "保留原讲师安排（仍检查时间冲突）",
+                    ]) : null,
                     y.value
                       ? (openBlock(), createElementBlock("p", shared_uu, toDisplayString(y.value), 1))
                       : createCommentVNode("", !0),
@@ -366,9 +399,9 @@ const ActivityEditorDialog = defineComponent({
                           type: "button",
                           class: "secondary-action",
                           disabled: v.value,
-                          onClick: d[11] || (d[11] = (...m) => unref(I) && unref(I)(...m)),
+                          onClick: closeForm,
                         },
-                        "取消",
+                        "关闭",
                         8,
                         shared_bu,
                       ),

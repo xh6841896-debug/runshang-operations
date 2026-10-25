@@ -30,12 +30,15 @@ import {
   onMounted,
   vModelText,
   useRoute,
+  useRouter,
   nextTick,
 } from "../modules/runtime.js";
 import { u as we } from "../modules/appearance.js";
 import { W as Me } from "../modules/workspace-page-header.js";
 import { u as Ae } from "../modules/operation-message.js";
 import { u as Be } from "../modules/form-exit.js";
+import { useFormDraft } from "../composables/useFormDraft";
+import FormDraftNotice from "../components/FormDraftNotice.vue";
 import { P as qe } from "../modules/pagination-control.js";
 import { r as W, b as te, e as Le, a as Fe } from "../modules/resource-api.js";
 import { _ as ie } from "../modules/page-state.js";
@@ -91,10 +94,11 @@ const ResourcesViewDefinition = defineComponent({
       b = computed(() => x.value === "linear"),
       k = computed(() => m.can("resource:manage")),
       $ = useRoute(),
+      router = useRouter(),
       _ = () => (typeof $.query.kind == "string" && $.query.kind in W ? $.query.kind : "ENTERPRISE"),
       f = ref(_()),
       I = ref(typeof $.query.search == "string" ? $.query.search : ""),
-      R = ref(0),
+      R = ref(Math.max(0, Number($.query.page) || 0)),
       L = usePreferredPageSize(),
       w = ref(0),
       j = ref([]),
@@ -116,6 +120,14 @@ const ResourcesViewDefinition = defineComponent({
       d = ref(),
       l = ref(),
       V = ref(0);
+    // 编辑器在本页反复打开：关闭后暂停监听，避免把下一位资源的初值保存到上一份草稿。
+    const draft = useFormDraft({ key: () => J.value ? `resource-edit:${J.value}` : `resource-new:${f.value}`,
+      value: () => O.value, apply: value => { O.value = value; } });
+    async function closeResource() {
+      await draft.flush();
+      if (draft.isSaved()) A.value = false; else await ae();
+      if (!A.value) draft.pause();
+    }
     let i;
     function Z(u, s) {
       ((l.value = u), (i = s.currentTarget));
@@ -162,12 +174,17 @@ const ResourcesViewDefinition = defineComponent({
     }
     let se = 0;
     watch(
-      () => [$.query.search, $.query.kind],
+      () => [$.query.search, $.query.kind, $.query.page],
       () => {
-        ((f.value = _()), (I.value = typeof $.query.search == "string" ? $.query.search : ""), (R.value = 0), P());
+        ((f.value = _()), (I.value = typeof $.query.search == "string" ? $.query.search : ""), (R.value = Math.max(0, Number($.query.page) || 0)), P(true));
       },
     );
-    async function P() {
+    async function P(fromRoute = false) {
+      // 资源类别、搜索和页码写入地址，回到列表时保持用户刚才的位置。
+      if (!fromRoute) {
+        const query = { kind: f.value, ...(I.value ? { search: I.value } : {}), ...(R.value ? { page: String(R.value) } : {}) };
+        if (JSON.stringify($.query) !== JSON.stringify(query)) { await router.replace({ path: $.path, query }); return; }
+      }
       const u = ++se;
       ((h.value = !0), (y.value = ""), (j.value = []), (w.value = 0));
       try {
@@ -182,7 +199,8 @@ const ResourcesViewDefinition = defineComponent({
         u === se && (h.value = !1);
       }
     }
-    function oe(u) {
+    async function oe(u) {
+      draft.pause();
       ((J.value = u?.id),
         (O.value = u
           ? {
@@ -198,6 +216,7 @@ const ResourcesViewDefinition = defineComponent({
         ee(),
         (A.value = !0),
         (y.value = ""));
+      await draft.load();
     }
     async function Ce() {
       if (!h.value) {
@@ -207,6 +226,7 @@ const ResourcesViewDefinition = defineComponent({
             method: J.value ? "PUT" : "POST",
             body: JSON.stringify({ ...O.value, reason: O.value.reason.trim() }),
           });
+          await draft.clear();
           ((A.value = !1), (q.value = "资源已保存。"));
           const s = { ...O.value, id: u };
           (await P(), N.value && (F.value = s));
@@ -728,7 +748,7 @@ const ResourcesViewDefinition = defineComponent({
                   ne,
                   {
                     key: 7,
-                    "before-close": unref(ae),
+                    "before-close": closeResource,
                     "model-value": !0,
                     title: `${J.value ? "编辑" : "新增"}${unref(W)[f.value]}`,
                     width: "min(760px, calc(100vw - 32px))",
@@ -745,6 +765,7 @@ const ResourcesViewDefinition = defineComponent({
                           "form",
                           { class: "identity-form", onSubmit: withModifiers(Ce, ["prevent"]) },
                           [
+                            createVNode(FormDraftNotice, { draft }),
                             y.value
                               ? (openBlock(), createElementBlock("p", shared_pt, toDisplayString(y.value), 1))
                               : createCommentVNode("", !0),

@@ -1,5 +1,5 @@
 <script>
-/** ProjectDetailsFields 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+/** 项目基础字段共用原校验；首次创建折叠非必填资料，编辑及立项仍展示完整字段。 */
 import "../../styles/online/ProjectDetailsFields.css";
 import {
   defineComponent,
@@ -21,17 +21,27 @@ import {
   createCommentVNode,
   mergeModels,
 } from "../../modules/runtime.js";
-import { E as k, a as M, R as S } from "../../modules/region-picker.js";
+// 负责人使用选择器包住选项；恢复源码中的两个别名原先相反，会导致下拉无法正常渲染。
+import { a as k, E as M, R as S } from "../../modules/region-picker.js";
 import { shared_$, shared_q, shared_O, shared_A, shared_R, shared_z } from "../../modules/project-details-fields.js";
 const ProjectDetailsFields = defineComponent({
   __name: "ProjectDetailsFields",
   props: mergeModels(
-    { options: {}, editing: { type: Boolean }, initiation: { type: Boolean } },
+    { options: {}, editing: { type: Boolean }, initiation: { type: Boolean }, compact: { type: Boolean } },
     { modelValue: { required: !0 }, modelModifiers: {} },
   ),
   emits: ["update:modelValue"],
   setup(l) {
     const a = useModel(l, "modelValue");
+    function fieldGroups(children) {
+      return l.compact ? [
+        ...children.slice(0, 2),
+        createElementVNode("details", { class: "project-optional-fields" }, [
+          createElementVNode("summary", null, "补充项目资料（可稍后填写）"),
+          createElementVNode("div", { class: "identity-fields" }, children.slice(2)),
+        ]),
+      ] : children;
+    }
     return (r, e) => (
       openBlock(),
       createElementBlock(
@@ -55,7 +65,7 @@ const ProjectDetailsFields = defineComponent({
               [[vModelText, a.value.name]],
             ),
           ]),
-          createElementVNode("div", shared_$, [
+          createElementVNode("div", shared_$, fieldGroups([
             createElementVNode("label", null, [
               e[10] || (e[10] = createTextVNode("所属部门", -1)),
               withDirectives(
@@ -224,7 +234,7 @@ const ProjectDetailsFields = defineComponent({
                 [[vModelText, a.value.objective]],
               ),
             ]),
-          ]),
+          ])),
         ],
         64,
       )
