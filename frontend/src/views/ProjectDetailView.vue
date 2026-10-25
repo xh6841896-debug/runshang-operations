@@ -111,7 +111,7 @@ const ProjectDetailViewDefinition = defineComponent({
     provide(shared_kt, x);
     const activityContext = ref();
     useWorkspaceTrail(() => {
-      const section = workspaceSection(h), root = { label: section === "resources" ? "共享资源" : "项目管理", to: section === "resources" ? workspaceReturn(h) : "/projects" };
+      const section = workspaceSection(h), root = { label: section === "resources" ? "共享资源" : "项目管理", to: workspaceReturn(h) };
       if (!a.value) return [root, { label: "项目详情" }];
       const projectCrumb = { label: a.value.name, to: { path: h.path, query: { ...h.query, tab: "overview", activity: undefined } } };
       const current = String(h.query.tab || "overview"), label = $.value.find(tab => tab.id === current)?.name || "项目概览";
@@ -276,7 +276,7 @@ const ProjectDetailViewDefinition = defineComponent({
                             createElementVNode("div", shared_Xp, [
                               createVNode(
                                 ee,
-                                { to: workspaceSection(h) === "resources" ? workspaceReturn(h) : "/projects", class: "project-back" },
+                                { to: workspaceReturn(h), class: "project-back" },
                                 {
                                   default: withCtx(() => [
                                     createTextVNode(workspaceSection(h) === "resources" ? "← 返回共享资源" : "← 返回项目列表"),

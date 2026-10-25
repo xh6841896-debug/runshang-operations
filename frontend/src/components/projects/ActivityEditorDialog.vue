@@ -1,5 +1,5 @@
 <script>
-/** ActivityEditorDialog 的界面与交互。渲染作用域与线上样式保持一致，业务权限由服务端复核。 */
+/** 活动表单先安排名称、时间和地点，报名限制可按需展开；原有草稿、校验及服务端授权继续生效。 */
 import "../../styles/online/ProjectDetailView.css";
 import { onMounted, watch } from "vue";
 import { useFormDraft } from "../../composables/useFormDraft";
@@ -159,7 +159,7 @@ const ActivityEditorDialog = defineComponent({
                       createElementVNode("input", { type: "checkbox", checked: keepLecturers.value,
                         onChange: event => { keepLecturers.value = event.target.checked; } }),
                       "保留原讲师安排（仍检查时间冲突）",
-                    ]) : null,
+                    ]) : createCommentVNode("", true),
                     y.value
                       ? (openBlock(), createElementBlock("p", shared_uu, toDisplayString(y.value), 1))
                       : createCommentVNode("", !0),
@@ -314,46 +314,6 @@ const ActivityEditorDialog = defineComponent({
                           ["modelValue"],
                         ),
                       ]),
-                      createElementVNode("div", shared_mu, [
-                        createElementVNode("label", null, [
-                          d[21] || (d[21] = createTextVNode("人数上限", -1)),
-                          withDirectives(
-                            createElementVNode(
-                              "input",
-                              {
-                                name: "capacity",
-                                "onUpdate:modelValue": d[7] || (d[7] = (m) => (n.value.capacity = m)),
-                                type: "number",
-                                min: "0",
-                                max: "100000",
-                                placeholder: "不限",
-                              },
-                              null,
-                              512,
-                            ),
-                            [[vModelText, n.value.capacity, void 0, { number: !0 }]],
-                          ),
-                        ]),
-                        createElementVNode("label", null, [
-                          d[22] || (d[22] = createTextVNode("名单收集截止", -1)),
-                          withDirectives(
-                            createElementVNode(
-                              "input",
-                              {
-                                name: "rosterDeadline",
-                                "onUpdate:modelValue": d[8] || (d[8] = (m) => (n.value.rosterDeadline = m)),
-                                max: n.value.startsAt || void 0,
-                                type: "datetime-local",
-                                step: "60",
-                              },
-                              null,
-                              8,
-                              shared_yu,
-                            ),
-                            [[vModelText, n.value.rosterDeadline]],
-                          ),
-                        ]),
-                      ]),
                       n.value.deliveryMode !== "ONLINE"
                         ? (openBlock(),
                           createBlock(
@@ -392,6 +352,49 @@ const ActivityEditorDialog = defineComponent({
                           ]))
                         : createCommentVNode("", !0),
                     ]),
+                      createElementVNode("details", { class: "form-optional-section activity-registration-options", open: !!a }, [
+                        createElementVNode("summary", null, "报名设置"),
+                        createElementVNode("div", shared_mu, [
+                        createElementVNode("label", null, [
+                          d[21] || (d[21] = createTextVNode("人数上限", -1)),
+                          withDirectives(
+                            createElementVNode(
+                              "input",
+                              {
+                                name: "capacity",
+                                "onUpdate:modelValue": d[7] || (d[7] = (m) => (n.value.capacity = m)),
+                                type: "number",
+                                min: "0",
+                                max: "100000",
+                                placeholder: "不限",
+                              },
+                              null,
+                              512,
+                            ),
+                            [[vModelText, n.value.capacity, void 0, { number: !0 }]],
+                          ),
+                        ]),
+                        createElementVNode("label", null, [
+                          d[22] || (d[22] = createTextVNode("名单收集截止", -1)),
+                          withDirectives(
+                            createElementVNode(
+                              "input",
+                              {
+                                name: "rosterDeadline",
+                                "onUpdate:modelValue": d[8] || (d[8] = (m) => (n.value.rosterDeadline = m)),
+                                max: n.value.startsAt || void 0,
+                                type: "datetime-local",
+                                step: "60",
+                              },
+                              null,
+                              8,
+                              shared_yu,
+                            ),
+                            [[vModelText, n.value.rosterDeadline]],
+                          ),
+                        ]),
+                        ]),
+                      ]),
                     createElementVNode("div", shared_ku, [
                       createElementVNode(
                         "button",

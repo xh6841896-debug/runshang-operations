@@ -31,6 +31,7 @@ import {
   resolveComponent,
   useRouter,
 } from "../modules/runtime.js";
+import ProjectTable from "../components/projects/ProjectTable.vue";
 import { p as I } from "../modules/project-api.js";
 import { p as L, P as R, a as F, b as T } from "../modules/project-details-fields.js";
 import { u as re } from "../modules/appearance.js";
@@ -55,18 +56,6 @@ import {
   shared_Ce,
   shared_Pe,
   shared_ze,
-  shared_Ne,
-  shared_xe,
-  shared_Se,
-  shared_Ve,
-  shared_$e,
-  shared_De,
-  shared_Be,
-  shared_qe,
-  shared_Ae,
-  shared_Ke,
-  shared_Me,
-  shared_Ee,
   shared_Ie,
   shared_Le,
   shared_Re,
@@ -140,7 +129,7 @@ const ProjectsViewDefinition = defineComponent({
         (o.target instanceof Element &&
           o.target.closest("a, button, input, select, textarea, label, [role='button']")) ||
         window.getSelection()?.toString() ||
-        U.push({ name: "project-detail", params: { id: s } });
+        U.push({ name: "project-detail", params: { id: s }, query: { returnTo: S.fullPath } });
     }
     return (
       onMounted(() => h()),
@@ -339,157 +328,7 @@ const ProjectsViewDefinition = defineComponent({
                         ? x.value && m.value === "list"
                           ? (openBlock(), createBlock(de, { key: 3, projects: p.value.items }, null, 8, ["projects"]))
                           : m.value === "list"
-                            ? (openBlock(),
-                              createElementBlock("div", shared_Ne, [
-                                createElementVNode("table", shared_xe, [
-                                  s[15] ||
-                                    (s[15] = createElementVNode(
-                                      "caption",
-                                      { class: "visually-hidden" },
-                                      "项目管理列表",
-                                      -1,
-                                    )),
-                                  s[16] ||
-                                    (s[16] = createElementVNode(
-                                      "colgroup",
-                                      null,
-                                      [
-                                        createElementVNode("col", { style: { width: "28%" } }),
-                                        createElementVNode("col", { style: { width: "8%" } }),
-                                        createElementVNode("col", { style: { width: "14%" } }),
-                                        createElementVNode("col", { style: { width: "13%" } }),
-                                        createElementVNode("col", { style: { width: "12%" } }),
-                                        createElementVNode("col", { style: { width: "15%" } }),
-                                        createElementVNode("col", { style: { width: "10%" } }),
-                                      ],
-                                      -1,
-                                    )),
-                                  s[17] ||
-                                    (s[17] = createElementVNode(
-                                      "thead",
-                                      null,
-                                      [
-                                        createElementVNode("tr", null, [
-                                          createElementVNode("th", { scope: "col" }, [
-                                            createElementVNode("span", { class: "project-name-heading" }, "项目名称"),
-                                          ]),
-                                          createElementVNode("th", { scope: "col" }, "状态"),
-                                          createElementVNode("th", { scope: "col" }, [
-                                            createElementVNode("span", { class: "project-region-heading" }, "所属区域"),
-                                          ]),
-                                          createElementVNode("th", { scope: "col" }, [
-                                            createElementVNode("span", { class: "project-owner-heading" }, "负责人"),
-                                          ]),
-                                          createElementVNode("th", { scope: "col" }, "完成进度"),
-                                          createElementVNode("th", { scope: "col" }, "截止日期"),
-                                          createElementVNode("th", { scope: "col" }, "项目类型"),
-                                        ]),
-                                      ],
-                                      -1,
-                                    )),
-                                  createElementVNode("tbody", null, [
-                                    (openBlock(!0),
-                                    createElementBlock(
-                                      Fragment,
-                                      null,
-                                      renderList(
-                                        p.value.items,
-                                        (t) => (
-                                          openBlock(),
-                                          createElementBlock(
-                                            "tr",
-                                            { key: t.id, class: "project-open-row", onClick: (J) => G(J, t.id) },
-                                            [
-                                              createElementVNode("td", null, [
-                                                createElementVNode("div", shared_Ve, [
-                                                  createElementVNode("span", shared_$e, [
-                                                    createVNode(c, { name: unref(L)(t), size: 17 }, null, 8, ["name"]),
-                                                  ]),
-                                                  createElementVNode("div", shared_De, [
-                                                    createVNode(
-                                                      u,
-                                                      {
-                                                        to: "/projects/" + t.id,
-                                                        class: "project-name-link",
-                                                        title: t.name,
-                                                      },
-                                                      {
-                                                        default: withCtx(() => [
-                                                          createElementVNode(
-                                                            "strong",
-                                                            null,
-                                                            toDisplayString(t.name),
-                                                            1,
-                                                          ),
-                                                        ]),
-                                                        _: 2,
-                                                      },
-                                                      1032,
-                                                      ["to", "title"],
-                                                    ),
-                                                    createElementVNode("small", null, toDisplayString(t.code), 1),
-                                                  ]),
-                                                ]),
-                                              ]),
-                                              createElementVNode("td", null, [
-                                                createVNode(R, { status: t.status }, null, 8, ["status"]),
-                                              ]),
-                                              createElementVNode("td", null, [
-                                                createElementVNode("span", shared_Be, [
-                                                  createVNode(c, { name: "pin", size: 14 }),
-                                                  createElementVNode(
-                                                    "span",
-                                                    null,
-                                                    toDisplayString(t.region || "未设地区"),
-                                                    1,
-                                                  ),
-                                                ]),
-                                              ]),
-                                              createElementVNode("td", null, [
-                                                createElementVNode("div", shared_qe, [
-                                                  createVNode(W, { name: t.managerName }, null, 8, ["name"]),
-                                                  createElementVNode(
-                                                    "small",
-                                                    shared_Ae,
-                                                    toDisplayString(t.departmentName),
-                                                    1,
-                                                  ),
-                                                ]),
-                                              ]),
-                                              createElementVNode("td", null, [
-                                                createVNode(F, { value: t.progress }, null, 8, ["value"]),
-                                              ]),
-                                              createElementVNode(
-                                                "td",
-                                                shared_Ke,
-                                                toDisplayString(unref(T)(t.endDate)),
-                                                1,
-                                              ),
-                                              createElementVNode("td", shared_Me, [
-                                                createTextVNode(toDisplayString(t.snapshot.typeName), 1),
-                                                t.snapshot.templateId
-                                                  ? (openBlock(),
-                                                    createElementBlock(
-                                                      "small",
-                                                      shared_Ee,
-                                                      toDisplayString(t.snapshot.templateName) +
-                                                        " · V" +
-                                                        toDisplayString(t.snapshot.version),
-                                                      1,
-                                                    ))
-                                                  : createCommentVNode("", !0),
-                                              ]),
-                                            ],
-                                            8,
-                                            shared_Se,
-                                          )
-                                        ),
-                                      ),
-                                      128,
-                                    )),
-                                  ]),
-                                ]),
-                              ]))
+                            ? (openBlock(), createBlock(ProjectTable, { key: "project-table", projects: p.value.items, onOpen: G }, null, 8, ["projects"]))
                             : (openBlock(),
                               createElementBlock("div", shared_Ie, [
                                 (openBlock(!0),

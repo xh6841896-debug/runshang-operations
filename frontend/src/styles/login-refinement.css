@@ -1,0 +1,33 @@
+/* 登录页沿用原认证和安全拼图，只调整品牌、留白和控件，不增加说明文案。 */
+.business-login { background: #fff; color: #18181b; --login-accent: #2563eb; --login-ease: cubic-bezier(.16,1,.3,1); }
+.business-login .business-header { position: relative; top: auto; left: auto; max-width: none; padding: 30px 48px; }
+.business-login .business-backdrop { background: #fff; }
+.business-login .business-backdrop::before,.business-login .business-backdrop::after { display: none; }
+.business-login .business-brand-product { color: #62646c; letter-spacing: 0; }
+.business-login .business-brand-divider { background: #d3d4da; }
+.business-login .business-stage { min-height: calc(100svh - 122px); padding: 30px 48px 70px; }
+.business-login .business-portal { width: min(100%,1080px); min-height: 490px; grid-template-columns: 1fr 1fr; border: 0; box-shadow: none; background: #fff; border-radius: 0; animation: none !important; }
+.business-login .business-visual-panel { display: flex; align-items: center; padding: 60px; background: #f8f9fb; border-radius: 12px; }
+.business-login .business-visual-panel::before { display: none; }
+.login-brand-panel p { font-size: 36px; font-weight: 600; line-height: 1.5; letter-spacing: -.025em; margin: 0; color: #18181b; }
+.login-brand-panel p:first-child { color: #62646c; font-size: 24px; font-weight: 400; margin-bottom: 6px; }
+.business-login .business-form-panel { align-self: center; padding: 40px 56px; }
+.business-login .business-form-heading { margin-bottom: 30px; }
+.business-login .business-form-heading h1 { font-size: 28px; font-weight: 600; letter-spacing: -.02em; color: #18181b; }
+.business-login .business-input { border-color: #d3d4da; border-radius: 6px; min-height: 46px; background: #fff; box-shadow: none; }
+.business-login .business-input input { color: #18181b; font-size: 14px; }
+.business-login .business-input input::placeholder { color: #71747c; }
+.business-login .business-input:focus-within { border-color: #2563eb; box-shadow: 0 0 0 3px #eff5ff; }
+.business-login .business-submit { border-radius: 6px; background: #18181b; border-color: #18181b; min-height: 46px; box-shadow: none; }
+.business-login .business-submit:hover:not(:disabled) { background: #303036; }
+.business-login .business-verification-trigger { border-radius: 6px; border-color: #d3d4da; background: #fff; }
+.business-login :is(.business-field label,.business-field-label) { color: #3f3f46; }
+.business-login :is(.business-notice,.business-error) { border: 0; border-radius: 6px; }
+@media (max-width: 760px) {
+  .business-login .business-header { padding: 24px; }
+  .business-login .business-stage { padding: 24px 24px 50px; min-height: calc(100svh - 100px); }
+  .business-login .business-portal { display: block; width: min(100%,420px); min-height: 0; }
+  .business-login .business-visual-panel { display: none; }
+  .business-login .business-form-panel { padding: 28px 0; }
+  .business-login .business-form-heading h1 { font-size: 26px; }
+}

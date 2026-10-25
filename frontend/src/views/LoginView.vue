@@ -32,11 +32,11 @@ import {
   preferredHome,
   useRouter,
 } from "../modules/runtime.js";
+import LoginBrandPanel from "../components/login/LoginBrandPanel.vue";
 import { u as ue } from "../modules/interface-motion.js";
 import { u as ve } from "../modules/operation-message.js";
 import { b as fe } from "../modules/brand-logo.js";
 import {
-  shared_ge,
   shared_ye,
   shared_ke,
   shared_we,
@@ -259,7 +259,7 @@ const LoginView = defineComponent({
                 "section",
                 { class: "business-portal", "aria-labelledby": "login-title", "aria-busy": u.value },
                 [
-                  createElementVNode("div", shared_Fe, [createVNode(shared_ge)]),
+                  createElementVNode("div", shared_Fe, [createVNode(LoginBrandPanel)]),
                   createElementVNode("div", shared_Ce, [
                     e[20] ||
                       (e[20] = createElementVNode(

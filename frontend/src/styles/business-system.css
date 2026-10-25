@@ -1,0 +1,110 @@
+/* 统一业务界面的中性色、文字与控件；赛事舞台不使用后台外壳，继续保持原有视觉。 */
+:root {
+  --rs-canvas: #fafafa; --rs-surface: #fff; --rs-surface-subtle: #f7f8fa; --rs-surface-soft: #f5f6f8;
+  --rs-text: #18181b; --rs-text-secondary: #62646c; --rs-border: #e5e5e9; --rs-border-strong: #d3d4da;
+  --rs-primary: #2563eb; --rs-primary-hover: #1d4ed8; --rs-primary-soft: #eff5ff;
+  --rs-danger: #b42318; --rs-danger-soft: #fff1ef; --rs-success: #16734a; --rs-success-soft: #effaf4;
+  --rs-radius-sm: 6px; --rs-radius: 10px; --rs-radius-lg: 12px;
+}
+.workspace-shell { --el-color-primary: var(--rs-primary); --el-color-primary-light-9: var(--rs-primary-soft); --el-text-color-primary: var(--rs-text); --el-border-color: var(--rs-border); --el-border-radius-base: 6px; }
+.workspace-shell .workspace-sidebar { background: var(--rs-surface); border-right: 1px solid var(--rs-border); }
+.workspace-shell .workspace-header { background: var(--rs-surface); border-bottom: 1px solid var(--rs-border); }
+.workspace-shell .workspace-content { background: var(--rs-canvas); }
+.workspace-shell :is(.content-panel,.identity-panel,.project-panel,.resource-directory) { border-color: var(--rs-border); border-radius: 10px; box-shadow: none; }
+.workspace-shell :is(h1,h2,h3) { color: var(--rs-text); }
+.workspace-shell :is(h1,.workspace-page-title h1,.workflow-heading h1) { font-weight: 600; letter-spacing: -.02em; }
+.workspace-shell :is(.primary-action,.secondary-action) { min-height: 38px; border-radius: 6px; font-weight: 500; }
+.workspace-shell .primary-action { background: var(--rs-primary); border-color: var(--rs-primary); color: #fff; }
+.workspace-shell .primary-action:hover:not(:disabled) { background: var(--rs-primary-hover); border-color: var(--rs-primary-hover); }
+.workspace-shell .secondary-action { background: var(--rs-surface); border-color: var(--rs-border-strong); color: var(--rs-text); }
+.workspace-shell .secondary-action:hover:not(:disabled) { background: var(--rs-surface-subtle); border-color: #a5a7b0; }
+.workspace-shell :is(.primary-action,.secondary-action):disabled { opacity: .55; }
+.workspace-shell :is(.identity-form,.execution-form,.activity-editor-form,.resource-form,.workflow-filters) :is(input:not([type=checkbox]):not([type=radio]),select,textarea),
+.el-dialog :is(.identity-form,.identity-fields,.execution-form-grid) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+  min-height: 40px; border-radius: 6px; background: var(--rs-surface); border-color: var(--rs-border-strong); color: var(--rs-text); font: inherit;
+}
+.workspace-shell :is(input,textarea)::placeholder,.el-dialog :is(input,textarea)::placeholder { color: #71747c; }
+.workspace-shell :is(input,select,textarea):focus-visible,.el-dialog :is(input,select,textarea):focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 2px; }
+.workspace-shell :is(input,textarea,select):disabled,.el-dialog :is(input,textarea,select):disabled { background: var(--rs-surface-subtle); color: var(--rs-text-secondary); }
+.workspace-shell :is(.identity-form-actions,.execution-form-actions),.el-dialog :is(.identity-form-actions,.execution-form-actions) { padding-top: 18px; border-top: 1px solid var(--rs-border); margin-top: 20px; }
+.el-dialog,.el-drawer { color: var(--rs-text); --el-color-primary: var(--rs-primary); --el-border-radius-base: 6px; }
+.el-dialog { border-radius: 12px; padding: 24px; }
+.el-dialog__header { padding-bottom: 20px; }
+.el-dialog__title { color: var(--rs-text); font-size: 20px; font-weight: 600; }
+.el-dialog :is(label,legend) { color: var(--rs-text); }
+.form-section-title { font-size: 14px; font-weight: 600; margin: 4px 0 14px; }
+.form-optional-section { margin-top: 18px; border-top: 1px solid var(--rs-border); padding-top: 12px; }
+.form-optional-section summary { display: list-item; cursor: pointer; font-size: 14px; font-weight: 500; padding: 6px 0; }
+.form-optional-section[open] > :not(summary) { margin-top: 16px; }
+.activity-registration-options { width: 100%; }
+.workspace-shell .project-detail-summary { background: var(--rs-surface); border: 1px solid var(--rs-border); border-radius: 10px; padding: 24px; box-shadow: none; }
+.workspace-shell .detail-title-row { align-items: flex-start; gap: 18px; }
+.workspace-shell .detail-title-row h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.45; }
+.workspace-shell .detail-code { color: var(--rs-text-secondary); font-size: 12px; }
+.workspace-shell .detail-summary-top { margin-bottom: 20px; }
+.workspace-shell .project-summary-actions { gap: 8px; }
+.workspace-shell .page-state { min-height: 190px; padding: 32px 20px; background: transparent; border: 0; }
+.workspace-shell .page-state h2 { font-size: 16px; font-weight: 500; }
+.workspace-shell .page-state p { max-width: 40ch; color: var(--rs-text-secondary); font-size: 13px; }
+.business-data-view { background: var(--rs-surface); min-width: 0; }
+.business-table-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--rs-border); }
+.business-selection,.business-table-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.business-selection,.business-page-count { color: var(--rs-text-secondary); font-size: 13px; }
+.business-selection input,.business-check-cell input,.table-display-menu input { width: 16px; height: 16px; margin: 0; accent-color: var(--rs-primary); cursor: pointer; }
+.business-table-scroll { width: 100%; overflow-x: auto; }
+.business-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
+.business-table th { padding: 13px 16px; color: var(--rs-text-secondary); font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--rs-surface-subtle); }
+.business-table td { padding: 18px 16px; border-top: 1px solid var(--rs-border); color: var(--rs-text); vertical-align: middle; line-height: 1.55; }
+.business-table td.business-column-name { min-width: 180px; max-width: 330px; overflow-wrap: anywhere; }
+.business-table td.business-column-project { min-width: 140px; max-width: 250px; overflow-wrap: anywhere; }
+.business-table .business-column-date { white-space: nowrap; color: var(--rs-text-secondary); }
+.business-table tr:hover td { background: var(--rs-surface-subtle); }
+.business-table tr.is-selected td { background: var(--rs-primary-soft); }
+.business-table .business-check-cell { padding-right: 0; width: 38px; }
+.business-table .business-action-cell { white-space: nowrap; min-width: 100px; }
+.business-record-name { color: var(--rs-text); font-weight: 600; text-decoration: none; }
+.business-record-name:hover { color: var(--rs-primary); text-decoration: underline; text-underline-offset: 4px; }
+.business-record-code { display: block; color: var(--rs-text-secondary); font-size: 12px; margin-top: 5px; }
+.business-row-actions { display: flex; align-items: center; gap: 14px; }
+.business-row-actions a,.business-row-actions button { font: inherit; color: var(--rs-primary); text-decoration: none; }
+.business-row-actions a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.business-status { display: inline-flex; align-items: center; white-space: nowrap; font-size: 12px; line-height: 1.5; padding: 3px 7px; border-radius: 4px; background: var(--rs-surface-soft); color: #52545d; }
+.business-status[data-status=COMPLETED] { background: var(--rs-success-soft); color: var(--rs-success); }
+.business-status:is([data-status=BLOCKED],[data-status=MISSING]) { background: #fff6e9; color: #874b0d; }
+.business-status:is([data-status=PLANNED],[data-status=IN_PROGRESS]) { background: var(--rs-primary-soft); color: var(--rs-primary-hover); }
+[data-table-density=compact] .business-table td { padding-top: 10px; padding-bottom: 10px; }
+.table-display-menu { display: grid; gap: 12px; padding: 5px; color: var(--rs-text); font-size: 13px; }
+.table-display-menu > label { display: flex; align-items: center; gap: 9px; }
+.table-display-menu input:disabled { opacity: .55; }
+.table-display-menu .table-density-label { justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--rs-border); }
+.table-density-label select { padding: 5px; border: 1px solid var(--rs-border-strong); border-radius: 4px; background: #fff; color: var(--rs-text); }
+.business-batch-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 18px; background: var(--rs-primary-soft); border-bottom: 1px solid var(--rs-border); }
+.business-batch-confirm p { flex: 1; margin: 0; font-size: 13px; }
+.business-batch-progress,.business-batch-outcomes { margin: 0; padding: 12px 18px; border-bottom: 1px solid var(--rs-border); font-size: 13px; }
+.business-batch-outcomes p { display: flex; align-items: center; gap: 10px; margin: 0; }
+.business-batch-outcomes ul { margin-bottom: 0; padding-left: 18px; color: var(--rs-danger); }
+.workspace-shell .project-main-grid { gap: 24px; }
+.workspace-shell .project-section-links,.workspace-shell .project-collaboration-links { gap: 10px 18px; }
+.workspace-shell .project-module-title { font-size: 17px; }
+.workspace-shell .project-module-heading { margin-bottom: 18px; }
+@media (max-width: 760px) {
+  .workspace-shell .project-detail-summary { padding: 18px 16px; }
+  .workspace-shell .detail-title-row h1 { font-size: 23px; }
+  .el-dialog { padding: 20px 16px; }
+  .business-table-tools { padding: 14px; gap: 14px; }
+  .business-table-options { gap: 8px; }
+  .business-table-scroll { overflow: visible; }
+  .business-table,.business-table tbody { display: block; min-width: 0; }
+  .business-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .business-table tr { position: relative; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 16px; padding: 18px 16px; border-top: 1px solid var(--rs-border); }
+  .business-table td,.business-table td.business-column-name,.business-table td.business-column-project { padding: 0; border: 0; min-width: 0; max-width: none; background: transparent; }
+  .business-table .business-column-name,.business-table .business-column-project,.business-table .business-action-cell { grid-column: 1 / -1; }
+  .business-table .business-column-name { padding-right: 24px; font-size: 15px; }
+  .business-table td:not(.business-column-name):not(.business-action-cell):not(.business-check-cell)::before { content: attr(data-label); display: block; font-size: 11px; color: var(--rs-text-secondary); margin-bottom: 3px; }
+  .business-table .business-column-date { white-space: normal; }
+  .business-table .business-check-cell { position: absolute; top: 21px; right: 16px; width: auto; }
+  .business-table .business-row-actions { gap: 18px; }
+  .business-row-actions a,.business-row-actions button { display: inline-flex; align-items: center; min-height: 40px; }
+  .business-table tr.is-selected,.business-table tr.is-selected td { background: var(--rs-primary-soft); }
+  [data-table-density=compact] .business-table td { padding-top: 0; padding-bottom: 0; }
+}
