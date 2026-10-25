@@ -21,9 +21,8 @@ import "./styles/online/global.css";
 import "./styles/workflow-interactions.css";
 // 业务层级和模块内详情使用统一导航样式，两套外观继续继承同一组令牌。
 import "./styles/workspace-navigation.css";
-// 业务组件与登录页共用明确的视觉令牌，保留赛事舞台的独立样式边界。
+// 业务组件仅在后台工作区统一视觉；登录页和赛事舞台继续沿用各自原有样式。
 import "./styles/business-system.css";
-import "./styles/login-refinement.css";
 
 const app = createApp(App);
 // 业务表单显式启用字段反馈；请求和授权逻辑保持在原有接口层，不通过全局网络拦截猜测表单。

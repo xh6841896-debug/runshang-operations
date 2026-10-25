@@ -1,5 +1,5 @@
-/* 统一业务界面的中性色、文字与控件；赛事舞台不使用后台外壳，继续保持原有视觉。 */
-:root {
+/* 后台工作区及其传送浮层统一控件；令牌不注入全局根节点，避免改变原登录页及赛事舞台。 */
+.workspace-shell, body:has(.workspace-shell) :is(.el-dialog,.el-drawer,.el-popover) {
   --rs-canvas: #fafafa; --rs-surface: #fff; --rs-surface-subtle: #f7f8fa; --rs-surface-soft: #f5f6f8;
   --rs-text: #18181b; --rs-text-secondary: #62646c; --rs-border: #e5e5e9; --rs-border-strong: #d3d4da;
   --rs-primary: #2563eb; --rs-primary-hover: #1d4ed8; --rs-primary-soft: #eff5ff;
@@ -20,18 +20,18 @@
 .workspace-shell .secondary-action:hover:not(:disabled) { background: var(--rs-surface-subtle); border-color: #a5a7b0; }
 .workspace-shell :is(.primary-action,.secondary-action):disabled { opacity: .55; }
 .workspace-shell :is(.identity-form,.execution-form,.activity-editor-form,.resource-form,.workflow-filters) :is(input:not([type=checkbox]):not([type=radio]),select,textarea),
-.el-dialog :is(.identity-form,.identity-fields,.execution-form-grid) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+body:has(.workspace-shell) .el-dialog :is(.identity-form,.identity-fields,.execution-form-grid) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
   min-height: 40px; border-radius: 6px; background: var(--rs-surface); border-color: var(--rs-border-strong); color: var(--rs-text); font: inherit;
 }
-.workspace-shell :is(input,textarea)::placeholder,.el-dialog :is(input,textarea)::placeholder { color: #71747c; }
-.workspace-shell :is(input,select,textarea):focus-visible,.el-dialog :is(input,select,textarea):focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 2px; }
-.workspace-shell :is(input,textarea,select):disabled,.el-dialog :is(input,textarea,select):disabled { background: var(--rs-surface-subtle); color: var(--rs-text-secondary); }
-.workspace-shell :is(.identity-form-actions,.execution-form-actions),.el-dialog :is(.identity-form-actions,.execution-form-actions) { padding-top: 18px; border-top: 1px solid var(--rs-border); margin-top: 20px; }
-.el-dialog,.el-drawer { color: var(--rs-text); --el-color-primary: var(--rs-primary); --el-border-radius-base: 6px; }
-.el-dialog { border-radius: 12px; padding: 24px; }
-.el-dialog__header { padding-bottom: 20px; }
-.el-dialog__title { color: var(--rs-text); font-size: 20px; font-weight: 600; }
-.el-dialog :is(label,legend) { color: var(--rs-text); }
+.workspace-shell :is(input,textarea)::placeholder,body:has(.workspace-shell) .el-dialog :is(input,textarea)::placeholder { color: #71747c; }
+.workspace-shell :is(input,select,textarea):focus-visible,body:has(.workspace-shell) .el-dialog :is(input,select,textarea):focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 2px; }
+.workspace-shell :is(input,textarea,select):disabled,body:has(.workspace-shell) .el-dialog :is(input,textarea,select):disabled { background: var(--rs-surface-subtle); color: var(--rs-text-secondary); }
+.workspace-shell :is(.identity-form-actions,.execution-form-actions),body:has(.workspace-shell) .el-dialog :is(.identity-form-actions,.execution-form-actions) { padding-top: 18px; border-top: 1px solid var(--rs-border); margin-top: 20px; }
+body:has(.workspace-shell) :is(.el-dialog,.el-drawer) { color: var(--rs-text); --el-color-primary: var(--rs-primary); --el-border-radius-base: 6px; }
+body:has(.workspace-shell) .el-dialog { border-radius: 12px; padding: 24px; }
+body:has(.workspace-shell) .el-dialog__header { padding-bottom: 20px; }
+body:has(.workspace-shell) .el-dialog__title { color: var(--rs-text); font-size: 20px; font-weight: 600; }
+body:has(.workspace-shell) .el-dialog :is(label,legend) { color: var(--rs-text); }
 .form-section-title { font-size: 14px; font-weight: 600; margin: 4px 0 14px; }
 .form-optional-section { margin-top: 18px; border-top: 1px solid var(--rs-border); padding-top: 12px; }
 .form-optional-section summary { display: list-item; cursor: pointer; font-size: 14px; font-weight: 500; padding: 6px 0; }
@@ -90,7 +90,7 @@
 @media (max-width: 760px) {
   .workspace-shell .project-detail-summary { padding: 18px 16px; }
   .workspace-shell .detail-title-row h1 { font-size: 23px; }
-  .el-dialog { padding: 20px 16px; }
+  body:has(.workspace-shell) .el-dialog { padding: 20px 16px; }
   .business-table-tools { padding: 14px; gap: 14px; }
   .business-table-options { gap: 8px; }
   .business-table-scroll { overflow: visible; }
