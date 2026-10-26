@@ -17,7 +17,8 @@ public class ActivityController {
     @GetMapping("/activities") public ApiResponse<Object> activities(@PathVariable UUID project) { return result(activities.list(project)); }
     @GetMapping("/activities/{activity}") public ApiResponse<Object> activity(@PathVariable UUID project,@PathVariable UUID activity) { return result(activities.detail(project,activity)); }
     @PostMapping("/activities") public ApiResponse<Object> create(@PathVariable UUID project,@Valid @RequestBody ActivityRequests.Activity input) { return result(activities.save(project,null,input)); }
-    @PostMapping("/activities/{activity}/copy") public ApiResponse<Object> copy(@PathVariable UUID project,@PathVariable UUID activity,@Valid @RequestBody ActivityRequests.Activity input) { return result(activities.copy(project,activity,input)); }
+    /** 保留讲师时仍检查排期冲突，员工可明确选择稍后重新安排讲师。 */
+    @PostMapping("/activities/{activity}/copy") public ApiResponse<Object> copy(@PathVariable UUID project,@PathVariable UUID activity,@Valid @RequestBody ActivityRequests.Activity input,@RequestParam(defaultValue="true") boolean keepLecturers) { return result(activities.copy(project,activity,input,keepLecturers)); }
     @PutMapping("/activities/{activity}") public ApiResponse<Object> save(@PathVariable UUID project,@PathVariable UUID activity,@Valid @RequestBody ActivityRequests.Activity input) { return result(activities.save(project,activity,input)); }
     @PostMapping("/activities/{activity}/state") public ApiResponse<Object> state(@PathVariable UUID project,@PathVariable UUID activity,@Valid @RequestBody ActivityRequests.State input) { activities.state(project,activity,input); return result(null); }
     @PostMapping("/activities/{activity}/agenda") public ApiResponse<Object> agenda(@PathVariable UUID project,@PathVariable UUID activity,@Valid @RequestBody ActivityRequests.Agenda input) { return result(activities.agenda(project,activity,null,input)); }

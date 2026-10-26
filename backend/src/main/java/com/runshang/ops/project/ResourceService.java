@@ -90,12 +90,20 @@ public class ResourceService {
     @PreAuthorize("hasAuthority('resource:read') and hasAuthority('project:read')")
     @Transactional(readOnly=true)
     public List<Map<String,Object>> history(UUID resource) {
-        require(resource); var args=projects.scopeArgs(); args.add(resource);
+        require(resource); var args=new ArrayList<Object>(List.of(directory.canManage(),directory.admin(),directory.actor().employeeId(),directory.actor().employeeId()));
+        args.addAll(projects.scopeArgs()); args.add(resource);
+        // 讲师记录解析到具体活动和议程；取消和授课确认独立返回，不能把关联课件自动算作已授课。
         var rows=jdbc.queryForList("""
             SELECT u.id,u.project_id AS "projectId",p.name AS "projectName",u.subject_kind AS "subjectKind",u.subject_id AS "subjectId",
-                u.snapshot::text AS profile,u.internal_review AS "internalReview",u.created_at AS "createdAt"
-            FROM project_resource_usage u JOIN project_record p ON p.id=u.project_id WHERE
-            """+ProjectService.SCOPE+" AND (u.resource_id=?) ORDER BY u.created_at DESC,u.id LIMIT 500",args.toArray());
+                u.snapshot::text AS profile,u.internal_review AS "internalReview",u.created_at AS "createdAt",
+                a.id AS "activityId",a.name AS "activityName",a.status AS "activityStatus",g.id AS "agendaId",g.name AS "agendaName",
+                g.starts_at AS "startsAt",g.ends_at AS "endsAt",g.cancelled,g.confirmed_at AS "confirmedAt",
+                (? AND (? OR p.manager_id=? OR EXISTS (SELECT 1 FROM project_membership m WHERE m.project_id=p.id AND m.employee_id=? AND m.responsibility='MANAGER' AND m.left_at IS NULL))
+                    AND p.status='ACTIVE' AND a.status='PLANNED' AND NOT g.cancelled) AS "canLink"
+            FROM project_resource_usage u JOIN project_record p ON p.id=u.project_id
+                LEFT JOIN activity_agenda g ON u.subject_kind='AGENDA_LECTURER' AND g.id=u.subject_id AND g.project_id=p.id
+                LEFT JOIN project_activity a ON a.id=g.activity_id AND a.project_id=p.id WHERE
+            """+ProjectService.SCOPE+" AND u.resource_id=? AND (u.subject_kind<>'AGENDA_LECTURER' OR ("+CoursewareService.modules()+")) ORDER BY coalesce(g.starts_at,u.created_at) DESC,u.id LIMIT 500",args.toArray());
         rows.forEach(this::decode); return rows;
     }
     @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('resource:read') and hasAuthority('resource:manage')")

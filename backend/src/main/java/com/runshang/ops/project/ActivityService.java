@@ -58,22 +58,63 @@ public class ActivityService {
         jdbc.update("UPDATE project_activity SET status=?,result=?,revision=revision+1 WHERE project_id=? AND id=?",input.status(),input.result().trim(),project,id);
         audit.record("ACTIVITY_STATE","project_activity",id,project,input.reason(),before,access.activity(project,id));
     }
-    /** 复制计划、议程及组织单位，重新生成聘请依据要求，不复制名单、执行结果、签到或文件。 */
+    /** 复制计划时重新生成业务标识；报名页只成为草稿，原活动的发布凭证及人员记录不转移。 */
     public UUID copy(UUID project,UUID source,ActivityRequests.Activity input) {
+        return copy(project,source,input,true);
+    }
+    public UUID copy(UUID project,UUID source,ActivityRequests.Activity input,boolean keepLecturers) {
         directory.lockForWrite(); access.write(project,"activities"); var original=access.activity(project,source);
         UUID target=save(project,null,input);
         java.time.Instant originalStart=((java.sql.Timestamp)original.get("starts_at")).toInstant();
         var shift=java.time.Duration.between(originalStart,input.startsAt().toInstant());
+        Map<UUID,UUID> agendas=new LinkedHashMap<>();
         for (var row:jdbc.queryForList("SELECT * FROM activity_agenda WHERE project_id=? AND activity_id=? AND NOT cancelled ORDER BY sort_order,id",project,source)) {
             var start=((java.sql.Timestamp)row.get("starts_at")).toInstant().plus(shift).atOffset(java.time.ZoneOffset.UTC);
             var end=((java.sql.Timestamp)row.get("ends_at")).toInstant().plus(shift).atOffset(java.time.ZoneOffset.UTC);
-            agenda(project,target,null,new ActivityRequests.Agenda((String)row.get("name"),(String)row.get("kind"),((Number)row.get("sort_order")).intValue(),start,end,(UUID)row.get("lecturer_id"),(String)row.get("description"),0L,false,input.reason()));
+            UUID next=agenda(project,target,null,new ActivityRequests.Agenda((String)row.get("name"),(String)row.get("kind"),((Number)row.get("sort_order")).intValue(),start,end,keepLecturers?(UUID)row.get("lecturer_id"):null,(String)row.get("description"),0L,false,input.reason()));
+            agendas.put((UUID)row.get("id"),next);
         }
         for (var row:jdbc.queryForList("SELECT * FROM activity_partner WHERE project_id=? AND activity_id=?",project,source)) {
             UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_partner(id,project_id,activity_id,resource_id,role,duties,source) VALUES (?,?,?,?,?,?,?)",id,project,target,row.get("resource_id"),row.get("role"),row.get("duties"),row.get("source"));
             resources.use(project,(UUID)row.get("resource_id"),ResourceService.Kind.PARTNER,"ACTIVITY_PARTNER",id);
         }
+        copyRequirements(project,source,target,agendas,originalStart,input.startsAt().toInstant(),keepLecturers);
+        // 草稿和布局均按值复制；后续编辑新活动不会改动来源。换场地时不能沿用旧场地的尺寸和座位。
+        jdbc.update("""
+            INSERT INTO activity_registration_page(activity_id,project_id,draft,updated_by)
+            SELECT ?,project_id,draft,? FROM activity_registration_page WHERE project_id=? AND activity_id=?
+            """,target,directory.actor().employeeId(),project,source);
+        if (input.venueId()!=null && input.venueId().equals(original.get("venue_id"))) jdbc.update("""
+            INSERT INTO activity_venue_layout(activity_id,project_id,venue_id,document,updated_by)
+            SELECT ?,project_id,venue_id,document,? FROM activity_venue_layout WHERE project_id=? AND activity_id=? AND venue_id=?
+            """,target,directory.actor().employeeId(),project,source,input.venueId());
         audit.record("ACTIVITY_COPY","project_activity",target,project,input.reason(),Map.of("sourceId",source),Map.of("activityId",target)); return target;
+    }
+    /** 复制清单要求并平移本地日期，清空完成/豁免/最终文件状态，避免把旧活动证据冒作新活动结果。 */
+    private void copyRequirements(UUID project,UUID source,UUID target,Map<UUID,UUID> agendas,
+            java.time.Instant previousStart,java.time.Instant nextStart,boolean keepLecturers) {
+        var zone=java.time.ZoneId.of("Asia/Shanghai");
+        long days=java.time.temporal.ChronoUnit.DAYS.between(previousStart.atZone(zone).toLocalDate(),nextStart.atZone(zone).toLocalDate());
+        long existing=Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project));
+        long additional=Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=? AND activity_id=? AND agenda_id IS NULL",Long.class,project,source));
+        if (existing+additional>2000) fail("MATERIAL_LIMIT","复制后的材料清单超过项目上限，请先整理材料要求");
+        for (var material:jdbc.queryForList("SELECT * FROM project_material WHERE project_id=? AND activity_id=?",project,source)) {
+            UUID oldAgenda=(UUID)material.get("agenda_id");
+            UUID nextAgenda=oldAgenda==null?null:agendas.get(oldAgenda);
+            if (oldAgenda!=null && (nextAgenda==null || !keepLecturers)) continue;
+            java.sql.Date due=(java.sql.Date)material.get("due_date");
+            var shiftedDue=due==null?null:due.toLocalDate().plusDays(days);
+            if (nextAgenda==null) jdbc.update("""
+                INSERT INTO project_material(project_id,activity_id,category_id,name,description,required,owner_id,due_date,directory_name)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                """,project,target,material.get("category_id"),material.get("name"),material.get("description"),material.get("required"),material.get("owner_id"),shiftedDue,material.get("directory_name"));
+            else jdbc.update("""
+                UPDATE project_material SET category_id=?,name=?,description=?,required=?,owner_id=?,due_date=?,directory_name=?
+                WHERE project_id=? AND activity_id=? AND agenda_id=? AND agenda_material_kind=?
+                """,material.get("category_id"),material.get("name"),material.get("description"),
+                    "EVIDENCE".equals(material.get("agenda_material_kind")) || Boolean.TRUE.equals(material.get("required")),
+                    material.get("owner_id"),shiftedDue,material.get("directory_name"),project,target,nextAgenda,material.get("agenda_material_kind"));
+        }
     }
     public UUID agenda(UUID project,UUID activity,UUID id,ActivityRequests.Agenda input) {
         directory.lockForWrite(); access.write(project,"activities"); access.activeActivity(project,activity);
