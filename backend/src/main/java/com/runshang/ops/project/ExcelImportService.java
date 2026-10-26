@@ -28,9 +28,9 @@ import org.springframework.web.multipart.MultipartFile;
 public class ExcelImportService {
     private final TransactionTemplate transactions;
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final FileSafety safety; private final ProjectDirectory directory;
-    private final ObjectMapper mapper; private final ExcelImportMapper inputs; private final RosterService roster; private final OnlineParticipationService online; private final EvaluationService evaluation; private final ResourceService resources;
-    public ExcelImportService(JdbcTemplate jdbc,ModuleAccess access,FileSafety safety,ProjectDirectory directory,ObjectMapper mapper,ExcelImportMapper inputs,RosterService roster,OnlineParticipationService online,EvaluationService evaluation,ResourceService resources,PlatformTransactionManager transactionManager) {
-        this.jdbc=jdbc; this.access=access; this.safety=safety; this.directory=directory; this.mapper=mapper; this.inputs=inputs; this.roster=roster; this.online=online; this.evaluation=evaluation; this.resources=resources; this.transactions=new TransactionTemplate(transactionManager);
+    private final ObjectMapper mapper; private final SpreadsheetLayoutService layouts; private final ExcelImportMapper inputs; private final RosterService roster; private final OnlineParticipationService online; private final EvaluationService evaluation; private final ResourceService resources;
+    public ExcelImportService(JdbcTemplate jdbc,ModuleAccess access,FileSafety safety,ProjectDirectory directory,ObjectMapper mapper,ExcelImportMapper inputs,RosterService roster,OnlineParticipationService online,EvaluationService evaluation,ResourceService resources,PlatformTransactionManager transactionManager,SpreadsheetLayoutService layouts) {
+        this.jdbc=jdbc; this.access=access; this.safety=safety; this.directory=directory; this.mapper=mapper;this.layouts=layouts; this.inputs=inputs; this.roster=roster; this.online=online; this.evaluation=evaluation; this.resources=resources; this.transactions=new TransactionTemplate(transactionManager);
     }
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public Map<String,Object> preview(UUID project,UUID activity,String kind,UUID subject,MultipartFile file) {
@@ -48,10 +48,10 @@ public class ExcelImportService {
         try (var workbook=new XSSFWorkbook(new ByteArrayInputStream(clean.bytes()))) {
             if (workbook.getNumberOfSheets()!=1) fail("IMPORT_SHEETS","请只保留一个数据工作表");
             var sheet=workbook.getSheetAt(0); if (sheet.getLastRowNum()>500 || sheet.getRow(0)==null) fail("IMPORT_ROWS","一次最多导入 500 行，首行必须是列名");
-            var header=sheet.getRow(0); var allowed=ExcelImportMapper.headers(kind,questions); var names=new ArrayList<String>();
+            var header=sheet.getRow(0); var allowed=ExcelImportMapper.headers(kind,questions); var aliases=layouts.aliases(kind,allowed); var names=new ArrayList<String>(); var canonical=new ArrayList<String>();
             if (header.getLastCellNum()>60) fail("IMPORT_COLUMNS","导入列数超过范围");
-            for (int column=0;column<header.getLastCellNum();column++) { String name=cell(header.getCell(column)); if (!allowed.contains(name) || names.contains(name)) fail("IMPORT_HEADER","列名未知或重复，请使用导入模板列名"); names.add(name); }
-            if (!names.containsAll(allowed)) fail("IMPORT_HEADER","缺少模板列名；无值的可选列也须保留");
+            for (int column=0;column<header.getLastCellNum();column++) { String name=cell(header.getCell(column)); String key=aliases.get(name); if (key==null || canonical.contains(key)) fail("IMPORT_HEADER","列名未知或重复，请使用当前导入模板列名"); names.add(name);canonical.add(key); }
+            if (!canonical.containsAll(SpreadsheetLayoutService.required(kind,questions))) fail("IMPORT_HEADER","缺少业务必需列，请使用当前导入模板");
             jdbc.update("INSERT INTO project_import_batch(id,project_id,activity_id,subject_id,kind,actor_id) VALUES (?,?,?,?,?,?)",batch,project,activity,subject,kind,directory.actor().employeeId());
             Set<String> phones=new HashSet<>();
             for (int number=1;number<=sheet.getLastRowNum();number++) {
@@ -59,7 +59,7 @@ public class ExcelImportService {
                 Map<String,String> values=new LinkedHashMap<>(); String error="",warning="";
                 try {
                     if (row.getLastCellNum()>names.size()) throw new IllegalArgumentException("此行包含无列名的数据");
-                    for (int column=0;column<names.size();column++) values.put(names.get(column),cell(row.getCell(column)));
+                    for (int column=0;column<names.size();column++) values.put(canonical.get(column),cell(row.getCell(column)));
                     if (values.values().stream().allMatch(String::isBlank)) continue;
                     Object mapped=inputs.input(kind,values,false,"Excel 导入",questions);
                     if (mapped instanceof EvaluationRequests.Response response) evaluation.validateAnswers(questions,response.answers());
@@ -77,7 +77,8 @@ public class ExcelImportService {
                 catch (java.time.DateTimeException e) { error="日期必须为带时区的 ISO 格式，例如 2026-09-28T09:00:00+08:00"; }
                 catch (ApiException e) { error=e.getMessage(); }
                 jdbc.update("INSERT INTO project_import_row(batch_id,row_number,data,error,warning) VALUES (?,?,?::jsonb,?,?)",batch,number+1,json(values),error,warning);
-                rows.add(Map.of("row",number+1,"data",values,"error",error,"warning",warning));
+                var display=new LinkedHashMap<String,String>();for(int c=0;c<names.size();c++)display.put(names.get(c),values.getOrDefault(canonical.get(c),""));
+                rows.add(Map.of("row",number+1,"data",display,"error",error,"warning",warning));
             }
             return Map.of("batchId",batch,"rows",rows,"headers",names,"expiresInMinutes",30,"questions",questions);
         } catch (IOException | IllegalArgumentException e) { throw new ApiException("IMPORT_PARSE_FAILED","无法安全读取 Excel 文件，请检查模板、列名和单元格格式",HttpStatus.BAD_REQUEST); }

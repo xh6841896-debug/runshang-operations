@@ -14,20 +14,22 @@ async function prepare(page: Page, account: () => typeof baseUser = () => baseUs
 }
 async function settings(page: Page) {
   await page.getByRole("button", { name: "账号菜单", exact: true }).click();
-  await page.getByRole("button", { name: "工作台设置", exact: true }).click();
-  return page.getByRole("dialog", { name: "工作台设置", exact: true });
+  await page.getByRole("menuitem", { name: "系统设置", exact: true }).click();
+  await page.getByRole("navigation", { name: "设置分类" }).getByRole("link", { name: "工作台", exact: true }).click();
+  return page.locator(".settings-content");
 }
 
-/** 账号菜单设置实际驱动工作台，路由往返及整页刷新均不重置三个显示偏好。 */
+/** 账号菜单统一进入设置分类，路由往返及整页刷新均不重置三个工作台偏好。 */
 test("account settings survive navigation reload and stay isolated by employee", async ({ page, context }) => {
   let account = baseUser; await prepare(page, () => account);
   await context.grantPermissions(["geolocation"]); await context.setGeolocation({ latitude: 26.075653, longitude: 119.3063 });
   await page.route("https://api.open-meteo.com/v1/forecast?**", route => route.fulfill({ json: { current: { temperature_2m: 25, weather_code: 2 } } }));
   await page.goto("/"); await expect(page.getByRole("heading", { name: "日程日历", exact: true })).toBeVisible();
   await expect(page.locator(".dashboard-heading").getByRole("button", { name: "工作台设置" })).toHaveCount(0);
-  const dialog = await settings(page); await dialog.getByRole("checkbox", { name: "天气", exact: true }).uncheck(); await dialog.getByRole("checkbox", { name: "日程日历", exact: true }).uncheck(); await dialog.getByRole("checkbox", { name: "项目动态", exact: true }).uncheck(); await dialog.getByRole("button", { name: "完成", exact: true }).click();
+  const preferences = await settings(page); await preferences.getByRole("checkbox", { name: "天气", exact: true }).uncheck(); await preferences.getByRole("checkbox", { name: "日程日历", exact: true }).uncheck(); await preferences.getByRole("checkbox", { name: "项目动态", exact: true }).uncheck();
+  await page.goto("/");
   await expect(page.locator(".weather-widget")).toHaveCount(0); await expect(page.locator(".dashboard-secondary")).toHaveCount(0);
-  await page.goto("/account/security"); const securityDialog = await settings(page); await expect(securityDialog.getByRole("checkbox", { name: "天气", exact: true })).not.toBeChecked(); await securityDialog.getByRole("button", { name: "完成", exact: true }).click();
+  await page.goto("/account/security"); const settingsContent = await settings(page); await expect(settingsContent.getByRole("checkbox", { name: "天气", exact: true })).not.toBeChecked();
   await page.goto("/"); await page.reload(); await expect(page.locator(".dashboard-secondary")).toHaveCount(0);
   const saved = await page.evaluate(id => JSON.parse(localStorage.getItem("runshang.workspace-widgets.v1:" + id)!), baseUser.id); expect(saved).toEqual({ weather: false, calendar: false, updates: false });
   account = { ...baseUser, id: "workspace-preference-b" }; await page.reload(); await expect(page.getByRole("heading", { name: "日程日历", exact: true })).toBeVisible();

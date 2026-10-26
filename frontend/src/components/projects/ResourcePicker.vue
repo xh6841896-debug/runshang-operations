@@ -1,13 +1,56 @@
 <script setup lang="ts">
-import PaginationControl from "../PaginationControl.vue";
-import { ref } from "vue";
-import { ApiError } from "../../api/http";
-import { resourceApi, resourceLabels, type ResourceKind, type ResourceOption } from "../../api/resources";
-/** 项目内通过项目授权目录主动搜索资源，只取得名称地区；非项目管理沿用主档权限，标识均由后端复核。 */
-const props = defineProps<{ kind: ResourceKind; label: string; projectId?: string; name?: string }>();
-const selected = defineModel<string | null>({ required: true });
-const query = ref(""), rows = ref<ResourceOption[]>([]), busy = ref(false), error = ref(""), page = ref(0), pageSize = ref(10), total = ref(0);
-async function search(reset = true) { if (reset) page.value = 0; busy.value = true; error.value = ""; try { const result = await (props.projectId ? resourceApi.projectOptions(props.projectId, props.kind, query.value, page.value, pageSize.value) : resourceApi.list(props.kind, query.value, page.value, pageSize.value)); rows.value = result.items.filter(item => item.status === "ACTIVE"); total.value = result.total; } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "资源搜索失败。"; } finally { busy.value = false; } }
-function paginate(next: number, size: number) { page.value = next; pageSize.value = size; void search(false); }
+// 按需注册搜索选择控件，避免仅渲染未注册的自定义标签。
+import { ElSelect, ElOption } from "element-plus";
+import { computed, ref } from "vue";
+import { ApiError, apiRequest } from "../../api/http";
+import { resourceApi, resourceLabels, emptyProfile, type ResourceKind, type ResourceOption } from "../../api/resources";
+import { useAuthStore } from "../../stores/auth";
+import { useFormFeedback } from "../../composables/useFormFeedback";
+import { useFormExit } from "../../composables/useFormExit";
+import ResourceFields from "./ResourceFields.vue";
+/** 选择器仅查询当前授权范围的名称和地区；新增主档仍须独立的资源读写权限。 */
+const props=defineProps<{kind:ResourceKind;label:string;projectId?:string;name?:string;selectedLabel?:string}>();
+const emit=defineEmits<{selected:[value:ResourceOption | undefined]}>();
+const selected=defineModel<string|null>({required:true});
+const auth=useAuthStore(), canCreate=computed(()=>auth.can("resource:read") && auth.can("resource:manage"));
+const query=ref(""),rows=ref<ResourceOption[]>([]),selectedOption=ref<ResourceOption>(),busy=ref(false),error=ref(""),page=ref(0),total=ref(0);
+let request=0;
+async function search(value=query.value, more=false){
+ const current=++request;query.value=value;const nextPage=more?page.value+1:0;busy.value=true;error.value="";
+ try{const result=await(props.projectId?resourceApi.projectOptions(props.projectId,props.kind,value,nextPage,25):resourceApi.list(props.kind,value,nextPage,25));if(current!==request)return;rows.value=(more?rows.value:[]).concat(result.items.filter(item=>item.status==="ACTIVE"));page.value=nextPage;total.value=result.total;}
+ catch(cause){if(current===request){if(!more)rows.value=[];error.value=cause instanceof ApiError?cause.message:"资源搜索失败。";}}
+ finally{if(current===request)busy.value=false;}
+}
+function choose(value:string|null){selected.value=value||null;selectedOption.value=rows.value.find(item=>item.id===value);emit("selected",selectedOption.value);}
+const creating=ref(false),saving=ref(false),saveError=ref("");
+const form=ref(empty());
+function empty(){return {kind:props.kind,name:"",region:"",creditCode:"",profile:emptyProfile(),status:"ACTIVE",revision:0,duplicateReviewed:false,reason:""};}
+const formFeedback=useFormFeedback();
+const {requestClose,reset}=useFormExit(()=>form.value,()=>{creating.value=false;});
+function create(){form.value={...empty(),name:query.value};saveError.value="";reset();creating.value=true;}
+async function save(){
+ if(saving.value || !canCreate.value)return;saving.value=true;saveError.value="";
+ try{const id=await apiRequest<string>("/resources",{method:"POST",body:JSON.stringify(form.value)});const item={id,kind:props.kind,name:form.value.name,region:form.value.region,status:form.value.status};
+ // 停用资源不能用于新业务，但主档保存仍保留成功结果，避免用户重复新增。
+ creating.value=false;if(item.status==="ACTIVE"){rows.value=[item,...rows.value.filter(row=>row.id!==id)];choose(id);}else{error.value="资源已保存为停用状态，请选择启用的资源。";}}
+ catch(cause){saveError.value=formFeedback.message(cause,"资源保存失败，请检查填写内容。");}finally{saving.value=false;}
+}
 </script>
-<template><fieldset class="project-preset-row"><legend>{{ label }}</legend><div class="identity-actions"><label>搜索{{ resourceLabels[kind] }}<input v-model="query" maxlength="160" /></label><button type="button" class="secondary-action" :disabled="busy" @click="search()">搜索</button><button type="button" class="identity-link" @click="selected = null">清除选择</button></div><p v-if="error" role="alert" class="identity-error">{{ error }}</p><label>搜索结果<select :name="name" v-model="selected"><option :value="null">未选择</option><option v-if="selected && !rows.some(row => row.id === selected)" :value="selected">当前已关联资源</option><option v-for="row in rows" :key="row.id" :value="row.id">{{ row.name }} · {{ row.region }}</option></select></label><PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="paginate" /></fieldset></template>
+<template>
+ <fieldset class="resource-picker"><legend>{{ label }}</legend>
+ <div class="resource-picker-control"><el-select :model-value="selected" :name="name" :aria-label="label" filterable remote clearable :remote-method="search" :loading="busy" placeholder="输入名称或地区搜索" @visible-change="(value:boolean)=>{if(value && !rows.length)search()}" @change="choose">
+ <el-option v-if="selected && !rows.some(item=>item.id===selected)" :value="selected" :label="selectedOption?.name || selectedLabel || '当前已关联资源'" />
+ <el-option v-for="item in rows" :key="item.id" :value="item.id" :label="item.name + (item.region ? ' · '+item.region : '')" />
+ <template #footer><button v-if="(page+1)*25<total" type="button" class="identity-link" :disabled="busy" @click="search(query,true)">加载更多结果</button></template>
+ </el-select><button v-if="canCreate" type="button" class="identity-link" @click="create">新建{{ resourceLabels[kind] }}</button></div>
+ <p v-if="error" role="alert" class="identity-error">{{ error }} <button type="button" class="identity-link" @click="search()">重试</button></p>
+ <!-- 新增表单挂到 body，避免在宿主业务表单中形成嵌套 form 或提交宿主。 -->
+ <el-dialog v-if="creating" append-to-body :model-value="true" :before-close="requestClose" :title="'新建'+resourceLabels[kind]" width="min(700px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" @close="creating=false">
+ <form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><p v-if="saveError" role="alert" class="identity-error">{{ saveError }}</p><ResourceFields v-model="form" :kind="kind" /><div class="identity-actions"><button type="button" class="secondary-action" :disabled="saving" @click="requestClose">取消</button><button class="primary-action" :disabled="saving">{{ saving?'保存中…':'保存并选用' }}</button></div></form>
+ </el-dialog>
+ </fieldset>
+</template>
+<style scoped>
+/* 搜索和选择共用一个输入区域，选定结果跨翻页保留；窄屏新增入口可自然换行。 */
+.resource-picker{margin:0;padding:0;border:0;min-width:0}.resource-picker legend{margin-bottom:8px;font-weight:500}.resource-picker-control{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.resource-picker-control .el-select{flex:1;min-width:160px}.resource-picker .identity-error{margin-bottom:0}
+</style>

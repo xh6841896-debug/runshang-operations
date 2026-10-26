@@ -76,6 +76,13 @@ https://{$APP_HOST} {
             }
         }
     }
+    # H5 仅将公开静态制品放在本域名；精确允许共享 H5 域名加载模块，不开放任何业务 API 跨域通配符。
+    handle_path /h5-assets/* {
+        root * /srv/h5-assets
+        header Access-Control-Allow-Origin "https://h5.vdian.cc"
+        header Cache-Control "public, max-age=31536000, immutable"
+        file_server
+    }
     handle {
         root * /srv
         # 两侧屏共用原版只读动画；仅此入口允许本站嵌入，缺失资源直接返回 404。

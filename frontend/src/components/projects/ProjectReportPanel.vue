@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
 import { computed, onMounted, ref } from "vue";
 import { apiRequest, ApiError } from "../../api/http";
 import AppIcon from "../AppIcon.vue";
 /** 全局指标和项目进展共享真实统计口径；首页按设计稿展示带图标指标条，项目内展示三项进展。 */
 const props=defineProps<{ projectId?: string }>();
+const appearance=useAppearancePreferences();
 const data=ref<{summary:Record<string,number>}>();
 const error=ref(""),busy=ref(false);
 const highlights=[
@@ -25,7 +27,8 @@ onMounted(load);
   <header class="project-section-heading"><h2><AppIcon :name="projectId?'chart':'grid'" :size="17" />{{ projectId?'项目进展':'工作概览' }}</h2><button class="identity-link" :disabled="busy" @click="load">刷新</button></header>
   <p v-if="error" class="identity-error" role="alert">{{ error }}</p><p v-if="busy" class="report-loading" role="status">正在更新…</p>
   <template v-if="data">
-   <div v-if="!projectId" class="report-hero" aria-label="项目运营指标"><article v-for="item in highlights" :key="item.key"><div class="metric-label"><AppIcon :name="item.icon" :size="16" /><span>{{ item.label }}</span></div><strong>{{ data.summary[item.key] || 0 }}<small>{{ item.unit }}</small></strong></article></div>
+   <dl v-if="!projectId && appearance==='linear'" class="workspace-insights" aria-label="项目运营指标"><div v-for="item in highlights" :key="item.key"><dt><AppIcon :name="item.icon" :size="15" />{{ item.label }}</dt><dd>{{ data.summary[item.key] || 0 }}<small>{{ item.unit }}</small></dd></div></dl>
+   <div v-else-if="!projectId" class="report-hero" aria-label="项目运营指标"><article v-for="item in highlights" :key="item.key"><div class="metric-label"><AppIcon :name="item.icon" :size="16" /><span>{{ item.label }}</span></div><strong>{{ data.summary[item.key] || 0 }}<small>{{ item.unit }}</small></strong></article></div>
    <div v-else class="detail-stat-grid"><article v-for="chart in charts" :key="chart.total" class="detail-stat"><small><AppIcon :name="chart.icon" :size="15" />{{ chart.label }}</small><strong>{{ chart.total==='tasks' ? chart.percent===null?'—':chart.percent+'%' : chart.doneCount+' / '+chart.count }}</strong><span>{{ chart.count ? chart.doneCount+' / '+chart.count+' 已完成' : '暂无数据' }}</span></article></div>
   </template>
  </section>

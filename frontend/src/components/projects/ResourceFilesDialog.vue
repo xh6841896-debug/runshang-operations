@@ -4,7 +4,7 @@ import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, onBeforeUnmount, ref, useId } from "vue";
 import { apiRequest, ApiError } from "../../api/http";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
-// 已保存图片只能使用授权地址；本地预览离开时撤销，上传说明选填且不自动编造用户原因。
+// 已保存图片只能使用授权地址；本地预览离开时撤销，不再重复录入上传说明且不自动编造用户原因。
 const props = defineProps<{ resourceId?: string; projectId?: string; usageId?: string; canEdit: boolean; resourceKind?: string }>();
 const emit = defineEmits<{ close: []; updated: [] }>();
 interface ResourceFile { id:string; name:string; category:string; filename:string; content_type:string; size_bytes:number; uploaded_at:string; description:string }
@@ -55,7 +55,7 @@ onMounted(load);onBeforeUnmount(clearPreview);
 <h3>添加图片或资料</h3><p v-if="policy && !policy.available" class="identity-notice">上传未启用，预览文件不会保存。</p>
 <label class="file-drop" :class="{'file-drop-invalid':uploadError}">选择文件<input :key="fileKey" name="file" type="file" :accept="accept" :disabled="uploading" :aria-invalid="Boolean(uploadError)" :aria-describedby="uploadError?uploadErrorId:undefined" required @change="choose" /><small>{{ policy?.extensions.length?`支持 ${policy.extensions.join('、')}`:'图片支持 PNG / JPG，文字资料支持 PDF / Word / Excel' }}<template v-if="limitText"> · {{ limitText }}</template></small><small v-if="uploadError" :id="uploadErrorId" role="alert" class="file-upload-error">{{ uploadError }}</small></label>
 <div v-if="localPreview" class="local-preview"><img :src="localPreview" alt="所选图片的本地预览" /><span>本地预览 · 尚未上传</span></div>
-<template v-if="file"><label>资料名称<input v-model="name" name="name" required maxlength="160" /></label><fieldset><legend>分类</legend><div class="file-categories"><label v-for="option in (resourceKind==='LECTURER'?['讲师照片','课件','资质证书']:['资源照片','资质证书','文字资料'])" :key="option"><input v-model="category" name="category" type="radio" :value="option" required />{{ option }}</label></div></fieldset><details><summary>补充说明（选填）</summary><textarea v-model="reason" name="reason" maxlength="1000" aria-label="补充说明" /></details></template>
+<template v-if="file"><label>资料名称<input v-model="name" name="name" required maxlength="160" /></label><fieldset><legend>分类</legend><div class="file-categories"><label v-for="option in (resourceKind==='LECTURER'?['讲师照片','课件','资质证书']:['资源照片','资质证书','文字资料'])" :key="option"><input v-model="category" name="category" type="radio" :value="option" required />{{ option }}</label></div></fieldset><!-- 文件名称与类别已经描述资料，不再重复录入上传说明。 --></template>
 <button class="primary-action" :disabled="!file || uploading || !policy?.available">{{ uploading?'正在扫描并保存…':'上传资料' }}</button>
 </form></el-dialog>
 </template>

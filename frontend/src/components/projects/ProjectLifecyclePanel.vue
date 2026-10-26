@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useFormExit } from "../../composables/useFormExit";
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, ref } from "vue";
-import { projectApi, type ProjectDetail } from "../../api/projects";
+import { projectApi, type ProjectDetail, type ProjectDetails, type ProjectOptions } from "../../api/projects";
+import ProjectDetailsFields from "./ProjectDetailsFields.vue";
 import OperationReason from "../OperationReason.vue";
 import { actionLabels, executionApi, type TransitionAction } from "../../api/execution";
 
@@ -9,8 +11,14 @@ import { actionLabels, executionApi, type TransitionAction } from "../../api/exe
 const formFeedback = useFormFeedback();
 
 /** 日常立项不填写原因，异常取消、退回和重开使用短原因选项；候选确认人仍须满足实时授权。 */
-const props = defineProps<{ project: ProjectDetail }>();
+const props = defineProps<{ project: ProjectDetail; compact?: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
+// 立项弹窗直接核对基本资料；仅有改动时先保存草稿并取得最新修订号，再提交原立项接口。
+const directory=ref<ProjectOptions>();
+// 兼容历史仅日期记录，避免 datetime-local 显示为空。
+const localTime = (value: string | null) => value ? value.length === 10 ? `${value}T00:00` : value.slice(0,16) : null;
+const details=ref<ProjectDetails>({name:props.project.name,departmentId:props.project.departmentId,managerId:props.project.managerId,serviceUnit:props.project.serviceUnit,region:props.project.region,targetAudience:props.project.targetAudience,objective:props.project.objective,startDate:localTime(props.project.startDate),endDate:localTime(props.project.endDate)});
+let detailsBaseline=JSON.stringify(details.value);
 const options = ref<Awaited<ReturnType<typeof executionApi.confirmation>>>(), busy = ref(false), error = ref("");
 const action = ref<TransitionAction>(), reason = ref(""), confirmer = ref("");
 const addingConfirmer = ref(false), candidate = ref(""), membershipChanged = ref(false), revision = ref<number | undefined>(props.project.revision);
@@ -28,7 +36,8 @@ async function load() {
   catch (cause) { error.value = formFeedback.message(cause, "立项确认信息读取失败。"); }
   finally { busy.value = false; }
 }
-function open(value: TransitionAction) { action.value = value; reason.value = ""; confirmer.value = options.value?.confirmers.length === 1 ? options.value.confirmers[0]!.id : ""; error.value = ""; }
+const { reset: resetExit, requestClose } = useFormExit(() => ({details:details.value,reason:reason.value,confirmer:confirmer.value}), close);
+async function open(value: TransitionAction) { action.value=value; reason.value="";confirmer.value=options.value?.confirmers.length===1?options.value.confirmers[0]!.id:"";error.value="";resetExit();if(value==="SUBMIT"){busy.value=true;try{directory.value=await projectApi.options(props.project.id);}catch(cause){error.value=formFeedback.message(cause,"项目资料读取失败，请重新打开立项窗口。");}finally{busy.value=false;}} }
 function close() { if (busy.value) return; action.value = undefined; addingConfirmer.value = false; if (membershipChanged.value) emit("changed"); }
 // 同一弹窗内完成选人、授权和选择；获取新修订号后继续立项，避免父页面重载中断流程。
 async function addConfirmer() {
@@ -47,10 +56,14 @@ async function addConfirmer() {
 async function save() {
   if (!action.value || busy.value || revision.value === undefined) return;
   busy.value = true; error.value = "";
-  try { await executionApi.transition(props.project.id, { revision: revision.value, action: action.value, reason: reason.value, ...(action.value === "SUBMIT" ? { confirmerId: confirmer.value } : {}) }); action.value = undefined; emit("changed"); }
+  try {
+    if(action.value==="SUBMIT" && JSON.stringify(details.value)!==detailsBaseline){await projectApi.update(props.project.id,{...details.value,startDate:details.value.startDate||null,endDate:details.value.endDate||null},revision.value,"");membershipChanged.value=true;revision.value=undefined;revision.value=(await projectApi.detail(props.project.id)).revision;detailsBaseline=JSON.stringify(details.value);}
+    await executionApi.transition(props.project.id, { revision: revision.value, action: action.value, reason: reason.value, ...(action.value === "SUBMIT" ? { confirmerId: confirmer.value } : {}) }); action.value = undefined; emit("changed"); }
   catch (cause) { error.value = formFeedback.message(cause, "状态更新失败，请刷新核对后重试。"); }
   finally { busy.value = false; }
 }
+// 两套外观的详情均将低频动作收进项目菜单，仍复用这里的权限判断与原有表单。
+defineExpose({ open, returnAction, busy });
 onMounted(load);
 </script>
 
@@ -62,18 +75,19 @@ onMounted(load);
     <div v-if="options" class="identity-actions">
       <template v-if="project.canManage">
         <button v-if="project.status === 'DRAFT'" class="primary-action" @click="open('SUBMIT')">提交立项</button>
-        <button v-if="['DRAFT','PENDING_CONFIRMATION','ACTIVE'].includes(project.status)" class="secondary-action" @click="open('CANCEL')">取消项目</button>
-        <button v-if="['CANCELLED','CLOSED'].includes(project.status)" class="secondary-action" @click="open('REOPEN')">重新开启</button>
+        <button v-if="!compact && ['DRAFT','PENDING_CONFIRMATION','ACTIVE'].includes(project.status)" class="secondary-action" @click="open('CANCEL')">取消项目</button>
+        <button v-if="!compact && ['CANCELLED','CLOSED'].includes(project.status)" class="secondary-action" @click="open('REOPEN')">重新开启</button>
       </template>
       <button v-if="options.canConfirm" class="primary-action" @click="open('CONFIRM')">确认立项</button>
-      <button v-if="returnAction" class="secondary-action" @click="open(returnAction)">退回草稿</button>
-      <p v-if="project.status === 'PENDING_CONFIRMATION'" class="identity-muted">等待指定负责人确认立项。{{ project.canManage ? '如需调整资料、成员或确认人，请先退回草稿。' : '' }}</p>
-      <p v-if="['CANCELLED','CLOSED','PENDING_CLOSE'].includes(project.status)" class="identity-muted">当前项目执行数据只读。</p>
+      <button v-if="!compact && returnAction" class="secondary-action" @click="open(returnAction)">退回草稿</button>
+      <p v-if="!compact && project.status === 'PENDING_CONFIRMATION'" class="identity-muted">等待指定负责人确认立项。{{ project.canManage ? '如需调整资料、成员或确认人，请先退回草稿。' : '' }}</p>
+      <p v-if="!compact && ['CANCELLED','CLOSED','PENDING_CLOSE'].includes(project.status)" class="identity-muted">当前项目执行数据只读。</p>
     </div>
-    <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="close">
+    <el-dialog v-if="action" :model-value="true" :title="actionLabels[action]" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" :before-close="requestClose">
       <form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save">
         <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="membershipChanged" type="button" class="identity-link" :disabled="busy" @click="load">刷新确认信息</button></p>
         <template v-if="action === 'SUBMIT'">
+          <ProjectDetailsFields v-if="directory" v-model="details" :options="directory" initiation />
           <p v-if="project.snapshot.templateId && !project.executionInitialized">提交后将生成预设计划。</p>
           <label>指定立项确认人<select name="confirmerId" v-model="confirmer" required :disabled="busy"><option value="" disabled>请选择确认人</option><option v-for="person in options?.confirmers" :key="person.id" :value="person.id">{{ person.displayName }}</option></select></label>
           <button v-if="!addingConfirmer" type="button" class="identity-link" :disabled="busy" @click="addingConfirmer = true">添加确认人</button>
@@ -82,7 +96,7 @@ onMounted(load);
         <p v-if="action === 'REOPEN'">重新开启后回到草稿，保留执行历史，必须再次提交并确认立项。</p>
         <p v-if="action === 'CANCEL'">取消后保留历史记录，停止执行数据维护和待办提醒。</p>
         <OperationReason v-if="['REOPEN','CANCEL','RETURN'].includes(action)" v-model="reason" :options="reasonOptions" />
-        <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="close">返回</button><button class="primary-action" :disabled="busy || revision === undefined || (action === 'SUBMIT' && !confirmer)">{{ busy ? '提交中…' : actionLabels[action] }}</button></div>
+        <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="requestClose">返回</button><button class="primary-action" :disabled="busy || revision === undefined || (action === 'SUBMIT' && (!confirmer || !directory))">{{ busy ? '提交中…' : actionLabels[action] }}</button></div>
       </form>
     </el-dialog>
   </section>

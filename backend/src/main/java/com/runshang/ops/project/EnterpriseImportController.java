@@ -18,8 +18,8 @@ import org.springframework.web.multipart.MultipartFile;
 @PreAuthorize("hasRole('SYSTEM_ADMIN') and hasAuthority('project:read')")
 @RequestMapping("/api/v1/resources/imports")
 public class EnterpriseImportController {
-    private final ExcelImportService service; private final HttpServletRequest request;
-    public EnterpriseImportController(ExcelImportService service,HttpServletRequest request) { this.service=service; this.request=request; }
+    private final ExcelImportService service; private final SpreadsheetLayoutService layouts; private final HttpServletRequest request;
+    public EnterpriseImportController(ExcelImportService service,HttpServletRequest request,SpreadsheetLayoutService layouts) { this.layouts=layouts;this.service=service; this.request=request; }
     @PostMapping(consumes="multipart/form-data") public ApiResponse<Object> preview(@RequestPart MultipartFile file) { return ApiResponse.success(service.preview(null,null,"ENTERPRISE",null,file),RequestIdFilter.current(request)); }
     @PostMapping("/commit") public ApiResponse<Object> commit(@Valid @RequestBody ExcelImportController.Commit input) {
         var results=new ArrayList<Map<String,Object>>();
@@ -32,8 +32,9 @@ public class EnterpriseImportController {
     }
     @PostMapping("/template") public ResponseEntity<byte[]> template() throws IOException {
         try (var workbook=new XSSFWorkbook(); var bytes=new ByteArrayOutputStream()) {
-            var row=workbook.createSheet("企业导入模板").createRow(0); var headers=ExcelImportMapper.headers("ENTERPRISE",null);
-            for (int i=0;i<headers.size();i++) row.createCell(i).setCellValue(headers.get(i)); workbook.write(bytes);
+            var preferences=layouts.get("ENTERPRISE").configuration();
+            new SpreadsheetStyle(workbook,preferences.rowHeight()).header(workbook.createSheet("企业导入模板"),layouts.columns("ENTERPRISE",ExcelImportMapper.headers("ENTERPRISE",null),true,null),preferences.headerHeight());
+            workbook.write(bytes);
             return ResponseEntity.ok().header("Cache-Control","no-store").header("Content-Type","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").header("Content-Disposition","attachment; filename=enterprises.xlsx").body(bytes.toByteArray());
         }
     }

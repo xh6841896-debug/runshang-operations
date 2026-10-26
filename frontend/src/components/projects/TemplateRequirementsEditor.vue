@@ -30,7 +30,7 @@ onMounted(async () => { try { categories.value = await materialApi.categories();
       <label>材料类别<select :name="`definition.materials[${index}].categoryId`" v-model="item.categoryId"><option :value="null">待分类</option><option v-for="cat in categories.filter(c => c.status === 'ACTIVE' || c.id === item.categoryId)" :key="cat.id" :value="cat.id">{{ cat.name }}</option></select></label>
       <label>归档目录<input :name="`definition.materials[${index}].directoryName`" v-model="item.directoryName" maxlength="100" placeholder="项目材料" /></label>
       <label>材料要求<textarea :name="`definition.materials[${index}].description`" v-model="item.description" maxlength="1000" rows="2" /></label>
-      <label class="project-check"><input :name="`definition.materials[${index}].required`" v-model="item.required" type="checkbox" />关闭前必交</label>
+      <label class="project-check"><input :name="`definition.materials[${index}].required`" v-model="item.required" type="checkbox" />结项前必交</label>
       <button type="button" class="identity-link" :aria-label="`删除材料 ${index + 1}`" @click="definition.materials.splice(index, 1)">删除此预设</button>
     </fieldset>
     <div class="project-section-heading"><h3>执行事项类型</h3><button type="button" class="secondary-action" :disabled="definition.executionTypes.length >= 30" @click="definition.executionTypes.push({ name: '', description: '', fields: [] })">添加事项类型</button></div>

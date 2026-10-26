@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { projectApi, type ProjectDetail, type ProjectOptions } from "../src/api/projects";
@@ -8,10 +9,10 @@ import ProjectLifecyclePanel from "../src/components/projects/ProjectLifecyclePa
 import ProjectCreateWizard from "../src/components/projects/ProjectCreateWizard.vue";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
-vi.mock("../src/api/projects", async original => ({ ...await original<typeof import("../src/api/projects")>(), projectApi: { options: vi.fn(), member: vi.fn(), members: vi.fn(), remove: vi.fn(), detail: vi.fn(), catalog: vi.fn(), create: vi.fn() } }));
+vi.mock("vue-router", async original => ({ ...await original<typeof import("vue-router")>(), useRouter: () => ({ push }) }));
+vi.mock("../src/api/projects", async original => ({ ...await original<typeof import("../src/api/projects")>(), projectApi: { options: vi.fn(), member: vi.fn(), members: vi.fn(), remove: vi.fn(), detail: vi.fn(), catalog: vi.fn(), create: vi.fn(), update: vi.fn() } }));
 vi.mock("../src/api/execution", async original => ({ ...await original<typeof import("../src/api/execution")>(), executionApi: { confirmation: vi.fn(), confirmer: vi.fn(), transition: vi.fn() } }));
-const project = { id: "project-a", revision: 7, canManage: true, status: "DRAFT", members: [{ employeeId: "owner", leftAt: null }], snapshot: { definition: { confirmationRole: "DEPARTMENT_MANAGER" } } } as ProjectDetail;
+const project = { id: "project-a", name: "培训项目", departmentId: "one", managerId: "owner", serviceUnit: "", region: "", targetAudience: "", objective: "", startDate: null, endDate: null, revision: 7, canManage: true, status: "DRAFT", members: [{ employeeId: "owner", leftAt: null }], snapshot: { definition: { confirmationRole: "DEPARTMENT_MANAGER" } } } as ProjectDetail;
 const options = { administrator: true, employeeId: "owner", departmentId: "one", employees: [{ id: "owner", displayName: "负责人", departmentId: "one", canManage: true }, { id: "a", displayName: "甲员工", departmentId: "one", canManage: true }, { id: "b", displayName: "乙员工", departmentId: "two", canManage: false }], departments: [{ id: "one", name: "运营部" }, { id: "two", name: "设计部" }] } as ProjectOptions;
 const candidate = { id: "director", displayName: "部门总监甲", departmentId: "one", departmentName: "运营部" };
 const stubs = { ElDialog: { template: '<div data-dialog><slot /></div>' }, RegionPicker: true };
@@ -20,7 +21,7 @@ const button = (wrapper: ReturnType<typeof mount>, text: string) => wrapper.find
 /** 真实控件交互验证批量授权、立项选人和分钟时间契约；所有请求隔离真实业务数据。 */
 describe("项目成员与立项交互", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.clearAllMocks(); setActivePinia(createPinia());
     vi.mocked(projectApi.options).mockResolvedValue(options);
     vi.mocked(projectApi.members).mockResolvedValue(undefined);
     vi.mocked(executionApi.confirmation).mockReset().mockResolvedValueOnce({ confirmers: [], eligibleEmployees: [candidate], canConfirm: false }).mockResolvedValue({ confirmers: [candidate], eligibleEmployees: [candidate], canConfirm: false });
@@ -50,10 +51,24 @@ describe("项目成员与立项交互", () => {
     await button(wrapper, "提交立项").trigger("click"); await button(wrapper, "添加确认人").trigger("click"); await wrapper.get(".confirmation-picker select").setValue("director");
     await button(wrapper, "添加并选中").trigger("click"); await flushPromises();
     expect(executionApi.confirmer).toHaveBeenCalledWith("project-a", "director", 7);
-    expect(wrapper.get("[data-dialog] select").element).toHaveProperty("value", "director"); expect(wrapper.emitted("changed")).toBeUndefined();
+    expect(wrapper.get('[name="confirmerId"]').element).toHaveProperty("value", "director"); expect(wrapper.emitted("changed")).toBeUndefined();
     await wrapper.get("form").trigger("submit"); await flushPromises();
     expect(executionApi.transition).toHaveBeenCalledWith("project-a", { revision: 8, action: "SUBMIT", confirmerId: "director", reason: "" });
     expect(wrapper.emitted("changed")).toHaveLength(1); wrapper.unmount();
+  });
+  // 草稿补充与立项是顺序写入，保存失败不能继续提交旧版本。
+  it.each([false,true])("立项补充资料保存失败=%s 时遵循版本顺序", async failure => {
+    vi.mocked(executionApi.confirmation).mockReset().mockResolvedValue({confirmers:[candidate],canConfirm:false});
+    if(failure) vi.mocked(projectApi.update).mockRejectedValueOnce(new Error("save failed"));
+    else vi.mocked(projectApi.update).mockResolvedValueOnce(undefined);
+    const wrapper=mount(ProjectLifecyclePanel,{props:{project},global:{stubs}});await flushPromises();
+    await button(wrapper,"提交立项").trigger("click");await flushPromises();
+    await wrapper.get('input[name="name"]').setValue("补充后的项目名称");
+    await wrapper.get("form").trigger("submit");await flushPromises();
+    expect(projectApi.update).toHaveBeenCalledWith("project-a",expect.objectContaining({name:"补充后的项目名称"}),7,"");
+    if(failure){expect(executionApi.transition).not.toHaveBeenCalled();expect(wrapper.get('input[name="name"]').element).toHaveProperty("value","补充后的项目名称");}
+    else expect(executionApi.transition).toHaveBeenCalledWith("project-a",expect.objectContaining({revision:8,action:"SUBMIT"}));
+    wrapper.unmount();
   });
   // 两种身份可能属于同一人；合并入口后仍按确认人与管理者各自的后端动作执行，不能扩大权限。
   it.each([

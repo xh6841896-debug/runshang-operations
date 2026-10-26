@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { ApiError } from "../../api/http";
 import { executionApi, stateLabels, type WorkRecord } from "../../api/execution";
 import AppIcon from "../AppIcon.vue";
+import { useAppearancePreferences } from "../../composables/useAppearancePreferences";
 
 /** 时间线仅使用当前项目已生成的阶段记录；计划日期不冒充实际完成日期，读取失败不保留旧项目内容。 */
 const props=defineProps<{projectId:string;executionInitialized:boolean}>();
 const stages=ref<WorkRecord[]>([]),total=ref(0),busy=ref(false),error=ref("");
+// 两套外观均从阶段名称直达执行记录，查询参数携带原记录标识，避免主题切换后丢失入口。
+const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
 let request=0;
 async function load() {
   const current=++request; stages.value=[];total.value=0;error.value="";
@@ -20,7 +23,7 @@ async function load() {
 watch(()=>[props.projectId,props.executionInitialized],()=>{void load();},{immediate:true});
 </script>
 <template>
-  <div class="project-stages-timeline" aria-label="项目阶段进展" :aria-busy="busy">
+  <div class="project-stages-timeline" :class="{'stage-document':linear}" aria-label="项目阶段进展" :aria-busy="busy">
     <p v-if="busy" role="status" class="stage-empty">正在读取阶段计划…</p>
     <p v-else-if="error" class="stage-error" role="alert">{{ error }} <button class="identity-link" @click="load">重试</button></p>
     <p v-else-if="!stages.length" class="stage-empty">暂无阶段计划</p>
@@ -28,7 +31,7 @@ watch(()=>[props.projectId,props.executionInitialized],()=>{void load();},{immed
       <ol class="project-stage-track">
         <li v-for="(stage,index) in stages" :key="stage.id" :class="{complete:stage.status==='COMPLETED',current:stage.status==='IN_PROGRESS',blocked:stage.status==='BLOCKED'}">
           <span class="stage-mark" aria-hidden="true"><AppIcon v-if="stage.status==='COMPLETED'" name="check" :size="12" /><template v-else>{{ index+1 }}</template></span>
-          <strong>{{ stage.name }}</strong>
+          <RouterLink :to="{path:'/projects/'+projectId,query:{tab:'stages',focus:stage.id}}"><strong>{{ stage.name }}</strong></RouterLink>
           <small>{{ stateLabels[stage.status] }}</small>
           <time v-if="stage.dueDate" :datetime="stage.dueDate">截止 {{ stage.dueDate }}</time>
           <small v-else>未设截止日期</small>

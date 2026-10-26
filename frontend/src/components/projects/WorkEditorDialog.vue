@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useFormExit } from "../../composables/useFormExit";
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, ref } from "vue";
 import type { ProjectDetail } from "../../api/projects";
@@ -12,7 +13,7 @@ const formFeedback = useFormFeedback();
 const props = defineProps<{ project: ProjectDetail; kind: WorkKind; work?: WorkRecord; sourceExecution?: WorkRecord }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const w = props.work;
-const form = ref<WorkInput>({ revision: w?.revision || 0, kind: props.kind, name: w?.name || "", description: w?.description || "", stageId: w?.stageId || props.sourceExecution?.stageId || null, executionId: w?.executionId || props.sourceExecution?.id || null, executionType: w?.executionType || "", ownerId: w?.ownerId || null, collaborators: [...(w?.collaborators || [])], startDate: w?.startDate || null, dueDate: w?.dueDate || null, priority: w?.priority || "NORMAL", location: w?.location || "", participants: w?.participants || "", activityId: w?.activityId || null, enterpriseId: w?.enterpriseId || null, materialId: w?.materialId || null, reason: "" });
+const form = ref<WorkInput>({ revision: w?.revision || 0, kind: props.kind, name: w?.name || "", description: w?.description || "", stageId: w?.stageId || props.sourceExecution?.stageId || null, executionId: w?.executionId || props.sourceExecution?.id || null, executionType: w?.executionType || "", ownerId: w ? w.ownerId : (props.project.members.some(member=>member.employeeId===props.project.managerId && !member.leftAt && member.employeeStatus==='ACTIVE') ? props.project.managerId : null), collaborators: [...(w?.collaborators || [])], startDate: w?.startDate || null, dueDate: w?.dueDate || null, priority: w?.priority || "NORMAL", location: w?.location || "", participants: w?.participants || "", activityId: w?.activityId || props.sourceExecution?.activityId || null, enterpriseId: w?.enterpriseId || props.sourceExecution?.enterpriseId || null, materialId: w?.materialId || props.sourceExecution?.materialId || null, reason: "" });
 const options = ref<Awaited<ReturnType<typeof executionApi.options>>>(), busy = ref(false), error = ref("");
 // 项目内活动、材料由授权选项接口提供；共享企业沿用资源搜索，避免一次加载整库。
 const members = computed(() => props.project.members.filter(m => !m.leftAt && m.employeeStatus === "ACTIVE"));
@@ -22,6 +23,7 @@ if (!form.value.executionType && props.kind === "EXECUTION" && props.project.sna
 const expanded = ref(!!w && !!(w.description || w.stageId || w.executionId || w.activityId || w.enterpriseId || w.materialId || w.collaborators.length || w.startDate || w.priority !== "NORMAL" || w.location || w.participants));
 const fields = computed(() => props.project.snapshot.definition.executionTypes.find(t => t.name === form.value.executionType)?.fields || []);
 async function load() { busy.value = true; error.value = ""; try { options.value = await executionApi.options(props.project.id); } catch (cause) { error.value = formFeedback.message(cause, "关联计划读取失败。"); } finally { busy.value = false; } }
+const { requestClose } = useFormExit(() => form.value, () => emit("close"));
 async function save() {
   if (busy.value) return; busy.value = true; error.value = "";
   try { await executionApi.saveWork(props.project.id, w?.id, { ...form.value, startDate: form.value.startDate || null, dueDate: form.value.dueDate || null }); emit("saved"); }
@@ -32,35 +34,41 @@ onMounted(load);
 </script>
 
 <template>
-  <el-dialog :model-value="true" :title="`${work ? '编辑' : '新增'}${kindLabels[kind]}`" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
+  <el-dialog :before-close="requestClose" :model-value="true" :title="`${work ? '编辑' : '新增'}${kindLabels[kind]}`" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
     <form v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
       <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="!options" type="button" class="identity-link" @click="load">重试</button></p>
       <p v-if="!options && busy" role="status">正在读取关联计划…</p>
       <template v-if="options">
         <label>名称<input name="name" v-model="form.name" required maxlength="160" /></label>
         <div class="execution-form-grid">
-          <label>负责人<select name="ownerId" v-model="form.ownerId"><option :value="null">待分配</option><option v-if="missingOwner" :value="form.ownerId" disabled>原负责人已退出或停用，请重新分配</option><option v-for="member in members" :key="member.employeeId" :value="member.employeeId">{{ member.displayName }}</option></select></label>
+          <label class="work-owner">负责人<select name="ownerId" v-model="form.ownerId"><option :value="null">待分配</option><option v-if="missingOwner" :value="form.ownerId" disabled>原负责人已退出或停用，请重新分配</option><option v-for="member in members" :key="member.employeeId" :value="member.employeeId">{{ member.displayName }}</option></select></label>
+          <label>开始日期<input name="startDate" v-model="form.startDate" type="date" /></label>
           <label>截止日期<input name="dueDate" v-model="form.dueDate" type="date" :min="form.startDate || undefined" /></label>
           <label v-if="kind === 'EXECUTION' && project.snapshot.definition.executionTypes.length > 1">事项类型<select name="executionType" v-model="form.executionType" required><option value="" disabled>请选择事项类型</option><option v-for="type in project.snapshot.definition.executionTypes" :key="type.name" :value="type.name">{{ type.name }}</option></select></label>
         </div>
-        <details :open="expanded">
-          <summary>更多信息（选填）</summary>
-          <label>内容说明<textarea name="description" v-model="form.description" maxlength="3000" rows="3" /></label>
+        <div :open="expanded">
+
+          <label>{{ kind === 'TASK' ? '计划要求' : kind === 'ISSUE' ? '问题描述' : '记录说明' }}<textarea name="description" v-model="form.description" maxlength="3000" rows="3" /></label>
           <div class="execution-form-grid">
             <label v-if="kind !== 'STAGE' && options.stages.length">关联阶段<select name="stageId" v-model="form.stageId"><option :value="null">不关联阶段</option><option v-for="stage in options.stages" :key="stage.id" :value="stage.id">{{ stage.name }}</option></select></label>
             <label v-if="kind === 'TASK' && options.executions.length">来源执行事项<select name="executionId" v-model="form.executionId"><option :value="null">无来源事项</option><option v-for="item in options.executions" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
             <label v-if="kind === 'TASK' && project.enabledModules.includes('activities')">关联活动<select name="activityId" v-model="form.activityId"><option :value="null">不关联活动</option><option v-for="item in options.activities" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
             <label v-if="kind === 'TASK'">关联材料项<select name="materialId" v-model="form.materialId"><option :value="null">不关联材料</option><option v-for="item in options.materials" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-            <label>开始日期<input name="startDate" v-model="form.startDate" type="date" /></label>
+
             <label>优先级<select name="priority" v-model="form.priority"><option v-for="(name, key) in priorityLabels" :key="key" :value="key">{{ name }}</option></select></label>
           </div>
-          <ResourcePicker name="enterpriseId" :project-id="project.id" v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业（选填）" />
+          <ResourcePicker :selected-label="work?.enterpriseName || undefined" name="enterpriseId" :project-id="project.id" v-if="kind === 'TASK'" v-model="form.enterpriseId" kind="ENTERPRISE" label="关联企业" />
           <fieldset class="execution-collaborators"><legend>协作人</legend><label v-for="member in members" :key="member.employeeId" class="project-check"><input name="collaborators" v-model="form.collaborators" type="checkbox" :value="member.employeeId" />{{ member.displayName }}</label><label v-for="id in missingCollaborators" :key="id" class="project-check"><input name="collaborators" v-model="form.collaborators" type="checkbox" :value="id" />{{ project.members.find(m => m.employeeId === id)?.displayName || '原协作人' }}（已退出或停用，请取消选择）</label></fieldset>
           <label v-if="kind === 'EXECUTION' && (fields.includes('location') || form.location)">地点<input name="location" v-model="form.location" maxlength="500" /><small v-if="!fields.includes('location')">所选类型不支持地点，请清空已有地点或选择其他类型。</small></label>
           <label v-if="kind === 'EXECUTION' && (fields.includes('participants') || form.participants)">参与情况<textarea name="participants" v-model="form.participants" maxlength="1000" rows="2" /></label>
-        </details>
-        <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : '保存计划' }}</button></div>
+        </div>
+        <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="requestClose">取消</button><button class="primary-action" :disabled="busy">{{ busy ? '保存中…' : (kind === 'TASK' || kind === 'STAGE' ? '保存计划' : kind === 'ISSUE' ? '保存问题' : '保存记录') }}</button></div>
       </template>
     </form>
   </el-dialog>
 </template>
+
+<style scoped>
+/* 负责人独占一行，开始与截止时间成对显示，减少跨行核对日期。 */
+.execution-form-grid .work-owner{grid-column:1/-1}
+</style>

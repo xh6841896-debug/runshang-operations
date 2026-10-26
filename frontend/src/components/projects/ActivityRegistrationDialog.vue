@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTransientMessage } from "../../composables/useTransientMessage";
 import { computed, onMounted, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { ApiError } from "../../api/http";
 import { registrationApi, type RegistrationLink } from "../../api/registration";
 import type { Activity } from "../../api/activities";
@@ -49,6 +50,8 @@ onMounted(load);
     <div class="registration-code" :aria-busy="busy">
       <h3>{{ activity.name }}</h3>
       <p class="registration-code-meta">{{ state }}<span v-if="info">{{ info.registrations }} 次报名</span></p>
+      <!-- 设计入口不依赖报名码是否开启，先配置并发布页面，再决定何时开放报名。 -->
+      <RouterLink v-if="canManage" class="secondary-action" :to="`/projects/${projectId}/activities/${activity.id}/registration-design`">设计报名页面</RouterLink>
       <p v-if="error" role="alert" class="identity-error">{{ error }}</p>
       <p v-if="busy" role="status">正在处理…</p>
       <template v-else-if="info">

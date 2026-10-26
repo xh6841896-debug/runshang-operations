@@ -159,6 +159,8 @@
 .workspace-route-leave-active,.project-tab-leave-active,.workspace-tab-leave-active { transition:opacity .12s ease,transform .12s ease; pointer-events:none; }
 .workspace-route-enter-from,.project-tab-enter-from,.workspace-tab-enter-from { opacity:0; transform:translateY(6px); }
 .workspace-route-leave-to,.project-tab-leave-to,.workspace-tab-leave-to { opacity:0; transform:translateY(-3px); }
+/* 信息密度只收紧表格的垂直间距，不缩小文字、隐藏列或改变操作权限。 */
+html[data-density="compact"] .identity-table th,html[data-density="compact"] .identity-table td { padding-top:9px; padding-bottom:9px; }
 
 /* 操作浮层只过渡透明度与位移，不参与正文排版；保持默认动画并支持手动关闭。 */
 .el-message.operation-toast{max-width:calc(100vw - 32px);padding:14px 18px;border:1px solid var(--rs-border);border-radius:12px;background:white;box-shadow:0 8px 28px #172b421a;transition:opacity .22s ease,transform .22s cubic-bezier(.2,.8,.2,1),top .22s ease;will-change:opacity,transform}

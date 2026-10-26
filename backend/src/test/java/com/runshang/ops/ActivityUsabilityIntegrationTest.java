@@ -18,7 +18,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,8 +42,9 @@ import org.testcontainers.utility.DockerImageName;
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker=true)
 class ActivityUsabilityIntegrationTest {
-    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres")).withInitScript("sql/project_runtime_defaults.sql");
-    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    // 默认使用加固镜像；显式本机镜像覆盖只证明功能兼容，不能替代正式镜像安全审计。
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres")).withInitScript("sql/project_runtime_defaults.sql");
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url",POSTGRES::getJdbcUrl); r.add("spring.datasource.username",POSTGRES::getUsername); r.add("spring.datasource.password",POSTGRES::getPassword);
         r.add("spring.flyway.user",POSTGRES::getUsername); r.add("spring.flyway.password",POSTGRES::getPassword);
@@ -68,6 +69,39 @@ class ActivityUsabilityIntegrationTest {
         when(safety.available()).thenReturn(true);
         when(safety.prepare(any())).thenAnswer(call -> { MultipartFile file=call.getArgument(0); return new FileSafety.CleanFile(file.getOriginalFilename(),file.getContentType(),file.getBytes()); });
     }
+    /** 自定义列名和省略非必填列仍写入正确业务字段，模板及材料包带可阅读排版。 */
+    @Test void configuredSpreadsheetRoundTripsAndArchiveIsReadable() throws Exception {
+        String config="/api/v1/spreadsheet-layouts/ROSTER";
+        var columns=new ArrayList<Map<String,Object>>();
+        var fields=data(send(get(config),Map.of())).path("fields");
+        columns.add(Map.of("key","姓名","label","参会姓名","width",32,"enabled",true));
+        for(var field:fields)if(!field.asText().equals("姓名"))columns.add(Map.of("key",field.asText(),"label",field.asText(),"width",24,"enabled",false));
+        var body=Map.of("revision",0,"configuration",Map.of("rowHeight",36,"headerHeight",42,"columns",columns));
+        send(put(config),body).andExpect(status().isOk());
+        send(put(config),body).andExpect(status().isConflict());
+        UUID activity=activity(Map.of());
+        byte[] template=send(post(root()+"/export?kind=ROSTER&template=true&activityId="+activity),Map.of()).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        byte[] upload;
+        try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(template));var bytes=new java.io.ByteArrayOutputStream()) {
+            var sheet=workbook.getSheetAt(0);
+            assertThat(sheet.getRow(0).getCell(0).getStringCellValue()).isEqualTo("参会姓名");
+            assertThat(sheet.getRow(0).getLastCellNum()).isEqualTo((short)1);
+            assertThat(sheet.getRow(0).getHeightInPoints()).isEqualTo(42f);
+            assertThat(sheet.getColumnWidth(0)).isEqualTo(32*256);
+            sheet.createRow(1).createCell(0).setCellValue("模板报名测试");workbook.write(bytes);upload=bytes.toByteArray();
+        }
+        var preview=data(mvc.perform(multipart(root()+"/imports").file(new org.springframework.mock.web.MockMultipartFile("file","名单.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",upload)).param("kind","ROSTER").param("activityId",activity.toString()).cookie(session,csrf).header("X-XSRF-TOKEN",token)));
+        assertThat(preview.path("rows").get(0).path("error").asText()).isEmpty();
+        assertThat(preview.path("rows").get(0).path("data").path("参会姓名").asText()).isEqualTo("模板报名测试");
+        send(post(root()+"/imports/commit"),Map.of("batchId",preview.path("batchId").asText(),"rows",List.of(2),"duplicatesConfirmed",false,"reason","")).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].success").value(true));
+        assertThat(jdbc.queryForObject("SELECT name FROM activity_roster WHERE activity_id=?",String.class,activity)).isEqualTo("模板报名测试");
+        byte[] archive=send(post(root()+"/material-archive"),Map.of()).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        var entries=new HashSet<String>();
+        try(var zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(archive))) {java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null){entries.add(entry.getName());if(entry.getName().equals("材料清单.xlsx")){try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(zip.readAllBytes()))){assertThat(workbook.getNumberOfSheets()).isEqualTo(4);assertThat(workbook.getSheetAt(0).getRow(0).getHeightInPoints()).isGreaterThanOrEqualTo(30f);}}}}
+        assertThat(entries).contains("材料清单.xlsx","阅读说明.txt","材料清单与统计.json");
+        mvc.perform(get(config)).andExpect(status().isUnauthorized());
+    }
+
     /** 跨字段日期规则返回准确字段，不把组合提示全部压到长表单顶部。 */
     @Test void invalidActivityDatesPointToTheResponsibleField() throws Exception {
         var invalidEnd=activityBody(); invalidEnd.put("endsAt",invalidEnd.get("startsAt"));
@@ -156,6 +190,83 @@ class ActivityUsabilityIntegrationTest {
         send(post(root()+"/generated-materials"),archive(activity,"ROSTER",null,"")).andExpect(status().isBadRequest());
         verify(safety,never()).prepare(any()); verifyNoInteractions(store);
     }
+    /** 发布版约束真实匿名提交，重试保持幂等，字段改名和恢复不会重解释历史答案。 */
+    @Test void registrationDesignVersionsProtectSubmittedAnswers() throws Exception {
+        UUID activity=activity(Map.of()); String internal=root()+"/activities/"+activity, path=internal+"/registration-page", publicToken="d".repeat(43);
+        jdbc.update("INSERT INTO activity_registration_link(project_id,activity_id,token,created_by) VALUES (?,?,?,?)",project,activity,publicToken,employee);
+        String external="/api/v1/public/registrations/"+publicToken;
+        var definition=(com.fasterxml.jackson.databind.node.ObjectNode)data(send(get(path),Map.of())).path("draft").deepCopy();
+        ((com.fasterxml.jackson.databind.node.ArrayNode)definition.path("fields")).add(mapper.valueToTree(Map.of("id","custom_industry1","scope","ENTERPRISE","type","SELECT","label","所属行业","required",true,"placeholder","请选择","options",List.of("制造业","服务业"))));
+        send(put(path),Map.of("revision",0,"definition",definition)).andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
+        mvc.perform(get(external)).andExpect(status().isOk()).andExpect(jsonPath("$.data.design.version").value(0));
+        send(post(path+"/publish"),Map.of("revision",1)).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(1));
+        send(put(path),Map.of("revision",1,"definition",definition)).andExpect(status().isConflict());
+        var body=new HashMap<String,Object>(Map.of("submissionId",UUID.randomUUID(),"enterpriseName","配置测试企业","participants",List.of(Map.of("name","配置报名人","phone","13800004001","position","")),"consent",true));
+        body.put("custom",Map.of("version",1,"data",Map.of("enterprise",Map.of(),"participants",List.of(Map.of()))));
+        anonymous(post(external),body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REGISTRATION_PAGE_INVALID"));
+        body.put("custom",Map.of("version",1,"data",Map.of("enterprise",Map.of("custom_industry1","制造业"),"participants",List.of(Map.of()))));
+        anonymous(post(external),body).andExpect(status().isOk()).andExpect(jsonPath("$.data.participants").value(1)).andExpect(jsonPath("$.data.enterprise").doesNotExist());
+        anonymous(post(external),body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_roster WHERE activity_id=?",Integer.class,activity)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT page_version FROM activity_registration_submission WHERE activity_id=?",Integer.class,activity)).isEqualTo(1);
+        send(get(internal+"/roster"),Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].registrationData.enterprise.custom_industry1").value("制造业"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode)definition.path("fields").get(4)).put("label","企业分类");
+        send(put(path),Map.of("revision",2,"definition",definition)).andExpect(status().isOk());
+        mvc.perform(get(external)).andExpect(jsonPath("$.data.design.definition.fields[4].label").value("所属行业"));
+        send(post(path+"/publish"),Map.of("revision",3)).andExpect(status().isOk());
+        // 已成功提交的原编号可取回回执，新提交必须使用最新版本。
+        anonymous(post(external),body).andExpect(status().isOk()); body.put("submissionId",UUID.randomUUID());
+        anonymous(post(external),body).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REGISTRATION_PAGE_CHANGED"));
+        send(post(path+"/restore"),Map.of("revision",4,"version",1)).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(3));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_registration_page_version WHERE activity_id=?",Integer.class,activity)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT registration_data->'fields'->4->>'label' FROM activity_roster WHERE activity_id=?",String.class,activity)).isEqualTo("所属行业");
+        UUID person=jdbc.queryForObject("SELECT id FROM activity_roster WHERE activity_id=?",UUID.class,activity);
+        formal(activity,person).andExpect(status().isOk());
+        String audit=jdbc.queryForObject("SELECT before_data::text FROM business_audit_log WHERE resource_id=? AND action='ROSTER_STATE'",String.class,person.toString());
+        assertThat(audit).doesNotContain("制造业").contains("报名资料已省略");
+        UUID saved=id(send(post(path+"/templates"),Map.of("name","企业报名通用模板","definition",definition)));
+        send(get("/api/v1/registration-page-templates"),Map.of()).andExpect(jsonPath("$.data[0].id").value(saved.toString()));
+    }
+
+    /** 场地副本可独立修改，真实数据库验证修订冲突、模板复用和活动场地同步。 */
+    @Test void venueLayoutSnapshotsAndBoundsAreIndependent() throws Exception {
+        UUID venue=UUID.randomUUID(); jdbc.update("INSERT INTO business_resource(id,kind,name,profile,status) VALUES (?,'VENUE','真实尺寸测试场地','{}','ACTIVE')",venue);
+        String path="/api/v1/resources/"+venue+"/layout";
+        var doc=(com.fasterxml.jackson.databind.node.ObjectNode)data(send(get(path),Map.of())).path("document").deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode)doc.path("room")).put("estimated",false);
+        ((com.fasterxml.jackson.databind.node.ArrayNode)doc.path("objects")).add(mapper.valueToTree(Map.ofEntries(Map.entry("id","table_1"),Map.entry("type","TABLE"),Map.entry("x",3),Map.entry("y",4),Map.entry("width",1.8),Map.entry("length",.6),Map.entry("height",.75),Map.entry("rotation",0),Map.entry("label","主桌"),Map.entry("color","#b8a48a"),Map.entry("locked",false),Map.entry("groupId",""),Map.entry("seats",0))));
+        send(put(path),Map.of("revision",0,"document",doc)).andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
+        send(put(path),Map.of("revision",0,"document",doc)).andExpect(status().isConflict());
+        UUID template=id(send(post(path+"/templates"),Map.of("name","培训布局","document",doc)));
+        send(get(path),Map.of()).andExpect(jsonPath("$.data.templates[0].id").value(template.toString()));
+        UUID first=activity(Map.of("venueId",venue)),second=activity(Map.of("venueId",venue));
+        String firstPath=root()+"/activities/"+first+"/venue-layout",secondPath=root()+"/activities/"+second+"/venue-layout";
+        // 读取底图时活动尚无修订号，不能误用共享底图的修订号。
+        send(get(firstPath),Map.of()).andExpect(jsonPath("$.data.revision").value(0)).andExpect(jsonPath("$.data.activitySnapshot").value(false));
+        send(put(firstPath),Map.of("revision",0,"venueId",venue,"document",doc)).andExpect(status().isOk());
+        send(put(secondPath),Map.of("revision",0,"venueId",venue,"document",doc)).andExpect(status().isOk());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)doc.path("objects").get(0)).put("label","活动一专用桌");
+        send(put(firstPath),Map.of("revision",1,"venueId",venue,"document",doc)).andExpect(status().isOk());
+        send(get(secondPath),Map.of()).andExpect(jsonPath("$.data.document.objects[0].label").value("主桌"));
+        send(get(path),Map.of()).andExpect(jsonPath("$.data.document.objects[0].label").value("主桌"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode)doc.path("objects").get(0)).put("x",.1);
+        send(put(firstPath),Map.of("revision",2,"venueId",venue,"document",doc)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VENUE_LAYOUT_INVALID"));
+        assertThat(jdbc.queryForObject("SELECT venue_id FROM project_activity WHERE id=?",UUID.class,first)).isEqualTo(venue);
+        jdbc.update("UPDATE project_activity SET status='COMPLETED' WHERE id=?",first);
+        send(put(firstPath),Map.of("revision",2,"venueId",venue,"document",doc)).andExpect(status().isBadRequest());
+        mvc.perform(get(firstPath)).andExpect(status().isUnauthorized());
+        // 普通项目成员没有本项目成员关系时，不得读取设计及桌签快照。
+        UUID outsider=UUID.randomUUID(),department=UUID.randomUUID(); String username="design-outsider-"+outsider;
+        jdbc.update("INSERT INTO iam_department(id,code,name) VALUES (?,?,'外部测试部门')",department,"D-"+department);
+        jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,'范围测试员工',?)",outsider,department,username,passwords.encode("Design-test-2026"));
+        jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code='PROJECT_MEMBER'",outsider);
+        var login=mvc.perform(SlideFixture.login(mvc,Map.of("username",username,"password","Design-test-2026"),redis)).andExpect(status().isOk()).andReturn();
+        Cookie outsiderSession=login.getResponse().getCookie("RUNSHANG_SESSION");
+        mvc.perform(get(firstPath).cookie(outsiderSession)).andExpect(status().isNotFound());
+        mvc.perform(get(root()+"/activities/"+first+"/registration-page").cookie(outsiderSession)).andExpect(status().isNotFound());
+    }
+    /** 外部请求只携带双提交 CSRF 凭证，不携带内部员工登录会话。 */
+    ResultActions anonymous(MockHttpServletRequestBuilder request,Object body) throws Exception { return mvc.perform(request.cookie(csrf).header("X-XSRF-TOKEN",token).contentType("application/json").content(mapper.writeValueAsString(body))); }
     String root() { return "/api/v1/projects/"+project; }
     long revision() { return jdbc.queryForObject("SELECT revision FROM project_record WHERE id=?",Long.class,project); }
     Map<String,Object> activityBody() { return new HashMap<>(Map.of("name","活动简化测试","startsAt",Instant.now().plusSeconds(3600).toString(),"endsAt",Instant.now().plusSeconds(7200).toString(),"revision",0)); }

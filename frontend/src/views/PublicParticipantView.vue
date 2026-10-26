@@ -49,25 +49,50 @@ onBeforeUnmount(() => { version++; });
   <PublicParticipantShell :busy="loading || sending">
     <p v-if="loading" class="participant-state" role="status">正在识别…</p>
     <template v-else-if="binding || checkin">
-      <header class="participant-event"><span>{{ isBinding ? '确认报名身份' : checkin?.node }}</span><h1>{{ binding?.activity || checkin?.activity }}</h1><p v-if="checkin">{{ date(checkin.startsAt) }} — {{ date(checkin.endsAt) }}</p></header>
+      <!-- 显示当前办理阶段，结果页保留活动锚点，不把参会人带入员工系统。 -->
+      <nav class="participant-progress" aria-label="参与流程"><a href="#participant-event">活动信息</a><span :aria-current="!binding?.mine && checkin?.phase !== 'RECORDED' ? 'step' : undefined">本人确认</span><span :aria-current="binding?.mine || checkin?.phase === 'RECORDED' ? 'step' : undefined">办理结果</span></nav>
+      <header id="participant-event" class="participant-event"><span>{{ isBinding ? '确认报名身份' : checkin?.node }}</span><h1>{{ binding?.activity || checkin?.activity }}</h1><p v-if="checkin">{{ date(checkin.startsAt) }} — {{ date(checkin.endsAt) }}</p></header>
       <div v-if="!configured" class="participant-state" role="status">微信绑定尚未开通</div>
       <div v-else-if="!identified" class="participant-state"><p>{{ inWechat() ? '请重新识别微信身份' : '请在微信中打开此页面' }}</p><button v-if="inWechat()" class="participant-button" @click="recognize">微信识别</button></div>
       <template v-else-if="isBinding && binding">
-        <div v-if="binding.mine" ref="feedback" class="participant-state participant-success" tabindex="-1" role="status"><svg class="participant-check" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 24 8 8 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>{{ confirmedNow ? '绑定成功' : '已绑定本人微信' }}</h2><p>{{ binding.name }}</p><small>{{ binding.rosterStatus === 'PENDING' ? '报名待审核' : '现场扫码即可确认签到' }}</small></div>
+        <div v-if="binding.mine" ref="feedback" class="participant-state participant-success" tabindex="-1" role="status"><svg class="participant-check" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 24 8 8 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>{{ confirmedNow ? '绑定成功' : '已绑定本人微信' }}</h2><p>{{ binding.name }}</p><small>{{ binding.rosterStatus === 'PENDING' ? '报名待审核' : '现场扫码即可确认签到' }}</small><a class="participant-back" href="#participant-event">返回活动信息</a></div>
         <div v-else-if="binding.bound || !binding.accepting" class="participant-state" role="status">{{ binding.bound ? '该报名信息已绑定其他微信，请联系工作人员' : '当前报名信息不能绑定微信' }}</div>
-        <div v-else class="participant-details"><h2>{{ binding.name }}</h2><p>{{ binding.enterprise }}</p><button class="participant-button" :disabled="sending" @click="confirm">{{ sending ? '正在绑定…' : '确认是本人，绑定微信' }}</button></div>
+        <div v-else class="participant-details"><p class="participant-instruction">请核对以下报名信息，确认后将绑定当前微信。</p><h2>{{ binding.name }}</h2><p>{{ binding.enterprise }}</p><button class="participant-button" :disabled="sending" @click="confirm">{{ sending ? '正在绑定…' : '确认是本人，绑定微信' }}</button></div>
       </template>
       <template v-else-if="checkin">
-        <div v-if="checkin.phase === 'RECORDED'" ref="feedback" class="participant-state participant-success" tabindex="-1" role="status"><svg class="participant-check" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 24 8 8 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>{{ recordIsCheckin ? (confirmedNow ? '签到成功' : '已签到') : '已有签到登记' }}</h2><p>{{ checkin.name }}</p><small v-if="checkin.checkedAt">{{ date(checkin.checkedAt) }}</small></div>
-        <div v-else-if="checkin.phase === 'READY'" class="participant-details"><h2>{{ checkin.name }}</h2><p>{{ checkin.enterprise }}</p><button class="participant-button" :disabled="sending" @click="confirm">{{ sending ? '正在签到…' : '确认签到' }}</button></div>
+        <div v-if="checkin.phase === 'RECORDED'" ref="feedback" class="participant-state participant-success" tabindex="-1" role="status"><svg class="participant-check" viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 24 8 8 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>{{ recordIsCheckin ? (confirmedNow ? '签到成功' : '已签到') : '已有签到登记' }}</h2><p>{{ checkin.name }}</p><small v-if="checkin.checkedAt">{{ date(checkin.checkedAt) }}</small><a class="participant-back" href="#participant-event">返回活动信息</a></div>
+        <div v-else-if="checkin.phase === 'READY'" class="participant-details"><p class="participant-instruction">请核对本人信息，确认后登记本次签到。</p><h2>{{ checkin.name }}</h2><p>{{ checkin.enterprise }}</p><button class="participant-button" :disabled="sending" @click="confirm">{{ sending ? '正在签到…' : '确认签到' }}</button></div>
         <div v-else class="participant-state" role="status"><p>{{ phaseText[checkin.phase] || '暂时无法签到' }}</p></div>
       </template>
     </template>
+    <h1 v-if="!loading && !binding && !checkin" class="participant-unavailable">暂时无法打开参与页面</h1>
     <p v-if="error" ref="feedback" class="participant-error" tabindex="-1" role="alert">{{ error }}</p>
     <button v-if="!loading && !binding && !checkin" class="participant-button" @click="load">重新加载</button>
   </PublicParticipantShell>
 </template>
 <style scoped>
-/* 单列确认页保留清晰焦点、提交中状态和足够点击面积；不在 GET 或授权回跳时自动登记签到。 */
-.participant-event{padding-bottom:24px;border-bottom:1px solid var(--rs-border);margin-bottom:24px}.participant-event span{font-size:13px;font-weight:700;color:var(--rs-primary)}.participant-event h1{margin:10px 0;font-size:25px;line-height:1.4;overflow-wrap:anywhere}.participant-event p,.participant-details p{color:var(--rs-text-secondary);font-size:14px;line-height:1.6}.participant-details h2{font-size:22px;margin:0}.participant-button{display:block;width:100%;min-height:48px;margin-top:24px;padding:12px 16px;border:0;border-radius:9px;background:var(--rs-primary);color:white;font:inherit;font-weight:600;cursor:pointer;transition:background 160ms,transform 160ms}.participant-button:hover{background:var(--rs-primary-hover)}.participant-button:active{transform:scale(.99)}.participant-button:disabled{opacity:.6;cursor:default}.participant-button:focus-visible{outline:3px solid var(--rs-primary);outline-offset:3px}.participant-state{display:grid;justify-items:center;gap:12px;padding:32px 0;text-align:center;line-height:1.6}.participant-state h2,.participant-state p{margin:0}.participant-success{color:var(--rs-secondary)}.participant-check{display:block}.participant-state small{color:var(--rs-text-secondary)}.participant-error{margin:20px 0 0;color:var(--rs-danger);font-size:14px;line-height:1.6}
+/* 单列参会办理按活动、身份、结果排列，明确确认动作；GET 和微信回跳都不会自动登记。 */
+.participant-progress { display:flex; flex-wrap:wrap; gap:20px; margin:0 0 30px; color:var(--rs-text-secondary); font-size:13px; }.participant-progress a { color:inherit; text-decoration:none; }.participant-progress [aria-current] { color:var(--rs-text); font-weight:600; }
+.participant-event { margin-bottom:32px; scroll-margin-top:24px; }.participant-event>span { display:block; margin-bottom:8px; color:var(--rs-text-secondary); font-size:14px; }.participant-event h1 { margin:0; font-size:28px; font-weight:650; line-height:1.35; letter-spacing:-.035em; overflow-wrap:anywhere; }.participant-event>p { margin:14px 0 0; color:var(--rs-text-secondary); font-size:14px; line-height:1.8; font-variant-numeric:tabular-nums; }
+.participant-details { padding:24px; background:#f7f8f5; border-radius:5px; }.participant-details h2 { margin:24px 0 6px; font-size:24px; font-weight:600; }.participant-details p { color:var(--rs-text-secondary); font-size:14px; line-height:1.7; margin:0; }.participant-details .participant-instruction { color:var(--rs-text); }
+.participant-button { display:block; width:100%; min-height:48px; margin-top:28px; padding:12px 16px; border:0; border-radius:5px; background:var(--rs-primary); color:#fff; font:inherit; font-size:15px; font-weight:500; cursor:pointer; transition:background 180ms,transform 180ms; }.participant-button:hover:not(:disabled) { background:var(--rs-primary-hover); }.participant-button:active:not(:disabled) { transform:scale(.99); }.participant-button:disabled { opacity:.45; cursor:default; }.participant-button:focus-visible,.participant-back:focus-visible,.participant-progress a:focus-visible { outline:3px solid var(--rs-primary); outline-offset:3px; }
+.participant-state { display:grid; justify-items:start; gap:16px; padding:28px 0; line-height:1.7; }.participant-state h2,.participant-state p { margin:0; }.participant-state h2 { color:var(--rs-text); font-size:26px; font-weight:600; letter-spacing:-.02em; }.participant-success { color:var(--rs-secondary); }.participant-check { display:block; margin-bottom:8px; }.participant-state small { color:var(--rs-text-secondary); font-size:14px; font-variant-numeric:tabular-nums; }.participant-back { display:inline-flex; align-items:center; min-height:44px; margin-top:8px; color:var(--rs-text); font-size:14px; text-underline-offset:4px; }.participant-error { margin:20px 0 0; padding:12px; color:var(--rs-danger); background:#fdebec; border-radius:5px; font-size:14px; line-height:1.7; }.participant-unavailable { margin:28px 0; font-size:25px; line-height:1.4; letter-spacing:-.02em; }
+@media(max-width:420px) { .participant-progress { gap:16px; margin-bottom:24px; font-size:12px; }.participant-event h1 { font-size:23px; }.participant-details { padding:20px 16px; }.participant-state h2 { font-size:23px; } }
+@media(prefers-reduced-motion:reduce) { .participant-button { transition:none; } }
+/* 微信身份确认与签到沿用原判断和确认后提交；黑白层级只区分活动、本人资料及最终回执。 */
+.participant-progress { margin-bottom:24px; gap:16px; }
+.participant-progress a,.participant-back { color:#0070f3; }
+.participant-event { margin-bottom:24px; padding-bottom:24px; border-bottom:1px solid var(--rs-border); }
+.participant-event h1 { font-size:26px; letter-spacing:-.025em; }
+.participant-event>span,.participant-event>p { font-size:13px; }
+.participant-details { padding:24px; border:1px solid var(--rs-border); border-radius:6px; background:#fafafa; }
+.participant-details h2 { margin-top:22px; font-size:22px; }
+.participant-button { border-radius:6px; font-size:14px; }
+.participant-success { color:var(--rs-text); }
+.participant-state { gap:14px; padding:20px 0; }
+.participant-state h2 { font-size:24px; }
+.participant-state small { font-size:13px; }
+.participant-error { border:1px solid #fecaca; background:#fff5f5; border-radius:6px; }
+.participant-button:focus-visible,.participant-back:focus-visible,.participant-progress a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }
+@media(max-width:420px) { .participant-event h1,.participant-state h2 { font-size:23px; }.participant-details { padding:20px 16px; } }
 </style>

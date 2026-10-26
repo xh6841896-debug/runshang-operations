@@ -1,6 +1,8 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
+import { appBase } from "../app-path";
 import { pinia } from "../stores";
 import { useAuthStore } from "../stores/auth";
+import { preferredHome } from "../composables/useUserPreferences";
 
 // 扩展路由元数据：页面标题用于工作区页头，permission 用于前端导航体验。
 declare module "vue-router" {
@@ -41,6 +43,10 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "项目管理", permission: "project:read" },
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
+      // 编辑器沿用项目授权，公开报名页只读取令牌对应的发布版本。
+      { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: route => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
+      { path: "projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },
+      { path: "resources/:id/layout", name: "venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "场地底图与布置", permission: "resource:read" } },
       // 场次入口与控制台在工作区内，独立播放路由使用同样的员工权限但不加载后台外壳。
       { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
       { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },
@@ -60,6 +66,10 @@ const routes: RouteRecordRaw[] = [
       // 回收站细分权限由页面和服务端按记录类型复核，不扩大现有管理范围。
       { path: "recycle-bin", name: "recycle-bin", component: () => import("../views/RecycleBinView.vue"), meta: { title: "回收站" } },
       { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "账号与密码" } },
+      // 每位员工可管理本人工作习惯，系统管理入口继续按原权限限制。
+      { path: "settings", name: "settings", component: () => import("../views/SettingsView.vue"), meta: { title: "系统设置" } },
+      // 账号页嵌入同一设置布局，刷新和浏览器返回均可保留设置分类；旧改密路由继续兼容。
+      { path: "settings/security", name: "settings-security", component: () => import("../views/SettingsView.vue"), meta: { title: "账号与密码" } },
       {
         path: "audit",
         name: "audit",
@@ -81,10 +91,11 @@ const routes: RouteRecordRaw[] = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  // 与静态资源使用同一部署目录，RouterLink 和刷新后的登录跳转不会脱离 /hwpx/。
+  history: createWebHistory(appBase()),
   routes,
   // 同一项目切换业务页签保留位置，浏览器返回恢复历史位置。
-  scrollBehavior: (to, from, saved) => saved || (to.path === from.path ? false : { top: 0 }),
+  scrollBehavior: (to, from, saved) => saved || (to.path === from.path || String(to.name).startsWith("settings") && String(from.name).startsWith("settings") ? false : { top: 0 }),
 });
 
 /**
@@ -97,7 +108,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore(pinia);
   await auth.bootstrap();
   if (to.meta.public) {
-    if (to.name === "login" && auth.authenticated) return { name: "dashboard" };
+    if (to.name === "login" && auth.authenticated) return preferredHome();
     return true;
   }
   if (!auth.authenticated) {
@@ -114,7 +125,7 @@ router.beforeEach(async (to) => {
 
 // 标签页只展示产品名称，具体页面名称由工作区页头提供。
 router.afterEach(() => {
-  document.title = "润商项目管理系统";
+  document.title = "培训及会展项目管理系统";
 });
 
 export default router;

@@ -4,6 +4,9 @@ import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/dialog/style/css";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/popover/style/css";
+// 搜索选择和未保存提醒共用组件库样式，统一在应用入口加载。
+import "element-plus/es/components/select/style/css";
+import "element-plus/es/components/message-box/style/css";
 // 操作反馈独立挂载到页面上层，路由和表单卸载后仍能完成过渡及自动收起。
 import "element-plus/es/components/message/style/css";
 import App from "./App.vue";
@@ -18,7 +21,7 @@ import "./styles/shell.css";
 import "./styles/login.css";
 // 账号菜单、搜索和改密共用基础控件，直接访问这些路由时也必须有完整按钮样式。
 import "./styles/identity.css";
-// 业务视觉覆盖最后加载；保留原有类名和组件行为，登录门户继续使用自己的局部样式。
+// 原系统基础版式继续提供表单、业务组件与交互反馈，不再加载黑白外观覆盖层。
 import "./styles/redesign.css";
 import "./styles/form-feedback.css";
 
@@ -31,7 +34,7 @@ window.addEventListener(SESSION_EXPIRED_EVENT, () => {
   const auth = useAuthStore(pinia);
   if (!auth.authenticated) return;
   auth.clearSession();
-  void router.replace({ name: "login", query: { reason: "expired" } });
+  void router.replace({ name: "login", query: { reason: "expired", redirect: router.currentRoute.value.fullPath } });
 });
 
 // 只注册当前实际使用的 Element Plus 组件，避免整库打包进首屏资源。

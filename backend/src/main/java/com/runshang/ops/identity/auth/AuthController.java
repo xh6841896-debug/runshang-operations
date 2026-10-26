@@ -136,6 +136,8 @@ public class AuthController {
 
         // 只有完成全部门禁后才创建 Session；记住登录只延长空闲超时时间。
         HttpSession session = request.getSession(true);
+        // 登录设备列表只需类别，不保存完整浏览器指纹或将会话凭据返回客户端。
+        session.setAttribute(PersonalSessionController.DEVICE_ATTRIBUTE, PersonalSessionController.deviceLabel(request.getHeader("User-Agent")));
         if (body.rememberMe()) {
             session.setMaxInactiveInterval((int) java.time.Duration.ofDays(7).toSeconds());
         }

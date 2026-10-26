@@ -17,7 +17,8 @@
 .project-module .module-attendance-summary > span { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 5px; background: white; color: var(--rs-text-secondary); }
 .project-module .module-attendance-summary b { color: var(--rs-text); font-variant-numeric: tabular-nums; }
 /* 空态显式限定边框宽度与颜色，避免仅设 border-style 时使用浏览器默认的深色粗线。 */
-.project-module > .page-state { margin: 16px 0; padding: 38px 16px; min-height: 200px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface-subtle); }
+/* 活动工作区与模块共用空态边界，避免移除嵌套容器后丢失留白和边框。 */
+.project-module > .page-state, .activity-center > .page-state { margin: 16px 0; padding: 38px 16px; min-height: 200px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface-subtle); }
 .project-module > .project-preset-row { margin: 0 0 14px; padding: 18px; border: 1px solid var(--rs-border); border-radius: 8px; background: white; }
 .project-module > .project-preset-row h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .project-module > .project-preset-row p { font-size: 12px; color: var(--rs-text-secondary); margin: 6px 0; overflow-wrap: anywhere; }
@@ -62,3 +63,6 @@
 /* 手机端操作按内容宽度换行，避免通用等分按钮把中文标题挤成竖排。 */
 .project-module-heading > .identity-actions > button { flex: 0 0 auto; white-space: nowrap; }
 .project-module-heading .identity-actions .app-icon { flex: none; }
+
+/* 待办与风险跳转到对应记录，淡色边框标明来源且不覆盖状态颜色。 */
+.focused-record{outline:2px solid var(--rs-primary);outline-offset:-2px;scroll-margin-top:180px}

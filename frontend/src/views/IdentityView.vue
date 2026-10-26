@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// 列表新打开时采用当前员工默认条数，分页查询仍由原接口校验权限。
+import { useDefaultPageSize } from "../composables/useUserPreferences";
+import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
+import { useAppearancePreferences } from "../composables/useAppearancePreferences";
 import PaginationControl from "../components/PaginationControl.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useTransientMessage } from "../composables/useTransientMessage";
@@ -15,13 +19,14 @@ import IdentityAuditPanel from "../components/identity/IdentityAuditPanel.vue";
 import { useAuthStore } from "../stores/auth";
 import "../styles/identity.css";
 
-/** 组织工作区按部门树、员工名单和角色明细展示真实资料；本地筛选不改变服务端授权边界。 */
+/** 组织工作区按部门、员工和角色展示资料；两套外观共用账号操作菜单，不改变服务端授权边界。 */
 const router = useRouter(), auth = useAuthStore();
+const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
 const data = ref<IdentityOverview>({ departments: [], employees: [], roles: [], permissions: [] });
 const loading = ref(true), error = ref(""), forbidden = ref(false), notice = useTransientMessage();
 const tab = ref<EditorKind | "audit">("employees"), search = ref(""), departmentFilter = ref(""), statusFilter = ref(""), page = ref(1);
 // 员工已由组织接口按权限提供，显示分页只切片当前筛选结果。
-const pageSize = ref(10);
+const pageSize = useDefaultPageSize();
 function paginate(next: number, size: number) { page.value = next + 1; pageSize.value = size; }
 const employeeView = ref<"table" | "cards">("table"), selectedRoleId = ref("");
 const editor = ref<{ kind: EditorKind; record?: IdentityRecord }>();
@@ -88,8 +93,9 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="page-wrap identity-page">
-    <div class="page-heading"><h1>组织与权限</h1><button class="secondary-action" :disabled="loading" @click="load"><AppIcon name="refresh" :size="16" />刷新</button></div>
+  <div class="page-wrap identity-page" :class="{'management-document':linear}">
+    <WorkspacePageHeader v-if="linear" title="组织与权限" subtitle="管理组织中的人员、部门与访问范围。"><template #actions><button class="secondary-action" :disabled="loading" @click="load"><AppIcon name="refresh" :size="16" />刷新</button><button v-if="!loading && !error && tab !== 'audit'" class="primary-action" @click="editor = { kind: tab === 'employees' ? 'employees' : tab === 'departments' ? 'departments' : 'roles' }"><AppIcon name="plus" :size="16" />{{ tab === 'employees' ? '新建员工' : tab === 'departments' ? '新建部门' : '新建角色' }}</button></template></WorkspacePageHeader>
+    <div v-else class="page-heading"><h1>组织与权限</h1><button class="secondary-action" :disabled="loading" @click="load"><AppIcon name="refresh" :size="16" />刷新</button></div>
 
     <PageState v-if="loading" kind="loading" title="正在读取组织信息" />
     <PageState v-else-if="error" :kind="forbidden ? 'forbidden' : 'error'" :title="forbidden ? '无身份管理权限' : '加载失败'" :description="error"><button v-if="!forbidden" class="secondary-action" @click="load">重新加载</button></PageState>
@@ -116,7 +122,7 @@ onMounted(load);
               <label>账号状态<select v-model="statusFilter" @change="page = 1"><option value="">全部状态</option><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
               <button class="identity-link" @click="clearFilters">清除</button>
             </div>
-            <div class="identity-actions"><button class="secondary-action" @click="batch = true">批量创建</button><button class="primary-action" @click="editor = { kind: 'employees' }"><AppIcon name="plus" :size="17" />新建员工</button></div>
+            <div class="identity-actions"><button class="secondary-action" @click="batch = true">批量创建</button><button v-if="!linear" class="primary-action" @click="editor = { kind: 'employees' }"><AppIcon name="plus" :size="17" />新建员工</button></div>
           </div>
           <div class="org-list-heading"><span>共 <strong>{{ filteredEmployees.length }}</strong> 位员工</span><div class="org-view-group" role="group" aria-label="名单显示方式"><button aria-label="表格视图" :aria-pressed="employeeView === 'table'" @click="employeeView = 'table'"><AppIcon name="list" :size="18" /></button><button aria-label="卡片视图" :aria-pressed="employeeView === 'cards'" @click="employeeView = 'cards'"><AppIcon name="grid" :size="18" /></button></div></div>
           <PageState v-if="!filteredEmployees.length" kind="empty" title="暂无符合条件的员工" compact />
@@ -126,19 +132,19 @@ onMounted(load);
                 <td><div class="org-person"><span class="team-avatar" aria-hidden="true">{{ Array.from(employee.displayName.trim())[0] || '员' }}</span><div><strong>{{ employee.displayName }}</strong><small>{{ employee.username }}</small><small v-if="employee.passwordChangeRequired" class="org-password-pending">待修改临时密码</small></div></div></td>
                 <td>{{ departmentName(employee.departmentId) }}</td><td><span class="org-role-name">{{ roleNames(employee.roleIds) }}</span></td>
                 <td><span class="identity-status" :class="{ disabled: employee.status === 'DISABLED' }"><i />{{ employee.status === 'ACTIVE' ? '启用' : '停用' }}</span></td>
-                <td><div class="identity-row-actions"><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销会话</button></div></td>
+                <td><div class="identity-row-actions"><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><el-popover placement="bottom-end" trigger="click" :width="172"><template #reference><button class="secondary-action employee-more" :aria-label="employee.displayName + '的账号操作'"><AppIcon name="more" :size="16" /></button></template><div class="employee-action-menu"><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销登录会话</button></div></el-popover></div></td>
               </tr></tbody>
             </table>
           </div>
           <div v-else class="team-grid"><article v-for="employee in employeeRows" :key="employee.id" class="team-card employee-row">
             <header><span class="team-avatar" aria-hidden="true">{{ Array.from(employee.displayName.trim())[0] || '员' }}</span><div><h3>{{ employee.displayName }}</h3><small>{{ employee.username }}</small></div><span class="identity-status" :class="{ disabled: employee.status === 'DISABLED' }"><i />{{ employee.status === 'ACTIVE' ? '启用' : '停用' }}</span></header>
             <dl class="org-card-meta"><div><dt>所属部门</dt><dd>{{ departmentName(employee.departmentId) }}</dd></div><div><dt>分配角色</dt><dd>{{ roleNames(employee.roleIds) }}</dd></div></dl><small v-if="employee.passwordChangeRequired" class="org-password-pending">待修改临时密码</small>
-            <footer><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销会话</button></footer>
+            <footer><button class="identity-link" @click="editor = { kind: 'employees', record: employee }">编辑资料</button><el-popover placement="bottom-end" trigger="click" :width="172"><template #reference><button class="secondary-action employee-more" :aria-label="employee.displayName + '的账号操作'"><AppIcon name="more" :size="16" /></button></template><div class="employee-action-menu"><button v-if="employee.id !== auth.user?.id" class="identity-link" @click="action = { employee, action: 'password' }">重置密码</button><button class="identity-link" @click="action = { employee, action: 'sessions/revoke' }">撤销登录会话</button></div></el-popover></footer>
           </article></div>
           <PaginationControl v-if="filteredEmployees.length" :page="page-1" :page-size="pageSize" :total="filteredEmployees.length" :busy="loading" @change="paginate" />
         </section>
         <section v-else class="org-roster">
-          <div class="org-section-heading"><h2>部门明细</h2><button class="primary-action" @click="editor = { kind: 'departments' }"><AppIcon name="plus" :size="17" />新建部门</button></div>
+          <div class="org-section-heading"><h2>部门明细</h2><button v-if="!linear" class="primary-action" @click="editor = { kind: 'departments' }"><AppIcon name="plus" :size="17" />新建部门</button></div>
           <PageState v-if="!departmentRows.length" kind="empty" title="尚未建立部门" compact />
           <div v-else class="identity-table-scroll" tabindex="0" role="region" aria-label="部门层级，可横向滚动"><table class="identity-table"><thead><tr><th scope="col">部门名称</th><th scope="col">编码</th><th scope="col">负责人</th><th scope="col">直属员工</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody>
             <tr v-for="{ department, depth } in departmentRows" :key="department.id"><td><div class="org-dept-name" :style="{ '--depth': Math.min(depth, 3) }"><AppIcon :name="depth ? 'folder' : 'building'" :size="17" /><div><strong>{{ department.name }}</strong><small>{{ department.parentId ? '上级：' + departmentName(department.parentId) : '顶级组织' }}</small></div></div></td><td><span class="org-code">{{ department.code }}</span></td><td><OwnerBadge :name="department.managerEmployeeId ? employeeName(department.managerEmployeeId) : undefined" /></td><td>{{ data.employees.filter(row => row.departmentId === department.id).length }} 人</td><td><span class="identity-status" :class="{ disabled: department.status === 'DISABLED' }"><i />{{ department.status === 'ACTIVE' ? '启用' : '停用' }}</span></td><td><button class="identity-link" :aria-label="'编辑' + department.name" @click="editor = { kind: 'departments', record: department }">编辑</button></td></tr>
@@ -146,7 +152,7 @@ onMounted(load);
         </section>
       </div>
       <div v-else-if="tab === 'roles'" class="org-role-layout">
-        <aside class="org-role-aside"><div class="org-aside-heading"><h2>角色列表</h2><button class="identity-link" aria-label="新建角色" @click="editor = { kind: 'roles' }"><AppIcon name="plus" :size="16" />新建</button></div>
+        <aside class="org-role-aside"><div class="org-aside-heading"><h2>角色列表</h2><button v-if="!linear" class="identity-link" aria-label="新建角色" @click="editor = { kind: 'roles' }"><AppIcon name="plus" :size="16" />新建</button></div>
           <template v-for="system in [true, false]" :key="String(system)"><h3 class="org-role-label">{{ system ? '系统预设' : '自定义角色' }}</h3><div class="org-role-list">
             <button v-for="role in data.roles.filter(row => row.systemRole === system)" :key="role.id" class="org-role-select" :class="{ selected: selectedRole?.id === role.id }" :aria-current="selectedRole?.id === role.id ? 'true' : undefined" @click="selectedRoleId = role.id">
               <span class="org-role-icon"><AppIcon :name="system ? 'shield' : 'user'" :size="18" /></span><span><strong>{{ role.name }}</strong><small>{{ data.employees.filter(row => row.roleIds.includes(role.id)).length }} 位员工 · {{ role.status === 'ACTIVE' ? '启用' : '停用' }}</small></span><AppIcon name="chevron" :size="14" />
@@ -198,4 +204,41 @@ button.org-tree-item:hover,.org-role-select:hover{background:var(--rs-primary-so
 @media(max-width:1300px){.org-layout{grid-template-columns:180px minmax(0,1fr)}.org-role-layout{grid-template-columns:215px minmax(0,1fr)}.org-roster{padding:20px}.org-permission-grid{grid-template-columns:1fr}.team-grid{grid-template-columns:1fr}}
 @media(max-width:1000px){.org-layout,.org-role-layout{grid-template-columns:1fr}.org-department-aside,.org-role-aside{border-right:0;border-bottom:1px solid var(--rs-border);padding:18px 20px}.org-dept-tree{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}.org-tree-item{padding-left:8px}.org-role-list{grid-template-columns:repeat(2,minmax(0,1fr))}.org-role-detail{padding:24px}.org-permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.team-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.identity-tabs{gap:12px;padding:0 12px}.identity-tabs button{font-size:12px;gap:5px}.identity-tabs button span{padding:0 4px}.org-roster,.org-role-detail{padding:16px}.org-department-aside,.org-role-aside{padding:16px}.org-tree-item{font-size:12px;gap:6px}.org-aside-heading{padding:0}.identity-filters .org-search{flex-basis:100%}.identity-actions{margin-left:0}.team-grid,.org-permission-grid,.org-role-list{grid-template-columns:1fr}.org-role-title{flex-wrap:wrap}.org-role-title h2{font-size:22px}.identity-pagination{gap:7px}.identity-pagination .secondary-action{padding:6px 8px}.org-permission-heading{gap:8px}.org-permission-heading h3{font-size:14px}}
+
+/* 简约工作空间将人员与权限当作文档目录；安全动作收束到显式菜单，仍调用原确认对话框。 */
+.management-document .identity-panel{overflow:visible;background:transparent}
+.management-document .identity-tabs{padding-inline:0;gap:28px}
+.management-document .identity-tabs button{min-height:48px;border-bottom-width:2px}
+.management-document .org-layout{grid-template-columns:184px minmax(0,1fr);min-height:0}
+.management-document .org-department-aside,.management-document .org-role-aside{padding:24px 20px 24px 0;background:transparent}
+.management-document .org-roster{padding:24px 0 0 28px}
+.management-document .identity-toolbar{margin-bottom:20px;gap:12px}
+.management-document .identity-filters{gap:12px}
+.management-document .identity-filters label{font-size:11px;min-width:100px}
+.management-document .org-aside-heading{padding-inline:8px}
+.management-document .org-aside-heading h2{font-size:12px;font-weight:500;color:var(--rs-text-secondary)}
+.management-document .org-tree-item{border-radius:4px;font-size:12px}
+.management-document .org-tree-item>svg,.management-document .org-role-icon,.management-document .org-permission-group h4 svg{color:var(--rs-text-secondary)}
+.management-document .org-list-heading{font-size:12px}
+.management-document .identity-table{min-width:680px}
+.management-document .identity-row-actions{min-width:108px;flex-wrap:nowrap;gap:8px}
+.management-document .employee-more{width:32px;min-height:32px;padding:4px;background:transparent;border-color:transparent}
+.employee-action-menu{display:grid;padding:2px}.employee-action-menu .identity-link{justify-content:flex-start;color:var(--rs-text);width:100%;font-size:12px}
+.management-document .team-avatar{width:32px;height:32px;border-radius:5px;background:var(--rs-surface-subtle);color:var(--rs-text);font-size:12px}
+.management-document .org-role-layout{grid-template-columns:216px minmax(0,1fr)}
+.management-document .org-role-select{border:0;border-radius:4px;padding:12px 8px;box-shadow:none}
+.management-document .org-role-select.selected{background:var(--rs-surface-subtle)}
+.management-document .org-role-detail{padding:28px 0 0 32px}
+.management-document .org-role-title h2{font-size:22px;font-weight:600;margin-top:12px}
+.management-document .org-permission-grid{grid-template-columns:1fr;gap:28px}
+.management-document .org-permission-group{padding:0;border:0;border-radius:0}
+.management-document .org-permission-group h4{font-size:12px;margin-bottom:8px;padding-bottom:12px;border-bottom:1px solid var(--rs-border)}
+.management-document .org-permission-row{border-bottom:1px solid var(--rs-border);padding:12px 0}
+.management-document .org-permission-row>small{font-size:10px}
+.management-document .org-permission-mark{border:0;color:var(--rs-text-secondary);background:transparent}
+.management-document .granted .org-permission-mark{background:transparent;color:var(--rs-text)}
+.management-document .team-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+.management-document .team-card{padding:20px 0;border:0;border-bottom:1px solid var(--rs-border);border-radius:0;box-shadow:none;background:transparent}
+@media(max-width:1100px){.management-document .org-layout,.management-document .org-role-layout{grid-template-columns:1fr}.management-document .org-department-aside,.management-document .org-role-aside{padding:16px 0;border-right:0;border-bottom:1px solid var(--rs-border)}.management-document .org-roster,.management-document .org-role-detail{padding:24px 0 0}.management-document .org-dept-tree,.management-document .org-role-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){.management-document .identity-tabs{gap:20px}.management-document .identity-tabs button{font-size:12px}.management-document .org-dept-tree,.management-document .org-role-list{grid-template-columns:repeat(2,minmax(0,1fr))}.management-document .identity-toolbar{align-items:flex-start}.management-document .identity-filters{flex-basis:100%}.management-document .team-grid{grid-template-columns:1fr}.management-document .org-permission-row>small{display:none}}
 </style>

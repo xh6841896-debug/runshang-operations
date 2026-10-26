@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 列表新打开时采用当前员工默认条数，分页查询仍由原接口校验权限。
+import { useDefaultPageSize } from "../../composables/useUserPreferences";
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import PaginationControl from "../PaginationControl.vue";
 
@@ -14,7 +16,7 @@ const formFeedback = useFormFeedback();
 /** 过程记录按页读取并只允许追加，历史记录不提供编辑或删除入口。 */
 const props = defineProps<{ projectId: string; work: WorkRecord }>();
 const emit = defineEmits<{ close: [] }>();
-const data = ref<PageResult<WorkLog>>(), page = ref(0), pageSize = ref(10), busy = ref(false), saving = ref(false), error = ref(""), content = ref(""), notice = useTransientMessage();
+const data = ref<PageResult<WorkLog>>(), page = ref(0), pageSize = useDefaultPageSize(), busy = ref(false), saving = ref(false), error = ref(""), content = ref(""), notice = useTransientMessage();
 async function load() { busy.value = true; error.value = ""; data.value = undefined; try { data.value = await executionApi.logs(props.projectId, props.work.id, page.value, pageSize.value); } catch (cause) { error.value = formFeedback.message(cause, "过程日志加载失败。"); } finally { busy.value = false; } }
 async function save() {
   if (saving.value) return; saving.value = true; error.value = "";

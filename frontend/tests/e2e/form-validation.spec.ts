@@ -11,7 +11,7 @@ test("原生必填校验就地提示，修正时不跳到另一个字段", async
   await prepare(page);
   await page.goto("/resources?kind=VENUE");
   await page.getByRole("button", { name: "新增场地", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "维护场地", exact: true });
+  const dialog = page.getByRole("dialog", { name: "新增场地", exact: true });
   await dialog.getByRole("button", { name: "保存资源", exact: true }).click();
   const name = dialog.locator('input[name="name"]');
   await expect(name).toHaveAttribute("aria-invalid", "true");
@@ -23,28 +23,28 @@ test("原生必填校验就地提示，修正时不跳到另一个字段", async
   await expect(name).toBeFocused();
 });
 
-test("服务端错误展开对应折叠区并显示在字段下，修正后可保存", async ({ page }) => {
+test("服务端错误直接显示在可见字段下，修正后可保存", async ({ page }) => {
   await prepare(page);
   let attempts = 0;
   await page.route("**/api/v1/resources", route => {
     attempts++;
     return route.fulfill(attempts === 1
-      ? { status: 400, json: { code: "VALIDATION_FAILED", message: "请检查输入内容", data: { "profile.businessStatus": "请检查经营状态内容" } } }
+      ? { status: 400, json: { code: "VALIDATION_FAILED", message: "请检查输入内容", data: { "profile.phone": "请检查电话号码" } } }
       : { json: { data: "new-test-resource" } });
   });
   await page.goto("/resources?kind=ENTERPRISE");
   await page.getByRole("button", { name: "新增企业", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "维护企业", exact: true });
+  const dialog = page.getByRole("dialog", { name: "新增企业", exact: true });
   await dialog.getByLabel("名称", { exact: true }).fill("隔离测试企业");
   await dialog.getByRole("checkbox", { name: "已核对相似名称和地区，确认保留此企业", exact: true }).check();
   await dialog.getByRole("button", { name: "保存资源", exact: true }).click();
-  const field = dialog.locator('textarea[name="profile.businessStatus"]');
-  await expect(field.locator("xpath=ancestor::details")).toHaveAttribute("open", "");
+  const field = dialog.locator('input[name="profile.phone"]');
+  await expect(dialog.locator("details")).toHaveCount(0);
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(field).toBeFocused();
-  await expect(field.locator("+ .field-error-message")).toHaveText("请检查经营状态内容");
+  await expect(field.locator("+ .field-error-message")).toHaveText("请检查电话号码");
   await expect(dialog.locator(".identity-error")).toHaveCount(0);
-  await field.fill("正常经营");
+  await field.fill("13800138000");
   await expect(field.locator("+ .field-error-message")).toHaveCount(0);
   await dialog.getByRole("button", { name: "保存资源", exact: true }).click();
   await expect(dialog).toBeHidden();

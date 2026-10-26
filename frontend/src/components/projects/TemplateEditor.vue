@@ -11,7 +11,7 @@ const formFeedback = useFormFeedback();
 /** 完整草稿保留在弹窗内；保存不会发布，版本冲突时保留用户输入以便核对。 */
 const props = defineProps<{ record?: ProjectTemplate; types: ProjectType[] }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
-const form = reactive({ typeId: "", code: "", name: "", description: "", status: "ACTIVE" as Status, definition: emptyDefinition(), revision: undefined as number | undefined, reason: "" });
+const form = reactive({ typeId: "", code: "", name: "", description: "", status: "ACTIVE" as Status, definition: emptyDefinition(), revision: undefined as number | undefined });
 if (props.record) Object.assign(form, JSON.parse(JSON.stringify(props.record)));
 const busy = ref(false), confirmed = ref(false), error = ref("");
 const errorBox = ref<HTMLElement>();
@@ -32,7 +32,7 @@ async function save() {
   if (busy.value) return;
   busy.value = true; error.value = "";
   try {
-    await templateApi.save(props.record?.id, { typeId: form.typeId, code: form.code, name: form.name, description: form.description, status: form.status, definition: form.definition, revision: form.revision, reason: form.reason });
+    await templateApi.save(props.record?.id, { typeId: form.typeId, code: form.code, name: form.name, description: form.description, status: form.status, definition: form.definition, revision: form.revision, reason: "" });
     emit("saved");
   } catch (cause) { error.value = formFeedback.message(cause, "保存失败，请检查连接后重试。"); await nextTick(); if (!Object.keys(formFeedback.errors.value).length) errorBox.value?.focus(); }
   finally { busy.value = false; }
@@ -56,7 +56,6 @@ async function save() {
       <label>默认确认角色<select name="definition.confirmationRole" v-model="form.definition.confirmationRole"><option v-for="(label, role) in confirmationLabels" :key="role" :value="role">{{ label }}</option></select></label>
       <TemplatePlanEditor v-model="form.definition" />
       <TemplateRequirementsEditor v-model="form.definition" />
-      <label>操作原因（选填）<textarea name="reason" v-model="form.reason" maxlength="1000" rows="2" /></label>
       <label class="project-check"><input name="confirmed" v-model="confirmed" type="checkbox" required />已核对模板预设及使用状态</label>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '保存中…' : '保存模板草稿' }}</button></div>
     </form>

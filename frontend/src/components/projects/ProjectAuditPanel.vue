@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 列表新打开时采用当前员工默认条数，分页查询仍由原接口校验权限。
+import { useDefaultPageSize } from "../../composables/useUserPreferences";
 import PaginationControl from "../PaginationControl.vue";
 import AppIcon from "../AppIcon.vue";
 import "../../styles/project-module.css";
@@ -11,7 +13,7 @@ import { rosterStates, attendanceStates } from "../../api/activities";
 
 /** 日志接口独立核验项目范围；变更详情以业务名称展示，不暴露数据库字段或凭据。 */
 const props = defineProps<{ projectId: string }>();
-const pageSize = ref(10), page = ref(0), busy = ref(true), error = ref("");
+const pageSize = useDefaultPageSize(), page = ref(0), busy = ref(true), error = ref("");
 const result = ref<PageResult<ProjectLog>>({ items: [], total: 0, page: 0 }), selected = ref<ProjectLog>();
 const labels: Record<string,string> = { PUBLIC_REGISTRATION: "企业扫码报名", WECHAT_BIND: "本人绑定微信", WECHAT_CHECKIN: "本人扫码签到", WECHAT_LINK_ENABLE: "生成个人确认链接", WECHAT_LINK_ROTATE: "重置微信绑定", CHECKIN_ENABLE: "开启扫码签到", CHECKIN_DISABLE: "停止扫码签到", CHECKIN_ROTATE: "重生成签到码", REGISTRATION_ENABLE: "开启报名", REGISTRATION_DISABLE: "停止报名", REGISTRATION_ROTATE: "重生成报名码", PROJECT_TRASH:"项目移入回收站", PROJECT_RESTORE:"项目恢复", PROJECT_CONFIRMER_ADD: "添加项目确认人", PROJECT_CREATE: "创建项目", PROJECT_UPDATE: "修改项目", PROJECT_MEMBER_SAVE: "调整项目成员", PROJECT_MEMBER_REMOVE: "移出项目成员", PROJECT_SUBMIT: "提交立项", PROJECT_CONFIRM: "确认立项", PROJECT_RETURN: "退回立项", PROJECT_WITHDRAW: "撤回立项", PROJECT_CANCEL: "取消项目", PROJECT_REOPEN: "重新开启项目", WORK_CREATE: "新增执行计划", WORK_UPDATE: "修改执行计划", WORK_PROGRESS: "更新执行进度", WORK_LOG_APPEND: "追加过程日志", INDICATOR_SAVE: "维护项目指标" };
 async function load() { busy.value = true; error.value = ""; try { result.value = await projectApi.logs(props.projectId, page.value, pageSize.value); } catch (cause) { error.value = cause instanceof ApiError ? cause.message : "项目日志加载失败。"; } finally { busy.value = false; } }

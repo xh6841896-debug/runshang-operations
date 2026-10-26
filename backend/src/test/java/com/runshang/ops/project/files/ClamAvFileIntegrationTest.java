@@ -51,7 +51,10 @@ class ClamAvFileIntegrationTest {
         // 真实业务导出必须同时兼容 JDK OOXML 结构检查和实际病毒引擎，不能只 mock prepare 掩盖格式问题。
         var jdbc=mock(JdbcTemplate.class);
         when(jdbc.queryForList(startsWith("SELECT name AS"),any(Object[].class))).thenReturn(List.of(Map.of("姓名","验收人员","手机号","","企业名称","验收企业","职务","","来源","验收","名单状态","FORMAL","名单ID",UUID.randomUUID())));
-        var exports=new ProjectExportService(jdbc,mock(ModuleAccess.class),mock(ProjectService.class),mock(ProjectDirectory.class),mock(ProjectAudit.class),new ObjectMapper());
+        var layouts=mock(com.runshang.ops.project.SpreadsheetLayoutService.class);
+        when(layouts.get("ROSTER")).thenReturn(new com.runshang.ops.project.SpreadsheetLayoutService.View(0,new com.runshang.ops.project.SpreadsheetLayoutService.Configuration(30,34,List.of()),List.of(),List.of()));
+        when(layouts.columns(eq("ROSTER"),anyList(),eq(false),any())).thenAnswer(call->((List<String>)call.getArgument(1)).stream().map(key->new com.runshang.ops.project.SpreadsheetLayoutService.Column(key,key,24,true)).toList());
+        var exports=new ProjectExportService(jdbc,mock(ModuleAccess.class),mock(ProjectService.class),mock(ProjectDirectory.class),mock(ProjectAudit.class),new ObjectMapper(),layouts);
         byte[] generated=exports.export(UUID.randomUUID(),UUID.randomUUID(),"ROSTER",null,false,"","FORMAL");
         assertThat(safety.prepare(new MockMultipartFile("file","系统活动名单.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",generated)).bytes()).isEqualTo(generated);

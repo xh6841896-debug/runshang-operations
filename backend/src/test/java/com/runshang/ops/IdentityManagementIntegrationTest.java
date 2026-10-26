@@ -13,7 +13,7 @@ import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,9 +38,9 @@ import org.testcontainers.utility.DockerImageName;
 /** 真实数据库与 Redis 的管理闭环测试；包含全安全链、CSRF、审计、事务回滚和取消 MFA 后的登录兼容性。 */
 class IdentityManagementIntegrationTest {
     // 身份权限验证与部署共用加固镜像，避免测试仍依赖旧镜像。
-    @Container static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"));
+    @Container static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"));
     // 加固镜像同样必须支持员工会话索引及权限变更后的批量撤销。
-    @Container static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    @Container static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     static final String PASSWORD = "Correct-test-password-2026";
     static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
     static final String ROOT = "/api/v1/admin/identity";

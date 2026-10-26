@@ -13,5 +13,17 @@ public class RaceState {
     public UUID leftBackground;
     public UUID rightBackground;
     public boolean reducedMotion;
+    // 独立输出只改变画布映射，共用上方比赛状态；旧快照缺少此配置时沿用原生尺寸。
+    public ScreenLayout leftLayout=ScreenLayout.defaults();
+    public ScreenLayout rightLayout=ScreenLayout.defaults();
+    public record ScreenLayout(
+            @jakarta.validation.constraints.Min(320) @jakarta.validation.constraints.Max(16384) int width,
+            @jakarta.validation.constraints.Min(240) @jakarta.validation.constraints.Max(16384) int height,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Pattern(regexp="CONTAIN|COVER|STRETCH") String fit,
+            @jakarta.validation.constraints.Min(50) @jakarta.validation.constraints.Max(200) int zoom,
+            @jakarta.validation.constraints.Min(-50) @jakarta.validation.constraints.Max(50) int offsetX,
+            @jakarta.validation.constraints.Min(-50) @jakarta.validation.constraints.Max(50) int offsetY) {
+        public static ScreenLayout defaults() { return new ScreenLayout(1280,1152,"CONTAIN",100,0,0); }
+    }
     public record Team(int no,String name,int round2Score,int round3Score) {}
 }

@@ -62,6 +62,9 @@ public class MaterialArchiveService {
     private byte[] build(UUID project,List<Map<String,Object>> files,Map<String,Object> manifest,long size) {
         try (var bytes=new ByteArrayOutputStream(); var zip=new ZipOutputStream(bytes,StandardCharsets.UTF_8)) {
             zip.putNextEntry(new ZipEntry("材料清单与统计.json")); zip.write(mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest)); zip.closeEntry();
+            // 提供可直接阅读的清单；原始定稿文件保持原样，JSON继续供完整性核对与系统处理。
+            zip.putNextEntry(new ZipEntry("材料清单.xlsx"));zip.write(readableManifest(manifest));zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("阅读说明.txt"));zip.write(("材料包阅读顺序\r\n\r\n1. 打开“材料清单.xlsx”，查看项目概况、材料状态、指标和执行记录。\r\n2. 按清单中的归档目录查看定稿文件，UUID子目录用于避免重名覆盖。\r\n3. 缺失、未定稿与免交材料仍在清单中列出，文件内容未被重排或修改。\r\n4. “材料清单与统计.json”保留结构化原始清单，供系统核验。\r\n").getBytes(StandardCharsets.UTF_8));zip.closeEntry();
             for (var file:files) {
                 byte[] content=store.read((String)file.get("object_key"),((Number)file.get("size_bytes")).longValue());
                 if (!MaterialFileService.hash(content).equals(file.get("sha256"))) throw new ApiException("FILE_INTEGRITY_FAILED","材料校验失败，已中止导出，请联系管理员",HttpStatus.CONFLICT);
@@ -81,5 +84,26 @@ public class MaterialArchiveService {
     private String segment(String value) {
         String safe=value.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}]","_").replace("..","_");
         return safe.isBlank()?"材料":safe;
+    }
+    /** 工作簿使用统一字号、冻结表头、交替底色和适应长文本的行高，避免直接交付难读的JSON。 */
+    private byte[] readableManifest(Map<String,Object> manifest) throws java.io.IOException {
+        try(var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook();var bytes=new ByteArrayOutputStream()) {
+            var style=new SpreadsheetStyle(workbook,30);
+            @SuppressWarnings("unchecked") var project=(Map<String,Object>)manifest.get("project");
+            var summary=workbook.createSheet("项目概况");var columns=SpreadsheetStyle.columns("项目","内容");style.header(summary,columns,36);
+            var facts=List.of(Map.<String,Object>of("项目","项目名称","内容",Objects.toString(project.get("name"),"")),Map.<String,Object>of("项目","项目编号","内容",Objects.toString(project.get("code"),"")),Map.<String,Object>of("项目","生成时间","内容",manifest.get("generatedAt")),Map.<String,Object>of("项目","收录范围","内容",manifest.get("scope")));
+            for(int i=0;i<facts.size();i++)style.row(summary,i+1,columns,facts.get(i));summary.setColumnWidth(1,80*256);style.finish(summary,columns);
+            manifestSheet(workbook,style,manifest,"materials","材料清单",new String[]{"name","required","status","directory_name","material_date","exemption_reason","supplement_reason","final_version_id"},new String[]{"材料名称","必须提交","材料状态","归档目录","材料日期","免交说明","补充说明","定稿标识"});
+            manifestSheet(workbook,style,manifest,"indicators","指标统计",new String[]{"name","unit","target","actual","calculation","explanation"},new String[]{"指标","单位","目标","实际","计算口径","依据"});
+            manifestSheet(workbook,style,manifest,"work","执行记录",new String[]{"name","kind","status","progress","result"},new String[]{"事项名称","类型","状态","进度","执行结果"});
+            workbook.write(bytes);return bytes.toByteArray();
+        }
+    }
+    private void manifestSheet(org.apache.poi.ss.usermodel.Workbook workbook,SpreadsheetStyle style,Map<String,Object> manifest,String key,String title,String[] keys,String[] labels) {
+        var sheet=workbook.createSheet(title);var columns=SpreadsheetStyle.columns(labels);style.header(sheet,columns,36);
+        @SuppressWarnings("unchecked") var rows=(List<Map<String,Object>>)manifest.get(key);
+        var states=Map.of("PENDING","待处理","MISSING","未提交","DRAFT","草稿","FINAL","已定稿","EXEMPT","免交","COMPLETED","已完成","IN_PROGRESS","进行中","DONE","已完成");
+        for(int n=0;n<rows.size();n++){var values=new LinkedHashMap<String,Object>();for(int c=0;c<keys.length;c++){Object value=rows.get(n).get(keys[c]);if(value instanceof Boolean b)value=b?"是":"否";else if(value instanceof String text)value=states.getOrDefault(text,text);values.put(labels[c],value);}style.row(sheet,n+1,columns,values);}
+        style.finish(sheet,columns);
     }
 }

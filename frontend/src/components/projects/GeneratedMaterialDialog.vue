@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 列表新打开时采用当前员工默认条数，分页查询仍由原接口校验权限。
+import { useDefaultPageSize } from "../../composables/useUserPreferences";
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import PaginationControl from "../PaginationControl.vue";
 import { onMounted, ref } from "vue";
@@ -11,7 +13,7 @@ const formFeedback = useFormFeedback();
 const props = defineProps<{ projectId: string; activityId: string; activityName: string; kind: "ROSTER" | "ATTENDANCE"; subjectId?: string; search: string; status: string }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const name = ref(`${props.activityName}·${props.kind === "ROSTER" ? "活动名单" : "签到表"}`.slice(0, 160));
-const materialId = ref(""), rows = ref<MaterialItem[]>([]), page = ref(0), pageSize = ref(10), total = ref(0), busy = ref(false), error = ref("");
+const materialId = ref(""), rows = ref<MaterialItem[]>([]), page = ref(0), pageSize = useDefaultPageSize(), total = ref(0), busy = ref(false), error = ref("");
 async function load() {
   busy.value = true; error.value = "";
   try { const data = await materialApi.list(props.projectId, page.value, pageSize.value); rows.value = data.items; total.value = data.total; }

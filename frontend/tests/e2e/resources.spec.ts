@@ -72,10 +72,10 @@ test("venue layout is selected visually and saved with facilities",async({page})
  await page.route("**/api/v1/resources",r=>{saved=r.request().postDataJSON();return r.fulfill({json:envelope("venue-1")});});
  await page.goto("/resources");await page.getByRole("navigation",{name:"资源分类"}).getByRole("button",{name:"场地",exact:true}).click();
  await page.getByRole("button",{name:"新增场地"}).click();const dialog=page.getByRole("dialog");
- // 场地不再出现空的业务介绍折叠栏，设施填写和原有保存流程继续可用。
- await expect(dialog.getByText("业务介绍与补充信息（选填）",{exact:true})).toHaveCount(0);
- await dialog.getByLabel("名称",{exact:true}).fill("测试会议室");await dialog.getByLabel("资源类型",{exact:true}).fill("会议室");await dialog.getByLabel("地址",{exact:true}).fill("测试地址");
- await dialog.getByRole("button",{name:/围桌式/}).click();await dialog.getByText("设施与交通保障（选填）",{exact:true}).click();
+ // 必填地址直接可填；选填布局与设施共用一次展开，保存仍沿用原始设施字段。
+ await expect(dialog.locator("details")).toHaveCount(1);
+ await dialog.getByLabel("名称",{exact:true}).fill("测试会议室");await dialog.getByLabel("资源类型",{exact:true}).fill("会议室");await dialog.getByLabel("场地地址",{exact:true}).fill("测试地址");
+ await dialog.getByText("更多资料（选填）",{exact:true}).click();await dialog.getByRole("button",{name:/围桌式/}).click();
  await dialog.getByLabel("设施及适用活动",{exact:true}).fill("投影、白板");await dialog.getByRole("button",{name:"保存资源",exact:true}).click();
  await expect(dialog).toBeHidden();expect(saved.profile.facilities).toBe("布局：围桌式；投影、白板");
 });
@@ -86,7 +86,7 @@ test("venue region can be searched to county and saved as a full path",async({pa
  await page.route("**/api/v1/resources",r=>{saved=r.request().postDataJSON();return r.fulfill({json:envelope("venue-region")});});
  await page.goto("/resources");await page.getByRole("navigation",{name:"资源分类"}).getByRole("button",{name:"场地",exact:true}).click();
  await page.getByRole("button",{name:"新增场地",exact:true}).click();const dialog=page.getByRole("dialog");
- await dialog.getByLabel("名称",{exact:true}).fill("企业培训会议室");await dialog.getByLabel("资源类型",{exact:true}).fill("会议室");await dialog.getByLabel("地址",{exact:true}).fill("公司培训中心");
+ await dialog.getByLabel("名称",{exact:true}).fill("企业培训会议室");await dialog.getByLabel("资源类型",{exact:true}).fill("会议室");await dialog.getByLabel("场地地址",{exact:true}).fill("公司培训中心");
  await dialog.getByPlaceholder("请选择地区",{exact:true}).fill("鼓楼区");
  await page.getByText("福建省 / 福州市 / 鼓楼区",{exact:true}).click();
  await dialog.getByRole("button",{name:"保存资源",exact:true}).click();await expect(dialog).toBeHidden();

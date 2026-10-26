@@ -10,7 +10,7 @@ const formFeedback = useFormFeedback();
 /** 发布前明确版本及影响范围；历史版本仅供核对，不提供覆盖或删除入口。 */
 const props = defineProps<{ record: ProjectTemplate; mode: "publish" | "history" }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
-const busy = ref(false), error = ref(""), reason = ref(""), confirmed = ref(false);
+const busy = ref(false), error = ref(""), confirmed = ref(false);
 const versions = ref<TemplateVersion[]>([]), selected = ref("");
 async function load() {
   busy.value = true; error.value = "";
@@ -21,7 +21,8 @@ async function load() {
 async function publish() {
   if (busy.value) return;
   busy.value = true; error.value = "";
-  try { await templateApi.publish(props.record.id, props.record.revision, reason.value); emit("saved"); }
+  // 常规发布不再收集重复说明，后台仍记录操作者、时间及发布版本。
+  try { await templateApi.publish(props.record.id, props.record.revision, ""); emit("saved"); }
   catch (cause) { error.value = formFeedback.message(cause, "发布失败，请重试。"); }
   finally { busy.value = false; }
 }
@@ -36,7 +37,6 @@ onMounted(() => { if (props.mode === "history") void load(); });
       <p class="identity-notice">新版本用于新建项目；已有项目保留原版本。</p>
       <div class="project-module-strip"><span v-for="module in record.definition.modules" :key="module">{{ moduleLabels[module] }}</span><span v-if="!record.definition.modules.length">仅通用项目模块</span></div>
       <PresetSummary :definition="record.definition" />
-      <label>发布说明（选填）<textarea name="reason" v-model="reason" maxlength="1000" rows="2" /></label>
       <label class="project-check"><input name="confirmed" v-model="confirmed" type="checkbox" required />已核对版本内容及影响范围</label>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '发布中…' : '确认发布' }}</button></div>
     </form>

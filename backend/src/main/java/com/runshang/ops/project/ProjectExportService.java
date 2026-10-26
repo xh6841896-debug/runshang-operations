@@ -19,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
 public class ProjectExportService {
-    private final JdbcTemplate jdbc; private final ModuleAccess access; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper;
-    public ProjectExportService(JdbcTemplate jdbc,ModuleAccess access,ProjectService projects,ProjectDirectory directory,ProjectAudit audit,ObjectMapper mapper) { this.jdbc=jdbc; this.access=access; this.projects=projects; this.directory=directory; this.audit=audit; this.mapper=mapper; }
+    private final JdbcTemplate jdbc; private final ModuleAccess access; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper; private final SpreadsheetLayoutService layouts;
+    public ProjectExportService(JdbcTemplate jdbc,ModuleAccess access,ProjectService projects,ProjectDirectory directory,ProjectAudit audit,ObjectMapper mapper,SpreadsheetLayoutService layouts) { this.jdbc=jdbc; this.access=access; this.projects=projects; this.directory=directory; this.audit=audit; this.mapper=mapper; this.layouts=layouts; }
     public byte[] export(UUID project,UUID activity,String kind,UUID subject,boolean template,String search,String status) {
         directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);
         if (search.length()>100 || !Set.of("","PENDING","FORMAL","WAITLIST","REJECTED","CANCELLED").contains(status)) fail("EXPORT_FILTER","导出筛选无效");
@@ -59,15 +59,21 @@ public class ProjectExportService {
             workbook.setCompressTempFiles(true);
             // OOXML 继续走严格 ZIP/扫描校验；按需 ZIP64 避免默认描述符与 JDK 流式解析不兼容。
             workbook.setZip64Mode(org.apache.commons.compress.archivers.zip.Zip64Mode.AsNeeded);
-            var sheet=workbook.createSheet(template?"导入模板":"数据"); writeHeader(sheet,headers);
+            var preferences=layouts.get(kind).configuration(); var columns=layouts.columns(kind,headers,template,questions);
+            var style=new SpreadsheetStyle(workbook,preferences.rowHeight());
+            var sheet=workbook.createSheet(template?"导入模板":"数据"); style.header(sheet,columns,preferences.headerHeight());
             int count=0, sheetRow=1, sheetNumber=1;
             for (var values:rows) {
-                if (sheetRow==1_048_576) { sheet=workbook.createSheet("数据"+(++sheetNumber)); writeHeader(sheet,headers); sheetRow=1; }
-                var row=sheet.createRow(sheetRow++);
-                for (int i=0;i<headers.size();i++) row.createCell(i).setCellValue(Objects.toString(values.get(headers.get(i)),""));
+                if (sheetRow==1_048_576) { style.finish(sheet,columns);sheet=workbook.createSheet("数据"+(++sheetNumber)); style.header(sheet,columns,preferences.headerHeight()); sheetRow=1; }
+                style.row(sheet,sheetRow++,columns,values);
                 count++;
             }
-            if (!template) { var info=workbook.createSheet("导出说明"); var lines=List.of("生成时间："+Instant.now(),"项目："+project,"活动："+activity,"类型："+kind,"关键词："+search,"名单状态："+status,"口径：当前授权范围内的独立业务明细；签到仅正式名单，评价包含匿名答卷；未匹配线上记录不计出勤"); for (int i=0;i<lines.size();i++) info.createRow(i).createCell(0).setCellValue(lines.get(i)); info.setColumnWidth(0,100*256); }
+            style.finish(sheet,columns);
+            if (!template) {
+                var info=workbook.createSheet("导出说明");var notes=SpreadsheetStyle.columns("项目","内容");style.header(info,notes,34);
+                var lines=List.of(Map.<String,Object>of("项目","生成时间","内容",Instant.now().toString()),Map.<String,Object>of("项目","项目范围","内容",project.toString()),Map.<String,Object>of("项目","导出类型","内容",kind),Map.<String,Object>of("项目","筛选关键词","内容",search),Map.<String,Object>of("项目","名单状态","内容",status),Map.<String,Object>of("项目","统计口径","内容","当前授权范围内的业务明细；签到仅正式名单，未匹配线上记录不计出勤"));
+                for(int i=0;i<lines.size();i++)style.row(info,i+1,notes,lines.get(i));info.setColumnWidth(0,22*256);info.setColumnWidth(1,80*256);style.finish(info,notes);
+            }
             workbook.write(bytes); audit.record("PROJECT_EXPORT","project",project,project,template?"下载导入模板":"导出业务明细",null,Map.of("kind",kind,"rows",count)); return bytes.toByteArray();
         } catch (IOException e) { throw new ApiException("EXPORT_FAILED","导出失败，请稍后重试",HttpStatus.SERVICE_UNAVAILABLE); }
     }
@@ -81,11 +87,6 @@ public class ProjectExportService {
             return row;
             }
         };
-    }
-    private void writeHeader(org.apache.poi.ss.usermodel.Sheet sheet,List<String> headers) {
-        var header=sheet.createRow(0);
-        for (int i=0;i<headers.size();i++) { header.createCell(i).setCellValue(headers.get(i)); sheet.setColumnWidth(i,24*256); }
-        sheet.createFreezePane(0,1);
     }
     /** 每批至多 1000 行，项目行锁和唯一 ID 排序保证全量导出不漏行、不重复。 */
     private Iterable<Map<String,Object>> exportRows(String sql,Object... args) {
