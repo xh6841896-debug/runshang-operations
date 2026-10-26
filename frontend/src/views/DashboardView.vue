@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceActionPanel from "../components/workspace/WorkspaceActionPanel.vue";
 import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
 import ProjectCollection from "../components/projects/ProjectCollection.vue";
 import { useAppearancePreferences } from "../composables/useAppearancePreferences";
@@ -45,7 +46,7 @@ onMounted(()=>{if(auth.can("project:read"))void load();});
     <template v-if="auth.can('project:read')">
       <ProjectReportPanel />
       <div class="dashboard-grid" :class="{'dashboard-without-aside':!widgets.calendar && !widgets.updates}">
-        <div class="dashboard-primary"><WorkspaceTodosPanel :initial-page-size="5" />
+        <div class="dashboard-primary"><WorkspaceActionPanel v-if="auth.can('project:read')" /><WorkspaceTodosPanel :initial-page-size="5" />
           <section class="content-panel recent-projects"><header class="widget-heading"><h2><AppIcon name="folder" :size="17" />近期项目</h2><RouterLink class="identity-link" to="/projects">查看全部 →</RouterLink></header>
             <PageState v-if="busy" kind="loading" title="正在读取项目" compact />
             <PageState v-else-if="error" kind="error" title="未能读取项目" :description="error" compact><button class="secondary-action" @click="load">重试</button></PageState>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BuildVersion from "../components/BuildVersion.vue";
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
@@ -64,6 +65,8 @@ watch(section,async()=>{await nextTick();heading.value?.focus({preventScroll:tru
         </section>
       </div>
     </section>
+    <!-- 版本信息供员工确认当前构建，不影响原设置卡片切换。 -->
+    <BuildVersion />
   </div>
 </template>
 

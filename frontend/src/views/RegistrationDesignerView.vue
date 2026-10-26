@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activityLocation, sectionLabels, useWorkspaceTrail, workspaceReturn, workspaceSection } from "../composables/useWorkspaceNavigation";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, RouterLink } from "vue-router";
 import { ElMessageBox } from "element-plus";
@@ -44,10 +45,11 @@ function remove() { if (selected.value && !["enterpriseName", "name", "phone"].i
 function options(event: Event) { if (selected.value) selected.value.options = (event.target as HTMLTextAreaElement).value.split("\n").map(v => v.trim()).filter(Boolean); }
 async function reload() { if (await confirmDiscard()) await load(); }
 onMounted(load);
+useWorkspaceTrail(() => [{label:sectionLabels[workspaceSection(route)] || "项目管理",to:workspaceReturn(route)},{label:activityName.value,to:activityLocation(route,project,activity)},{label:"报名页面设计"}]);
 </script>
 <template>
   <div class="visual-editor registration-designer">
-    <header class="editor-heading"><div><RouterLink :to="`/projects/${project}?tab=activities&activity=${activity}`">← 返回活动</RouterLink><h1>报名页面设计 <span class="editor-badge">{{ state?.publishedVersion ? `已发布 V${state.publishedVersion}` : '使用默认报名页' }}</span></h1><p>{{ activityName }} · 企业填写一次资料，可统一添加多位参会人</p></div><div class="editor-actions"><span v-if="dirty">有未保存修改</span><button class="secondary-action" :disabled="busy || loading" @click="reload">重新读取</button><template v-if="canEdit"><button class="secondary-action" :disabled="busy || loading" @click="saveTemplate">保存为模板</button><button class="secondary-action" :disabled="busy || loading" @click="save">保存草稿</button><button class="primary-action" :disabled="busy || loading" @click="publish">保存并发布</button></template></div></header>
+    <header class="editor-heading"><div><RouterLink :to="activityLocation(route,project,activity)">← 返回活动</RouterLink><h1>报名页面设计 <span class="editor-badge">{{ state?.publishedVersion ? `已发布 V${state.publishedVersion}` : '使用默认报名页' }}</span></h1><p>{{ activityName }} · 企业填写一次资料，可统一添加多位参会人</p></div><div class="editor-actions"><span v-if="dirty">有未保存修改</span><button class="secondary-action" :disabled="busy || loading" @click="reload">重新读取</button><template v-if="canEdit"><button class="secondary-action" :disabled="busy || loading" @click="saveTemplate">保存为模板</button><button class="secondary-action" :disabled="busy || loading" @click="save">保存草稿</button><button class="primary-action" :disabled="busy || loading" @click="publish">保存并发布</button></template></div></header>
     <p v-if="error" class="editor-error" role="alert">{{ error }}</p><p v-if="message" class="editor-message" role="status">{{ message }}</p>
     <div v-if="loading" class="editor-loading">正在读取报名设计…</div>
     <div v-else-if="state" class="editor-workspace">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useWorkspaceTrail, workspaceReturn, workspaceSection } from "../composables/useWorkspaceNavigation";
+import "../styles/project-workflow.css";
 import { useAppearancePreferences } from "../composables/useAppearancePreferences";
 import { projectActivityKey } from "../composables/useActivitySelection";
 import { useTransientMessage } from "../composables/useTransientMessage";
@@ -48,14 +50,22 @@ watch([() => route.query.tab, () => project.value], ([value]) => {
   if (project.value?.enabledModules.some(module => module === value) && ["lecturers", "roster", "attendance", "evaluation"].includes(String(value))) void router.replace({ query: { ...route.query, tab: "activities", activityTab: value === "lecturers" ? "agenda" : value } });
 }, { immediate: true });
 // 常用入口保持固定顺序；其余功能只收起入口，不改变 tab 地址、模块门禁或原面板。
+const activityRecord = ref<{ id: string; name: string }>();
+useWorkspaceTrail(() => {
+  const root = { label: workspaceSection(route) === "resources" ? "共享资源" : "项目管理", to: workspaceReturn(route) };
+  if (!project.value) return [root, { label: "项目详情" }];
+  const parent = { label: project.value.name, to: { path: route.path, query: { ...route.query, tab: "overview", activity: undefined } } };
+  const label = tabs.value.find(item => item.id === tab.value)?.name || "项目概览";
+  return tab.value === "activities" && activityRecord.value ? [root, parent, { label: "活动安排", to: { path: route.path, query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined } } }, { label: activityRecord.value.name }] : [root, parent, { label }];
+});
 const primaryIds = ["overview", "tasks", "activities", "materials"];
 const primaryTabs = computed(() => primaryIds.flatMap(id => tabs.value.filter(item => item.id === id)));
-const groups = [{ name: "项目概览", ids: ["overview", "indicators", "stages"] }, { name: "日常执行", ids: ["tasks", "executions", "issues", "enterpriseService"] }, { name: "活动安排", ids: ["activities"] }, { name: "材料归档", ids: ["materials"] }, { name: "项目协作", ids: ["members", "resources", "communications", "audit"] }];
-const moreGroups = computed(() => groups.map(group => ({ name: group.name, tabs: group.ids.flatMap(id => tabs.value.filter(item => item.id === id && !primaryIds.includes(id))) })).filter(group => group.tabs.length));
-const moreOpen = ref(false);
-// 直达日志等次级页面时，入口本身显示当前位置，不要求用户先展开菜单才能辨认所在模块。
-const activeMoreTab = computed(() => tabs.value.find(item => item.id === tab.value && !primaryIds.includes(item.id)));
-watch(tab, () => { moreOpen.value = false; });
+// 分区与子内容分别导航，协作入口直接可见，旧页签地址继续有效。
+const overviewTabs = ["overview", "stages", "indicators"], workTabs = ["tasks", "executions", "issues", "enterpriseService"];
+const primaryTab = computed(() => overviewTabs.includes(tab.value) ? "overview" : workTabs.includes(tab.value) ? "tasks" : tab.value);
+const sectionTabs = computed(() => (primaryTab.value === "overview" ? overviewTabs : primaryTab.value === "tasks" ? workTabs : []).flatMap(id => tabs.value.filter(item => item.id === id)));
+const collaborationTabs = computed(() => ["members", "communications", "resources", "audit"].flatMap(id => tabs.value.filter(item => item.id === id)));
+function sectionLink(id: string) { return { path: route.path, query: { ...route.query, tab: id, focus: undefined } }; }
 const tabIcons: Record<string,string> = {overview:"home",indicators:"chart",stages:"flag",tasks:"check-square",executions:"list",issues:"message",enterpriseService:"building",activities:"calendar",lecturers:"user",roster:"users",attendance:"check-square",evaluation:"sparkle",materials:"file",members:"users",resources:"layers",communications:"message",audit:"clock"};
 const allowed = computed(() => tabs.value.some(item => item.id === tab.value));
 // 项目只在取消后提供回收入口，成功后返回项目列表，旧详情地址由服务端拒绝。
@@ -63,7 +73,7 @@ const trashing = ref(false);
 const modulesOpen = ref(false);
 const closurePanel = ref<InstanceType<typeof ProjectClosurePanel>>();
 const lifecyclePanel = ref<InstanceType<typeof ProjectLifecyclePanel>>();
-async function returnToClosure() { await router.replace({query:{tab:"overview"}}); closurePanel.value?.review(); }
+async function returnToClosure() { await router.replace({query:{...route.query,tab:"overview",returnToClosure:undefined}}); closurePanel.value?.review(); }
 // 页签先淡出再进入，并为当前视口保留高度；不缓存旧业务面板，避免状态或授权结果串页。
 const contentPanel = ref<HTMLElement>(), panelMinimum = ref(0);
 watch(tab, () => { if(contentPanel.value) panelMinimum.value=Math.max(0,window.innerHeight-contentPanel.value.getBoundingClientRect().top); }, {flush:"pre"});
@@ -88,27 +98,20 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
     <PageState v-if="busy" kind="loading" title="正在读取项目" />
     <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '项目不存在或无权访问' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load">重试</button></PageState>
     <template v-else-if="project">
-      <RecycleActionDialog v-if="trashing" kind="PROJECT" :id="project.id" :name="project.name" :revision="project.revision" @close="trashing = false" @saved="trashing = false; notice = '项目已移入回收站。'; router.push('/projects')" />
+      <RecycleActionDialog v-if="trashing" kind="PROJECT" :id="project.id" :name="project.name" :revision="project.revision" @close="trashing = false" @saved="trashing = false; notice = '项目已移入回收站。'; router.push(workspaceSection(route) === 'resources' ? workspaceReturn(route) : '/projects')" />
       <header class="project-detail-summary">
-        <div class="detail-summary-top"><RouterLink to="/projects" class="project-back">← 返回项目列表</RouterLink><ProjectStatusBadge :status="project.status" /></div>
+        <div class="detail-summary-top"><RouterLink :to="workspaceReturn(route)" class="project-back">{{ workspaceSection(route) === "resources" ? "← 返回共享资源" : "← 返回项目列表" }}</RouterLink><ProjectStatusBadge :status="project.status" /></div>
         <!-- 两套外观共用标题操作与生命周期菜单，避免切换后取消、退回和结项入口移位。 -->
         <div class="detail-title-row"><div><h1>{{ project.name }}</h1><p class="detail-code">{{ project.code }} · {{ project.snapshot.typeName }}</p></div><div class="identity-actions project-summary-actions"><button v-if="route.query.returnToClosure" class="secondary-action" @click="returnToClosure">返回结项检查</button><ProjectLifecyclePanel ref="lifecyclePanel" :key="`${project.id}-${project.revision}`" :project="project" :compact="true" @changed="changed" /><ProjectClosurePanel ref="closurePanel" :key="`closure-${project.id}-${project.revision}`" :project="project" :compact="true" @changed="changed" /><el-popover placement="bottom-end" trigger="click" :width="200"><template #reference><button class="secondary-action project-overflow" aria-label="项目更多操作"><AppIcon name="more" :size="18" /></button></template><div class="project-action-menu"><button v-if="project.canManage && project.status === 'DRAFT'" @click="editing=true">编辑项目</button><button v-if="project.canManage && ['DRAFT','ACTIVE'].includes(project.status)" @click="modulesOpen=true">调整模块</button><button v-if="lifecyclePanel?.returnAction" :disabled="lifecyclePanel.busy" @click="lifecyclePanel.open(lifecyclePanel.returnAction)">退回草稿</button><button v-if="closurePanel?.returnAction" :disabled="closurePanel.busy" @click="closurePanel.open(closurePanel.returnAction)">退回执行</button><button v-if="project.canManage && ['CANCELLED','CLOSED'].includes(project.status)" :disabled="lifecyclePanel?.busy" @click="lifecyclePanel?.open('REOPEN')">重新开启</button><button @click="load">刷新项目</button><button v-if="project.canManage && ['DRAFT','PENDING_CONFIRMATION','ACTIVE'].includes(project.status)" class="project-danger-action" :disabled="lifecyclePanel?.busy" @click="lifecyclePanel?.open('CANCEL')">取消项目</button><button v-if="project.canManage && project.status === 'CANCELLED'" class="project-danger-action" @click="trashing=true">删除项目</button></div></el-popover></div></div>
+        <nav class="project-collaboration-links" aria-label="项目协作"><RouterLink v-for="item in collaborationTabs" :key="item.id" :to="sectionLink(item.id)" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined"><AppIcon :name="tabIcons[item.id] || 'folder'" :size="15" />{{ item.name }}</RouterLink></nav>
         <div class="detail-meta"><span><AppIcon name="user" :size="15" />负责人 {{ project.managerName }}</span><span><AppIcon name="building" :size="15" />{{ project.departmentName }}</span><span><AppIcon name="pin" :size="15" />{{ project.region || '未填写区域' }}</span><span><AppIcon name="calendar" :size="15" />{{ projectDateTime(project.startDate) }} 至 {{ projectDateTime(project.endDate) }}</span></div>
       </header>
 
 
       <section ref="contentPanel" class="project-detail-layout" :style="{minHeight: String(panelMinimum)+'px'}">
-        <!-- 两种外观共用少量常用入口；更多功能保留原授权链接，键盘可展开、逐项访问及关闭。 -->
-        <nav class="project-feature-nav" aria-label="项目分区">
-          <RouterLink v-for="item in primaryTabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="moreOpen=false">{{ item.name }}</RouterLink>
-          <el-popover v-if="moreGroups.length" :key="tab" v-model:visible="moreOpen" placement="bottom-start" trigger="click" :show-after="0" :hide-after="0" :width="280">
-            <!-- 包裹层只承接浮层定位，按钮独立维护披露语义，避免默认 tooltip 覆盖展开状态。 -->
-            <template #reference><span class="project-feature-more-wrap"><button type="button" class="project-feature-more" :class="{selected:!!activeMoreTab}" :aria-expanded="moreOpen" aria-controls="project-feature-menu">更多功能<span v-if="activeMoreTab"> · {{ activeMoreTab.name }}</span><AppIcon name="chevron" :size="14" /></button></span></template>
-            <nav id="project-feature-menu" class="project-feature-menu" aria-label="项目其他功能" @keydown.esc.stop="moreOpen=false">
-              <section v-for="group in moreGroups" :key="group.name"><h2>{{ group.name }}</h2><RouterLink v-for="item in group.tabs" :key="item.id" :to="{path:route.path,query:{...route.query,tab:item.id,focus:undefined}}" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="moreOpen=false"><AppIcon :name="tabIcons[item.id] || 'folder'" :size="16" /><span>{{ item.name }}</span><AppIcon v-if="tab===item.id" name="check" :size="14" /></RouterLink></section>
-            </nav>
-          </el-popover>
-        </nav>
+        <!-- Vue 模板编译维护独立导航块，切换不同数量的子项时不复用旧节点。 -->
+        <nav class="project-feature-nav" aria-label="项目分区"><RouterLink v-for="item in primaryTabs" :key="item.id" :to="sectionLink(item.id)" :class="{selected:primaryTab===item.id}" :aria-current="primaryTab===item.id ? 'page' : undefined">{{ item.name }}</RouterLink></nav>
+        <nav v-if="sectionTabs.length" :key="primaryTab" class="project-section-links" :aria-label="primaryTab === 'overview' ? '概览内容' : '任务内容'"><RouterLink v-for="item in sectionTabs" :key="item.id" :to="sectionLink(item.id)" :class="{selected:tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined">{{ item.id === 'overview' ? '基本情况' : item.id === 'tasks' ? '任务清单' : item.name }}</RouterLink></nav>
         <div class="project-detail-content"><RouterLink v-if="tab==='materials' && route.query.fromActivity && activityContext" class="activity-material-back identity-link" :to="{query:{...route.query,tab:'activities',fromActivity:undefined,focus:undefined}}"><AppIcon name="chevron-left" :size="16" />返回本场活动</RouterLink><Transition name="project-tab" mode="out-in" @after-enter="revealModule"><div :key="`${tab}-${route.query.focus || ''}`" class="project-tab-surface" :class="{'project-detail-module':tab!=='overview'}">
           <PageState v-if="!allowed" kind="forbidden" title="此项目未启用该模块" />
           <ProjectOverviewPanel v-else-if="tab === 'overview'" :key="project.id" :project="project" @edit="editing = true" />
@@ -117,7 +120,7 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
           <ProjectMembersPanel v-else-if="tab === 'members'" :project="project" @changed="changed" />
           <ProjectAuditPanel v-else-if="tab === 'audit'" :key="project.id" :project-id="project.id" />
           <ProjectMaterialsPanel v-else-if="tab === 'materials'" :key="project.id" :project="project" />
-          <ProjectActivitiesPanel v-else-if="tab === 'activities'" :key="project.id" :project="project" />
+          <ProjectActivitiesPanel @context="activityRecord=$event" v-else-if="tab === 'activities'" :key="project.id" :project="project" />
           <ProjectEnterprisePanel v-else-if="tab === 'enterpriseService'" :key="project.id" :project="project" />
           <!-- 里程碑停止作为独立执行页面展示，历史记录保留；阶段继续使用原有授权接口。 -->
           <ProjectWorkPanel v-else-if="tab === 'stages' && project.executionInitialized" :project="project" kind="STAGE" />

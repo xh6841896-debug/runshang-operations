@@ -8,7 +8,7 @@ import { projectApi, type PageResult, type Project, type ProjectCatalog } from "
 import { projectIcon, projectDateTime } from "../api/project-presentation";
 import { useAppearancePreferences } from "../composables/useAppearancePreferences";
 import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import ProjectCollection from "../components/projects/ProjectCollection.vue";
+import ProjectTable from "../components/projects/ProjectTable.vue";
 import { useAuthStore } from "../stores/auth";
 import AppIcon from "../components/AppIcon.vue";
 import PageState from "../components/PageState.vue";
@@ -29,12 +29,14 @@ const catalog = ref<ProjectCatalog>({ types: [], versions: [] });
 const busy = ref(true), error = ref(""), denied = ref(false), creating = ref(false), view = ref<"list" | "grid">("list");
 // 全局搜索通过路由传入筛选词，后续查询仍由服务端按员工权限分页。
 const pageSize = useDefaultPageSize();
-const search = ref(typeof route.query.search === "string" ? route.query.search : ""), typeId = ref(""), page = ref(0);
-watch(() => route.query.search, value => { search.value = typeof value === "string" ? value : ""; void load(true); });
+const search = ref(typeof route.query.search === "string" ? route.query.search : ""), typeId = ref(String(route.query.type || "")), page = ref(Math.max(0,Number(route.query.page)||0));
+watch(() => [route.query.search, route.query.type, route.query.page], () => { search.value = typeof route.query.search === "string" ? route.query.search : ""; typeId.value = String(route.query.type || ""); page.value = Math.max(0,Number(route.query.page)||0); void load(false, true); });
 // 快速重新查询时只接收最新响应，避免旧筛选结果覆盖当前列表。
 let requestNumber = 0;
-async function load(reset = false) {
+async function load(reset = false, fromRoute = false) {
   if (reset) page.value = 0;
+  // 项目返回地址恢复筛选、类型和页码，与新业务表格的详情链接保持一致。
+  if(!fromRoute){const query={...(search.value?{search:search.value}:{}),...(typeId.value?{type:typeId.value}:{}),...(page.value?{page:String(page.value)}:{})}; if(JSON.stringify(route.query)!==JSON.stringify(query)){await router.replace({query});return;}}
   const current = ++requestNumber;
   busy.value = true; error.value = ""; denied.value = false;
   try {
@@ -52,7 +54,7 @@ function openProject(event: MouseEvent, id: string) {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, label, [role='button']")) return;
   if (window.getSelection()?.toString()) return;
-  void router.push({ name: "project-detail", params: { id } });
+  void router.push({ name: "project-detail", params: { id }, query: { returnTo: route.fullPath } });
 }
 onMounted(() => load());
 </script>
@@ -75,23 +77,7 @@ onMounted(() => load());
         <PageState v-if="busy" kind="loading" title="正在读取项目" />
         <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? '无项目访问权限' : '项目加载失败'" :description="error"><button v-if="!denied" class="secondary-action" @click="load()">重试</button></PageState>
         <PageState v-else-if="!result.items.length" kind="empty" :title="search || typeId ? '没有符合条件的项目' : '暂无可访问项目'"><button v-if="search || typeId" class="secondary-action" @click="clearFilters">清除筛选</button></PageState>
-        <ProjectCollection v-else-if="linear && view === 'list'" :projects="result.items" />
-        <div v-else-if="view === 'list'" class="identity-table-scroll" tabindex="0" role="region" aria-label="项目管理列表，可横向滚动">
-          <table class="identity-table project-table redesigned-project-table">
-            <caption class="visually-hidden">项目管理列表</caption>
-            <colgroup><col style="width:28%" /><col style="width:8%" /><col style="width:14%" /><col style="width:13%" /><col style="width:12%" /><col style="width:15%" /><col style="width:10%" /></colgroup>
-            <thead><tr><th scope="col"><span class="project-name-heading">项目名称</span></th><th scope="col">状态</th><th scope="col"><span class="project-region-heading">所属区域</span></th><th scope="col"><span class="project-owner-heading">负责人</span></th><th scope="col">完成进度</th><th scope="col">截止日期</th><th scope="col">项目类型</th></tr></thead>
-            <tbody><tr v-for="project in result.items" :key="project.id" class="project-open-row" @click="openProject($event, project.id)">
-              <td><div class="project-name-cell"><span class="project-symbol"><AppIcon :name="projectIcon(project)" :size="17" /></span><div class="project-name-copy"><RouterLink :to="'/projects/' + project.id" class="project-name-link" :title="project.name"><strong>{{ project.name }}</strong></RouterLink><small>{{ project.code }}</small></div></div></td>
-              <td><ProjectStatusBadge :status="project.status" /></td>
-              <td><span class="project-region"><AppIcon name="pin" :size="14" /><span>{{ project.region || '未设地区' }}</span></span></td>
-              <td><div class="project-owner-cell"><OwnerBadge :name="project.managerName" /><small class="project-department">{{ project.departmentName }}</small></div></td>
-              <td><ProjectProgress :value="project.progress" /></td>
-              <td class="project-date-cell">{{ projectDateTime(project.endDate) }}</td>
-              <td class="project-type-cell">{{ project.snapshot.typeName }}<small v-if="project.snapshot.templateId">{{ project.snapshot.templateName }} · V{{ project.snapshot.version }}</small></td>
-            </tr></tbody>
-          </table>
-        </div>
+        <ProjectTable v-else-if="view === 'list'" :projects="result.items" @open="openProject" />
         <div v-else class="project-card-grid">
           <article v-for="project in result.items" :key="project.id" class="project-preview-card">
             <div class="project-card-top"><span class="project-symbol"><AppIcon :name="projectIcon(project)" :size="18" /></span><ProjectStatusBadge :status="project.status" /></div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
+import LecturerProfile from "./LecturerProfile.vue";
 import { ApiError, apiRequest } from "../../api/http";
 import { resourceCategory, resourceLabels, type Resource } from "../../api/resources";
 import AppIcon from "../AppIcon.vue";
@@ -14,6 +15,7 @@ const props = defineProps<{ resource: Resource; canEdit: boolean; canMerge: bool
 const emit = defineEmits<{ close: []; edit: [resource: Resource]; files: [resource: Resource]; merge: [resource: Resource]; trash: [resource: Resource] }>();
 interface ResourceFile { id: string; name: string; category: string; content_type: string; size_bytes: number; uploaded_at: string }
 interface ResourceHistory { id: string; projectId: string; projectName: string; internalReview: string; createdAt: string }
+const route = useRoute();
 const open = ref(true), files = ref<ResourceFile[]>([]), history = ref<ResourceHistory[]>([]);
 const filesBusy = ref(false), historyBusy = ref(false), filesError = ref(""), historyError = ref(""), downloadBusy = ref("");
 const profile = computed(() => props.resource.profile);
@@ -65,7 +67,9 @@ watch(() => [props.resource.id, props.refreshKey], () => { ++requestNumber; open
 
 <template>
   <el-drawer v-model="open" :title="resourceLabels[resource.kind] + '详情'" direction="rtl" size="min(520px, 100vw)" class="resource-detail-drawer" :close-on-click-modal="true" destroy-on-close @closed="emit('close')">
-    <div class="resource-detail-content">
+    <!-- 讲师按活动及不可变课件版本组织，其他资源保留现有详情。 -->
+    <LecturerProfile v-if="resource.kind === 'LECTURER'" :resource="resource" :files="files" :history="history" :return-to="route.fullPath" :files-loading="filesBusy" :history-loading="historyBusy" :files-error="filesError" :history-error="historyError" @files="emit('files', resource)" @retry-files="loadFiles()" @retry-history="loadHistory()" />
+    <div v-else class="resource-detail-content">
       <div class="detail-resource-head"><span class="resource-symbol"><AppIcon :name="icon" /></span><span class="resource-label">{{ category }}</span><span class="resource-status" :class="{ disabled: resource.status !== 'ACTIVE' }">{{ status }}</span></div>
       <h2 class="drawer-resource-title">{{ resource.name }}</h2>
       <p v-if="introduction" class="drawer-introduction">{{ introduction }}</p>
@@ -77,7 +81,7 @@ watch(() => [props.resource.id, props.refreshKey], () => { ++requestNumber; open
       <section v-if="resource.kind === 'VENUE'" class="drawer-section"><h3>底图与布置方案</h3><p class="drawer-muted">按真实尺寸设计桌椅、桌签和设备，保存为活动可复用的底图与模板。</p><RouterLink class="secondary-action" :to="`/resources/${resource.id}/layout`">打开场地编辑器</RouterLink></section>
       <section v-if="profile.notes" class="drawer-section"><h3>内部备注</h3><p>{{ profile.notes }}</p></section>
       <section class="drawer-section">
-        <div class="drawer-section-heading"><h3>相关资料</h3><button class="identity-link" @click="emit('files', resource)">{{ resource.kind === 'LECTURER' ? '照片与课件' : '图片与资料' }}</button></div>
+        <div class="drawer-section-heading"><h3>相关资料</h3><button class="identity-link" @click="emit('files', resource)">图片与资料</button></div>
         <p v-if="filesBusy" role="status" class="drawer-muted">正在读取资料…</p>
         <p v-if="filesError" role="alert" class="drawer-error">{{ filesError }} <button class="identity-link" @click="loadFiles()">重试</button></p>
         <p v-if="!filesBusy && !filesError && !files.length" class="drawer-muted">暂无相关资料</p>
@@ -88,7 +92,7 @@ watch(() => [props.resource.id, props.refreshKey], () => { ++requestNumber; open
         <p v-if="historyBusy" role="status" class="drawer-muted">正在读取使用记录…</p>
         <p v-else-if="historyError" role="alert" class="drawer-error">{{ historyError }} <button class="identity-link" @click="loadHistory()">重试</button></p>
         <p v-else-if="!history.length" class="drawer-muted">暂无可见使用记录</p>
-        <ul v-else class="resource-history-list"><li v-for="item in history" :key="item.id"><RouterLink :to="'/projects/' + item.projectId"><AppIcon name="folder" :size="16" />{{ item.projectName }}</RouterLink><small>{{ formatDate(item.createdAt) }}</small><p v-if="item.internalReview">{{ item.internalReview }}</p></li></ul>
+        <ul v-else class="resource-history-list"><li v-for="item in history" :key="item.id"><RouterLink :to="{path:`/resources/${resource.id}/projects/${item.projectId}`,query:{returnTo:route.fullPath}}"><AppIcon name="folder" :size="16" />{{ item.projectName }}</RouterLink><small>{{ formatDate(item.createdAt) }}</small><p v-if="item.internalReview">{{ item.internalReview }}</p></li></ul>
       </section>
     </div>
     <template #footer><div class="resource-drawer-actions"><ActionMenu label="资源更多操作" :has-more="canEdit || (canMerge && resource.kind==='ENTERPRISE' && resource.status!=='MERGED')"><template #primary><button v-if="canEdit && resource.status !== 'MERGED'" :class="linear ? 'primary-action' : 'secondary-action'" @click="emit('edit', resource)">编辑资料</button></template><button v-if="canMerge && resource.kind === 'ENTERPRISE' && resource.status !== 'MERGED'" class="identity-link" @click="emit('merge', resource)">合并企业</button><!-- 回收仅隐藏主档，新业务不可再选用；历史项目快照由各项目自身保存。 --><button v-if="canEdit" class="identity-link" @click="emit('trash', resource)">删除资源</button></ActionMenu><button :class="linear ? 'secondary-action' : 'primary-action'" @click="open = false">关闭详情</button></div></template>

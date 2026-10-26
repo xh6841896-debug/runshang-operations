@@ -5,7 +5,7 @@ import { useRecordFocus } from "../../composables/useRecordFocus";
 import { projectActivityKey } from "../../composables/useActivitySelection";
 import { useTransientMessage } from "../../composables/useTransientMessage";
 import { useFormFeedback } from "../../composables/useFormFeedback";
-import { computed, inject, onMounted, ref } from "vue";
+import { computed, inject, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiRequest } from "../../api/http";
 import { activityApi, activityTypeName, activityDelivery, deliveryModes, activityStates, type Activity } from "../../api/activities";
@@ -14,6 +14,8 @@ import PaginationControl from "../PaginationControl.vue";
 import AppIcon from "../AppIcon.vue";
 import PageState from "../PageState.vue";
 import OperationReason from "../OperationReason.vue";
+import { activityLocation, activityEditorLocation, workspaceReturn } from "../../composables/useWorkspaceNavigation";
+import ProjectMaterialsPanel from "./ProjectMaterialsPanel.vue";
 import ActivityEditorDialog from "./ActivityEditorDialog.vue";
 import ActivityAgendaPanel from "./ActivityAgendaPanel.vue";
 import ActivityRegistrationDialog from "./ActivityRegistrationDialog.vue";
@@ -22,33 +24,40 @@ import ProjectEvaluationPanel from "./ProjectEvaluationPanel.vue";
 import "../../styles/project-module.css";
 
 /** 活动列表只负责选场；议程、名单、签到和评价在单场工作区共享真实活动标识。 */
-const props = defineProps<{ project: ProjectDetail }>();
+const props = defineProps<{ project: ProjectDetail; standalone?: boolean }>();
+const emit = defineEmits<{ context: [activity: Activity | undefined] }>();
 const route = useRoute(), router = useRouter();
 const formFeedback = useFormFeedback(), notice = useTransientMessage();
 const currentActivity = inject(projectActivityKey, ref(""));
 const rows = ref<Activity[]>([]), busy = ref(false), error = ref("");
 const editing = ref(false), target = ref<Activity>(), copying = ref(false), registration = ref<Activity>();
 const stateItem = ref<Activity>(), state = ref("COMPLETED"), reason = ref(""), result = ref("");
-const page = ref(0), pageSize = useDefaultPageSize(), search = ref("");
+const page = ref(Math.max(0,Number(route.query.activityPage)||0)), pageSize = useDefaultPageSize(), search = ref(typeof route.query.activitySearch === "string" ? route.query.activitySearch : "");
+// 列表上下文写入地址，返回项目活动列表后恢复筛选位置。
+watch([search, page], () => { void router.replace({query:{...route.query,activitySearch:search.value||undefined,activityPage:page.value||undefined}}); });
 const focusId = useRecordFocus(busy);
 const selected = computed(() => rows.value.find(item => item.id === currentActivity.value));
 const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE" && props.project.enabledModules.includes("activities"));
 const filtered = computed(() => rows.value.filter(item => item.name.toLowerCase().includes(search.value.trim().toLowerCase())));
 const visibleRows = computed(() => filtered.value.slice(page.value * pageSize.value, (page.value + 1) * pageSize.value));
+watch(selected, value => emit("context", value), { immediate: true });
+let createPending = route.query.create === "1";
 const sections = computed(() => [
-  { id: "agenda", name: props.project.enabledModules.includes("lecturers") ? "议程与讲师" : "议程", icon: "list" },
-  ...(["roster", "attendance", "evaluation"] as const).filter(id => props.project.enabledModules.includes(id)).map(id => ({ id, name: { roster: "名单", attendance: "签到", evaluation: "评价" }[id], icon: { roster: "users", attendance: "check-square", evaluation: "sparkle" }[id] })),
+  { id: "agenda", name: "议程安排", icon: "list" },
+  { id: "materials", name: "本场材料", icon: "file" },
+  ...(["roster", "attendance", "evaluation"] as const).filter(id => props.project.enabledModules.includes(id)).map(id => ({ id, name: { roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价" }[id], icon: { roster: "users", attendance: "check-square", evaluation: "sparkle" }[id] })),
 ]);
 // 历史直链未携带场次时，先选场再进入原本请求的分区，不能静默选择第一场。
 const section = computed(() => typeof route.query.activityTab === "string" ? route.query.activityTab : "agenda");
 const validSection = computed(() => sections.value.some(item => item.id === section.value));
-function chooseActivity(item: Activity, subsection = section.value) { void router.push({ query: { ...route.query, tab: "activities", activity: item.id, activityTab: subsection, focus: undefined } }); }
-function backToList() { void router.push({ query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined, focus: undefined } }); }
+// 独立模块使用活动地址，项目内使用原页签；两者共享同一活动标识和权限。
+function chooseActivity(item: Activity, subsection = section.value) { void router.push(activityLocation(route, props.project.id, item.id, subsection)); }
+function backToList() { void router.push(props.standalone ? workspaceReturn(route) : { query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined, focus: undefined } }); }
 function paginate(next: number, size: number) { page.value = next; pageSize.value = size; }
 function editActivity(item?: Activity, copy = false) { target.value = item; copying.value = copy; editing.value = true; }
 function changeState(item: Activity) { stateItem.value = item; state.value = item.status === "PLANNED" ? "COMPLETED" : "PLANNED"; reason.value = ""; result.value = item.result; }
 function localTime(value: string) { return new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
-async function load() { busy.value = true; error.value = ""; try { rows.value = await activityApi.list(props.project.id); } catch (cause) { error.value = formFeedback.message(cause, "活动读取失败。"); } finally { busy.value = false; } }
+async function load() { busy.value = true; error.value = ""; try { rows.value = await activityApi.list(props.project.id); if (createPending && !currentActivity.value && canEdit.value) { createPending = false; editActivity(); } } catch (cause) { error.value = formFeedback.message(cause, "活动读取失败。"); } finally { busy.value = false; } }
 async function savedActivity(id: string) { editing.value = false; notice.value = "活动已保存，可继续安排议程。"; await load(); const saved = rows.value.find(item => item.id === id); if (saved) chooseActivity(saved, "agenda"); }
 async function saveState() {
   if (!stateItem.value || busy.value) return;
@@ -69,12 +78,13 @@ onMounted(load);
       <header class="activity-workspace-heading">
         <div class="activity-heading-copy"><div class="activity-eyebrow">{{ activityTypeName(selected.kind) }} · {{ deliveryModes[activityDelivery(selected)] }}<span class="module-status" :data-state="selected.status">{{ activityStates[selected.status] }}</span></div><h2>{{ selected.name }}</h2><p>{{ localTime(selected.starts_at) }} — {{ localTime(selected.ends_at) }} <span v-if="selected.region">· {{ selected.region }}</span></p></div>
         <div class="activity-main-actions">
+          <RouterLink class="secondary-action" :to="activityEditorLocation(route, project.id, selected.id, 'venue-layout')">场地布置</RouterLink><RouterLink v-if="project.enabledModules.includes('roster')" class="secondary-action" :to="activityEditorLocation(route, project.id, selected.id, 'registration-design')">报名设计</RouterLink>
           <button v-if="project.enabledModules.includes('roster')" class="secondary-action" @click="registration = selected"><AppIcon name="qr" :size="15" />报名码</button>
-          <el-popover placement="bottom-end" trigger="click" :width="190"><template #reference><button class="secondary-action" aria-label="活动更多操作"><AppIcon name="more" :size="18" />更多</button></template><div class="activity-menu"><RouterLink :to="`/projects/${project.id}/activities/${selected.id}/venue-layout`">场地布置</RouterLink><RouterLink v-if="project.enabledModules.includes('roster')" :to="`/projects/${project.id}/activities/${selected.id}/registration-design`">报名页面设计</RouterLink><RouterLink :to="{query:{...route.query,tab:'materials',activity:selected.id,activityTab:section,fromActivity:'1',focus:undefined}}">归档本场材料</RouterLink><button v-if="canEdit && selected.status === 'PLANNED'" @click="editActivity(selected)">编辑活动</button><button v-if="canEdit" @click="editActivity(selected, true)">复制活动计划</button><button v-if="canEdit" @click="changeState(selected)">变更状态</button><button @click="load">刷新活动</button></div></el-popover>
+          <el-popover placement="bottom-end" trigger="click" :width="190"><template #reference><button class="secondary-action" aria-label="活动更多操作"><AppIcon name="more" :size="18" />更多</button></template><div class="activity-menu"><RouterLink :to="activityLocation(route, project.id, selected.id, 'materials')">归档本场材料</RouterLink><button v-if="canEdit && selected.status === 'PLANNED'" @click="editActivity(selected)">编辑活动</button><button v-if="canEdit" @click="editActivity(selected, true)">复制活动计划</button><button v-if="canEdit" @click="changeState(selected)">变更状态</button><button @click="load">刷新活动</button></div></el-popover>
         </div>
       </header>
-      <nav class="activity-section-nav" aria-label="当前活动分区"><RouterLink v-for="item in sections" :key="item.id" :to="{query:{...route.query,tab:'activities',activity:selected.id,activityTab:item.id,focus:undefined}}" :class="{selected:section === item.id}" :aria-current="section === item.id ? 'page' : undefined"><AppIcon :name="item.icon" :size="16" />{{ item.name }}</RouterLink></nav>
-      <div class="activity-workspace-content"><PageState v-if="!validSection" kind="forbidden" title="此项目未启用该活动分区" /><ActivityAgendaPanel v-else-if="section === 'agenda'" :key="selected.id" :project="project" :activity="selected" /><ProjectRosterPanel v-else-if="section === 'roster' || section === 'attendance'" :key="`${selected.id}-${section}`" :project="project" :attendance-mode="section === 'attendance'" embedded /><ProjectEvaluationPanel v-else-if="section === 'evaluation'" :key="selected.id" :project="project" embedded /></div>
+      <nav class="activity-section-nav" aria-label="当前活动分区"><RouterLink v-for="item in sections" :key="item.id" :to="activityLocation(route, project.id, selected.id, item.id)" :class="{selected:section === item.id}" :aria-current="section === item.id ? 'page' : undefined"><AppIcon :name="item.icon" :size="16" />{{ item.name }}</RouterLink></nav>
+      <div class="activity-workspace-content"><PageState v-if="!validSection" kind="forbidden" title="此项目未启用该活动分区" /><ActivityAgendaPanel v-else-if="section === 'agenda'" :key="selected.id" :project="project" :activity="selected" /><ProjectMaterialsPanel v-else-if="section === 'materials'" :key="`materials-${selected.id}`" :project="project" :activity-id="selected.id" /><ProjectRosterPanel v-else-if="section === 'roster' || section === 'attendance'" :key="`${selected.id}-${section}`" :project="project" :attendance-mode="section === 'attendance'" embedded /><ProjectEvaluationPanel v-else-if="section === 'evaluation'" :key="selected.id" :project="project" embedded /></div>
     </template>
     <template v-else>
       <header class="activity-list-heading"><div><h2>活动中心 <span>{{ rows.length }}</span></h2><p>选定一场活动，集中处理议程、人员和现场执行。</p></div><button v-if="canEdit" class="primary-action" @click="editActivity()"><AppIcon name="plus" :size="16" />新建活动</button></header>
@@ -82,7 +92,7 @@ onMounted(load);
       <div v-if="rows.length" class="activity-list-toolbar"><label><AppIcon name="search" :size="16" /><input v-model="search" aria-label="搜索活动" placeholder="搜索活动名称…" @input="page=0" /></label><button class="identity-link" @click="load">刷新</button></div>
       <PageState v-if="!rows.length && !error" kind="empty" title="尚无活动" description="新建活动后，在同一工作区安排议程、管理人员和跟踪结果。" />
       <PageState v-else-if="!filtered.length && !error" kind="empty" title="没有匹配的活动" />
-      <div v-else class="identity-table-scroll"><table class="identity-table activity-list"><thead><tr><th>活动</th><th>时间与地区</th><th>状态</th><th class="activity-action-heading">操作</th></tr></thead><tbody><tr v-for="item in visibleRows" :key="item.id" :id="'record-'+item.id" :class="{'focused-record':focusId()===item.id}"><td><button class="activity-name" @click="chooseActivity(item)">{{ item.name }}</button><p>{{ activityTypeName(item.kind) }} · {{ deliveryModes[activityDelivery(item)] }} · {{ item.capacity === null ? '人数不限' : `${item.capacity} 人` }}</p></td><td>{{ localTime(item.starts_at) }}<p>{{ item.region || '未填写地区' }}</p></td><td><span class="module-status" :data-state="item.status">{{ activityStates[item.status] }}</span></td><td><div class="activity-row-actions"><button class="secondary-action" @click="chooseActivity(item)">进入活动<AppIcon name="arrow" :size="15" /></button><el-popover placement="bottom-end" trigger="click" :width="190"><template #reference><button class="activity-more" :aria-label="item.name+'更多操作'"><AppIcon name="more" :size="18" /></button></template><div class="activity-menu"><RouterLink :to="`/projects/${project.id}/activities/${item.id}/venue-layout`">场地布置</RouterLink><RouterLink v-if="project.enabledModules.includes('roster')" :to="`/projects/${project.id}/activities/${item.id}/registration-design`">报名页面设计</RouterLink><button v-if="project.enabledModules.includes('roster')" @click="registration=item">查看报名码</button><button v-if="canEdit && item.status === 'PLANNED'" @click="editActivity(item)">编辑活动</button><button v-if="canEdit" @click="editActivity(item,true)">复制活动计划</button><button v-if="canEdit" @click="changeState(item)">变更状态</button><RouterLink :to="{query:{...route.query,tab:'materials',activity:item.id,activityTab:section,fromActivity:'1',focus:undefined}}">归档本场材料</RouterLink></div></el-popover></div></td></tr></tbody></table></div>
+      <div v-else class="identity-table-scroll"><table class="identity-table activity-list"><thead><tr><th>活动</th><th>时间与地区</th><th>状态</th><th class="activity-action-heading">操作</th></tr></thead><tbody><tr v-for="item in visibleRows" :key="item.id" :id="'record-'+item.id" :class="{'focused-record':focusId()===item.id}"><td><button class="activity-name" @click="chooseActivity(item)">{{ item.name }}</button><p>{{ activityTypeName(item.kind) }} · {{ deliveryModes[activityDelivery(item)] }} · {{ item.capacity === null ? '人数不限' : `${item.capacity} 人` }}</p></td><td>{{ localTime(item.starts_at) }}<p>{{ item.region || '未填写地区' }}</p></td><td><span class="module-status" :data-state="item.status">{{ activityStates[item.status] }}</span></td><td><div class="activity-row-actions"><button v-if="project.enabledModules.includes('roster')" class="identity-link" @click="chooseActivity(item, 'roster')">名单</button><button v-if="project.enabledModules.includes('roster')" class="identity-link" @click="registration=item">报名码</button><button v-if="project.enabledModules.includes('attendance')" class="identity-link" @click="chooseActivity(item, 'attendance')">签到</button><button v-if="canEdit" class="identity-link" @click="editActivity(item,true)">复制</button><button class="secondary-action" @click="chooseActivity(item)">进入活动<AppIcon name="arrow" :size="15" /></button><el-popover placement="bottom-end" trigger="click" :width="190"><template #reference><button class="activity-more" :aria-label="item.name+'更多操作'"><AppIcon name="more" :size="18" /></button></template><div class="activity-menu"><RouterLink :to="activityEditorLocation(route, project.id, item.id, 'venue-layout')">场地布置</RouterLink><RouterLink v-if="project.enabledModules.includes('roster')" :to="activityEditorLocation(route, project.id, item.id, 'registration-design')">报名页面设计</RouterLink><button v-if="canEdit && item.status === 'PLANNED'" @click="editActivity(item)">编辑活动</button><button v-if="canEdit" @click="changeState(item)">变更状态</button><RouterLink :to="activityLocation(route, project.id, item.id, 'materials')">归档本场材料</RouterLink></div></el-popover></div></td></tr></tbody></table></div>
       <PaginationControl v-if="filtered.length" :page="page" :page-size="pageSize" :total="filtered.length" @change="paginate" />
     </template>
     <ActivityRegistrationDialog v-if="registration" :project-id="project.id" :activity="registration" :can-manage="canEdit && registration.status === 'PLANNED'" @close="registration=undefined" />

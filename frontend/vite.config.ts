@@ -1,8 +1,18 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { execFileSync } from "node:child_process";
+
+// 版本只从当前检出的源码生成，工作区有未提交改动时明确标记，避免把开发构建冒作已发布提交。
+function sourceVersion() {
+  try {
+    return { revision: execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim(),
+      dirty: Boolean(execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim()), builtAt: new Date().toISOString() };
+  } catch { return { revision: "unknown", dirty: true, builtAt: new Date().toISOString() }; }
+}
 
 // 本地开发服务只监听回环地址，并把 /api 原样代理到 Spring Boot。
 export default defineConfig(({ mode }) => ({
+  define: { __RUNSHANG_BUILD__: JSON.stringify(sourceVersion()) },
   // H5 静态文件可由自有 HTTPS 网关提供，避免共享域名的静态规则截走请求；业务路径仍固定在 /hwpx/。
   base: mode === "hwpx" ? process.env.H5_ASSET_BASE || "/hwpx/" : "/",
   plugins: [vue()],

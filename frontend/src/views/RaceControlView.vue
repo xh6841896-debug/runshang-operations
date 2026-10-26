@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceTrail } from "../composables/useWorkspaceNavigation";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { raceApi, racePhaseNames, raceTeams, type RaceCommand, type RaceHistory } from "../api/races";
@@ -22,6 +23,8 @@ const sections=[{id:'score',name:'比赛控制'},{id:'display',name:'屏幕管�
 const section=computed(()=>route.query.section==='assets' ? 'preflight' : sections.some(item=>item.id===route.query.section) ? String(route.query.section) : 'score');
 const {session,connected,loading,busy,error,lastSyncedAt,refresh,command,accept}=useRaceSession(id);
 const {backgrounds,backgroundError}=useRaceBackgrounds(session);
+// 控制台只补充模块层级，独立屏幕参数与数据同步逻辑保持本机实现。
+useWorkspaceTrail(() => [{label:"赛事大屏",to:"/races"},{label:session.value?.name || "比赛控制台"}]);
 const editing=ref<'settings'|'teams'|null>(null), uploading=ref(false), actionError=ref(""), notice=ref(""), history=ref<RaceHistory[]>([]), historyError=ref("");
 const viewing=ref(false), removing=ref(false);
 const disabled=computed(()=>busy.value || uploading.value || removing.value || !connected.value || !session.value?.canManage);

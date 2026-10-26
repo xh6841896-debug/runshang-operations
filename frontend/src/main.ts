@@ -24,6 +24,13 @@ import "./styles/identity.css";
 // 原系统基础版式继续提供表单、业务组件与交互反馈，不再加载黑白外观覆盖层。
 import "./styles/redesign.css";
 import "./styles/form-feedback.css";
+// 交互规则只补充工作区状态反馈与窄屏适配，沿用当前配色和赛事独立播放逻辑。
+import "./styles/workflow-interactions.css";
+// 业务层级和模块内详情使用统一导航样式，两套外观继续继承同一组令牌。
+import "./styles/workspace-navigation.css";
+// 业务组件仅在后台工作区统一视觉；登录页和赛事舞台继续沿用各自原有样式。
+import "./styles/business-system.css";
+
 
 const app = createApp(App);
 // 业务表单显式启用字段反馈；请求和授权逻辑保持在原有接口层，不通过全局网络拦截猜测表单。

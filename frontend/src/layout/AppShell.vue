@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { provideWorkspaceTrail, workspaceSection } from "../composables/useWorkspaceNavigation";
+import WorkspaceBreadcrumbs from "../components/workspace/WorkspaceBreadcrumbs.vue";
 import AppIcon from "../components/AppIcon.vue";
 import PageState from "../components/PageState.vue";
 import AccountMenu from "../components/workspace/AccountMenu.vue";
@@ -13,9 +15,8 @@ import { useInterfaceMotion } from "../composables/useInterfaceMotion";
 
 /** 工作空间保留真实路由和授权导航；同一个设置卡片只切换正文，登出和失效会话仍立即卸载业务内容。 */
 const route = useRoute(), router = useRouter(), auth = useAuthStore();
+provideWorkspaceTrail();
 const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
-// 只接受设置页传来的固定标记，不把用户输入解析成任意返回地址。
-const returningToSettings=computed(()=>['identity','templates','audit','recycle-bin'].includes(String(route.name)) && route.query.fromSettings==='1');
 const drawerOpen = ref(false), sidebarCollapsed = ref(false), searchOpen = ref(false);
 const signingOut = ref(false), logoutError = ref("");
 const searchTrigger = ref<HTMLButtonElement>();
@@ -25,13 +26,16 @@ const { motionEnabled } = useInterfaceMotion();
 const primaryItems = [
   {to:"/",label:"工作台",icon:"grid",permission:""},
   {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
+  // 各模块保留独立列表及详情位置，权限继续由原项目接口复核。
+  {to:"/activities",label:"活动管理",icon:"calendar",permission:"project:read"},
+  {to:"/tasks",label:"任务中心",icon:"check",permission:"project:read"},
+  {to:"/materials",label:"材料中心",icon:"file",permission:"project:read"},
   {to:"/resources",label:"共享资源",icon:"users",permission:"resource:read"},
   // 项目类型在新建项目内预设和维护，主导航只保留日常业务入口。
   {to:"/races",label:"赛事大屏",icon:"flag",permission:"race:read"},
 ];
 const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));
-const pageTitle = computed(()=>route.meta.title || "工作台");
-function isActive(path: string) { return path === "/" ? route.path === "/" : route.path.startsWith(path); }
+function isActive(path: string) { return path === "/" ? route.path === "/" : workspaceSection(route) === path.slice(1); }
 watch(()=>route.fullPath,()=>{drawerOpen.value=false;searchOpen.value=false;});
 /** 快捷键只在非输入区工作，不劫持密码输入、编辑器或已有弹窗。 */
 function shortcut(event: KeyboardEvent) {
@@ -66,7 +70,7 @@ async function signOut() {
       <!-- 侧栏只列业务模块，系统设置统一从账号菜单进入。 -->
       <div class="sidebar-bottom"><div v-if="linear" class="sidebar-account"><AccountMenu @logout="signOut" /></div><button class="sidebar-collapse" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed=!sidebarCollapsed"><AppIcon name="chevron" :size="16" /><span>{{ sidebarCollapsed ? '展开导航' : '收起导航' }}</span></button></div>
     </aside>
-    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><RouterLink v-if="returningToSettings" class="header-settings-return" :to="{path:'/settings',query:{section:'management'}}">← 返回系统设置</RouterLink><RouterLink v-else-if="linear" to="/" class="header-home-link">工作空间</RouterLink><span v-else class="header-workspace-name">培训及会展项目管理系统</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" aria-keyshortcuts="/" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索</span></button><WorkspaceNotifications v-if="auth.can('project:read')" /><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
+    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><WorkspaceBreadcrumbs /></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" aria-keyshortcuts="/" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索</span></button><WorkspaceNotifications v-if="auth.can('project:read')" /><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
       <main id="mainContent" class="workspace-content" tabindex="-1"><RouterView v-slot="{ Component, route: pageRoute }"><Transition name="workspace-route" mode="out-in"><component :is="Component" :key="String(pageRoute.name).startsWith('settings') ? 'settings' : pageRoute.path" /></Transition></RouterView></main>
     </div>
     <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer"><div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="5398" height="1506" /><button class="icon-control" aria-label="关闭导航" @click="drawerOpen=false"><AppIcon name="chevron" :size="18" /></button></div><nav class="drawer-nav" aria-label="移动端导航"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" @click="drawerOpen=false"><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink></nav></el-drawer>

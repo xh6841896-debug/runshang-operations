@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
+import { createRouter, createWebHistory, type RouteRecordRaw, type RouteLocationNormalized } from "vue-router";
 import { appBase } from "../app-path";
 import { pinia } from "../stores";
 import { useAuthStore } from "../stores/auth";
@@ -11,11 +11,12 @@ declare module "vue-router" {
     title?: string;
     permission?: string;
     description?: string;
+    section?: string;
   }
 }
 
 // 业务页面按需加载；审计页面复用已有的身份与项目只读查询接口。
-const routes: RouteRecordRaw[] = [
+export const routes: RouteRecordRaw[] = [
   { path: "/participant/:token", name: "public-binding", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "确认报名身份" } },
   { path: "/check-in/:token", name: "public-checkin", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "活动签到" } },
   { path: "/wechat-error", name: "public-wechat-error", component: () => import("../views/PublicWechatErrorView.vue"), meta: { public: true, title: "微信识别" } },
@@ -43,10 +44,26 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "项目管理", permission: "project:read" },
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
-      // 编辑器沿用项目授权，公开报名页只读取令牌对应的发布版本。
-      { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: route => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
-      { path: "projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },
-      { path: "resources/:id/layout", name: "venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: route => ({ key: route.path }), meta: { title: "场地底图与布置", permission: "resource:read" } },
+      // 列表和详情分别拥有模块地址，组件继续复用原项目接口及授权，刷新也不会切换到项目管理。
+      ...(["activities", "tasks", "materials"] as const).map(kind => ({
+        path: kind, name: kind, component: () => import("../views/WorkflowCenterView.vue"), props: { kind },
+        meta: { title: { activities: "活动管理", tasks: "任务中心", materials: "材料中心" }[kind], permission: "project:read" },
+      })),
+      ...(["activities", "tasks", "materials"] as const).flatMap(kind => [
+        { path: `${kind}/:project`, name: `${kind}-project`, component: () => import("../views/WorkflowRecordView.vue"), props: { kind }, meta: { section: kind, title: { activities: "活动安排", tasks: "项目任务", materials: "项目材料" }[kind], permission: "project:read" } },
+        { path: `${kind}/:project/:${kind === "activities" ? "activity" : "record"}`, name: `${kind}-detail`, component: () => import("../views/WorkflowRecordView.vue"), props: { kind }, meta: { section: kind, title: { activities: "活动详情", tasks: "任务详情", materials: "材料详情" }[kind], permission: "project:read" } },
+      ]),
+      // 共享资源的历史记录沿用资源入口；查看关联项目和活动后可回到原资源及筛选位置。
+      { path: "resources/:resource/projects/:id", name: "resource-project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { section: "resources", title: "关联项目", permission: "project:read" } },
+      { path: "resources/:resource/activities/:project/:activity", name: "resource-activity-detail", component: () => import("../views/WorkflowRecordView.vue"), props: { kind: "activities" }, meta: { section: "resources", title: "历史活动", permission: "project:read" } },
+      ...["activities/:project/:activity", "resources/:resource/activities/:project/:activity"].flatMap((path, index) => [
+        { path: `${path}/registration-design`, name: `workspace-registration-design-${index}`, component: () => import("../views/RegistrationDesignerView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { section: index ? "resources" : "activities", title: "报名页面设计", permission: "project:read" } },
+        { path: `${path}/venue-layout`, name: `workspace-venue-layout-${index}`, component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { section: index ? "resources" : "activities", title: "场地布置", permission: "project:read" } },
+      ]),
+      // 页面设计与场地方案单独进入；路径作为实例键，切换活动时不会复用未保存的编辑器状态。
+      { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
+      { path: "projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },
+      { path: "resources/:id/layout", name: "venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "场地底图与布置", permission: "resource:read" } },
       // 场次入口与控制台在工作区内，独立播放路由使用同样的员工权限但不加载后台外壳。
       { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
       { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },

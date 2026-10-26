@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFormDraft } from "../../composables/useFormDraft";
+import FormDraftNotice from "../FormDraftNotice.vue";
 import { useFormExit } from "../../composables/useFormExit";
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, nextTick, onMounted, ref } from "vue";
@@ -45,11 +47,16 @@ const errorBox = ref<HTMLElement>();
 const catalog = ref<ProjectCatalog>({ types: [], versions: [] }), options = ref<ProjectOptions>();
 const form = ref<ProjectDetails>({ name: "", departmentId: "", managerId: "", serviceUnit: "", region: "", targetAudience: "", objective: "", startDate: null, endDate: null });
 const { requestClose, reset: resetDraft } = useFormExit(() => ({form:form.value,typeId:typeId.value}), () => emit("close"));
+// 类型目录校验后再恢复草稿，已停用类型不直接用于正式创建。
+const draft = useFormDraft({ key: () => "project-create", value: () => ({ form: form.value, typeId: typeId.value }),
+  apply: value => { form.value = value.form; typeId.value = catalog.value.types.some(type => type.id === value.typeId) ? value.typeId : ""; } });
+async function closeForm() { await draft.flush(); if (draft.isSaved()) emit("close"); else await requestClose(); }
 async function load() {
   loading.value = true; loadError.value = "";
   try {
     const [types, directory] = await Promise.all([projectApi.catalog(), projectApi.options()]); catalog.value = types; options.value = directory;
     form.value.departmentId ||= directory.departmentId; form.value.managerId ||= directory.employeeId; resetDraft();
+    await draft.load();
   } catch (cause) { loadError.value = formFeedback.message(cause, "创建资料加载失败，请重试。"); }
   finally { loading.value = false; }
 }
@@ -59,6 +66,7 @@ async function submit() {
   busy.value = true; error.value = "";
   try {
     const id = await projectApi.create({ typeId: typeId.value, details: { ...form.value, startDate: form.value.startDate || null, endDate: form.value.endDate || null } });
+    await draft.clear();
     emit("close"); await router.push({ name: "project-detail", params: { id }, query: { created: "1" } });
   } catch (cause) {
     error.value = formFeedback.message(cause, "请求未完成，请先核对项目列表后再重试。");
@@ -70,11 +78,12 @@ onMounted(load);
 </script>
 
 <template>
-  <el-dialog :before-close="requestClose" :model-value="true" :title="addingType ? '新建项目类型' : managingTypes ? '管理项目类型' : '新建项目'" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy && !addingType && !managingTypes" :show-close="!busy && !addingType && !managingTypes" @close="emit('close')">
+  <el-dialog :before-close="closeForm" :model-value="true" :title="addingType ? '新建项目类型' : managingTypes ? '管理项目类型' : '新建项目'" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy && !addingType && !managingTypes" :show-close="!busy && !addingType && !managingTypes" @close="emit('close')">
     <PageState v-if="loading" kind="loading" title="正在准备创建资料" />
     <PageState v-else-if="loadError" kind="error" title="加载失败" :description="loadError"><button class="secondary-action" @click="load">重试</button></PageState>
     <form v-show="!addingType && !managingTypes" v-field-errors="formFeedback" v-else class="identity-form" :aria-busy="busy" @submit.prevent="submit">
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ error }}</p>
+      <FormDraftNotice :draft="draft" />
       <fieldset class="create-choice-group" :disabled="busy || refreshingTypes"><legend>项目类型</legend>
         <div v-if="canManageTypes" class="type-actions"><button type="button" class="identity-link" @click="addingType=true">新建类型</button><button type="button" class="identity-link" @click="managingTypes=true">管理类型</button></div><div class="project-choices"><button v-for="type in catalog.types" :key="type.id" type="button" class="project-choice" :class="{selected:typeId===type.id}" :aria-pressed="typeId===type.id" @click="chooseType(type.id)">{{ type.name }}</button></div></fieldset>
       <p v-if="selectedType?.modules" class="identity-muted">默认启用：{{ selectedType.modules.length ? selectedType.modules.map(module=>moduleLabels[module]).join("、") : "通用项目模块" }}</p>
@@ -83,7 +92,7 @@ onMounted(load);
       <p v-if="typeError" role="alert" class="identity-error">{{ typeError }} <button type="button" class="identity-link" @click="refreshTypes()">重试加载类型</button></p>
       <PageState v-if="!catalog.types.length" kind="empty" title="暂无可用项目类型" :description="canManageTypes ? '请先新建类型。' : '请联系管理员配置项目类型。'" />
       <ProjectDetailsFields v-if="options" v-model="form" :options="options" />
-      <div class="project-wizard-actions"><button type="button" class="secondary-action" :disabled="busy" @click="requestClose">取消</button><button class="primary-action" :disabled="busy || refreshingTypes || !!typeError || !typeId || !form.name.trim()">{{ busy?'创建中…':'创建项目' }}</button></div>
+      <div class="project-wizard-actions"><button type="button" class="secondary-action" :disabled="busy" @click="closeForm">取消</button><button class="primary-action" :disabled="busy || refreshingTypes || !!typeError || !typeId || !form.name.trim()">{{ busy?'创建中…':'创建项目' }}</button></div>
     </form>
     <ProjectTypeEditor v-if="canManageTypes && addingType" embedded @close="addingType=false" @saved="typeSaved" />
     <template v-if="canManageTypes && managingTypes"><TemplatesView embedded @editing-change="value=>typeEditing=value" @changed="refreshTypes()" /><div v-if="!typeEditing" class="identity-actions"><button type="button" class="secondary-action" @click="managingTypes=false">返回新建项目</button></div></template>
