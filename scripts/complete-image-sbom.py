@@ -31,7 +31,8 @@ def purl_type(value):
 
 def app_purl(value):
     # OCI 镜像本身和 filesystem 根占位不能代替其中软件的版本清单。
-    return purl_type(value) not in OS_TYPES | {None, 'oci', 'docker'} and bool(
+    version = value.split('@', 1)[1].split('?', 1)[0].lower() if '@' in value else ''
+    return version not in {'', 'unknown', 'vunknown', '(devel)', 'latest'} and purl_type(value) not in OS_TYPES | {None, 'oci', 'docker'} and bool(
         re.fullmatch(r'pkg:[a-z][a-z0-9.+-]*/[^@?#\s]+@[^@?#\s]+(?:\?[^#\s]+)?', value))
 
 
@@ -153,6 +154,19 @@ def complete(args):
     installed, components, evidence = inventory(filesystem)
     kept, removed, applications = [], set(), set()
     for package in sbom['packages']:
+        # Scout 把本地 replace 回补报告为 UNKNOWN；只对固定真实网关从 Go 内嵌信息恢复原版坐标，继续查询原版漏洞。
+        # 固定二进制与明确的原版本行必须同时匹配；任意其他 UNKNOWN 仍由后面的版本门禁拒绝。
+        if package.get('name') == 'github.com/go-jose/go-jose/v3' and package.get('versionInfo') == 'UNKNOWN':
+            binary = filesystem / 'usr/bin/caddy'
+            expected = '1ce9f6231dbfc3f2f0e65cfcb7ecfd432b427bc764f3c969c5848c953f417a8b'
+            if not binary.is_file() or digest(binary) != expected or b'dep\tgithub.com/go-jose/go-jose/v3\tv3.0.5\n=>\t/src/go-jose-v3\t(devel)\t\n' not in binary.read_bytes():
+                raise ValueError('Go 回补原版本缺少精确二进制与内嵌模块证据')
+            package = dict(package)
+            package['versionInfo'] = '3.0.5'
+            package['externalRefs'] = [{'referenceCategory': 'PACKAGE-MANAGER', 'referenceType': 'purl',
+                'referenceLocator': 'pkg:golang/github.com/go-jose/go-jose/v3@v3.0.5'}]
+            package['comment'] = 'Original v3.0.5 recovered from Go build info; RSA bounds backport, binary sha256 ' + expected
+            evidence['goJoseV3OriginalVersion'] = {'version': '3.0.5', 'binarySha256': expected}
         refs = purl_refs(package)
         if any(purl_type(value) in OS_TYPES for value in refs):
             refs = [value for value in refs if purl_type(value) not in OS_TYPES]
