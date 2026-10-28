@@ -79,7 +79,7 @@ describe("现场直接计分与原版展示",()=>{
     wrapper=mount(RaceEditor,{global:{stubs:{ElDialog:{template:"<div><slot /></div>"}}}});
     expect(wrapper.find('textarea').exists()).toBe(false);
     await wrapper.get('input').setValue('现场竞赛');await wrapper.get('form').trigger('submit');await flushPromises();
-    expect(raceApi.create).toHaveBeenCalledWith({name:'现场竞赛',projectId:null,teams:[],revision:0});
+    expect(raceApi.create).toHaveBeenCalledWith({name:'现场竞赛',projectId:null,teams:[],revision:0,rulesVersion:2});
   });
   it("行内按钮绑定本队，名次变化保持行顺序，零分禁扣分",async()=>{
     const value=session();wrapper=mount(RaceScorePanel,{props:{session:value,disabled:false}});

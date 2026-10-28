@@ -22,7 +22,8 @@ public class RaceController {
     private final HttpServletRequest request;
     public RaceController(RaceService races,RaceFileService files,HttpServletRequest request) { this.races=races; this.files=files; this.request=request; }
     private ResponseEntity<ApiResponse<Object>> result(Object data) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(data,RequestIdFilter.current(request))); }
-    @GetMapping public ResponseEntity<ApiResponse<Object>> list(@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int page) { return result(races.list(search,page)); }
+    // 旧调用保留默认 25 条；条数上限与授权范围在服务边界复核，不能由页面绕过。
+    @GetMapping public ResponseEntity<ApiResponse<Object>> list(@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int pageSize) { return result(races.list(search,page,pageSize)); }
     @PostMapping public ResponseEntity<ApiResponse<Object>> create(@Valid @RequestBody RaceService.Input input) { return result(races.create(input)); }
     @GetMapping("/file-policy") public ResponseEntity<ApiResponse<Object>> policy() { return result(files.policy()); }
     @GetMapping("/{id}") public ResponseEntity<ApiResponse<Object>> detail(@PathVariable UUID id) { return result(races.detail(id)); }

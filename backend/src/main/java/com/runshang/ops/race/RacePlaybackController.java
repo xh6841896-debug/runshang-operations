@@ -24,7 +24,12 @@ import org.springframework.web.bind.annotation.*;
 public class RacePlaybackController {
     public record Input(@Min(0) long receivedRevision,@Min(-1) long appliedRevision,
             @NotBlank @Pattern(regexp="STARTING|READY|ERROR|STATIC|CALIBRATION|EMPTY") String state,
-            boolean visible,boolean fullscreen,@NotBlank @Pattern(regexp="both|left|right") String screen) {}
+            boolean visible,boolean fullscreen,@NotBlank @Pattern(regexp="both|left|right") String screen,
+            @Valid Metrics metrics) {}
+    // 只收有界尺寸与缩放信息，不收显示器序列号、系统路径或额外权限，旧播放端可省略该字段。
+    public record Metrics(@Min(1) @Max(32768) int viewportWidth,@Min(1) @Max(32768) int viewportHeight,
+            @Min(1) @Max(32768) int screenWidth,@Min(1) @Max(32768) int screenHeight,
+            @DecimalMin("0.1") @DecimalMax("16") double pixelRatio) {}
     public record Report(String employeeName,long reportedAt,Input playback) {}
     public record Status(String employeeName,long reportedAt,Input playback,boolean online) {}
     private final RaceService races;

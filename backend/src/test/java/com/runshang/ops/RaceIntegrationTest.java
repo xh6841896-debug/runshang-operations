@@ -30,7 +30,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /** 真实数据库、Redis 会话及完整授权链验证独立场次、多人计分和私有背景边界。 */
-@SpringBootTest(properties={"app.security.mfa.enforcement-enabled=true","app.bootstrap-admin.enabled=false"})
+// 容器冷启动与迁移并行时给 Redis 建连留出时间，生产连接策略不受此测试配置影响。
+@SpringBootTest(properties={"app.security.mfa.enforcement-enabled=true","app.bootstrap-admin.enabled=false","spring.data.redis.timeout=15s","spring.data.redis.connect-timeout=15s"})
 @AutoConfigureMockMvc
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker=true)
@@ -53,6 +54,23 @@ class RaceIntegrationTest {
     UUID department; User owner;
     @BeforeEach void setup() throws Exception { department=department(); owner=user("PROJECT_MEMBER",department); }
 
+    /** 调整每页条数只改变窗口大小，不扩大部门/点名授权范围；越界参数不能变成无界查询。 */
+    @Test void listPageSizesRemainBoundedAndScoped() throws Exception {
+        for(int index=0;index<3;index++)create();
+        User outsider=user("PROJECT_MEMBER",department());
+        write(post("/api/v1/races"),input(null),outsider).andExpect(status().isOk());
+        JsonNode first=data(getAs("/api/v1/races?pageSize=1&page=0",owner));
+        JsonNode second=data(getAs("/api/v1/races?pageSize=1&page=1",owner));
+        assertThat(first.path("items").size()).isEqualTo(1);
+        assertThat(first.path("total").asInt()).isEqualTo(3);
+        assertThat(first.path("pageSize").asInt()).isEqualTo(1);
+        assertThat(first.path("items").get(0).path("id").asText()).isNotEqualTo(second.path("items").get(0).path("id").asText());
+        getAs("/api/v1/races?pageSize=100",owner).andExpect(jsonPath("$.data.items.length()").value(3)).andExpect(header().string("Cache-Control","no-store"));
+        getAs("/api/v1/races?pageSize=100",outsider).andExpect(jsonPath("$.data.items.length()").value(1));
+        for(int size:List.of(-1,0,101))getAs("/api/v1/races?pageSize="+size,owner).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/races?pageSize=100")).andExpect(status().isUnauthorized());
+    }
+
     /** 独立布局保留成绩，同一会话两块屏同时可见；旧版本与只读员工不能覆盖配置。 */
     @Test void independentLayoutsKeepScoresAndSeparatePlaybackSlots() throws Exception {
         UUID race=create();String url="/api/v1/races/"+race;
@@ -72,6 +90,43 @@ class RaceIntegrationTest {
         var players=data(getAs(url+"/playback",owner)).path("players");
         assertThat(players.size()).isEqualTo(2);
         assertThat(java.util.stream.StreamSupport.stream(players.spliterator(),false).map(v->v.path("playback").path("screen").asText()).toList()).containsExactlyInAnyOrder("left","right");
+    }
+
+    /** 元素配置通过真实授权接口保存；位置越界、脚本式键名、过期修订和只读写入均被拒绝。 */
+    @Test void elementCalibrationIsBoundedRevisionedAndScreenSpecific() throws Exception {
+        UUID race=create();String url="/api/v1/races/"+race;
+        var left=new LinkedHashMap<String,Object>(Map.of("width",1280,"height",1152,"fit","CONTAIN","zoom",100,"offsetX",0,"offsetY",0));
+        var right=Map.of("width",1280,"height",1152,"fit","CONTAIN","zoom",100,"offsetX",0,"offsetY",0);
+        left.put("elements",Map.of("final-name-1",Map.of("x",25,"y",70),"final-progress-1",Map.of("x",30,"y",20)));
+        var body=Map.of("revision",0,"left",left,"right",right);
+        write(put(url+"/layouts"),body,owner).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.state.leftLayout.elements['final-name-1'].x").value(25.0))
+            .andExpect(jsonPath("$.data.state.rightLayout.elements").isEmpty());
+        write(put(url+"/layouts"),body,owner).andExpect(status().isConflict());
+        User viewer=user("CHAIRMAN",department);
+        write(put(url+"/layouts"),Map.of("revision",1,"left",left,"right",right),viewer).andExpect(status().isForbidden());
+        for(var invalid:List.of(Map.of("final-name-1",Map.of("x",-1,"y",0)),Map.of("onclick",Map.of("x",1,"y",1)))) {
+            left.put("elements",invalid);
+            write(put(url+"/layouts"),Map.of("revision",1,"left",left,"right",right),owner).andExpect(status().isBadRequest());
+        }
+        getAs(url,owner).andExpect(jsonPath("$.data.revision").value(1));
+    }
+
+    /** 通过真实命令链验证新规则持久化、加赛历史字段与原幂等机制，避免只验证内存规则。 */
+    @Test void newRulesPersistTiebreakWithoutReplayingScoreCommands() throws Exception {
+        var input=Map.of("name","新版后两轮彩排","teams",IntStream.rangeClosed(1,10).mapToObj(n->"新队伍"+n).toList(),"revision",0,"rulesVersion",2);
+        UUID race=UUID.fromString(data(write(post("/api/v1/races"),input,owner)).asText());String url="/api/v1/races/"+race;
+        for(int no=1;no<=4;no++)write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",no-1,"action","SCORE","teamNo",no,"delta",10),owner).andExpect(status().isOk());
+        write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",4,"action","START_TIEBREAK","confirmed",true),owner).andExpect(status().isOk());
+        UUID scoreId=UUID.randomUUID();var score=Map.of("commandId",scoreId,"revision",5,"action","SCORE","teamNo",6,"delta",10);
+        for(int attempt=0;attempt<2;attempt++)write(post(url+"/commands"),score,owner).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.revision").value(6))
+            .andExpect(jsonPath("$.data.state.tiebreakScores['6']").value(10))
+            .andExpect(jsonPath("$.data.state.teams[5].round2Score").value(0));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_command WHERE race_id=? AND command_id=?",Integer.class,race,scoreId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT phase FROM race_command WHERE race_id=? AND command_id=?",String.class,race,scoreId)).isEqualTo("ROUND2_TIEBREAK");
+        write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",6,"action","QUALIFY","confirmed",true),owner).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.state.finalists[4]").value(6));
     }
 
     @Test void runtimeCanUseNewTablesButCannotAlterCommandOrBackgroundHistory() {

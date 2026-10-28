@@ -21,9 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 @PreAuthorize("hasAuthority('race:read')")
 public class RaceService {
     public record Input(@NotBlank @Size(max=160) String name,UUID projectId,
-            @NotNull @Size(max=20) List<@NotBlank @Size(max=32) String> teams,@NotNull @PositiveOrZero Long revision) {}
+            @NotNull @Size(max=20) List<@NotBlank @Size(max=32) String> teams,@NotNull @PositiveOrZero Long revision,
+            @Min(1) @Max(2) Integer rulesVersion) {}
     public record Command(@NotNull UUID commandId,@NotNull @PositiveOrZero Long revision,
-            @NotBlank @Pattern(regexp="SCORE|QUALIFY|START_FINAL|RESET_FINAL|RESET|MOTION") String action,
+            @NotBlank @Pattern(regexp="SCORE|QUALIFY|START_FINAL|RESET_FINAL|RESET|MOTION|START_TIEBREAK|START_BUZZER|NEXT_QUESTION|CONFIRM_AWARDS") String action,
             Integer teamNo,Integer delta,boolean confirmed,boolean reducedMotion,@Size(max=1000) String reason) {}
     public record ViewersInput(@NotNull @Size(max=200) List<@NotNull UUID> employeeIds,@NotNull @PositiveOrZero Long revision) {}
     public record DeleteInput(@NotNull @PositiveOrZero Long revision) {}
@@ -51,15 +52,16 @@ public class RaceService {
         this.jdbc=jdbc; this.mapper=mapper; this.directory=directory; this.projects=projects; this.audit=audit;
     }
     @Transactional(readOnly=true)
-    public Map<String,Object> list(String search,int page) {
-        if (search.length()>160 || page<0 || page>100000) throw new ApiException("INVALID_FILTER","查询条件超出范围",HttpStatus.BAD_REQUEST);
+    public Map<String,Object> list(String search,int page,int pageSize) {
+        // 每页最多 100 条，使用绑定参数控制窗口；原部门、项目及点名查看条件完整保留。
+        if (search.length()>160 || page<0 || page>100000 || pageSize<1 || pageSize>100) throw new ApiException("INVALID_FILTER","查询条件超出范围",HttpStatus.BAD_REQUEST);
         String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         var args=scope(); args.add(pattern);
         String where=" WHERE "+SCOPE+" AND r.name ILIKE ? ESCAPE '!'";
         var total=jdbc.queryForObject("SELECT count(*) FROM race_session r LEFT JOIN project_record p ON p.id=r.project_id"+where,Long.class,args.toArray());
-        args.add(page*25);
-        var rows=jdbc.queryForList(VIEW+where+" ORDER BY r.updated_at DESC,r.id LIMIT 25 OFFSET ?",args.toArray()); rows.forEach(this::decode);
-        return Map.of("items",rows,"total",Objects.requireNonNull(total),"page",page);
+        args.add(pageSize);args.add(page*pageSize);
+        var rows=jdbc.queryForList(VIEW+where+" ORDER BY r.updated_at DESC,r.id LIMIT ? OFFSET ?",args.toArray()); rows.forEach(this::decode);
+        return Map.of("items",rows,"total",Objects.requireNonNull(total),"page",page,"pageSize",pageSize);
     }
     @Transactional(readOnly=true)
     public Map<String,Object> detail(UUID id) { return require(id); }
@@ -103,14 +105,18 @@ public class RaceService {
     @PreAuthorize("hasAuthority('race:read') and hasAuthority('race:manage')")
     public UUID create(Input input) {
         directory.lockForProjectWrite(); project(input.projectId(),true); UUID id=UUID.randomUUID();
-        var state=RaceRules.create(input.teams());
+        // 旧客户端缺省为版本 1；新版界面明确传 2，避免旧客户端静默套用新规则。
+        var state=RaceRules.create(input.teams(),input.rulesVersion()==null?1:input.rulesVersion());
         jdbc.update("INSERT INTO race_session(id,name,department_id,created_by,project_id,state) VALUES (?,?,?,?,?,?::jsonb)",id,input.name().trim(),directory.actor().departmentId(),directory.actor().employeeId(),input.projectId(),json(state));
         audit.record("RACE_CREATE","race_session",id,input.projectId(),"创建比赛场次",null,require(id)); return id;
     }
     @PreAuthorize("hasAuthority('race:read') and hasAuthority('race:manage')")
     public Map<String,Object> update(UUID id,Input input) {
         var row=lockManage(id); revision(row,input.revision()); project(input.projectId(),true);
-        var before=mapper.valueToTree(row); var state=(RaceState)row.get("state"); RaceRules.rename(state,input.teams());
+        var before=mapper.valueToTree(row); var state=(RaceState)row.get("state");
+        if (input.rulesVersion()!=null && input.rulesVersion()!=state.rulesVersion)
+            throw new ApiException("RACE_RULES_VERSION","历史场次不支持直接切换赛制，请创建新的比赛场次",HttpStatus.CONFLICT);
+        RaceRules.rename(state,input.teams());
         jdbc.update("UPDATE race_session SET name=?,project_id=?,state=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",input.name().trim(),input.projectId(),json(state),id);
         audit.record("RACE_SETTINGS","race_session",id,input.projectId(),"调整比赛设置",before,require(id)); return require(id);
     }
@@ -125,9 +131,13 @@ public class RaceService {
         revision(row,input.revision()); var before=mapper.valueToTree(row);
         var state=(RaceState)row.get("state"); String phase=state.phase;
         var team=state.teams.stream().filter(t->Objects.equals(t.no(),input.teamNo())).findFirst().orElse(null);
+        int tiebreakBefore=team==null?0:state.tiebreakScores.getOrDefault(team.no(),0);
         RaceRules.apply(state,input.action(),input.teamNo(),input.delta(),input.confirmed(),input.reducedMotion());
         jdbc.update("UPDATE race_session SET state=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",json(state),id);
         Integer applied=team==null || !input.action().equals("SCORE") ? null : phase.equals("ROUND2") ? state.teams.get(team.no()-1).round2Score()-team.round2Score() : state.teams.get(team.no()-1).round3Score()-team.round3Score();
+        // 加赛独立计分；操作记录保存真实加赛增量，不能因常规成绩不变而误记为 0。
+        if (team!=null && input.action().equals("SCORE") && phase.endsWith("_TIEBREAK"))
+            applied=state.tiebreakScores.getOrDefault(team.no(),0)-tiebreakBefore;
         jdbc.update("INSERT INTO race_command(race_id,command_id,payload_hash,revision,action,phase,team_name,delta,actor_employee_id,reason) VALUES (?,?,?,?,?,?,?,?,?,?)",id,input.commandId(),hash,((Number)row.get("revision")).longValue()+1,input.action(),phase,team==null?null:team.name(),applied,directory.actor().employeeId(),Objects.toString(input.reason(),"").trim());
         var after=require(id); audit.record("RACE_"+input.action(),"race_session",id,(UUID)row.get("projectId"),input.reason(),before,after); return after;
     }
