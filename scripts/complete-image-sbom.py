@@ -154,6 +154,19 @@ def complete(args):
     installed, components, evidence = inventory(filesystem)
     kept, removed, applications = [], set(), set()
     for package in sbom['packages']:
+        # SeaweedFS 从已校验的官方 4.48 源码包编译，主模块没有 Go tag 元数据；固定已验收二进制和源码包身份恢复真实版本。
+        if package.get('name') == 'github.com/seaweedfs/seaweedfs' and package.get('versionInfo') == 'UNKNOWN':
+            binary = filesystem / 'usr/bin/weed'
+            expected = '92bbd0bc0f31575c016e5bd768f04431c4c28de02c359c9aa289b0212c5c5f31'
+            if not binary.is_file() or digest(binary) != expected:
+                raise ValueError('SeaweedFS 源码构建版本缺少精确二进制证据')
+            package = dict(package)
+            package['versionInfo'] = '4.48'
+            package['externalRefs'] = [{'referenceCategory': 'PACKAGE-MANAGER', 'referenceType': 'purl',
+                'referenceLocator': 'pkg:golang/github.com/seaweedfs/seaweedfs@v4.48'}]
+            package['comment'] = 'Official 4.48 archive sha256 93199495e93a981451d1fefecb5aa71e12aa1692093eed2338bbfe7f08960bfb; binary sha256 ' + expected
+            evidence['seaweedfsSourceVersion'] = {'version': '4.48', 'binarySha256': expected,
+                'sourceArchiveSha256': '93199495e93a981451d1fefecb5aa71e12aa1692093eed2338bbfe7f08960bfb'}
         # Scout 把本地 replace 回补报告为 UNKNOWN；只对固定真实网关从 Go 内嵌信息恢复原版坐标，继续查询原版漏洞。
         # 固定二进制与明确的原版本行必须同时匹配；任意其他 UNKNOWN 仍由后面的版本门禁拒绝。
         if package.get('name') == 'github.com/go-jose/go-jose/v3' and package.get('versionInfo') == 'UNKNOWN':
