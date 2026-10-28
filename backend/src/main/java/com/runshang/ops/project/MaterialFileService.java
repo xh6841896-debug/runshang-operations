@@ -188,7 +188,9 @@ public class MaterialFileService {
         projects.requireManage(projects.require(project));
         return entries.stream().map(entry -> {
             UUID id=historicalDuplicate(project,entry.activityId(),entry.sha256(),entry.importId());
-            return Map.<String,Object>of("importId",entry.importId(),"duplicate",id!=null);
+            // 恢复只信任本次服务端核验出的材料编号，不接受恢复 JSON 自报的已保存状态。
+            Map<String,Object> result=new LinkedHashMap<>();result.put("importId",entry.importId());result.put("duplicate",id!=null);
+            if(id!=null)result.put("materialId",id);return result;
         }).toList();
     }
     public record HistoricalCheck(@jakarta.validation.constraints.NotNull UUID importId,@jakarta.validation.constraints.Pattern(regexp="[0-9a-f]{64}") @jakarta.validation.constraints.NotNull String sha256,UUID activityId) {}
@@ -234,6 +236,14 @@ public class MaterialFileService {
         String url=store.sign((String)file.get("object_key"),(String)file.get("filename"));
         audit.record("MATERIAL_DOWNLOAD","material_file_version",version,project,"授权短时下载",null,Map.of("materialId",material,"filename",file.get("filename")));
         return Map.of("url",url);
+    }
+    /** 内容预览沿用原版本范围；读取私有对象后再次复核会话和项目权限，不缓存可越权复用的地址。 */
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public ResourceFileService.PreviewContent content(UUID project,UUID material,UUID file) {
+        var source=transactions.execute(tx->{directory.lockForProjectWrite();projects.require(project);return version(project,material,file);});
+        byte[] bytes=store.read((String)source.get("object_key"),50L*1024*1024);
+        transactions.executeWithoutResult(tx->{directory.lockForProjectWrite();projects.require(project);version(project,material,file);audit.record("MATERIAL_CONTENT_PREVIEW","material_file_version",file,project,"授权内容预览",null,Map.of("materialId",material));});
+        return new ResourceFileService.PreviewContent((String)source.get("filename"),bytes);
     }
     public void finalizeVersion(UUID project,UUID material,FinalInput input) {
         lock(project,false); var before=material(project,material); revision(before,input.revision());

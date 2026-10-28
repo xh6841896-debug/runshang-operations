@@ -7,3 +7,6 @@
 - `remix-icon.txt`：`@iconify-icons/ri` 2.0.0 包声明的 Apache 2.0 许可证。包内 LICENSE.md 指向 [完整许可](https://github.com/cyberalien/RemixIcon/blob/master/License)，本项目保存完整文本。
 
 设计适配及素材清单见代码目录的 `docs/design/ART-DESIGN-PRO-ATTRIBUTION.md`。
+
+- `zip-js-LICENSE`：`@zip.js/zip.js` 2.24.0，BSD-3-Clause；历史归档使用按条目读取的 ZIP/Zip64 能力。
+- `pdfjs-dist-LICENSE`：`pdfjs-dist` 6.4.299，Apache-2.0；PDF 仅在浏览器本机解析和预览。

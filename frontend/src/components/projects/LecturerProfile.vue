@@ -3,10 +3,13 @@
 import { dateLocale } from "../../locales";
 // 语言只作用于日期和操作提示，不改变业务状态值、记录正文或提交数据。
 
-import { computed, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { ApiError, apiRequest } from "../../api/http";
 import { useAuthStore } from "../../stores/auth";
+import { canPreviewDocument } from "../../files/archive-documents";
+const PrivateDocumentPreview=defineAsyncComponent(()=>import("../files/PrivateDocumentPreview.vue"));
+const preview=ref<{endpoint:string;name:string}>();
 import CoursewareUsage from "./CoursewareUsage.vue";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
 
@@ -20,13 +23,17 @@ const courseware = computed(() => props.files.filter(x => x.category === "课件
 const activityHistory = computed(() => props.history.filter(x => x.agendaId));
 const details = computed(() => [["所属机构", props.resource.profile.organization], ["擅长领域", props.resource.profile.expertise], ["联系人", props.resource.profile.contact], ["联系电话", props.resource.profile.phone], ["所在地区", props.resource.region], ["地址", props.resource.profile.address], ["内部备注", props.resource.profile.notes]].filter(([, value]) => value));
 let requestNumber=0;
-watch(() => props.resource.id, () => { ++requestNumber;summaries.value={};busy.value=false; tab.value = "profile"; projectFiles.value = []; error.value = ""; });
+watch(() => props.resource.id, () => { ++requestNumber;summaries.value={};preview.value=undefined;busy.value=false; tab.value = "profile"; projectFiles.value = []; error.value = ""; });
 watch(tab, async (value) => { if (value !== "courseware" || !auth.can("project:read")) return; await loadProjectFiles(); });
 async function loadProjectFiles() {
   const current=++requestNumber;busy.value = true; error.value = "";
   try { const [files, stats] = await Promise.all([apiRequest<any[]>(`/resources/${props.resource.id}/courseware/project-files`),apiRequest<any[]>(`/resources/${props.resource.id}/courseware/summary`)]);if(current!==requestNumber)return;projectFiles.value=files;summaries.value=Object.fromEntries(stats.map(item=>[item.sourceId,item])); }
   catch (e) { if(current===requestNumber)error.value = e instanceof ApiError ? e.message : "项目课件读取失败，请重试。"; }
   finally { if(current===requestNumber)busy.value = false; }
+}
+// 项目课件与共享课件使用各自的实时授权入口，不复用签名地址或浏览器缓存。
+function previewFile(item: {id:string;filename?:string;name?:string;projectId?:string;materialId?:string},projectFile=false){
+  preview.value={name:item.filename || item.name || '',endpoint:projectFile?`/projects/${item.projectId}/materials/${item.materialId}/files/${item.id}/content`:`/resources/${props.resource.id}/files/${item.id}/content`};
 }
 async function download(item: any, projectFile = false) {
   error.value = "";
@@ -63,11 +70,12 @@ function activityState(item: any) { return item.cancelled || item.activityStatus
       <p v-if="!filesLoading && !busy && !courseware.length && !projectFiles.length" class="muted">{{ $t("暂无课件，可上传资料或在活动议程中添加。") }}</p>
       <!-- 照片与普通附件统一从文件页管理，避免基本资料出现第二个上传入口。 -->
       <ul class="lecturer-list">
-        <li v-for="item in files.filter(x => x.category !== '课件')" :key="item.id"><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ date(item.uploaded_at) }}</small><button type="button" class="identity-link" @click="download(item)">{{ $t("下载") }}</button></li>
-        <li v-for="item in courseware" :key="item.id"><div class="courseware-heading"><strong>{{ item.name }}</strong><button type="button" class="identity-link" @click="download(item)">{{ $t("下载") }}</button></div><small>V{{ item.version }} · {{ date(item.uploaded_at) }}{{ $t(" · 共享课件") }}</small><CoursewareUsage v-if="auth.can('project:read')" :lecturer-id="resource.id" :resource-file-id="item.id" :summary="summaries[item.id] || (busy || error ? undefined : {usageCount:0,lastActivityName:'',lastUsedAt:''})" :history="history" :return-to="returnTo" /></li>
-        <li v-for="item in projectFiles" :key="item.id"><div class="courseware-heading"><strong>{{ item.filename }}</strong><button type="button" class="identity-link" @click="download(item, true)">{{ $t("下载") }}</button></div><small>V{{ item.version }} · {{ date(item.uploadedAt) }} · {{ item.projectName }} / {{ item.activityName }}</small><CoursewareUsage :lecturer-id="resource.id" :material-version-id="item.id" :summary="summaries[item.id] || (busy || error ? undefined : {usageCount:0,lastActivityName:'',lastUsedAt:''})" :history="history" :return-to="returnTo" /></li>
+        <li v-for="item in files.filter(x => x.category !== '课件')" :key="item.id"><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ date(item.uploaded_at) }}</small><button v-if="canPreviewDocument(item.filename || item.name)" type="button" class="identity-link" @click="previewFile(item)">{{ $t("预览") }}</button><button type="button" class="identity-link" @click="download(item)">{{ $t("下载") }}</button></li>
+        <li v-for="item in courseware" :key="item.id"><div class="courseware-heading"><strong>{{ item.name }}</strong><button v-if="canPreviewDocument(item.filename || item.name)" type="button" class="identity-link" @click="previewFile(item)">{{ $t("预览") }}</button><button type="button" class="identity-link" @click="download(item)">{{ $t("下载") }}</button></div><small>V{{ item.version }} · {{ date(item.uploaded_at) }}{{ $t(" · 共享课件") }}</small><CoursewareUsage v-if="auth.can('project:read')" :lecturer-id="resource.id" :resource-file-id="item.id" :summary="summaries[item.id] || (busy || error ? undefined : {usageCount:0,lastActivityName:'',lastUsedAt:''})" :history="history" :return-to="returnTo" /></li>
+        <li v-for="item in projectFiles" :key="item.id"><div class="courseware-heading"><strong>{{ item.filename }}</strong><button v-if="canPreviewDocument(item.filename)" type="button" class="identity-link" @click="previewFile(item,true)">{{ $t("预览") }}</button><button type="button" class="identity-link" @click="download(item, true)">{{ $t("下载") }}</button></div><small>V{{ item.version }} · {{ date(item.uploadedAt) }} · {{ item.projectName }} / {{ item.activityName }}</small><CoursewareUsage :lecturer-id="resource.id" :material-version-id="item.id" :summary="summaries[item.id] || (busy || error ? undefined : {usageCount:0,lastActivityName:'',lastUsedAt:''})" :history="history" :return-to="returnTo" /></li>
       </ul>
     </section>
+    <PrivateDocumentPreview v-if="preview" :key="preview.endpoint" :endpoint="preview.endpoint" :name="preview.name" @close="preview=undefined" />
   </div>
 </template>
 

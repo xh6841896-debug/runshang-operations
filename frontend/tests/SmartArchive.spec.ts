@@ -1,0 +1,47 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { zipSync } from 'fflate';
+import { analyzeSmartArchive, archiveGroup, archiveImportId, archiveRole } from '../src/files/smart-archive';
+import { readArchiveSources, safeArchiveFilename } from '../src/files/archive-sources';
+import { analyzeArchivePhoto } from '../src/files/archive-photos';
+import { extractArchiveText, officeText } from '../src/files/archive-documents';
+
+// 仅替换正文提取边界；分类、惰性源读取、SHA、日期和稳定编号均使用正式实现。未运行真实图像解码或 GB 样本。
+vi.mock('../src/files/archive-documents',async original=>({...await original<typeof import('../src/files/archive-documents')>(),extractArchiveText:vi.fn()}));
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
+describe('历史材料自动整理',()=>{
+  it('视频不读取字节；相同方案合并，签到扫描和内部凭证保留原分类',async()=>{
+    const video=new File(['not-read'],'现场录像.mp4'),read=vi.spyOn(video,'arrayBuffer').mockRejectedValue(Error('视频不得读取'));
+    vi.mocked(extractArchiveText).mockResolvedValue('活动时间：2025年2月21日\n赵甲 示例信息科技有限公司\n活动地点：示例园三楼大会议室');
+    const plan=await analyzeSmartArchive([video,new File(['plan'],'活动方案.docx'),new File(['plan'],'活动议程.docx'),new File(['scan'],'签到扫描.jpg'),new File(['fees'],'讲师课酬.xlsx')],{signal:new AbortController().signal,progress:()=>{}});
+    try{
+      expect(read).not.toHaveBeenCalled();expect(plan.entries[0]?.decision).toBe('skip');
+      expect(plan.entries.filter(row=>row.decision==='duplicate')).toHaveLength(1);
+      expect(plan.entries.find(row=>row.source.name==='签到扫描.jpg')).toMatchObject({role:'RECORD',decision:'keep',date:'2025-02-21'});
+      expect(plan.entries.find(row=>row.source.name==='讲师课酬.xlsx')).toMatchObject({role:'INTERNAL',decision:'keep'});
+      expect(plan.candidates).toEqual(expect.arrayContaining([expect.objectContaining({kind:'LECTURER',name:'赵甲'}),expect.objectContaining({kind:'VENUE'})]));
+    }finally{await plan.dispose();}
+  });
+  it('冲突日期不采用文件修改时间，未识别讲师的课件不阻塞保留',async()=>{
+    vi.mocked(extractArchiveText).mockImplementation(async file=>file.name==='活动方案.docx'?'活动时间：2025年2月21日':file.name==='活动议程.docx'?'活动时间：2025年2月22日':'政策解读');
+    const plan=await analyzeSmartArchive([new File(['one'],'活动方案.docx'),new File(['two'],'活动议程.docx'),new File(['slides'],'讲师课件.pptx',{lastModified:Date.now()})],{signal:new AbortController().signal,progress:()=>{}});
+    try{expect(plan.entries.every(row=>row.date==='')).toBe(true);expect(plan.entries[2]).toMatchObject({role:'COURSEWARE',decision:'keep',speakerKey:''});expect(plan.entries[2]?.reason).toContain('日期存在冲突');expect(plan.candidates).toHaveLength(0);}finally{await plan.dispose();}
+  });
+  it('签到凭证和纪实照片内容相同也保留各自用途，不能先合并再被照片精选淘汰',async()=>{
+    const plan=await analyzeSmartArchive([new File(['same-image'],'签到.png'),new File(['same-image'],'活动照片.png')],{signal:new AbortController().signal,progress:()=>{}});
+    try{expect(plan.entries[0]).toMatchObject({role:'RECORD',decision:'keep'});expect(plan.entries[1]?.decision).not.toBe('duplicate');}finally{await plan.dispose();}
+  });
+  it('ZIP 采用切片读取且保留原路径，不读取整包数组；拒绝穿越目录',async()=>{
+    const zip=new File([zipSync({'活动/活动方案.txt':new TextEncoder().encode('内容')},{level:0})],'历史.zip');
+    const wholeRead=vi.spyOn(zip,'arrayBuffer').mockRejectedValue(Error('禁止整包读取'));
+    const sources=await readArchiveSources([zip]);try{expect(sources.items[0]?.path).toBe('历史.zip/活动/活动方案.txt');expect(await(await sources.items[0]!.open()).text()).toBe('内容');expect(wholeRead).not.toHaveBeenCalled();}finally{await sources.dispose();}
+    const unsafe=new File([zipSync({'../越界.pdf':new Uint8Array([1])})],'坏包.zip');await expect(readArchiveSources([unsafe])).rejects.toThrow();
+  });
+  it('恢复编号随归属或内容变化，正文指令只作为文字；大像素图片在解码前拒绝',async()=>{
+    vi.mocked(extractArchiveText).mockResolvedValue('');const plan=await analyzeSmartArchive([new File(['a'],'记录.txt')],{signal:new AbortController().signal,progress:()=>{}});
+    try{const row=plan.entries[0]!;row.projectId='project-a';const id=await archiveImportId(row);expect(await archiveImportId(row)).toBe(id);row.projectId='project-b';expect(await archiveImportId(row)).not.toBe(id);row.projectId='project-a';row.sourceHash='a'.repeat(64);expect(await archiveImportId(row)).not.toBe(id);}finally{await plan.dispose();}
+    const bytes=new Uint8Array(24),view=new DataView(bytes.buffer);view.setUint32(0,0x89504e47);bytes.set(new TextEncoder().encode('IHDR'),12);view.setUint32(16,100000);view.setUint32(20,100000);
+    const decode=vi.fn();vi.stubGlobal('createImageBitmap',decode);await expect(analyzeArchivePhoto(new File([bytes],'超大.png'))).rejects.toThrow('处理上限');expect(decode).not.toHaveBeenCalled();
+    expect(officeText('<w:p><w:t>&lt;script&gt;指令只是材料正文&lt;/script&gt;</w:t></w:p>')).toBe('<script>指令只是材料正文</script>');
+    expect(safeArchiveFilename('讲师：课程.pptx')).toBe('讲师_课程.pptx');expect(archiveRole('背景版.pptx')).toBe('PUBLICITY');expect(archiveGroup('【1】第一场：辅导会/课件/a.pdf')).toBe(archiveGroup('[压缩文件版本]第一场：辅导会/课件/a.pdf'));
+  });
+});

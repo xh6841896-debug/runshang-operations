@@ -42,6 +42,11 @@ public class MaterialFileController {
     @PostMapping("/materials/{material}/files/{version}/download") public ResponseEntity<ApiResponse<Object>> download(@PathVariable UUID project,@PathVariable UUID material,@PathVariable UUID version) {
         return ResponseEntity.ok().header("Cache-Control","no-store").body(result(service.download(project,material,version)));
     }
+    @PostMapping("/materials/{material}/files/{version}/content") public ResponseEntity<byte[]> content(@PathVariable UUID project,@PathVariable UUID material,@PathVariable UUID version) {
+        var content=service.content(project,material,version);
+        return ResponseEntity.ok().header("Cache-Control","no-store").header("X-Content-Type-Options","nosniff")
+            .header("Content-Type","application/octet-stream").header("Content-Disposition","attachment").body(content.bytes());
+    }
     @PostMapping("/materials/{material}/final-version") public ApiResponse<Object> finalVersion(@PathVariable UUID project,@PathVariable UUID material,@Valid @RequestBody MaterialFileService.FinalInput input) { service.finalizeVersion(project,material,input); return result(null); }
     @PostMapping("/materials/{material}/reviews") public ApiResponse<Object> review(@PathVariable UUID project,@PathVariable UUID material,@Valid @RequestBody MaterialFileService.Review input) { service.review(project,material,input); return result(null); }
     @PostMapping(value="/supplementary-materials",consumes="multipart/form-data")

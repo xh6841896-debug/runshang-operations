@@ -19,6 +19,8 @@ import org.springframework.web.multipart.MultipartFile;
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
 public class ResourceFileService {
+    public record SharedArchiveInput(@jakarta.validation.constraints.NotNull UUID resourceId,boolean confirmed) {}
+    public record PreviewContent(String filename,byte[] bytes) {}
     private final JdbcTemplate jdbc; private final ProjectDirectory directory; private final ProjectService projects; private final ResourceService resources;
     private final TransactionTemplate transactions;
     private final ProjectAudit audit; private final FileSafety safety; private final PrivateObjectStore store;
@@ -52,6 +54,45 @@ public class ResourceFileService {
     }
     @Transactional(readOnly=true)
     public Map<String,Object> policy() { return safety.publicPolicy(); }
+    /** 分享已定稿历史材料须同时具备项目管理和资源维护权限；只追加同一私有对象的引用，不确认授课。 */
+    @PreAuthorize("hasAuthority('project:read') and hasAuthority('resource:read') and hasAuthority('resource:manage')")
+    public Map<String,Object> shareHistorical(UUID project,UUID material,SharedArchiveInput input) {
+        if(!input.confirmed()) throw new ApiException("ARCHIVE_SHARE_CONFIRM","请确认将该历史资料加入共享资源",HttpStatus.BAD_REQUEST);
+        directory.lockForProjectWrite();jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
+        projects.requireManage(projects.require(project));
+        jdbc.queryForList("SELECT id FROM business_resource WHERE id=? FOR UPDATE",input.resourceId());
+        var resource=resources.require(input.resourceId());
+        if(!Set.of("LECTURER","VENUE").contains(resource.get("kind")) || !"ACTIVE".equals(resource.get("status")))
+            throw new ApiException("ARCHIVE_RESOURCE","请选择启用的讲师或场地资源",HttpStatus.CONFLICT);
+        var sources=jdbc.queryForList("""
+            SELECT f.* FROM project_material m JOIN material_file_version f ON f.id=m.final_version_id AND f.project_id=m.project_id
+            WHERE m.project_id=? AND m.id=? AND m.supplementary AND m.archive_import_id IS NOT NULL AND m.status='COMPLETED'
+            """,project,material);
+        if(sources.isEmpty()) throw new ApiException("ARCHIVE_SOURCE","请选择本项目已定稿的历史归档材料",HttpStatus.CONFLICT);
+        var source=sources.getFirst();String category="LECTURER".equals(resource.get("kind"))?"课件":"文字资料";
+        var existing=jdbc.queryForList("SELECT id FROM resource_file_version WHERE resource_id=? AND category=? AND (source_material_version_id=? OR sha256=?)",input.resourceId(),category,source.get("id"),source.get("sha256"));
+        if(!existing.isEmpty())return Map.of("fileId",existing.getFirst().get("id"),"duplicate",true);
+        UUID id=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by,source_material_version_id)
+            VALUES (?,?,?,?,?,?,?,?,?,'历史归档资料共享',?,?)
+            """,id,input.resourceId(),source.get("filename"),category,source.get("object_key"),source.get("filename"),source.get("content_type"),source.get("size_bytes"),source.get("sha256"),directory.actor().employeeId(),source.get("id"));
+        audit.record("RESOURCE_HISTORICAL_SHARE","resource_file_version",id,null,"确认共享历史资料",null,Map.of("resourceId",input.resourceId(),"sourceVersionId",source.get("id"),"category",category));
+        return Map.of("fileId",id,"duplicate",false);
+    }
+    /** 内容预览读取慢存储前后重验资源授权；返回原件字节给本机渲染器，不生成公开地址或执行文档代码。 */
+    @PreAuthorize("hasAuthority('resource:read')")
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public PreviewContent content(UUID resource,UUID file) {
+        var metadata=transactions.execute(tx->{directory.lockForProjectWrite();requireResource(resource);return previewFile(resource,file);});
+        byte[] bytes=store.read((String)metadata.get("object_key"),50L*1024*1024);
+        transactions.executeWithoutResult(tx->{directory.lockForProjectWrite();requireResource(resource);previewFile(resource,file);audit.record("RESOURCE_FILE_CONTENT_PREVIEW","resource_file_version",file,null,"授权内容预览",null,Map.of("resourceId",resource));});
+        return new PreviewContent((String)metadata.get("filename"),bytes);
+    }
+    private Map<String,Object> previewFile(UUID resource,UUID file) {
+        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=?",resource,file);
+        if(rows.isEmpty())missing();return rows.getFirst();
+    }
     @PreAuthorize("hasAuthority('resource:read')")
     public Map<String,Object> preview(UUID resource,UUID file) {
         directory.lockForProjectWrite(); requireResource(resource); return image(resource,file,null,null);

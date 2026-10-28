@@ -171,6 +171,54 @@ class WorkflowOptimizationIntegrationTest {
         org.mockito.Mockito.verify(objects,org.mockito.Mockito.times(1)).put(org.mockito.ArgumentMatchers.startsWith("materials/"+ids[0]+"/"),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
     }
     // 夹具只在隔离库内创建明确范围的员工和项目，使用正式员工登录与CSRF流程。
+    /** 历史课件分享只增加引用；文件中心去重后仍保留显式项目视图，且不写入任何授课确认。 */
+    @Test void historicalSharingUsesOneObjectAndKeepsAuthorizedSource() throws Exception {
+        UUID[] ids=projectActivity();UUID lecturer=lecturer();UUID[] file=historicalFile(ids[0]);
+        String root="/api/v1/projects/"+ids[0]+"/historical-materials/"+file[0]+"/shared-resource";
+        write(post(root),Map.of("resourceId",lecturer,"confirmed",false),owner).andExpect(status().isBadRequest());
+        UUID shared=UUID.fromString(data(write(post(root),Map.of("resourceId",lecturer,"confirmed",true),owner)).path("fileId").asText());
+        write(post(root),Map.of("resourceId",lecturer,"confirmed",true),owner).andExpect(jsonPath("$.data.fileId").value(shared.toString())).andExpect(jsonPath("$.data.duplicate").value(true));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM resource_file_version WHERE source_material_version_id=?",Long.class,file[1])).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT object_key FROM resource_file_version WHERE id=?",String.class,shared)).isEqualTo("test/historical/"+file[1]);
+        String filename="归档课件-"+file[1]+".pdf";
+        getAs("/api/v1/files?search="+filename,owner).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].source").value("RESOURCE"));
+        getAs("/api/v1/files?source=PROJECT&search="+filename,owner).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].historical").value(true));
+        String projectName="历史归属-"+file[1];jdbc.update("UPDATE project_record SET name=? WHERE id=?",projectName,ids[0]);
+        getAs("/api/v1/files?search="+projectName,owner).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].source").value("PROJECT"));
+        User outside=user("PROJECT_MEMBER",department());write(post(root),Map.of("resourceId",lecturer,"confirmed",true),outside).andExpect(status().is4xxClientError());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_agenda WHERE project_id=?",Long.class,ids[0])).isZero();
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).put(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
+    }
+    /** 原件读取的前后均复核权限；慢存储期间撤权必须拒绝响应，不能把已读取的字节继续返回。 */
+    @Test void privateContentRechecksRevocationAndNeverExposesStorageKeys() throws Exception {
+        UUID[] ids=projectActivity(),file=historicalFile(ids[0]);String key="test/historical/"+file[1];byte[] bytes={1,2,3};
+        String root="/api/v1/projects/"+ids[0]+"/materials/"+file[0]+"/files/"+file[1]+"/content";
+        org.mockito.Mockito.when(objects.read(key,50L*1024*1024)).thenReturn(bytes);
+        write(post(root),Map.of(),user("PROJECT_MEMBER",department())).andExpect(status().isNotFound());
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong());
+        write(post(root),Map.of(),owner).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andExpect(header().string("X-Content-Type-Options","nosniff")).andExpect(content().bytes(bytes));
+        org.mockito.Mockito.when(objects.read(key,50L*1024*1024)).thenAnswer(call->{jdbc.update("UPDATE iam_employee SET security_version=security_version+1 WHERE id=?",owner.id());return bytes;});
+        write(post(root),Map.of(),owner).andExpect(status().isUnauthorized());
+    }
+    /** 只有明确身份才新增；同名冲突不覆盖，重复确认不会再次建档。 */
+    @Test void historicalResourceResolutionIsIdempotentAndFlagsAmbiguousNames() throws Exception {
+        UUID[] ids=projectActivity();String name="历史讲师-"+UUID.randomUUID(),root="/api/v1/projects/"+ids[0]+"/historical-materials/resources";
+        var candidate=Map.of("key","teacher-1","kind","LECTURER","name",name,"organization","示例甲公司","address","","region","");
+        UUID id=UUID.fromString(data(write(post(root),Map.of("confirmed",true,"candidates",List.of(candidate)),owner)).get(0).path("id").asText());
+        write(post(root),Map.of("confirmed",true,"candidates",List.of(candidate)),owner).andExpect(jsonPath("$.data[0].id").value(id.toString())).andExpect(jsonPath("$.data[0].created").value(false));
+        var conflict=new HashMap<>(candidate);conflict.put("organization","示例乙公司");
+        write(post(root),Map.of("confirmed",true,"candidates",List.of(conflict)),owner).andExpect(jsonPath("$.data[0].ambiguous").value(true)).andExpect(jsonPath("$.data[0].id").doesNotExist());
+        assertThat(jdbc.queryForObject("SELECT profile->>'organization' FROM business_resource WHERE id=?",String.class,id)).isEqualTo("示例甲公司");
+        write(post(root),Map.of("confirmed",false,"candidates",List.of(candidate)),owner).andExpect(status().isBadRequest());
+    }
+    /** 本夹具只建立隔离数据库引用，存储仍由替身控制，不读取用户历史材料。 */
+    UUID[] historicalFile(UUID project) {
+        UUID material=UUID.randomUUID(),version=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_material(id,project_id,name,supplementary,material_date,archive_import_id,original_path) VALUES (?,?,'历史课件',true,'2025-02-21',?,'2025/课件.pdf')",material,project,UUID.randomUUID());
+        jdbc.update("INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description) VALUES (?,?,?,1,?,?,'application/pdf',3,?,?,'隔离历史材料夹具')",version,project,material,"test/historical/"+version,"归档课件-"+version+".pdf",version.toString().replace("-","").repeat(2),owner.id());
+        jdbc.update("UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=now(),status='COMPLETED' WHERE id=?",version,owner.id(),material);
+        return new UUID[]{material,version};
+    }
     UUID[] projectActivity() {
         UUID type=UUID.randomUUID(),project=UUID.randomUUID(),activity=UUID.randomUUID();
         jdbc.update("INSERT INTO project_type(id,code,name,status) VALUES (?,?,?,'ACTIVE')",type,"WF_"+type,"工作流回归");

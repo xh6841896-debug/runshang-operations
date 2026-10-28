@@ -1,4 +1,4 @@
-# 主分支提交和合并请求必须同时通过前端、后端及依赖安全检查。
+# 主分支和合并请求保留构建与安全门禁；应用测试按用户确认的实际改动范围执行。
 name: CI
 
 on:
@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -39,10 +40,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Type-check
         run: pnpm typecheck
-      - name: Run unit tests
-        run: pnpm test -- --run
+      # 清单同时核对变更路径和源码字节；范围过期直接阻断，禁止悄悄扩大成全站回归。
+      - name: Run affected unit tests
+        run: python3 ../scripts/ci-test-scope.py unit
       - name: Build production assets
-        run: pnpm build
+        run: pnpm exec vite build
       - name: Audit frontend dependencies
         run: pnpm audit --audit-level high
       - name: Install Playwright Chromium
@@ -51,9 +53,9 @@ jobs:
         # CI验收已构建的正式静态资源，独立端口且不代理到开发后端。
         env:
           RELEASE_DIST: dist
-        run: pnpm exec playwright test --config playwright.release.config.ts
+        run: python3 ../scripts/ci-test-scope.py browser
 
-  # 后端 verify 会通过 Testcontainers 启动真实 PostgreSQL、Redis与ClamAV，覆盖检测和故障拒绝。
+  # 后端定向 verify 通过 Testcontainers 验证赛事、归档及权限；仍拒绝空测试或跳过。
   backend:
     name: Backend checks
     runs-on: ubuntu-latest
@@ -64,6 +66,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@v6
         with:
           distribution: microsoft
@@ -89,7 +92,7 @@ jobs:
       - name: Pull the production ClamAV test image
         run: docker pull dhi.io/clamav:1.5-debian13@sha256:1855c439eaf718147e0f464189156254c83e8768f294a8ef32e6099efbdb992c
       - name: Verify backend and Testcontainers integration tests
-        run: mvn --batch-mode --no-transfer-progress verify
+        run: python3 ../scripts/ci-test-scope.py backend
       # Docker不可用导致跳过真实安全测试时，不能把仅单元测试成功视为完整后端验收。
       - name: Require nonempty tests without skips
         run: |

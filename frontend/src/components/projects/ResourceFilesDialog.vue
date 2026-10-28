@@ -1,10 +1,13 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 import { defineAsyncComponent } from "vue";
+const PrivateDocumentPreview=defineAsyncComponent(()=>import("../files/PrivateDocumentPreview.vue"));
+const preview=ref<{endpoint:string;name:string}>();
 const ArtVideoPlayer=defineAsyncComponent(()=>import("../art/ArtVideoPlayer.vue"));
 const video=ref<{url:string;name:string}>();
 import { computed, onMounted, ref } from "vue";
 import { apiRequest, ApiError, uploadFile } from "../../api/http";
+import { canPreviewDocument } from "../../files/archive-documents";
 import PrivateResourceImage from "./PrivateResourceImage.vue";
 import UploadQueue from "../files/UploadQueue.vue";
 import type { FilePolicy, UploadAction } from "../../files/upload";
@@ -12,7 +15,7 @@ import type { FilePolicy, UploadAction } from "../../files/upload";
 /** 主档和项目资源使用同一上传队列；下载始终申请私有短时地址，不把本地选择当作已保存。 */
 const props = defineProps<{ resourceId?: string; projectId?: string; usageId?: string; canEdit: boolean; resourceKind?: string }>();
 const emit = defineEmits<{ close: []; updated: [] }>();
-interface ResourceFile { id: string; name: string; category: string; content_type: string; size_bytes: number; uploaded_at: string }
+interface ResourceFile { filename:string; id: string; name: string; category: string; content_type: string; size_bytes: number; uploaded_at: string }
 const rows = ref<ResourceFile[]>([]), busy = ref(false), uploading = ref(false), error = ref("");
 const policy = ref<FilePolicy>();
 const root = props.resourceId ? `/resources/${props.resourceId}/files` : `/projects/${props.projectId}/resource-usages/${props.usageId}/files`;
@@ -37,12 +40,13 @@ onMounted(load);
   <el-dialog :model-value="true" :title="resourceKind==='LECTURER'?$t('讲师照片与课件'):$t('资源图片与资料')" width="min(800px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!uploading" :show-close="!uploading" @close="emit('close')">
     <p v-if="error" role="alert" class="identity-error">{{ $t(error) }} <button class="identity-link" @click="load">{{ $t("重试读取") }}</button></p><p v-if="busy" role="status">{{ $t("正在读取资料…") }}</p>
     <section v-if="images.length"><h3>{{ $t("图片") }}</h3><div class="resource-gallery"><figure v-for="item in images" :key="item.id"><PrivateResourceImage :root="root" :file-id="item.id" :alt="item.name" /><figcaption>{{ item.name }}<button class="identity-link" @click="download(item.id)">{{ $t("下载") }}</button></figcaption></figure></div></section>
-    <section v-if="documents.length"><h3>{{ $t("文件资料") }}</h3><ul class="resource-documents"><li v-for="item in documents" :key="item.id"><div><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ (item.size_bytes/1024).toFixed(0) }} KB</small></div><div class="identity-actions"><button v-if="item.content_type.startsWith('video/')" class="secondary-action" @click="playVideo(item.id,item.name)">{{ $t("播放视频") }}</button><button class="secondary-action" @click="download(item.id)">{{ $t("下载") }}</button></div></li></ul></section>
-    <UploadQueue v-if="canEdit" :policy="policy" :upload="upload" :category="resourceKind==='LECTURER'?$t('课件'):$t('文字资料')" @busy="uploading=$event"><template #metadata="{entry}"><label>{{ $t("资料名称") }}<input v-model="entry.name" required maxlength="160" :disabled="uploading || entry.status==='saved'" /></label><label>{{ $t("分类") }}<select v-model="entry.category" :disabled="uploading || entry.status==='saved'"><option v-for="category in categories" :key="category">{{ category }}</option></select></label></template></UploadQueue>
+    <section v-if="documents.length"><h3>{{ $t("文件资料") }}</h3><ul class="resource-documents"><li v-for="item in documents" :key="item.id"><div><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ (item.size_bytes/1024).toFixed(0) }} KB</small></div><div class="identity-actions"><button v-if="resourceId && canPreviewDocument(item.filename)" class="secondary-action" @click="preview={endpoint:`${root}/${item.id}/content`,name:item.filename}">{{ $t("预览") }}</button><button v-if="item.content_type.startsWith('video/')" class="secondary-action" @click="playVideo(item.id,item.name)">{{ $t("播放视频") }}</button><button class="secondary-action" @click="download(item.id)">{{ $t("下载") }}</button></div></li></ul></section>
+    <UploadQueue v-if="canEdit" :policy="policy" :upload="upload" :category="resourceKind==='LECTURER'?$t('课件'):$t('文字资料')" @busy="uploading=$event"><template #metadata="{entry}"><label>{{ $t("资料名称") }}<input v-model="entry.name" required maxlength="160" :disabled="uploading || entry.status==='saved'" /></label><label>{{ $t("分类") }}<ArtSelect v-model="entry.category" :disabled="uploading || entry.status==='saved'"><option v-for="category in categories" :key="category">{{ category }}</option></ArtSelect></label></template></UploadQueue>
+    <PrivateDocumentPreview v-if="preview" :key="preview.endpoint" :endpoint="preview.endpoint" :name="preview.name" @close="preview=undefined" />
     <el-dialog v-if="video" :model-value="true" :title="video.name" width="min(960px,calc(100vw - 32px))" append-to-body @close="video=undefined"><ArtVideoPlayer :key="video.url" :url="video.url" :name="video.name" /></el-dialog>
   </el-dialog>
 </template>
 <style scoped>
-/* 已扫描的PNG/JPEG提供授权图片预览，其他格式通过同一私有下载入口查看。 */
+/* 主档文档通过重新鉴权的本机预览读取；项目快照附件继续保持原有的访问时间边界。 */
 .resource-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.resource-gallery figure{margin:0}.resource-gallery figcaption{padding:8px 0;display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.resource-documents{list-style:none;padding:0}.resource-documents li{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--rs-border)}.resource-documents li>div{flex:1;min-width:0;overflow-wrap:anywhere}.resource-documents small{display:block;color:var(--rs-text-secondary);margin-top:6px}@media(max-width:480px){.resource-gallery{grid-template-columns:1fr}}
 </style>

@@ -124,6 +124,18 @@ export function clearSecurityContext(): void {
   csrf = null;
 }
 
+/** 私有内容只经带会话/CSRF 的同源接口读取；错误仍触发既有撤权退出，不缓存签名或持久化文件字节。 */
+export async function readPrivateContent(path:string,signal?:AbortSignal):Promise<Blob> {
+  if(!csrf)await refreshCsrf();
+  const headers=new Headers({Accept:'application/octet-stream'});if(csrf)headers.set(csrf.headerName,csrf.token);
+  const response=await fetch(appPath(`api/v1${path}`),{method:'POST',credentials:'include',headers,signal,cache:'no-store'});
+  if(!response.ok)try {await parseEnvelope(response);} catch(error) {
+    if(error instanceof ApiError && error.status===401 && ['AUTHENTICATION_REQUIRED','SESSION_REVOKED'].includes(error.code))window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    throw error;
+  }
+  return response.blob();
+}
+
 /** 上传沿用会话和 CSRF；百分比仅表示字节传输，扫描及数据库提交成功前不能显示已保存。 */
 export async function uploadFile<T>(path: string, body: FormData, progress: (percent: number) => void, signal: AbortSignal): Promise<T> {
   if (!csrf) await refreshCsrf();
