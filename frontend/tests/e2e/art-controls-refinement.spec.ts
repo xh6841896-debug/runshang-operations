@@ -53,7 +53,7 @@ test('赛事列表每页条数发送给服务器且改变条数后回到首页',
 });
 test('手风琴高度过渡与全局滚动条保持主题',async({page})=>{
  await prepareArtPage(page);await page.emulateMedia({reducedMotion:'no-preference'});await page.addInitScript(id=>localStorage.setItem('runshang.art-preferences.v1:'+id,JSON.stringify({accordion:true})),user.id);await page.goto('/projects');
- const nav=page.getByRole('navigation',{name:'工作空间导航',exact:true});await nav.getByRole('button',{name:'执行协作子菜单',exact:true}).click();const transition=page.locator('.art-submenu-collapse.art-submenu-enter-active');await expect(transition).toHaveCSS('transition-property','grid-template-rows, opacity');await expect(nav.getByRole('link',{name:'任务中心',exact:true})).toBeVisible();
+ const mobile=page.viewportSize()!.width<=760;if(mobile)await page.getByRole('button',{name:'打开导航',exact:true}).click();const nav=page.getByRole('navigation',{name:mobile?'移动端导航':'工作空间导航',exact:true});await nav.getByRole('button',{name:'执行协作子菜单',exact:true}).click();const transition=page.locator('.art-submenu-collapse.art-submenu-enter-active');await expect(transition).toHaveCSS('transition-property','grid-template-rows, opacity');await expect(nav.getByRole('link',{name:'任务中心',exact:true})).toBeVisible();
  await expect(page.locator('html')).toHaveCSS('scrollbar-width','thin');const color=await page.locator('html').evaluate(node=>getComputedStyle(node).scrollbarColor);expect(color).not.toBe('auto');
  await page.emulateMedia({reducedMotion:'reduce'});await nav.getByRole('button',{name:'项目管理子菜单',exact:true}).click();await expect(nav.getByRole('link',{name:'项目列表',exact:true})).toBeVisible();
 });
