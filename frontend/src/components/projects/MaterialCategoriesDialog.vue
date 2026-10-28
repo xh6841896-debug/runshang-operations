@@ -1,4 +1,6 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+// 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
 import { useTransientMessage } from "../../composables/useTransientMessage";
 // 保存结果使用统一浮层，刷新列表不挤动正文和弹窗布局。
 const notice = useTransientMessage();
@@ -18,5 +20,5 @@ async function save() { if (busy.value) return; busy.value = true; error.value =
 onMounted(load);
 </script>
 <template>
-  <el-dialog :model-value="true" title="材料类别管理" width="min(620px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')"><p v-if="busy" role="status">正在处理材料类别…</p><p v-if="error" role="alert" class="identity-error">{{ error }}</p><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="edit()">新增类别</button><button v-for="item in rows" :key="item.id" class="secondary-action" :disabled="busy" @click="edit(item)">{{ item.name }}{{ item.status === 'DISABLED' ? '（停用）' : '' }}</button></div><form v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><label>类别名称<input name="name" v-model="form.name" required maxlength="100" /></label><label>说明<textarea name="description" v-model="form.description" maxlength="1000" /></label><label>状态<select name="status" v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label><button class="primary-action" :disabled="busy">保存类别</button></form></el-dialog>
+  <el-dialog :model-value="true" :title="$t('材料类别管理')" width="min(620px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')"><p v-if="busy" role="status">{{ $t("正在处理材料类别…") }}</p><p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="edit()">{{ $t("新增类别") }}</button><button v-for="item in rows" :key="item.id" class="secondary-action" :disabled="busy" @click="edit(item)">{{ item.name }}{{ item.status === 'DISABLED' ? $t("（停用）") : '' }}</button></div><ArtForm v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><label>{{ $t("类别名称") }}<input name="name" v-model="form.name" required maxlength="100" /></label><label>{{ $t("说明") }}<textarea name="description" v-model="form.description" maxlength="1000" /></label><label>{{ $t("状态") }}<select name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select></label><button class="primary-action" :disabled="busy">{{ $t("保存类别") }}</button></ArtForm></el-dialog>
 </template>

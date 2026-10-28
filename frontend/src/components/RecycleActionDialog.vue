@@ -1,3 +1,4 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 import { ref } from "vue";
 import { ApiError } from "../api/http";
@@ -16,9 +17,9 @@ async function trash() {
 }
 </script>
 <template>
-  <el-dialog :model-value="true" append-to-body title="移入回收站" width="min(460px, calc(100vw - 24px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <p>将“{{ name }}”移入回收站？</p><p class="identity-muted">移入后可在回收站恢复。</p>
-    <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
-    <template #footer><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy" @click="trash">{{ busy ? '正在移入…' : '确认移入' }}</button></div></template>
+  <el-dialog :model-value="true" append-to-body :title="$t('移入回收站')" width="min(460px, calc(100vw - 24px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
+    <p>{{ $t("将“") }}{{ name }}{{ $t("”移入回收站？") }}</p><p class="identity-muted">{{ $t("移入后可在回收站恢复。") }}</p>
+    <p v-if="error" class="identity-error" role="alert">{{ $t(error) }}</p>
+    <template #footer><div class="identity-actions"><button class="secondary-action" :disabled="busy" @click="emit('close')">{{ $t("取消") }}</button><button class="primary-action" :disabled="busy" @click="trash">{{ busy ? $t("正在移入…") : $t("确认移入") }}</button></div></template>
   </el-dialog>
 </template>

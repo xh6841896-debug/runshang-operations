@@ -1,5 +1,8 @@
 # 只允许锁文件中明确批准的依赖执行安装期构建脚本。
 allowBuilds:
+  # Art 组件的兼容性依赖无需安装期脚本，明确禁用，避免安装时留下待批准占位值。
+  core-js: false
+  es5-ext: false
   esbuild: true
 
 # Vitest 的修复版本在 package.json 声明；这里只对已命中的漏洞依赖应用兼容补丁。

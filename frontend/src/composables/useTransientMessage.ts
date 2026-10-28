@@ -1,3 +1,4 @@
+import { translateUi } from "../locales";
 import { customRef, onScopeDispose, type Ref } from "vue";
 import { ElMessage } from "element-plus";
 
@@ -10,7 +11,7 @@ export function useTransientMessage(): Ref<string> {
     set(value) {
       clearTimer(); message = value; trigger();
       if (value) {
-        ElMessage({ message: value, type: "success", duration: 3500, showClose: true, grouping: true, customClass: "operation-toast", offset: 24 });
+        ElMessage({ message: translateUi(value), type: "success", duration: 3500, showClose: true, grouping: true, customClass: "operation-toast", offset: 24 });
         timer = setTimeout(() => { timer = undefined; message = ""; trigger(); }, 3500);
       }
     },

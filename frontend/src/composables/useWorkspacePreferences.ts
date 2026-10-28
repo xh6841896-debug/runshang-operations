@@ -2,11 +2,12 @@ import { computed, reactive, watch } from "vue";
 import { useAuthStore } from "../stores/auth";
 
 export interface WorkspaceWidgets { weather: boolean; calendar: boolean; updates: boolean }
-const defaults = (): WorkspaceWidgets => ({ weather: true, calendar: true, updates: true });
+// 日历作为每日计划入口默认显示；员工已保存的开关优先，天气和动态仍由员工选择。
+const defaults = (): WorkspaceWidgets => ({ weather: false, calendar: true, updates: false });
 const accountPreferences = new Map<string, WorkspaceWidgets>();
 const anonymousPreferences = reactive(defaults());
 
-/** 只保存当前账号的三个显示开关，不存业务数据、定位坐标或身份凭据；坏配置回到默认开启。 */
+/** 只保存当前账号的三个显示开关，不存业务数据、定位坐标或身份凭据；坏配置回到轻量默认值。 */
 function forAccount(id: string | undefined): WorkspaceWidgets {
   if (!id) return anonymousPreferences;
   const existing = accountPreferences.get(id);

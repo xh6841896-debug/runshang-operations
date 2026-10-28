@@ -1,6 +1,10 @@
 /* 单个原版渲染器输出 2560×1152 组合画布，父页面只负责自适应和异常提示。 */
 .race-wall{position:relative;aspect-ratio:20/9;width:100%;overflow:hidden;background:#082447;color:#ecf8ff;isolation:isolate}
 .race-engine{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+/* 单侧输出只裁取同一组合画布的一半，原动画坐标不变；实体屏仍须核对处理器映射。 */
+.race-wall[data-screen="left"],.race-wall[data-screen="right"]{aspect-ratio:10/9}
+.race-wall[data-screen="left"] .race-engine,.race-wall[data-screen="right"] .race-engine{width:200%}
+.race-wall[data-screen="right"] .race-engine{left:-100%}
 .race-wall-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:24px}
 .race-wall-empty strong{font-size:clamp(14px,2.4vw,32px);font-weight:500;overflow-wrap:anywhere}
 .race-wall-empty span{font-size:clamp(12px,1.3vw,18px);color:#aac2da}

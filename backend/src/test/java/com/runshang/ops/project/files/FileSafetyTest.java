@@ -93,6 +93,27 @@ class FileSafetyTest {
     byte[] office(String extra) throws IOException {
         var out=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(out)){for(String name:new String[]{"[Content_Types].xml","xl/workbook.xml",extra}){zip.putNextEntry(new ZipEntry(name));zip.write("synthetic".getBytes(StandardCharsets.US_ASCII));zip.closeEntry();}}return out.toByteArray();
     }
+    /** 常用新格式仍由实际容器决定类型；压缩包不能藏入脚本、宏或超大条目。 */
+    @Test void expandedFormatsRejectScriptsMacrosAndArchiveTraversal() throws Exception {
+        assertThat(FileContentChecks.signature("纯文本材料".getBytes(StandardCharsets.UTF_8),"txt")).isTrue();
+        assertThat(FileContentChecks.signature("#!/bin/sh\necho bad".getBytes(StandardCharsets.UTF_8),"txt")).isFalse();
+        assertThat(FileContentChecks.signature("MZfake".getBytes(StandardCharsets.US_ASCII),"mp4")).isFalse();
+        var out=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(out)){zip.putNextEntry(new ZipEntry("../bad.pdf"));zip.write(PDF);zip.closeEntry();}
+        assertThatThrownBy(()->FileContentChecks.inspect(out.toByteArray(),"zip",Set.of("pdf","zip"),1024*1024)).hasMessageContaining("路径");
+        var script=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(script)){zip.putNextEntry(new ZipEntry("bad.exe"));zip.write(new byte[]{77,90});zip.closeEntry();}
+        assertThatThrownBy(()->FileContentChecks.inspect(script.toByteArray(),"zip",Set.of("pdf","zip"),1024*1024)).hasMessageContaining("不允许");
+        var office=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(office)){for(String entry:new String[]{"[Content_Types].xml","ppt/presentation.xml","ppt/vbaProject.bin"}){zip.putNextEntry(new ZipEntry(entry));zip.write(new byte[]{1});zip.closeEntry();}}
+        assertThatThrownBy(()->FileSafety.office(office.toByteArray(),"pptx")).hasMessageContaining("嵌入");
+    }
+    @Test void cleanedBmpKeepsItsRealContentTypeAndGifCanBeReencoded() throws Exception {
+        for(String extension:new String[]{"bmp","gif","tiff"}) {
+            var encoded=new ByteArrayOutputStream();ImageIO.write(new BufferedImage(8,8,BufferedImage.TYPE_INT_RGB),extension,encoded);
+            try(var scanner=new Scanner("stream: OK\0",2)) {
+                var c=config(scanner.port());var expanded=new FileProperties(true,true,c.maxBytes(),Set.of(extension),c.endpoint(),c.region(),c.bucket(),c.accessKey(),c.secretKey(),false,c.scanHost(),c.scanPort(),c.scanTimeoutMillis(),c.downloadSeconds());
+                var clean=new FileSafety(expanded).prepare(file("image."+extension,FileContentChecks.MIME.get(extension),encoded.toByteArray()));assertThat(FileContentChecks.signature(clean.bytes(),extension)).isTrue();assertThat(scanner.completed()).isEqualTo(2);
+            }
+        }
+    }
     /** 替身完整读取 INSTREAM 分块，只监听回环地址，测试结束必定关闭 Socket 和线程。 */
     static final class Scanner implements AutoCloseable {
         private final ServerSocket server;private final ExecutorService executor=Executors.newSingleThreadExecutor();private final Future<Integer> done;

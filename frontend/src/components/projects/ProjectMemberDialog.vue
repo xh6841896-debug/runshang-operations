@@ -1,4 +1,6 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+// 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { projectApi, type ProjectDetail, type ProjectMember, type ProjectOptions } from "../../api/projects";
@@ -37,24 +39,24 @@ onMounted(() => { if (!props.removing) void load(); });
 </script>
 
 <template>
-  <el-dialog :model-value="true" :title="removing ? '移出项目成员' : member ? '调整项目职责' : '批量添加内部成员'" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <form v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
-      <p v-if="error" class="identity-error" role="alert">{{ error }} <button v-if="!removing && !options" type="button" class="identity-link" @click="load">重试</button></p>
-      <p v-if="removing" class="identity-notice">将移出 <strong>{{ member?.displayName }}</strong>，结束其当前项目成员授权。部门总监仍可能通过本部门范围查看项目。</p>
-      <p v-else-if="busy && !options" role="status">正在读取可用内部员工…</p>
+  <el-dialog :model-value="true" :title="removing ? $t('移出项目成员') : member ? $t('调整项目职责') : $t('批量添加内部成员')" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
+    <ArtForm v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
+      <p v-if="error" class="identity-error" role="alert">{{ $t(error) }} <button v-if="!removing && !options" type="button" class="identity-link" @click="load">{{ $t("重试") }}</button></p>
+      <p v-if="removing" class="identity-notice">{{ $t("将移出 ") }}<strong>{{ member?.displayName }}</strong>{{ $t("，结束其当前项目成员授权。部门总监仍可能通过本部门范围查看项目。") }}</p>
+      <p v-else-if="busy && !options" role="status">{{ $t("正在读取可用内部员工…") }}</p>
       <template v-else-if="options">
-        <label v-if="member">内部员工<select name="employeeId" v-model="form.employeeId" required disabled><option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ departmentName(employee.departmentId) }}</option></select></label>
+        <label v-if="member">{{ $t("内部员工") }}<select name="employeeId" v-model="form.employeeId" required disabled><option v-for="employee in employees" :key="employee.id" :value="employee.id">{{ employee.displayName }} · {{ departmentName(employee.departmentId) }}</option></select></label>
         <fieldset v-else class="member-picker" :disabled="busy">
-          <legend>选择内部员工</legend>
-          <label>查找员工<input name="search" v-model="search" type="search" placeholder="姓名或部门" /></label>
-          <div class="member-picker-summary"><label class="project-check"><input type="checkbox" :checked="allVisibleSelected" :disabled="!visibleEmployees.length" @change="toggleVisible" />全选当前结果</label><span aria-live="polite">已选 {{ selectedIds.length }} 人</span></div>
+          <legend>{{ $t("选择内部员工") }}</legend>
+          <label>{{ $t("查找员工") }}<input name="search" v-model="search" type="search" :placeholder="$t('姓名或部门')" /></label>
+          <div class="member-picker-summary"><label class="project-check"><input type="checkbox" :checked="allVisibleSelected" :disabled="!visibleEmployees.length" @change="toggleVisible" />{{ $t("全选当前结果") }}</label><span aria-live="polite">{{ $t("已选 ") }}{{ selectedIds.length }}{{ $t(" 人") }}</span></div>
           <div class="member-picker-list"><label v-for="employee in visibleEmployees" :key="employee.id" class="member-picker-option"><input name="selectedIds" v-model="selectedIds" type="checkbox" :value="employee.id" /><span>{{ employee.displayName }}<small>{{ departmentName(employee.departmentId) }}</small></span></label></div>
-          <p v-if="!visibleEmployees.length" class="identity-muted">{{ search.trim() ? '没有匹配的员工' : '可用员工均已加入项目' }}</p>
+          <p v-if="!visibleEmployees.length" class="identity-muted">{{ search.trim() ? $t("没有匹配的员工") : $t("可用员工均已加入项目") }}</p>
         </fieldset>
-        <label>项目职责<select name="responsibility" v-model="form.responsibility" :disabled="busy"><option value="MEMBER">普通成员（执行分配任务）</option><option value="MANAGER" :disabled="!canManageSelection">授权管理者（可维护项目及成员）</option></select></label>
+        <label>{{ $t("项目职责") }}<select name="responsibility" v-model="form.responsibility" :disabled="busy"><option value="MEMBER">{{ $t("普通成员（执行分配任务）") }}</option><option value="MANAGER" :disabled="!canManageSelection">{{ $t("授权管理者（可维护项目及成员）") }}</option></select></label>
       </template>
-      <template v-if="removing || options"><label class="project-check"><input name="confirmed" v-model="confirmed" type="checkbox" required :disabled="busy || !hasSelection" />已核对员工身份及授权影响</label><div class="identity-form-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed || !hasSelection">{{ busy ? '处理中…' : removing ? '确认移出' : member ? '确认授权' : `添加所选 ${selectedIds.length} 人` }}</button></div></template>
-    </form>
+      <template v-if="removing || options"><label class="project-check"><input name="confirmed" v-model="confirmed" type="checkbox" required :disabled="busy || !hasSelection" />{{ $t("已核对员工身份及授权影响") }}</label><div class="identity-form-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">{{ $t("取消") }}</button><button class="primary-action" :disabled="busy || !confirmed || !hasSelection">{{ busy ? $t("处理中…") : removing ? $t("确认移出") : member ? $t("确认授权") : $t("添加所选 {0} 人",[selectedIds.length]) }}</button></div></template>
+    </ArtForm>
   </el-dialog>
 </template>
 

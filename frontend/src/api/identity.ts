@@ -8,21 +8,23 @@ export interface Department {
   status: IdentityStatus; sortOrder: number; revision: number;
 }
 export interface Employee {
-  id: string; username: string; displayName: string; departmentId: string; roleIds: string[];
+  id: string; username: string; displayName: string; departmentId: string; roleIds: string[]; positionIds?: string[];
   status: IdentityStatus; revision: number; passwordChangeRequired: boolean; mfaEnrolled: boolean;
 }
 export interface IdentityRole {
   id: string; code: string; name: string; description: string | null; systemRole: boolean;
   importantRole: boolean; status: IdentityStatus; revision: number; permissionIds: string[];
 }
+// 岗位只描述内部员工职责，不参与角色授权或外部账号创建。
+export interface Position { id:string;code:string;name:string;description:string;status:IdentityStatus;sortOrder:number;revision:number;employeeCount:number }
 export interface Permission { id: string; code: string; description: string }
-export interface IdentityOverview { departments: Department[]; employees: Employee[]; roles: IdentityRole[]; permissions: Permission[] }
+export interface IdentityOverview { departments: Department[]; employees: Employee[]; roles: IdentityRole[]; permissions: Permission[]; positions?: Position[] }
 export interface IdentityLog {
   id: string; action: string; resourceType: string; resourceId: string; actorName: string | null;
   reason: string; requestId: string; beforeData: string; afterData: string; occurredAt: string;
 }
-export type EditorKind = "departments" | "employees" | "roles";
-export type IdentityRecord = Department | Employee | IdentityRole;
+export type EditorKind = "departments" | "employees" | "roles" | "positions";
+export type IdentityRecord = Department | Employee | IdentityRole | Position;
 export const identityApi = {
   overview: () => apiRequest<IdentityOverview>("/admin/identity"),
   save: (kind: EditorKind, id: string | undefined, body: unknown) => apiRequest<string>(`/admin/identity/${kind}${id ? `/${id}` : ""}`, {

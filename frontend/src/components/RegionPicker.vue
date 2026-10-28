@@ -1,3 +1,4 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { ElPopover } from "element-plus";
@@ -77,43 +78,44 @@ function search(event: Event) { if (!visible.value) visible.value = true; query.
         <input ref="input" :name="name" type="text" role="combobox" aria-haspopup="dialog" autocomplete="off"
           :aria-expanded="visible" :aria-controls="popupId" :value="visible ? query : modelValue" :disabled="disabled" :placeholder="placeholder"
           @input="search" @keydown.down.prevent="focusOptions" @keydown.esc="escape" />
-        <button v-if="modelValue && !disabled" type="button" class="region-clear" aria-label="清空地区" @click.stop="commit([])">×</button>
+        <button v-if="modelValue && !disabled" type="button" class="region-clear" :aria-label="$t('清空地区')" @click.stop="commit([])">×</button>
         <AppIcon v-else name="chevron" :size="15" class="region-chevron" />
       </div>
     </template>
-    <section :id="popupId" ref="panel" class="region-panel" role="dialog" aria-label="选择地区" @keydown.esc.stop.prevent="close">
-      <header><AppIcon name="pin" :size="17" /><strong>选择地区</strong><span>输入地名可直接搜索</span></header>
+    <section :id="popupId" ref="panel" class="region-panel" role="dialog" :aria-label="$t('选择地区')" @keydown.esc.stop.prevent="close">
+      <header><AppIcon name="pin" :size="17" /><strong>{{ $t("选择地区") }}</strong><span>{{ $t("输入地名可直接搜索") }}</span></header>
       <template v-if="query.trim()">
-        <div class="region-search-results" role="list" aria-label="地区搜索结果">
+        <div class="region-search-results" role="list" :aria-label="$t('地区搜索结果')">
           <button v-for="result in results" :key="result.path.join('-')" type="button" @click="commit(result.path)">
             <AppIcon name="pin" :size="16" /><span>{{ result.label }}</span>
           </button>
-          <p v-if="!results.length" class="region-empty">没有匹配的地区</p>
+          <p v-if="!results.length" class="region-empty">{{ $t("没有匹配的地区") }}</p>
         </div>
       </template>
       <template v-else>
-        <nav class="region-levels" aria-label="地区层级">
+        <nav class="region-levels" :aria-label="$t('地区层级')">
           <button v-for="(name, index) in levels" :key="name" type="button"
             :disabled="index > selectedNodes.length || (index > 0 && !selectedNodes[index - 1]?.children?.length)"
             :aria-current="level === index ? 'step' : undefined" :class="{ selected: level === index }" @click="level = index">
-            <span>{{ selectedNodes[index]?.label || name }}</span>
+            <span>{{ $t(selectedNodes[index]?.label || $t(name)) }}</span>
           </button>
         </nav>
-        <div class="region-options" :aria-label="levels[level]">
+        <div class="region-options" :aria-label="$t(levels[level])">
           <button v-for="option in currentOptions" :key="option.value" type="button"
             :class="{ selected: draftPath[level] === option.value }" @click="choose(option)">
             <span>{{ option.label }}</span><AppIcon v-if="draftPath[level] === option.value" name="check" :size="14" />
           </button>
         </div>
-        <footer v-if="draftPath.length"><span>{{ currentLabel }}</span><button type="button" @click="commit(draftPath)">选择此地区</button></footer>
+        <footer v-if="draftPath.length"><span>{{ currentLabel }}</span><button type="button" @click="commit(draftPath)">{{ $t("选择此地区") }}</button></footer>
       </template>
     </section>
   </ElPopover>
 </template>
 
 <style scoped>
+/* 业务表面随主题变化，媒体和业务自定义颜色保持原有语义。 */
 /* 地区触发器与系统输入框保持同一尺度；浮层按视口双轴避让，低屏只滚动地区选项，避免浮层底部落到屏幕外。 */
-.region-picker{display:flex;align-items:center;gap:8px;width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid var(--rs-border-strong);border-radius:8px;background:white;color:var(--rs-text-secondary);cursor:text;transition:border-color .18s,box-shadow .18s}
+.region-picker{display:flex;align-items:center;gap:8px;width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid var(--rs-border-strong);border-radius:8px;background:var(--rs-surface);color:var(--rs-text-secondary);cursor:text;transition:border-color .18s,box-shadow .18s}
 .region-picker:focus-within,.region-picker.is-open{border-color:var(--rs-primary);box-shadow:0 0 0 3px var(--rs-primary-soft)}
 .region-picker:hover:not(.is-disabled){border-color:var(--rs-primary)}.region-picker.is-disabled{background:var(--rs-surface-subtle);cursor:not-allowed}
 .region-picker input{width:0;min-width:0;flex:1;height:100%;padding:0!important;border:0!important;box-shadow:none!important;outline:0!important;background:transparent!important;color:var(--rs-text);font:inherit}

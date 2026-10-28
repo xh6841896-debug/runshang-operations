@@ -30,9 +30,11 @@ const icon = computed(() => ({
   >
     <!-- 错误使用 alert 主动播报，其余状态使用 status；操作按钮由默认插槽提供。 -->
     <span class="state-symbol"><AppIcon :name="icon" :size="23" /></span>
-    <h2>{{ title }}</h2>
+    <!-- 加载骨架只表达等待，不显示虚构统计；标题和状态播报仍向辅助技术提供真实状态。 -->
+    <div v-if="kind==='loading'" class="state-skeleton" aria-hidden="true"><span /><span /><span /></div>
+    <h2>{{ $t(title) }}</h2>
     <!-- 简单状态只展示标题；具体错误原因仍由调用方传入并保留。 -->
-    <p v-if="description">{{ description }}</p>
+    <p v-if="description">{{ $t(description) }}</p>
     <div v-if="$slots.default" class="state-actions"><slot /></div>
   </section>
 </template>

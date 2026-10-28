@@ -3,13 +3,13 @@ import { readPage, requestPage } from "./pagination";
 import type { PageResult } from "./projects";
 
 /** 通用执行契约与中文状态集中维护；前端权限仅决定入口，后端仍复核实时授权。 */
-export const projectStates: Record<string, string> = { DRAFT: "草稿", PENDING_CONFIRMATION: "待立项确认", ACTIVE: "执行中", PENDING_CLOSE: "待关闭确认", CLOSED: "已关闭", CANCELLED: "已取消" };
-export const kindLabels = { STAGE: "阶段", MILESTONE: "里程碑", TASK: "任务", EXECUTION: "执行事项", ISSUE: "问题" };
+export const projectStates: Record<string, string> = { DRAFT: "草稿", PENDING_CONFIRMATION: "待立项确认", ACTIVE: "执行中", PENDING_CLOSE: "待结项确认", CLOSED: "已结项", CANCELLED: "已取消" };
+export const kindLabels = { STAGE: "阶段", MILESTONE: "里程碑", TASK: "任务", EXECUTION: "执行记录", ISSUE: "问题" };
 export type WorkKind = keyof typeof kindLabels;
 export const stateLabels = { NOT_STARTED: "未开始", IN_PROGRESS: "进行中", COMPLETED: "已完成", BLOCKED: "已阻塞", CANCELLED: "已取消" };
 export type WorkState = keyof typeof stateLabels;
 export const priorityLabels = { LOW: "低", NORMAL: "普通", HIGH: "高" };
-export const riskLabels: Record<string, string> = { BLOCKED: "已阻塞", OVERDUE: "已逾期", OPEN_ISSUE: "待处理问题", DUE_SOON: "3天内到期", INDICATOR_GAP: "指标未达标", CONFIRMATION: "待立项确认", TODO: "待执行", MATERIAL_MISSING: "材料待收集", ACTIVITY_SOON: "活动临近或逾期", SERVICE_OPEN: "辅导未闭环", CLOSURE: "待关闭确认" };
+export const riskLabels: Record<string, string> = { BLOCKED: "已阻塞", OVERDUE: "已逾期", OPEN_ISSUE: "待处理问题", DUE_SOON: "3天内到期", INDICATOR_GAP: "指标未达标", CONFIRMATION: "待立项确认", TODO: "待执行", MATERIAL_MISSING: "材料待收集", ACTIVITY_SOON: "活动临近或逾期", SERVICE_OPEN: "辅导未闭环", CLOSURE: "待结项确认" };
 export type TransitionAction = "SUBMIT" | "CONFIRM" | "RETURN" | "WITHDRAW" | "CANCEL" | "REOPEN";
 // 返回草稿统一界面名称；接口动作保留区分，以免合并按钮改变管理者和确认人的授权边界。
 export const actionLabels: Record<TransitionAction, string> = { SUBMIT: "提交立项", CONFIRM: "确认立项", RETURN: "退回草稿", WITHDRAW: "退回草稿", CANCEL: "取消项目", REOPEN: "重新开启" };

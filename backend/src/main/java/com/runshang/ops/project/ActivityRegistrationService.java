@@ -2,6 +2,7 @@ package com.runshang.ops.project;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.runshang.ops.common.exception.ApiException;
 import com.runshang.ops.identity.management.ProjectDirectory;
 import jakarta.validation.Valid;
@@ -22,12 +23,13 @@ public class ActivityRegistrationService {
     public record Person(@NotBlank @Size(max=100) String name,
             @NotBlank @Pattern(regexp="1[3-9][0-9]{9}") String phone,@NotNull @Size(max=100) String position) {}
     public record Submission(@NotNull UUID submissionId,@NotBlank @Size(max=160) String enterpriseName,
-            @NotNull @Size(min=1,max=20) List<@NotNull @Valid Person> participants,@AssertTrue boolean consent,@Min(0) Integer selfIndex) {
-        public Submission(UUID submissionId,String enterpriseName,List<Person> participants,boolean consent) { this(submissionId,enterpriseName,participants,consent,null); }
+            @NotNull @Size(min=1,max=20) List<@NotNull @Valid Person> participants,@AssertTrue boolean consent,@Min(0) Integer selfIndex,JsonNode custom) {
+        public Submission(UUID submissionId,String enterpriseName,List<Person> participants,boolean consent) { this(submissionId,enterpriseName,participants,consent,null,null); }
+        public Submission(UUID submissionId,String enterpriseName,List<Person> participants,boolean consent,Integer selfIndex) { this(submissionId,enterpriseName,participants,consent,selfIndex,null); }
     }
     public record ManageInput(@NotBlank @Pattern(regexp="ENABLE|DISABLE|ROTATE") String action) {}
     public record LinkView(boolean enabled,boolean accepting,String url,String qrDataUrl,boolean addressConfigured,long registrations) {}
-    public record PublicView(String name,Instant startsAt,Instant endsAt,String region,Instant deadline,boolean accepting,boolean wechatEnabled,boolean wechatConfigured,boolean wechatIdentified) {}
+    public record PublicView(String name,Instant startsAt,Instant endsAt,String region,Instant deadline,boolean accepting,boolean wechatEnabled,boolean wechatConfigured,boolean wechatIdentified,RegistrationPageService.PublishedPage design) {}
     public record Receipt(String number,int participants,Instant submittedAt,List<WechatBindingService.Card> bindingLinks) {
         public Receipt(String number,int participants,Instant submittedAt) { this(number,participants,submittedAt,List.of()); }
     }
@@ -39,9 +41,10 @@ public class ActivityRegistrationService {
     private final PublicEntryLinks links;
     private final WechatBindingService binding;
     private final WechatIdentityService wechat;
+    private final RegistrationPageService pages;
     public ActivityRegistrationService(JdbcTemplate jdbc,ModuleAccess access,ProjectDirectory directory,ProjectAudit audit,
-            ObjectMapper mapper,PublicEntryLinks links,WechatBindingService binding,WechatIdentityService wechat) {
-        this.jdbc=jdbc; this.access=access; this.directory=directory; this.audit=audit; this.mapper=mapper; this.links=links; this.binding=binding; this.wechat=wechat;
+            ObjectMapper mapper,PublicEntryLinks links,WechatBindingService binding,WechatIdentityService wechat,RegistrationPageService pages) {
+        this.jdbc=jdbc; this.access=access; this.directory=directory; this.audit=audit; this.mapper=mapper; this.links=links; this.binding=binding; this.wechat=wechat; this.pages=pages;
     }
     @Transactional(readOnly=true)
     @PreAuthorize("hasAuthority('project:read')")
@@ -84,7 +87,7 @@ public class ActivityRegistrationService {
         var row=context(token);
         if (!Boolean.TRUE.equals(row.get("enabled"))) invalid();
         return new PublicView((String)row.get("name"),time(row,"starts_at"),time(row,"ends_at"),
-            (String)row.get("region"),deadline(row),accepting(row),wechat.enabled(),wechat.configured(),wechat.current()!=null);
+            (String)row.get("region"),deadline(row),accepting(row),wechat.enabled(),wechat.configured(),wechat.current()!=null,pages.published((UUID)row.get("activity_id")));
     }
     public Receipt submit(String token,Submission input) {
         var initial=context(token); UUID project=(UUID)initial.get("project_id"), activity=(UUID)initial.get("activity_id");
@@ -101,7 +104,10 @@ public class ActivityRegistrationService {
         if (enterprise.isBlank() || participants.stream().anyMatch(p -> p.name().isBlank()))
             throw new ApiException("REGISTRATION_FIELDS","请填写企业名称和参会人姓名",HttpStatus.BAD_REQUEST);
         String digest;
-        try { digest=RegistrationThrottle.digest(mapper.writeValueAsString(input.selfIndex()==null?List.of(enterprise,participants):List.of(enterprise,participants,input.selfIndex()))); }
+        // 旧客户端继续使用原摘要；扩展资料参与新表单的幂等校验，不能复用编号偷换自定义答案。
+        try { digest=RegistrationThrottle.digest(mapper.writeValueAsString(input.custom()==null
+            ? input.selfIndex()==null?List.of(enterprise,participants):List.of(enterprise,participants,input.selfIndex())
+            : List.of(enterprise,participants,input.selfIndex()==null?-1:input.selfIndex(),input.custom()))); }
         catch (JsonProcessingException exception) { throw new IllegalStateException("报名资料序列化失败",exception); }
         var existing=jdbc.queryForList("SELECT payload_digest,roster_ids,submitter_wechat_digest,cardinality(roster_ids) AS total,created_at FROM activity_registration_submission WHERE activity_id=? AND submission_id=?",activity,input.submissionId());
         if (!existing.isEmpty()) {
@@ -116,6 +122,7 @@ public class ActivityRegistrationService {
             return new Receipt(input.submissionId().toString(),((Number)saved.get("total")).intValue(),time(saved,"created_at"),owned?binding.cards(project,activity,ids):List.of());
         }
         if (!accepting(row)) throw new ApiException("REGISTRATION_CLOSED","本活动已停止报名",HttpStatus.CONFLICT);
+        JsonNode pageSnapshot=pages.submissionSnapshot(activity,input.custom(),participants.size(),participants);
         Set<String> phones=new HashSet<>();
         for (var person:participants) if (!phones.add(person.phone()))
             throw new ApiException("REGISTRATION_DUPLICATE","参会人手机号不能重复",HttpStatus.CONFLICT);
@@ -128,19 +135,20 @@ public class ActivityRegistrationService {
         long total=Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM activity_roster WHERE project_id=? AND activity_id=?",Long.class,project,activity));
         if (total+participants.size()>100000) throw new ApiException("REGISTRATION_FULL","报名人数已达上限",HttpStatus.CONFLICT);
         var ids=new ArrayList<UUID>();
+        int personIndex=0;
         for (var person:participants) {
             UUID id=UUID.randomUUID(); ids.add(id);
             // 外部表单无权选择项目、名单状态、企业库标识或操作者；全部由绑定活动确定。
             jdbc.update("""
-                INSERT INTO activity_roster(id,project_id,activity_id,name,phone,enterprise_name,position,source,status)
-                VALUES (?,?,?,?,?,?,?,'企业扫码报名','PENDING')
-                """,id,project,activity,person.name(),person.phone(),enterprise,person.position());
+                INSERT INTO activity_roster(id,project_id,activity_id,name,phone,enterprise_name,position,source,status,registration_data)
+                VALUES (?,?,?,?,?,?,?,'企业扫码报名','PENDING',?::jsonb)
+                """,id,project,activity,person.name(),person.phone(),enterprise,person.position(),pages.json(pages.personSnapshot(pageSnapshot,personIndex++)));
         }
-        var submissionArgs=new ArrayList<Object>(List.of(project,activity,input.submissionId(),digest)); submissionArgs.add(submitter); submissionArgs.addAll(ids);
+        var submissionArgs=new ArrayList<Object>(List.of(project,activity,input.submissionId(),digest,pageSnapshot.path("version").asInt(),pages.json(pageSnapshot))); submissionArgs.add(submitter); submissionArgs.addAll(ids);
         String rosterPlaceholders=String.join(",",Collections.nCopies(ids.size(),"?::uuid"));
         Instant submitted=Objects.requireNonNull(jdbc.queryForObject("""
-            INSERT INTO activity_registration_submission(project_id,activity_id,submission_id,payload_digest,submitter_wechat_digest,roster_ids)
-            VALUES (?,?,?,?,?,ARRAY[
+            INSERT INTO activity_registration_submission(project_id,activity_id,submission_id,payload_digest,page_version,page_snapshot,submitter_wechat_digest,roster_ids)
+            VALUES (?,?,?,?,?,?::jsonb,?,ARRAY[
             """+rosterPlaceholders+"]) RETURNING created_at",Timestamp.class,submissionArgs.toArray())).toInstant();
         audit.externalRegistration((UUID)row.get("department_id"),project,input.submissionId(),ids);
         if (wechat.enabled()) for (UUID id:ids) binding.issue(project,activity,id);

@@ -23,7 +23,20 @@ public final class IdentityRequests {
             @NotNull @Size(min = 1, max = 30) Set<@NotNull UUID> roleIds,
             @NotBlank @Pattern(regexp = "ACTIVE|DISABLED") String status,
             @Size(max = 72) String initialPassword, @Min(0) long revision,
-            @Size(max = 1024) String reason) {}
+            @Size(max = 1024) String reason,
+            @Size(max = 30) Set<@NotNull UUID> positionIds) {
+        // 旧客户端未传岗位时保留原分配；显式空集合表示清空，兼容现有批量导入调用。
+        public EmployeeInput(String username, String displayName, UUID departmentId, Set<UUID> roleIds,
+                             String status, String initialPassword, long revision, String reason) {
+            this(username, displayName, departmentId, roleIds, status, initialPassword, revision, reason, null);
+        }
+    }
+
+    public record PositionInput(
+            @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String code,
+            @NotBlank @Size(max = 128) String name, @Size(max = 512) String description,
+            @NotBlank @Pattern(regexp = "ACTIVE|DISABLED") String status,
+            @Min(0) int sortOrder, @Min(0) long revision, @Size(max = 1024) String reason) {}
 
     public record RoleInput(
             @NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{0,63}") String code,

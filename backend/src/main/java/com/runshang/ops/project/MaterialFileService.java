@@ -105,7 +105,8 @@ public class MaterialFileService {
                 && item.get("final_version_id")==null && !"EXEMPT".equals(item.get("status")) && !Boolean.TRUE.equals(item.get("supplementary")),"material",item,
                 "versions",jdbc.queryForList("""
                     SELECT f.id,f.version,f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",f.sha256,
-                        f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description
+                        f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description,
+                        f.source_resource_file_id AS "sourceResourceFileId",f.source_material_version_id AS "sourceMaterialVersionId"
                     FROM material_file_version f JOIN iam_employee e ON e.id=f.uploaded_by
                     WHERE f.project_id=? AND f.material_id=? ORDER BY f.version DESC
                     """,project,material),"reviews",jdbc.queryForList("""
@@ -156,6 +157,64 @@ public class MaterialFileService {
     private void supplementable(UUID project,UUID category) {
         lock(project,true);
         if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM material_category WHERE id=? AND status='ACTIVE'",Long.class,category))!=1) fail("MATERIAL_CATEGORY_DISABLED","请选择启用的材料类别");
+    }
+    /** 历史文件独立追加并立即定稿，不重开项目、触发审批或分配待办；慢扫描前后都重查授权。 */
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public Map<String,Object> historical(UUID project,MultipartFile file,String name,UUID category,LocalDate date,UUID activity,String path,UUID importId) {
+        validateOriginalPath(path);
+        transactions.executeWithoutResult(tx -> historicalAccess(project,category,activity));
+        var clean=safety.prepare(file); String sha=hash(clean.bytes());
+        var duplicate=transactions.execute(tx -> { historicalAccess(project,category,activity); return historicalDuplicate(project,activity,sha,importId); });
+        if(duplicate!=null) return Map.of("materialId",duplicate,"duplicate",true);
+        UUID version=UUID.randomUUID(); store.put("materials/"+project+"/"+version,clean.bytes(),clean.type());
+        return transactions.execute(tx -> {
+            historicalAccess(project,category,activity);
+            var existing=historicalDuplicate(project,activity,sha,importId);
+            if(existing!=null) return Map.of("materialId",existing,"duplicate",true);
+            UUID id=UUID.randomUUID();
+            jdbc.update("""
+                INSERT INTO project_material(id,project_id,name,category_id,directory_name,supplementary,material_date,activity_id,original_path,archive_import_id)
+                VALUES (?,?,?,?,'历史材料',true,?,?,?,?)
+                """,id,project,name.trim(),category,date,activity,path,importId);
+            append(project,id,version,clean,"历史批量归档",null);
+            jdbc.update("UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=now(),status='COMPLETED' WHERE id=?",version,directory.actor().employeeId(),id);
+            audit.record("MATERIAL_HISTORICAL_IMPORT","project_material",id,project,"历史材料独立归档",null,material(project,id));
+            return Map.of("materialId",id,"duplicate",false);
+        });
+    }
+    /** 预览只返回当前项目内已授权的重复标识，不泄露其他部门的文件存在性。 */
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> historicalCheck(UUID project,List<HistoricalCheck> entries) {
+        projects.requireManage(projects.require(project));
+        return entries.stream().map(entry -> {
+            UUID id=historicalDuplicate(project,entry.activityId(),entry.sha256(),entry.importId());
+            return Map.<String,Object>of("importId",entry.importId(),"duplicate",id!=null);
+        }).toList();
+    }
+    public record HistoricalCheck(@jakarta.validation.constraints.NotNull UUID importId,@jakarta.validation.constraints.Pattern(regexp="[0-9a-f]{64}") @jakarta.validation.constraints.NotNull String sha256,UUID activityId) {}
+    private void historicalAccess(UUID project,UUID category,UUID activity) {
+        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
+        var current=projects.require(project); projects.requireManage(current);
+        if(!Set.of("DRAFT","ACTIVE","CLOSED").contains(current.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前项目状态不可补充历史归档");
+        if(jdbc.queryForList("SELECT id FROM material_category WHERE id=? AND status='ACTIVE'",category).isEmpty()) fail("MATERIAL_CATEGORY_DISABLED","请选择启用的材料类别");
+        // 活动必须属于目标项目，且项目显式启用活动；归档不能成为跨项目关联的旁路。
+        if(activity!=null) {
+            if(java.util.stream.StreamSupport.stream(((com.fasterxml.jackson.databind.JsonNode)current.get("enabledModules")).spliterator(),false).anyMatch(node -> "activities".equals(node.asText()))) {
+                if(!jdbc.queryForList("SELECT id FROM project_activity WHERE id=? AND project_id=?",activity,project).isEmpty()) return;
+            }
+            fail("ACTIVITY_NOT_FOUND","活动不属于目标项目或项目未启用活动模块");
+        }
+    }
+    private UUID historicalDuplicate(UUID project,UUID activity,String sha,UUID importId) {
+        var rows=jdbc.queryForList("""
+            SELECT m.id FROM project_material m WHERE m.project_id=? AND (m.archive_import_id=? OR
+                (m.activity_id IS NOT DISTINCT FROM CAST(? AS uuid) AND EXISTS(SELECT 1 FROM material_file_version f WHERE f.material_id=m.id AND f.sha256=?))) LIMIT 1
+            """,project,importId,activity,sha);
+        return rows.isEmpty()?null:(UUID)rows.getFirst().get("id");
+    }
+    private static void validateOriginalPath(String path) {
+        if(path==null || path.isBlank() || path.length()>1000 || path.matches(".*[\\\\\\p{Cntrl}].*") || path.startsWith("/") || path.matches("^[a-zA-Z]:.*")
+                || Arrays.stream(path.split("/",-1)).anyMatch(part -> part.isBlank() || part.equals(".") || part.equals(".."))) fail("ARCHIVE_PATH_INVALID","请使用不含上级目录或控制字符的相对路径");
     }
     private UUID append(UUID project,UUID material,UUID id,FileSafety.CleanFile file,String reason,Map<String,Object> before) {
         Integer count=jdbc.queryForObject("SELECT count(*) FROM material_file_version WHERE material_id=?",Integer.class,material);

@@ -1,0 +1,203 @@
+package com.runshang.ops;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runshang.ops.project.files.PrivateObjectStore;
+import jakarta.servlet.http.Cookie;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+/** 仅覆盖这轮新增的聚合、草稿、课件引用和复制隔离；独立容器不读取本机业务数据。 */
+@SpringBootTest(properties={"app.security.mfa.enforcement-enabled=true","app.bootstrap-admin.enabled=false","spring.data.redis.timeout=15s","spring.data.redis.connect-timeout=15s"})
+@AutoConfigureMockMvc
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
+@Testcontainers
+class WorkflowOptimizationIntegrationTest {
+    @Container static final PostgreSQLContainer<?> POSTGRES=new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"))
+        .withInitScript("sql/project_runtime_defaults.sql").withStartupTimeout(java.time.Duration.ofMinutes(3));
+    @Container static final GenericContainer<?> REDIS=new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url",POSTGRES::getJdbcUrl); r.add("spring.datasource.username",POSTGRES::getUsername); r.add("spring.datasource.password",POSTGRES::getPassword);
+        r.add("spring.flyway.user",POSTGRES::getUsername); r.add("spring.flyway.password",POSTGRES::getPassword);
+        r.add("spring.data.redis.host",REDIS::getHost); r.add("spring.data.redis.port",()->REDIS.getMappedPort(6379)); r.add("spring.data.redis.password",()->"");
+        r.add("app.security.mfa.encryption-key",()->Base64.getEncoder().encodeToString(new byte[32]));
+    }
+    @Autowired MockMvc mvc; @Autowired JdbcTemplate jdbc; @Autowired ObjectMapper mapper;
+    @Autowired PasswordEncoder passwords; @Autowired StringRedisTemplate redis;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean PrivateObjectStore objects;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.runshang.ops.project.files.FileSafety safety;
+    UUID department; User owner;
+    @BeforeEach void setup() throws Exception { department=department(); owner=user("SYSTEM_ADMIN",department); }
+
+    @Test void centersHonorScopeModulesAndBoundedPagination() throws Exception {
+        UUID[] ids=projectActivity();
+        jdbc.update("INSERT INTO project_work(project_id,kind,name,owner_id) VALUES (?,'TASK','本次待办',?)",ids[0],owner.id());
+        jdbc.update("INSERT INTO project_material(project_id,name,required,activity_id) VALUES (?,'课件要求',true,?)",ids[0],ids[1]);
+        User outside=user("PROJECT_MEMBER",department());
+        getAs("/api/v1/workflow/activities?projectId="+ids[0],outside).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        getAs("/api/v1/workflow/activities?projectId="+ids[0]+"&pageSize=1",owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.items.length()").value(1));
+        getAs("/api/v1/workflow/tasks?projectId="+ids[0]+"&mine=true",owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+        getAs("/api/v1/workflow/materials?projectId="+ids[0],owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].canUpload").value(true));
+        getAs("/api/v1/workflow/tasks?pageSize=1000",owner).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE project_record SET enabled_modules='[]'::jsonb WHERE id=?",ids[0]);
+        getAs("/api/v1/workflow/activities?projectId="+ids[0],owner).andExpect(jsonPath("$.data.total").value(0));
+        getAs("/api/v1/workflow/materials?projectId="+ids[0],owner).andExpect(jsonPath("$.data.total").value(0));
+        getAs("/api/v1/workflow/tasks?projectId="+ids[0],owner).andExpect(jsonPath("$.data.total").value(1));
+    }
+
+    @Test void draftsAreAccountIsolatedAndRejectStaleOrUnauthorizedRecovery() throws Exception {
+        String url="/api/v1/form-drafts/project-create";
+        User another=user("SYSTEM_ADMIN",department);
+        write(put(url),Map.of("content",Map.of("name","尚未提交的项目"),"revision",0),owner).andExpect(status().isOk());
+        getAs(url,another).andExpect(jsonPath("$.data.content").isEmpty());
+        write(put(url),Map.of("content",Map.of("name","过期窗口"),"revision",0),owner).andExpect(status().isConflict());
+        write(delete(url+"?revision=0"),Map.of(),owner).andExpect(status().isConflict());
+        getAs(url,owner).andExpect(jsonPath("$.data.content.name").value("尚未提交的项目"));
+        write(delete(url+"?revision=1"),Map.of(),owner).andExpect(status().isOk());
+        UUID[] ids=projectActivity(); String activityDraft="/api/v1/form-drafts/activity-edit:"+ids[0]+":"+ids[1];
+        write(put(activityDraft),Map.of("content",Map.of("name","活动草稿"),"revision",0),owner).andExpect(status().isOk());
+        User outside=user("PROJECT_MEMBER",department());
+        getAs(activityDraft,outside).andExpect(status().isNotFound());
+        getAs("/api/v1/form-drafts/arbitrary-data",owner).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE project_record SET enabled_modules='[]'::jsonb WHERE id=?",ids[0]);
+        getAs(activityDraft,owner).andExpect(status().isForbidden());
+    }
+
+    @Test void coursewareKeepsExactVersionAndDoesNotGrantSourceProjectAccess() throws Exception {
+        UUID[] ids=projectActivity(); UUID lecturer=lecturer(); UUID agenda=agenda(ids,lecturer);
+        String root="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda/"+agenda+"/courseware";
+        UUID first=resourceFile(lecturer,"第一版.pdf");
+        write(post(root),Map.of("resourceFileId",first,"revision",0),owner).andExpect(status().isOk());
+        UUID second=resourceFile(lecturer,"第二版.pdf");
+        getAs(root,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.versions[0].sourceResourceFileId").value(first.toString()));
+        write(post(root),Map.of("resourceFileId",second,"revision",0),owner).andExpect(status().isConflict());
+        getAs("/api/v1/resources/"+lecturer+"/courseware/usages?resourceFileId="+first,owner)
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].agendaId").value(agenda.toString())).andExpect(jsonPath("$.data[0].confirmedAt").isEmpty());
+        var history=data(getAs("/api/v1/resources/"+lecturer+"/history",owner));
+        assertThat(history.get(0).path("activityId").asText()).isEqualTo(ids[1].toString());
+        User outside=user("PROJECT_MEMBER",department());
+        getAs(root,outside).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version f JOIN project_material m ON m.id=f.material_id WHERE m.agenda_id=?",Long.class,agenda)).isEqualTo(1);
+    }
+
+    @Test void copyCarriesDraftAndRequirementsButNotPeopleFilesOrPublishedVersion() throws Exception {
+        UUID[] ids=projectActivity(); UUID lecturer=lecturer(); agenda(ids,lecturer);
+        jdbc.update("INSERT INTO activity_roster(project_id,activity_id,name) VALUES (?,?,'来源参会人')",ids[0],ids[1]);
+        jdbc.update("INSERT INTO project_material(project_id,activity_id,name,required,description) VALUES (?,?,'签到记录',true,'每场均需收集')",ids[0],ids[1]);
+        jdbc.update("INSERT INTO activity_registration_page(activity_id,project_id,draft,published_version,updated_by) VALUES (?,?,'{\"title\":\"活动报名\"}',1,?)",ids[1],ids[0],owner.id());
+        var input=new HashMap<String,Object>(Map.of("name","复制后的活动","kind","TRAINING","startsAt","2035-06-08T08:00:00+08:00","endsAt","2035-06-08T17:00:00+08:00","region","测试地区","capacity",50,"revision",0));
+        UUID target=UUID.fromString(data(write(post("/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/copy"),input,owner)).asText());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_roster WHERE activity_id=?",Long.class,target)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE activity_id=? AND required",Long.class,target)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT published_version FROM activity_registration_page WHERE activity_id=?",Integer.class,target)).isZero();
+        assertThat(jdbc.queryForObject("SELECT draft->>'title' FROM activity_registration_page WHERE activity_id=?",String.class,target)).isEqualTo("活动报名");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version f JOIN project_material m ON m.id=f.material_id WHERE m.activity_id=?",Long.class,target)).isZero();
+        UUID noLecturer=UUID.fromString(data(write(post("/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/copy?keepLecturers=false"),input,owner)).asText());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_agenda WHERE activity_id=? AND lecturer_id IS NOT NULL",Long.class,noLecturer)).isZero();
+    }
+
+    @Test void agendaUploadUsesExistingScannerBoundaryAndSameProjectMaterial() throws Exception {
+        UUID[] ids=projectActivity(); UUID agenda=agenda(ids,lecturer());
+        var clean=new com.runshang.ops.project.files.FileSafety.CleanFile("本场课件.pdf","application/pdf",new byte[]{1,2,3});
+        // 只替换扫描结果和私有存储，确认新入口仍必须经过既有安全准备流程。
+        org.mockito.Mockito.doReturn(clean).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        String root="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda/"+agenda+"/courseware";
+        mvc.perform(multipart(root+"/upload").file(new org.springframework.mock.web.MockMultipartFile("file","本场课件.pdf","application/pdf",new byte[]{1,2,3}))
+            .param("revision","0").cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())).andExpect(status().isOk());
+        var current=data(getAs(root,owner));
+        assertThat(current.path("versions").get(0).path("filename").asText()).isEqualTo("本场课件.pdf");
+        assertThat(current.path("versions").get(0).path("sourceResourceFileId").isNull()).isTrue();
+        org.mockito.Mockito.verify(objects).put(org.mockito.ArgumentMatchers.startsWith("materials/"+ids[0]+"/"),org.mockito.ArgumentMatchers.eq(clean.bytes()),org.mockito.ArgumentMatchers.eq("application/pdf"));
+    }
+
+    /** 已结束项目的历史材料只追加，稳定编号及内容去重；不能跨项目关联活动或越过成员范围。 */
+    @Test void historicalImportPreservesClosedStateAndIsIdempotent() throws Exception {
+        UUID[] ids=projectActivity();UUID[] other=projectActivity();UUID category=jdbc.queryForObject("SELECT id FROM material_category WHERE status='ACTIVE' LIMIT 1",UUID.class);
+        jdbc.update("UPDATE project_record SET status='CLOSED' WHERE id=?",ids[0]);
+        var clean=new com.runshang.ops.project.files.FileSafety.CleanFile("历史.pdf","application/pdf",new byte[]{1,2,3,4});
+        org.mockito.Mockito.doReturn(clean).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        UUID importId=UUID.randomUUID();String root="/api/v1/projects/"+ids[0]+"/historical-materials";
+        for(int i=0;i<2;i++)mvc.perform(multipart(root).file(new org.springframework.mock.web.MockMultipartFile("file","历史.pdf","application/pdf",clean.bytes()))
+            .param("name","历史归档").param("categoryId",category.toString()).param("materialDate","2020-01-01").param("activityId",ids[1].toString())
+            .param("originalPath","2020/企业/历史.pdf").param("importId",importId.toString()).cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.duplicate").value(i==1));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=? AND archive_import_id=? AND supplementary AND status='COMPLETED' AND original_path='2020/企业/历史.pdf' AND final_version_id IS NOT NULL",Long.class,ids[0],importId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM project_record WHERE id=?",String.class,ids[0])).isEqualTo("CLOSED");
+        var check=Map.of("importId",importId,"sha256",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(clean.bytes())),"activityId",ids[1]);
+        write(post(root+"/check"),List.of(check),owner).andExpect(jsonPath("$.data[0].duplicate").value(true));
+        User outside=user("PROJECT_MEMBER",department());write(post(root+"/check"),List.of(check),outside).andExpect(status().isNotFound());
+        mvc.perform(multipart(root).file(new org.springframework.mock.web.MockMultipartFile("file","历史.pdf","application/pdf",clean.bytes()))
+            .param("name","越界归档").param("categoryId",category.toString()).param("materialDate","2020-01-01").param("activityId",other[1].toString()).param("originalPath","bad.pdf").param("importId",UUID.randomUUID().toString())
+            .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())).andExpect(status().isBadRequest());
+    }
+    @Test void versionSummaryCountsOnlyVisibleActivitiesAndKeepsTeachingUnconfirmed() throws Exception {
+        UUID[] ids=projectActivity();UUID lecturer=lecturer(),agenda=agenda(ids,lecturer),source=resourceFile(lecturer,"同名课件.pdf");
+        write(post("/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda/"+agenda+"/courseware"),Map.of("resourceFileId",source,"revision",0),owner).andExpect(status().isOk());
+        getAs("/api/v1/resources/"+lecturer+"/courseware/summary",owner).andExpect(jsonPath("$.data[0].sourceId").value(source.toString())).andExpect(jsonPath("$.data[0].usageCount").value(1));
+        assertThat(jdbc.queryForObject("SELECT confirmed_at FROM activity_agenda WHERE id=?",Object.class,agenda)).isNull();
+        User outside=user("PROJECT_MEMBER",department());getAs("/api/v1/resources/"+lecturer+"/courseware/summary",outside).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0));
+    }
+    /** 扫描期间撤销员工会话后，连重复结果也不能返回；私有对象只在第一次合法提交时写入。 */
+    @Test void historicalDuplicateDoesNotBypassRevocationAfterScan() throws Exception {
+        UUID[] ids=projectActivity();UUID category=jdbc.queryForObject("SELECT id FROM material_category WHERE status='ACTIVE' LIMIT 1",UUID.class),importId=UUID.randomUUID();
+        var clean=new com.runshang.ops.project.files.FileSafety.CleanFile("历史.pdf","application/pdf",new byte[]{5,6,7});
+        org.mockito.Mockito.doReturn(clean).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        String root="/api/v1/projects/"+ids[0]+"/historical-materials";
+        var first=multipart(root).file(new org.springframework.mock.web.MockMultipartFile("file","历史.pdf","application/pdf",clean.bytes())).param("name","归档").param("categoryId",category.toString()).param("materialDate","2020-01-01").param("originalPath","历史.pdf").param("importId",importId.toString());
+        mvc.perform(first.cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())).andExpect(status().isOk());
+        org.mockito.Mockito.doAnswer(call->{jdbc.update("UPDATE iam_employee SET security_version=security_version+1 WHERE id=?",owner.id());return clean;}).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        var retry=multipart(root).file(new org.springframework.mock.web.MockMultipartFile("file","历史.pdf","application/pdf",clean.bytes())).param("name","归档").param("categoryId",category.toString()).param("materialDate","2020-01-01").param("originalPath","历史.pdf").param("importId",importId.toString());
+        mvc.perform(retry.cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())).andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.times(1)).put(org.mockito.ArgumentMatchers.startsWith("materials/"+ids[0]+"/"),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString());
+    }
+    // 夹具只在隔离库内创建明确范围的员工和项目，使用正式员工登录与CSRF流程。
+    UUID[] projectActivity() {
+        UUID type=UUID.randomUUID(),project=UUID.randomUUID(),activity=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_type(id,code,name,status) VALUES (?,?,?,'ACTIVE')",type,"WF_"+type,"工作流回归");
+        jdbc.update("INSERT INTO project_record(id,type_id,template_snapshot,name,status,department_id,manager_id,created_by) VALUES (?,?,'{\"source\":\"TYPE\",\"definition\":{\"modules\":[\"activities\",\"lecturers\",\"roster\"]}}','工作流项目','ACTIVE',?,?,?)",project,type,department,owner.id(),owner.id());
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility) VALUES (?,?,'MANAGER')",project,owner.id());
+        jdbc.update("INSERT INTO project_activity(id,project_id,name,kind,starts_at,ends_at,region,capacity) VALUES (?,?,'工作流活动','TRAINING','2035-06-01T08:00:00+08:00','2035-06-01T17:00:00+08:00','测试地区',50)",activity,project);
+        return new UUID[]{project,activity};
+    }
+    UUID lecturer() { UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO business_resource(id,kind,name,profile,status) VALUES (?,'LECTURER','测试讲师','{\"resourceType\":\"个人\"}','ACTIVE')",id); return id; }
+    UUID agenda(UUID[] ids,UUID lecturer) throws Exception {
+        return UUID.fromString(data(write(post("/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda"),Map.of("name","课程","kind","COURSE","sortOrder",1,"startsAt","2035-06-01T09:00:00+08:00","endsAt","2035-06-01T10:00:00+08:00","lecturerId",lecturer,"description","课程说明","revision",0),owner)).asText());
+    }
+    UUID resourceFile(UUID lecturer,String filename) {
+        UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by) VALUES (?,?,'课件','课件',?,?,'application/pdf',100,?,'回归课件',?)",id,lecturer,"test/"+id,filename,"0".repeat(64),owner.id()); return id;
+    }
+    UUID department() { UUID id=UUID.randomUUID(); jdbc.update("INSERT INTO iam_department(id,code,name) VALUES (?,?,?)",id,"WF-"+id,"回归部门"); return id; }
+    User user(String role,UUID dept) throws Exception {
+        UUID id=UUID.randomUUID(); String username="wf-"+id,password="Workflow-test-2026!";
+        jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,?,?)",id,dept,username,"回归员工",passwords.encode(password));
+        jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code=?",id,role);
+        var login=mvc.perform(SlideFixture.login(mvc,new HashMap<>(Map.of("username",username,"password",password)),redis)).andExpect(status().isOk()).andReturn();
+        Cookie session=login.getResponse().getCookie("RUNSHANG_SESSION");
+        var csrf=mvc.perform(get("/api/v1/auth/csrf").cookie(session)).andExpect(status().isOk()).andReturn();
+        return new User(id,session,csrf.getResponse().getCookie("XSRF-TOKEN"),mapper.readTree(csrf.getResponse().getContentAsString()).path("data").path("token").asText());
+    }
+    ResultActions getAs(String url,User user) throws Exception { return mvc.perform(get(url).cookie(user.session())); }
+    ResultActions write(MockHttpServletRequestBuilder request,Object body,User user) throws Exception { return mvc.perform(request.cookie(user.session(),user.csrf()).header("X-XSRF-TOKEN",user.token()).contentType("application/json").content(mapper.writeValueAsString(body))); }
+    JsonNode data(ResultActions result) throws Exception { return mapper.readTree(result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data"); }
+    record User(UUID id,Cookie session,Cookie csrf,String token) {}
+}

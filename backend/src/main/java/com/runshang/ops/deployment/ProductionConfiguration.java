@@ -5,6 +5,7 @@ import com.runshang.ops.project.files.FileProperties;
 import com.runshang.ops.project.files.FileSafety;
 import java.net.URI;
 import java.util.Arrays;
+import java.util.HashSet;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -20,7 +21,10 @@ public final class ProductionConfiguration {
         if(env.getProperty("app.bootstrap-admin.enabled",Boolean.class,false)) fail("正式应用不得开启开发管理员引导");
         if(!"runshang_app".equals(env.getProperty("spring.datasource.username"))) fail("正式业务必须使用受限运行账号");
         if(security.trustedProxies()==null || security.trustedProxies().isEmpty()) fail("未指定固定可信代理");
-        if(security.allowedOrigins()==null || security.allowedOrigins().size()!=1 || !httpsOrigin(security.allowedOrigins().getFirst())) fail("正式入口必须为单一HTTPS来源");
+        // 后台与公众号 H5 可分别使用一个域名；最多两个明确 HTTPS 来源，仍拒绝通配、重复和带路径配置。
+        if(security.allowedOrigins()==null || security.allowedOrigins().isEmpty() || security.allowedOrigins().size()>2
+            || new HashSet<>(security.allowedOrigins()).size()!=security.allowedOrigins().size()
+            || security.allowedOrigins().stream().anyMatch(origin->!httpsOrigin(origin))) fail("正式入口必须为一至两个明确且不重复的HTTPS来源");
         // 文件服务可由部署明确关闭；启用后仍须完整审批和扫描配置，关闭不放宽其他正式安全边界。
         if(fileConfig.enabled() && !files.available()) fail("文件策略、私有存储审批或扫描配置不完整");
     }

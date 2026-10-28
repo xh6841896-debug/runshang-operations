@@ -24,6 +24,9 @@ public class IdentityManagementController {
     @PutMapping("/employees/{id}") public ApiResponse<Object> updateEmployee(@PathVariable UUID id, @Valid @RequestBody EmployeeInput body) { return result(service.saveEmployee(id, body)); }
     @PostMapping("/roles") public ApiResponse<Object> createRole(@Valid @RequestBody RoleInput body) { return result(service.saveRole(null, body)); }
     @PutMapping("/roles/{id}") public ApiResponse<Object> updateRole(@PathVariable UUID id, @Valid @RequestBody RoleInput body) { return result(service.saveRole(id, body)); }
+    // 岗位写入沿用系统管理员门禁、CSRF、组织写锁和审计，不增加新的登录身份。
+    @PostMapping("/positions") public ApiResponse<Object> createPosition(@Valid @RequestBody PositionInput body) { return result(service.savePosition(null, body)); }
+    @PutMapping("/positions/{id}") public ApiResponse<Object> updatePosition(@PathVariable UUID id, @Valid @RequestBody PositionInput body) { return result(service.savePosition(id, body)); }
     @PostMapping("/employees/{id}/password") public ApiResponse<Object> password(@PathVariable UUID id, @Valid @RequestBody PasswordInput body) { service.resetPassword(id, body); return result(null); }
     @PostMapping("/employees/{id}/sessions/revoke") public ApiResponse<Object> sessions(@PathVariable UUID id, @Valid @RequestBody ActionInput body) { service.revokeSessions(id, body); return result(null); }
     @GetMapping("/audit") public ApiResponse<Object> audit(@RequestParam(defaultValue = "0") int page) { return result(service.logs(page)); }

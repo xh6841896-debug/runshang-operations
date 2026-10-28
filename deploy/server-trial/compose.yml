@@ -127,11 +127,13 @@ services:
       DB_PASSWORD: ${APP_DB_PASSWORD}
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      APP_ALLOWED_ORIGINS: https://${APP_HOST:?set APP_HOST}
+      # 多入口代理时显式列出 HTTPS origin；origin 不含 /hwpx 等路径。
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-https://${APP_HOST:?set APP_HOST}}
       APP_TRUSTED_PROXIES: ${APP_PROXY_IP:?set APP_PROXY_IP}
       APP_SESSION_COOKIE_SECURE: "true"
       APP_MFA_ENCRYPTION_KEY: ${APP_MFA_ENCRYPTION_KEY:?set APP_MFA_ENCRYPTION_KEY}
-      APP_REGISTRATION_PUBLIC_BASE_URL: https://${APP_HOST}
+      # 独立域名保持原默认；H5 反向代理可单独配置含 /hwpx/ 的公开扫码入口。
+      APP_REGISTRATION_PUBLIC_BASE_URL: ${APP_REGISTRATION_PUBLIC_BASE_URL:-https://${APP_HOST}}
       # 文件服务必须同时具备私有桶审批、HTTPS 存储和扫描配置，启动时仍由正式策略校验。
       APP_FILES_ENABLED: "true"
       APP_FILES_STORAGE_APPROVED: ${APP_FILES_STORAGE_APPROVED:?set APP_FILES_STORAGE_APPROVED}

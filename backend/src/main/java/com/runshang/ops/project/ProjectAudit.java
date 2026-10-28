@@ -71,7 +71,9 @@ public class ProjectAudit {
             var names=new java.util.ArrayList<String>(); object.fieldNames().forEachRemaining(names::add);
             for (String name:names) {
                 var value=object.get(name);
-                if (name.toLowerCase(java.util.Locale.ROOT).contains("phone") && value.isTextual()) {
+                // 自定义字段可能包含联系方式等资料，审计只记录操作，不能复制整份报名答案。
+                if (java.util.Set.of("registration_data","registrationData","page_snapshot").contains(name)) object.put(name,"[报名资料已省略]");
+                else if (name.toLowerCase(java.util.Locale.ROOT).contains("phone") && value.isTextual()) {
                     String text=value.asText(); object.put(name,text.isBlank()?"":"***"+text.substring(Math.max(0,text.length()-4)));
                 } else redact(value);
             }

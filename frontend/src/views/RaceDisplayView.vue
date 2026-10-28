@@ -1,16 +1,57 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { useRoute } from "vue-router";
+import { dateLocale } from "../locales";
+// 语言只作用于日期和操作提示，不改变业务状态值、记录正文或提交数据。
+
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { raceApi, type RacePlaybackState } from "../api/races";
 import { useRaceSession } from "../composables/useRaceSession";
 import { useRaceBackgrounds } from "../composables/useRaceBackgrounds";
 import RaceWall from "../components/races/RaceWall.vue";
+import RaceOutput from "../components/races/RaceOutput.vue";
+import RaceSafeScreen from "../components/races/RaceSafeScreen.vue";
 import PageState from "../components/PageState.vue";
 import "../styles/races.css";
 
-/** 显示电脑只打开此页，双屏同帧渲染；网络中断保留最后画面，权限失效则清除比赛内容。 */
-const route=useRoute(), id=computed(()=>String(route.params.id)), host=ref<HTMLElement>(), fullError=ref("");
-const {session,connected,loading,error,refresh}=useRaceSession(id);
+/** 播放电脑报告收到/应用版本及就绪状态；员工鉴权照常执行，断网保留最后画面，撤权立即清除。 */
+const route=useRoute(),router=useRouter(),id=computed(()=>String(route.params.id)),host=ref<HTMLElement>(),wall=ref<InstanceType<typeof RaceWall>>();
+const {session,connected,loading,error,lastSyncedAt,refresh}=useRaceSession(id);
 const {backgrounds,backgroundError}=useRaceBackgrounds(session);
-async function fullscreen() { try { await host.value?.requestFullscreen(); } catch { fullError.value='浏览器未允许全屏，可使用 F11。'; } }
+const fullError=ref(""),reportError=ref(""),engineState=ref<RacePlaybackState>('STARTING'),appliedRevision=ref(-1),resume=ref(0),visible=ref(!document.hidden),isFullscreen=ref(false);
+const screen=computed<'both'|'left'|'right'>(()=>route.query.screen==='left'?'left':route.query.screen==='right'?'right':'both');
+// 模式写入站内地址，静态备用刷新后仍保留；结束校准会移除标记，避免刷新又回到校准画面。
+const mode=computed<'live'|'static'|'calibration'>({
+  get:()=>route.query.calibrate==='1'?'calibration':route.query.mode==='static'?'static':'live',
+  set:value=>{const query={...route.query};delete query.calibrate;delete query.mode;if(value==='calibration')query.calibrate='1';if(value==='static')query.mode='static';void router.replace({query});},
+});
+
+let stopped=false,timer:ReturnType<typeof setTimeout>,recover=false;
+watch(connected,(value,old)=>{if(!value&&old)recover=true;if(value&&recover){resume.value++;recover=false;}});
+watch(id,()=>{appliedRevision.value=-1;engineState.value='STARTING';});
+watch(()=>[mode.value,session.value?.revision],()=>{if(mode.value!=='live'&&session.value)appliedRevision.value=session.value.revision;});
+const playbackState=computed<RacePlaybackState>(()=>!session.value?.state.teams.length?'EMPTY':!connected.value||backgroundError.value?'ERROR':mode.value==='static'?'STATIC':mode.value==='calibration'?'CALIBRATION':engineState.value);
+async function fullscreen() { try { await host.value?.requestFullscreen(); } catch { fullError.value='浏览器未允许网页全屏，请点击重试或使用 F11，并由现场确认输出。'; } }
+function fullscreenChanged(){isFullscreen.value=!!document.fullscreenElement;}
+function visibilityChanged(){visible.value=!document.hidden;}
+function restore(){resume.value++;void refresh();}
+// 心跳只在当前已授权场次有快照时发送；不自动重放计分，不把签名图片地址写入报告。
+async function report() {
+  const race=session.value;
+  if(race)try { await raceApi.reportPlayback(race.id,{receivedRevision:race.revision,appliedRevision:appliedRevision.value,state:playbackState.value,visible:visible.value,fullscreen:isFullscreen.value,screen:screen.value});reportError.value=""; }
+  catch { reportError.value="状态报告失败，控制台暂时无法确认本机播放状态。"; }
+  if(!stopped)timer=setTimeout(report,2000);
+}
+onMounted(()=>{document.addEventListener('visibilitychange',visibilityChanged);document.addEventListener('fullscreenchange',fullscreenChanged);void report();});
+onBeforeUnmount(()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',visibilityChanged);document.removeEventListener('fullscreenchange',fullscreenChanged);});
+const syncedTime=computed(()=>lastSyncedAt.value?new Date(lastSyncedAt.value).toLocaleTimeString(dateLocale(),{hour12:false}):'尚未同步');
 </script>
-<template><main ref="host" class="race-display-page"><header class="race-display-toolbar"><strong>{{ session?.name || '赛事大屏' }}</strong><div><RouterLink :to="`/races/${id}`">返回控制台</RouterLink><button type="button" @click="fullscreen">全屏播放</button></div></header><div class="race-display-stage"><RaceWall v-if="session" :state="session.state" :name="session.name" :backgrounds="backgrounds" /><PageState v-else :kind="loading ? 'loading' : 'error'" :title="loading ? '正在连接比赛' : '比赛暂不可访问'" :description="error"><button v-if="!loading" @click="refresh">重试连接</button></PageState></div><p v-if="!connected && session" class="race-display-status" role="status">连接中断，当前为最后确认画面，正在重连…</p><p v-if="backgroundError || fullError" class="race-display-status" role="status">{{ backgroundError || fullError }}</p></main></template>
+<template><main ref="host" class="race-display-page"><header class="race-display-toolbar"><strong>{{ session?.name || $t("赛事大屏") }}</strong><div><RouterLink :to="`/races/${id}?section=display`">{{ $t("返回屏幕管理") }}</RouterLink><button type="button" @click="fullscreen">{{ $t("全屏播放") }}</button></div></header>
+  <section v-if="session" class="race-display-checks" :aria-label="$t('播放端检查')"><div class="identity-actions"><strong>{{ screen==='left'?$t("1号屏"):screen==='right'?$t("3号屏"):$t("组合输出（兼容模式）") }}</strong><button class="secondary-action" @click="mode=mode==='calibration'?'live':'calibration'">{{ mode==='calibration'?$t("结束校准"):$t("屏幕校准") }}</button><button class="secondary-action" @click="mode=mode==='static'?'live':'static'">{{ mode==='static'?$t("返回动效画面"):$t("静态成绩备用") }}</button><button class="secondary-action" @click="restore">{{ $t("恢复最新成绩") }}</button><button v-if="mode==='live'" class="secondary-action" @click="wall?.checkMedia()">{{ $t("重新检查影片") }}</button></div><p>{{ $t("服务端 v") }}{{ session.revision }}{{ $t(" · 已应用 ") }}{{ appliedRevision<0?$t("等待画面"):`v${appliedRevision}` }} · {{ playbackState==='READY'?$t("素材与渲染器就绪"):playbackState==='STARTING'?$t("正在准备素材"):playbackState==='STATIC'?$t("静态备用"):playbackState==='CALIBRATION'?$t("校准中"):playbackState==='EMPTY'?$t("等待队伍"):$t("需要检查") }}{{ $t(" · 最后同步 ") }}{{ syncedTime }}</p><p v-if="fullError || reportError || backgroundError" role="status">{{ fullError || reportError || backgroundError }}</p></section>
+  <div class="race-display-stage"><template v-if="session"><RaceOutput :screen="screen" :layout="screen==='left'?session.state.leftLayout:session.state.rightLayout"><RaceWall v-if="mode==='live'" ref="wall" :state="session.state" :name="session.name" :backgrounds="backgrounds" :revision="session.revision" :resume="resume" :screen="screen" preflight @status="engineState=$event" @applied="appliedRevision=$event" /><RaceSafeScreen v-else :state="session.state" :name="session.name" :mode="mode" :screen="screen" /></RaceOutput></template><PageState v-else :kind="loading?'loading':'error'" :title="loading?$t('正在连接比赛'):$t('比赛暂不可访问')" :description="$t(error)"><button v-if="!loading" @click="refresh">{{ $t("重试连接") }}</button></PageState></div><p v-if="!connected && session" class="race-display-status" role="status">{{ $t("连接中断，当前为最后确认画面（") }}{{ syncedTime }}{{ $t("），正在重连…") }}</p></main></template>
+<style scoped>
+/* 全屏输出只保留比赛画面；退出全屏后可使用检查、校准与恢复工具。 */
+.race-display-checks{padding:14px 24px;background:#f8fafc;color:var(--rs-text);font-size:12px}.race-display-checks>p{line-height:1.7}.race-display-checks select{max-width:100%;padding:8px;border:1px solid var(--rs-border);border-radius:6px}.race-display-page:fullscreen .race-display-checks{display:none}.race-display-checks .identity-actions{flex-wrap:wrap}
+.race-display-page:fullscreen :deep(.race-output){width:min(100vw,calc(100vh * var(--output-ratio)))}
+@media(max-width:520px){.race-display-checks{padding:14px}.race-display-checks .identity-actions{align-items:flex-start;flex-direction:column}}
+</style>

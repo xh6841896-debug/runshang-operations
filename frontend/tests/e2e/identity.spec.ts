@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../fixtures/isolated-test";
 
 // 固定数据只用于浏览器交互验证；真实授权、事务和滑动凭证重放由后端容器测试覆盖。
 const department = { id: "dept-1", code: "OPS", name: "项目运营部", parentId: null, managerEmployeeId: null, status: "ACTIVE", sortOrder: 0, revision: 1 };
@@ -21,7 +21,7 @@ for (const width of [320, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 960 }); await prepare(page);
     const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
     await page.goto("/admin/identity");
-    await expect(page.getByRole("heading", { name: "组织与权限", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "用户管理", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`identity-${width}.png`), fullPage: true, animations: "disabled" });
     await page.getByRole("button", { name: "新建员工", exact: true }).click();
@@ -31,7 +31,7 @@ for (const width of [320, 768, 1024, 1440]) {
     await expect(dialog.getByLabel(/^内部账号/)).toBeFocused();
     expect(await dialog.evaluate(element => element.getBoundingClientRect().width <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`identity-editor-${width}.png`), fullPage: true, animations: "disabled" });
-    await page.keyboard.press("Escape"); await expect(dialog).toBeHidden();
+    await page.keyboard.press("Escape"); await page.getByRole("button",{name:"放弃修改",exact:true}).click(); await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "新建员工", exact: true })).toBeFocused();
     expect(errors).toEqual([]);
   });
@@ -70,7 +70,7 @@ test("employee creation requires confirmation and submits precise fields with CS
 test("stale department edit preserves form and displays a conflict", async ({ page }) => {
   await prepare(page);
   await page.route("**/api/v1/admin/identity/departments/dept-1", route => route.fulfill({ status: 409, json: envelope(null, "STALE_REVISION", "记录已被更新，请刷新后重新编辑") }));
-  await page.goto("/admin/identity"); await page.getByRole("button", { name: /部门架构/ }).click();
+  await page.goto("/admin/identity"); await page.goto("/admin/departments");
   await page.getByRole("button", { name: "编辑项目运营部" }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByLabel("部门名称", { exact: true }).fill("新部门名称");
   await dialog.getByRole("button", { name: "检查并保存" }).click(); await dialog.getByRole("button", { name: "确认保存" }).click();
@@ -112,7 +112,7 @@ test("employee security action keeps confirmation while allowing an empty reason
   await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope({ ...overview, employees: [employee, member] }) }));
   let submitted: unknown;
   await page.route("**/api/v1/admin/identity/employees/employee-member/sessions/revoke", route => { submitted = route.request().postDataJSON(); return route.fulfill({ json: envelope(null) }); });
-  await page.goto("/admin/identity"); await page.locator(".employee-row").filter({ hasText: "陈成员" }).getByRole("button", { name: "撤销会话" }).click();
+  await page.goto("/admin/identity"); await page.locator(".employee-row").filter({ hasText: "陈成员" }).getByRole("button", { name: "陈成员的账号操作" }).click(); await page.getByRole("button", { name: "撤销登录会话",exact:true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("陈成员（internal-member）");
   await expect(dialog.getByRole("button", { name: "确认撤销会话" })).toBeDisabled();
@@ -140,7 +140,7 @@ test("batch employee creation parses pasted rows without changing passwords", as
 test("custom role editor excludes identity administration and submits chosen permissions", async ({ page }) => {
   await prepare(page); let submitted: unknown;
   await page.route("**/api/v1/admin/identity/roles", route => { submitted = route.request().postDataJSON(); return route.fulfill({ json: envelope("custom-role") }); });
-  await page.goto("/admin/identity"); await page.getByRole("button", { name: /角色权限/ }).click(); await page.getByRole("button", { name: "新建角色", exact: true }).click();
+  await page.goto("/admin/identity"); await page.goto("/admin/roles"); await page.getByRole("button", { name: "新建角色", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("管理员工、角色与授权")).toHaveCount(0);
   await dialog.getByLabel("角色名称", { exact: true }).fill("业务协调员");
@@ -153,10 +153,10 @@ test("custom role editor excludes identity administration and submits chosen per
 // 任意业务接口确认旧会话失效后应统一退出，而不是继续保留管理员菜单。
 test("revoked sessions redirect to login on protected API failure", async ({ page }) => {
   await prepare(page); await page.goto("/admin/identity");
-  await expect(page.getByRole("heading", { name: "组织与权限", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "用户管理", exact: true })).toBeVisible();
   await page.route("**/api/v1/admin/identity/audit?page=0", route => route.fulfill({ status: 401, json: envelope(null, "SESSION_REVOKED", "账号安全状态已变化，请重新登录") }));
-  await page.getByRole("button", { name: /操作记录/ }).click();
-  await expect(page).toHaveURL(/\/login\?reason=expired$/);
+  await page.goto("/admin/logs");
+  await expect(page).toHaveURL(/\/login\?reason=expired&redirect=\/admin\/logs$/);
   await expect(page.getByRole("status")).toContainText("登录已过期");
 });
 
@@ -182,7 +182,7 @@ test("organization tree includes descendants and employee table and cards preser
   await page.getByRole("button", { name: "清除", exact: true }).click();
   await expect(page.locator(".employee-row")).toHaveCount(2);
   await page.screenshot({ path: testInfo.outputPath("organization-table.png"), fullPage: true, animations: "disabled" });
-  await page.getByRole("button", { name: /部门架构/ }).click();
+  await page.goto("/admin/departments");
   await expect(page.getByRole("region", { name: "部门层级，可横向滚动" })).toContainText("上级：项目运营部");
   await page.screenshot({ path: testInfo.outputPath("organization-departments.png"), fullPage: true, animations: "disabled" });
 });
@@ -193,7 +193,7 @@ test("organization role detail displays actual grants and allows predefined role
   const custom = { ...roles[1], id: "role-custom", code: "OBSERVER", name: "业务观察员", systemRole: false };
   await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope({ ...overview, roles: [...roles, custom] }) }));
   await page.goto("/admin/identity");
-  await page.getByRole("button", { name: /角色权限/ }).click();
+  await page.goto("/admin/roles");
   const detail = page.locator(".org-role-detail");
   await expect(detail.getByRole("heading", { name: "业务观察员", exact: true })).toBeVisible();
   await expect(detail.locator(".org-permission-row").filter({ hasText: "访问内部工作空间" })).toContainText("已授予");

@@ -1,0 +1,44 @@
+/* 同一模块共享标题、返回和面包屑规则；品牌保留在侧栏，页头集中表达当前工作位置。 */
+.workspace-breadcrumbs { min-width: 0; font-size: 14px; }
+.workspace-breadcrumbs ol { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; list-style: none; margin: 0; padding: 0; }
+.workspace-breadcrumbs li { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.workspace-breadcrumbs a,.workspace-breadcrumbs span[aria-current] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.workspace-breadcrumbs a { color: var(--rs-text-secondary); text-decoration: none; padding: 7px 0; }
+.workspace-breadcrumbs a:hover { color: var(--rs-primary); text-decoration: underline; text-underline-offset: 4px; }
+.workspace-breadcrumbs span[aria-current] { font-weight: 500; color: var(--rs-text); }
+.workspace-crumb-divider { margin: 0 12px; color: var(--rs-text-secondary); }
+.workspace-breadcrumbs a:focus-visible,.module-back-link:focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 3px; }
+.header-leading { min-width: 0; }
+.module-record-workspace { min-width: 0; }
+.module-back-link { display: inline-flex; align-items: center; min-height: 36px; color: var(--rs-text-secondary); font-size: 13px; text-decoration: none; }
+.module-back-link:hover { color: var(--rs-primary); }
+.module-context-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid var(--rs-border); }
+.module-project-context { display: flex; gap: 10px; margin: 0; font-size: 13px; color: var(--rs-text-secondary); }
+.module-project-context span { color: var(--rs-text); overflow-wrap: anywhere; }
+.module-record-heading h1 { font-size: 26px; line-height: 1.4; margin: 0 0 24px; font-weight: 600; }
+.workspace-content .module-record-workspace .activity-back { display: none; }
+.workspace-content .module-record-workspace .activity-main-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; gap: 8px; }
+.module-record-workspace .activity-center h1 { font-size: 26px; line-height: 1.4; margin: 6px 0; font-weight: 600; }
+.module-record-workspace .project-module { min-width: 0; }
+.workspace-content .workflow-center .workspace-page-heading { padding: 4px 0 0; }
+.module-source-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rs-border); }
+/* 选择项目是新建业务唯一需要补充的上下文，选定后直接打开原表单。 */
+.workflow-project-picker { max-width: calc(100vw - 32px); }
+.workflow-project-search { display: flex; gap: 10px; margin-bottom: 16px; }
+.workflow-project-search input { flex: 1; min-width: 0; min-height: 40px; border: 1px solid var(--rs-border); border-radius: 6px; padding: 8px 12px; font: inherit; color: var(--rs-text); background: var(--rs-surface); }
+.workflow-project-options { list-style: none; padding: 0; margin: 0; max-height: 45vh; overflow-y: auto; }
+.workflow-project-options button { width: 100%; text-align: left; display: grid; gap: 6px; background: transparent; color: var(--rs-text); border: 0; border-bottom: 1px solid var(--rs-border); padding: 14px 10px; cursor: pointer; font: inherit; }
+.workflow-project-options button:hover { background: var(--rs-surface-soft, var(--rs-surface)); }
+.workflow-project-options span { color: var(--rs-text-secondary); font-size: 13px; }
+@media (max-width: 760px) {
+  .workspace-breadcrumbs { font-size: 12px; }
+  /* 手机页头保留模块与当前功能，活动名称在正文标题显示，避免多行层级挤出固定页头。 */
+  .workspace-breadcrumbs ol { flex-wrap: nowrap; }
+  .workspace-breadcrumbs li:not(:first-child):not(:last-child) { display: none; }
+  .workspace-breadcrumbs li:first-child { flex-shrink: 0; }
+  .workspace-breadcrumbs a,.workspace-breadcrumbs span[aria-current] { max-width: 110px; }
+  .workspace-crumb-divider { margin: 0 6px; }
+  .module-back-link { min-height: 44px; }
+  .module-record-heading h1 { font-size: 23px; }
+  .module-record-workspace .activity-center h1 { font-size: 23px; }
+}

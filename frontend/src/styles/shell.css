@@ -1,6 +1,7 @@
+/* 业务表面统一使用主题令牌，避免深色模式残留硬编码白底。 */
 /* 管理区统一蓝白基线；侧栏保持可用导航，正文只呈现业务数据与操作。 */
 .workspace-shell { display:grid; min-height:100dvh; grid-template-columns:232px minmax(0,1fr); background:var(--rs-canvas); }
-.workspace-sidebar { position:sticky; top:0; display:flex; height:100dvh; flex-direction:column; overflow-x:hidden; overflow-y:auto; padding:28px 16px 16px; border-right:1px solid var(--rs-border); background:white; z-index:5; }
+.workspace-sidebar { position:sticky; top:0; display:flex; height:100dvh; flex-direction:column; overflow-x:hidden; overflow-y:auto; padding:28px 16px 16px; border-right:1px solid var(--rs-border); background:var(--rs-surface); z-index:5; }
 .sidebar-brand { display:flex; align-items:center; gap:12px; padding:0 10px; min-height:44px; }
 /* 公司标志按原始比例完整显示，桌面、收起侧栏和移动导航共用同一资源。 */
 .workspace-brand-logo { display:block; object-fit:contain; flex-shrink:0; }
@@ -20,7 +21,7 @@
 .workspace-header { position:sticky; top:0; z-index:4; display:flex; min-height:76px; align-items:center; justify-content:space-between; gap:20px; padding:12px 32px; border-bottom:1px solid var(--rs-border); background:rgba(255,255,255,.96); backdrop-filter:blur(12px); }
 .header-leading,.header-actions { display:flex; align-items:center; gap:12px; min-width:0; }
 .header-leading strong { color:var(--rs-text-secondary); font-size:14px; font-weight:500; }
-.icon-control { display:inline-grid; width:44px; height:44px; flex-shrink:0; place-items:center; padding:0; border:1px solid var(--rs-border); border-radius:10px; color:var(--rs-text-secondary); background:white; }
+.icon-control { display:inline-grid; width:44px; height:44px; flex-shrink:0; place-items:center; padding:0; border:1px solid var(--rs-border); border-radius:10px; color:var(--rs-text-secondary); background:var(--rs-surface); }
 .icon-control:hover { color:var(--rs-primary); border-color:var(--rs-primary); background:var(--rs-primary-soft); }
 .mobile-nav-trigger { display:none; }
 .account-control { display:flex; min-height:48px; align-items:center; gap:10px; padding:4px 8px; border:0; border-radius:12px; color:var(--rs-text); background:transparent; text-align:left; }
@@ -56,11 +57,10 @@
 .sidebar-collapsed .sidebar-brand > span:last-child,.sidebar-collapsed .sidebar-nav a span,.sidebar-collapsed .nav-section,.sidebar-collapsed .sidebar-collapse span { opacity:0; transform:translateX(-6px); pointer-events:none; }
 .sidebar-collapsed .sidebar-collapse > .app-icon { transform:rotate(0); }
 /* 统一启用悬停、按下和入口反馈；不延迟请求、路由或业务保存，也不修改系统偏好。 */
-.workspace-shell[data-motion='on'] :is(.sidebar-nav a,.sidebar-collapse,.icon-control,.account-control,.primary-action,.secondary-action,.identity-link,.identity-tabs button,.identity-tabs a,.project-groups a,.team-card,.resource-card,.project-choice,.identity-table tbody tr,summary,input,select,textarea) { transition:color .18s,background-color .18s,border-color .18s,box-shadow .18s,transform .18s !important; }
+.workspace-shell[data-motion='on'] :is(.sidebar-nav a,.sidebar-collapse,.icon-control,.account-control,.primary-action,.secondary-action,.identity-link,.identity-tabs button,.identity-tabs a,.project-groups a,.team-card,.resource-card,.project-choice,summary,input,select,textarea) { transition:color var(--rs-motion-fast),background-color var(--rs-motion-fast),border-color var(--rs-motion-fast),transform var(--rs-motion-fast); }
 .workspace-shell[data-motion='on'] :is(.sidebar-collapse,.account-control) > .app-icon { transition:transform .2s !important; }
 .workspace-shell[data-motion='on'] :is(.primary-action,.secondary-action,.icon-control):active:not(:disabled) { transform:scale(.97); }
-.workspace-shell[data-motion='on'] :is(.team-card,.resource-card):hover { transform:translateY(-3px); }
-.workspace-shell[data-motion='on'] :is(.report-hero,.report-charts,.identity-panel) { animation:workspace-enter .3s ease-out !important; }
+/* 内容容器不重复播放入场动画；卡片悬停保留颜色反馈，减少阅读位置跳动。 */
 .workspace-shell[data-motion='on'] .is-loading .app-icon { animation:workspace-spin 1s linear infinite !important; }
 @keyframes workspace-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
 @keyframes workspace-spin { to { transform:rotate(360deg); } }
@@ -74,7 +74,7 @@
   padding: 20px 22px;
   border: 1px solid #cbdcfb;
   border-radius: var(--rs-radius-md);
-  background: #f7faff;
+  background:var(--rs-surface-subtle);
 }
 
 .banner-icon {
@@ -115,7 +115,7 @@
   overflow: hidden;
   border: 1px solid var(--rs-border);
   border-radius: var(--rs-radius-md);
-  background: white;
+  background: var(--rs-surface);
 }
 
 .overview-grid article {

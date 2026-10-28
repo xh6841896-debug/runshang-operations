@@ -1,0 +1,138 @@
+/* 业务局部主题仅收拢硬编码的蓝紫底色、字号与卡片边界，不改授权、数据或操作顺序。
+   所有选择器限定后台主题；独立赛事播放页与原版渲染器保持各自样式。 */
+
+/* 项目列表、概览和资源卡片共享轻边框；悬停不移动记录，避免密集操作时目标偏移。 */
+html[data-appearance="vercel"] :is(.project-preview-card,.project-progress-panel,.project-basic-panel,.project-risk-panel,.project-report,.resource-page .resource-card) {
+  border-color:#eaeaea;
+  border-radius:6px;
+  background:#fff;
+  box-shadow:none;
+}
+html[data-appearance="vercel"] .project-preview-card:hover {
+  border-color:#a3a3a3;
+  transform:none;
+}
+html[data-appearance="vercel"] .project-detail-layout .project-groups {
+  border-color:#eaeaea;
+  border-radius:6px;
+  box-shadow:none;
+}
+html[data-appearance="vercel"] :is(.project-symbol,.owner-avatar,.resource-symbol,.resource-symbol.purple,.task-kind,.collection-project-icon,.type-record-icon) {
+  background:#fafafa;
+  color:#525252;
+  border-color:#e5e5e5;
+  border-radius:6px;
+}
+html[data-appearance="vercel"] .task-kind { border-color:#e5e5e5; }
+html[data-appearance="vercel"] .project-view-group button.active {
+  background:#fff;
+  color:#171717;
+  box-shadow:0 0 0 1px #e5e5e5;
+}
+html[data-appearance="vercel"] .project-progress-track { background:#ededed; }
+html[data-appearance="vercel"] .project-progress-track i { background:#171717; }
+/* 外观保持克制，生命周期颜色仍承担业务提示：执行中用少量蓝色，结项用绿色。 */
+html[data-appearance="vercel"] .project-status-tag.blue {
+  color:#1764b0;
+  background:#eff6ff;
+}
+html[data-appearance="vercel"] .project-status-tag.green {
+  color:var(--rs-success);
+  background:var(--rs-success-soft);
+}
+html[data-appearance="vercel"] .project-status-tag.purple {
+  color:#404040;
+  background:#f5f5f5;
+}
+html[data-appearance="vercel"] :is(.project-name-cell strong,.collection-project-copy strong,.resource-page .resource-card h2,.resource-attachment-list strong,.resource-definition-grid dd,.member-duty strong) { font-size:14px; }
+html[data-appearance="vercel"] :is(.project-region,.project-card-code,.project-card-footer,.project-progress strong,.project-progress-empty,.collection-project-owner small,.collection-project-copy>span,.project-definition-grid dt,.resource-page .resource-introduction,.resource-lines>span,.resource-count,.resource-detail-link,.resource-definition-grid dt,.resource-attachment-list small,.resource-history-list small,.type-modules>span,.type-confirmation small) { font-size:12px; }
+html[data-appearance="vercel"] :is(.resource-label,.resource-status,.project-module-tags>span) { font-size:12px; }
+html[data-appearance="vercel"] .resource-detail-content { font-size:14px; }
+html[data-appearance="vercel"] :is(.drawer-introduction,.resource-history-list p,.resource-history-list a) { font-size:13px; }
+html[data-appearance="vercel"] .resource-detail-content .resource-label {
+  background:#f5f5f5;
+  color:#525252;
+}
+html[data-appearance="vercel"] .venue-sketch { background:#fafafa; border-radius:6px; }
+html[data-appearance="vercel"] .venue-sketch svg { filter:grayscale(1); }
+html[data-appearance="vercel"] .venue-sketch .sketch-label { color:#666; }
+
+/* 活动、任务和指标在项目内维持固定范围，弱化装饰背景但保留可点击状态与异常语义。 */
+html[data-appearance="vercel"] :is(.task-priority:not(.high),.todo-total,.task-priority.low) {
+  color:#525252;
+  background:#f5f5f5;
+}
+html[data-appearance="vercel"] .todo-read .task-kind { background:#fafafa; color:#737373; }
+html[data-appearance="vercel"] :is(.task-copy small,.task-meta,.task-priority,.todo-filters>summary,.todo-content .task-read-action,.activity-list td p,.activity-eyebrow,.indicator-values>div>span,.indicator-values p,.detail-stat>small,.detail-stat>span) { font-size:12px; }
+html[data-appearance="vercel"] :is(.task-title,.activity-name,.type-record-main p) { font-size:14px; }
+html[data-appearance="vercel"] .activity-section-nav a { font-size:13px; }
+html[data-appearance="vercel"] .activity-section-nav a.selected { color:#171717; }
+html[data-appearance="vercel"] .activity-section-nav a.selected { border-bottom-color:#171717; }
+html[data-appearance="vercel"] :is(.activity-menu button,.activity-menu a,.roster-tool-menu button,.project-action-menu button) { font-size:13px; }
+
+/* 现场计分仅统一控制后台；固定队号、加减分位置以及嵌入的比赛画面均不改动。 */
+html[data-appearance="vercel"] .race-page :is(.race-preview-panel,.race-score-panel,.race-background-panel,.race-history) {
+  border-color:#eaeaea;
+  border-radius:6px;
+  box-shadow:none;
+  background:#fff;
+}
+html[data-appearance="vercel"] .race-page .race-add-score {
+  background:#171717;
+  color:#fff;
+  border-color:#171717;
+}
+html[data-appearance="vercel"] .race-page .race-deduct-score {
+  color:#525252;
+  background:#fff;
+  border-color:#d4d4d4;
+}
+html[data-appearance="vercel"] .race-page .race-score-buttons button:hover:enabled {
+  border-color:#737373;
+  box-shadow:none;
+}
+html[data-appearance="vercel"] .race-page .race-add-score:hover:enabled { background:#333; }
+html[data-appearance="vercel"] .race-page .race-deduct-score:hover:enabled { background:#fafafa; }
+html[data-appearance="vercel"] .race-page .race-score-row.locked { background:#fafafa; }
+html[data-appearance="vercel"] .race-page .race-background-preview {
+  background:#fafafa;
+  color:#666;
+  border:1px solid #eaeaea;
+  border-radius:6px;
+}
+html[data-appearance="vercel"] .race-page :is(.race-back,.race-help,.race-list-search label,.race-round-controls p,.race-section-heading>span,.race-history li,.race-display-address label) { font-size:13px; }
+html[data-appearance="vercel"] .race-page .race-notice {
+  padding:12px 14px;
+  border:1px solid #eaeaea;
+  border-radius:6px;
+  background:#fafafa;
+  color:#404040;
+}
+
+/* 微信参会壳保持独立单列，覆盖组件自身旧色值；不增加员工导航、后台登录或任何新数据入口。 */
+html[data-appearance="vercel"] .participant-page {
+  --rs-text:#171717;
+  --rs-text-secondary:#666;
+  --rs-primary:#171717;
+  --rs-primary-hover:#333;
+  --rs-primary-soft:#fafafa;
+  --rs-border:#eaeaea;
+  --rs-secondary:#171717;
+  --rs-danger:#c62828;
+  background:#fff;
+  color:#171717;
+  font-family:var(--rs-font);
+  font-size:14px;
+}
+html[data-appearance="vercel"] .participant-brand { margin-bottom:32px; }
+html[data-appearance="vercel"] .participant-brand img { width:150px; }
+html[data-appearance="vercel"] .participant-card {
+  border:1px solid #eaeaea;
+  border-radius:6px;
+  background:#fff;
+  padding:32px;
+}
+html[data-appearance="vercel"] .participant-footer>span { color:#737373; }
+@media(max-width:420px) {
+  html[data-appearance="vercel"] .participant-card { padding:24px 20px; }
+}

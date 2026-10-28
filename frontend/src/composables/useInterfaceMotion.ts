@@ -1,8 +1,8 @@
-import { readonly, ref } from "vue";
+import { computed } from "vue";
+import { useArtPreferences } from "./useArtPreferences";
 
-// 登录与管理区统一开启动效且不提供开关；只读状态防止子页面意外关闭，不修改电脑设置或保存账号数据。
-const motionEnabled = readonly(ref(true));
-
+// 默认启用原版动效，允许员工显式关闭；系统减少动态仍由 CSS 优先尊重。
 export function useInterfaceMotion() {
-  return { motionEnabled };
+  const preferences=useArtPreferences();
+  return { motionEnabled:computed(()=>preferences.value.motion) };
 }

@@ -62,6 +62,16 @@ class WechatIdentityServiceTest {
         assertThatThrownBy(()->service.callback(token,"wechat-code")).isInstanceOf(ApiException.class);
         verify(service,never()).exchange(anyString()); verify(request,never()).changeSessionId();
     }
+    // 授权回调与业务回跳必须同时保留部署目录，防止扫码后离开 /hwpx/。
+    @Test void subdirectoryIsKeptForAuthorizationAndVerifiedReturn() {
+        var prefixed=spy(new WechatIdentityService(true,app,"test-secret",new PublicEntryLinks("https://h5.vdian.cc/hwpx/"),redis,new ObjectMapper(),request));
+        String url=prefixed.authorize("checkin",token), state=url.substring(url.indexOf("&state=")+7,url.indexOf("#wechat_redirect"));
+        assertThat(url).contains("redirect_uri=https%3A%2F%2Fh5.vdian.cc%2Fhwpx%2Fapi%2Fv1%2Fpublic%2Fwechat%2Fcallback");
+        var saved=ArgumentCaptor.forClass(String.class); verify(values).set(anyString(),saved.capture(),eq(Duration.ofMinutes(5)));
+        when(values.getAndDelete(anyString())).thenReturn(saved.getValue());
+        doReturn("verified-openid").when(prefixed).exchange("wechat-code");
+        assertThat(prefixed.callback(state,"wechat-code")).isEqualTo("https://h5.vdian.cc/hwpx/check-in/"+token);
+    }
     @Test void expiredStateCannotCallWechatOrBindSession() {
         when(values.getAndDelete(anyString())).thenReturn(null);
         assertThatThrownBy(()->service.callback(token,"wechat-code")).isInstanceOf(ApiException.class);

@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../fixtures/isolated-test";
 
 // 浏览器回归只访问模拟业务接口，验证铃铛、消息阅读和焦点，不创建或改动真实用户数据。
-test("搜索框隐藏快捷键标记，铃铛在当前页展开可操作的消息", async ({ page }) => {
+test("搜索框显示快捷键提示，铃铛在当前页展开可操作的消息", async ({ page }) => {
   const envelope = (data: unknown) => ({ code: "OK", data });
   await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: { code: "MOCK_UNDEFINED", message: "测试接口未声明" } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ id: "header-user", username: "header-user", displayName: "测试员工", roles: ["PROJECT_MANAGER"], permissions: ["workspace:view", "project:read", "project:manage", "resource:read", "resource:manage"], passwordChangeRequired: false }) }));
@@ -14,7 +14,7 @@ test("搜索框隐藏快捷键标记，铃铛在当前页展开可操作的消�
   });
   await page.goto("/resources");
   const search = page.getByRole("button", { name: "搜索工作空间", exact: true });
-  await expect(search).toBeVisible(); await expect(search.locator("kbd")).toHaveCount(0);
+  await expect(search).toBeVisible(); await expect(search.locator("kbd")).toHaveText("Ctrl K");
   const bell = page.getByRole("button", { name: "消息通知", exact: true });
   // 复现滚到正文下方再展开消息：下拉层不能改变页面位置或留下抽屉的滚动锁。
   await page.locator(".workspace-content").evaluate(element => { (element as HTMLElement).style.minHeight = "2000px"; });
@@ -23,7 +23,7 @@ test("搜索框隐藏快捷键标记，铃铛在当前页展开可操作的消�
   await bell.click();
   const drawer = page.getByRole("dialog", { name: "消息通知", exact: true });
   await expect(drawer.getByRole("link", { name: "请确认项目立项" })).toHaveAttribute("href", "/projects/project-1?tab=overview");
-  await expect(page).toHaveURL(/\/resources$/);
+  await expect(page).toHaveURL(/\/resources(?:\?|$)/);
   expect(await page.evaluate(() => scrollY)).toBe(before);
   expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe("hidden");
   expect(await drawer.evaluate(element => element.getBoundingClientRect().bottom <= innerHeight)).toBe(true);

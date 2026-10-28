@@ -7,6 +7,9 @@ server:
 
 # 本地首次启动可通过环境变量创建管理员；生产配置不会加载该组件。
 app:
+  registration:
+    # 本机测试码默认回到同一前端与数据库；局域网联调可显式覆盖，不套用线上域名造成活动跨库。
+    public-base-url: ${APP_REGISTRATION_PUBLIC_BASE_URL:http://127.0.0.1:5173}
   security:
     mfa:
       enforcement-enabled: ${APP_MFA_ENFORCEMENT_ENABLED:true}
