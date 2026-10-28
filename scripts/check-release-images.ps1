@@ -68,6 +68,13 @@ foreach ($name in $required) {
     $verifiedBackport = (Test-Path -LiteralPath $libraryPath -PathType Leaf) -and
         (Get-FileHash -LiteralPath $libraryPath).Hash.ToLowerInvariant() -eq '596a325cc288fee2e1ccb1262d45746abebe80298ab9ffca192e8a2cbcd0f895' -and
         (Get-FileHash -LiteralPath $patchPath).Hash.ToLowerInvariant() -eq '5e51f8dcadfe3294a15d9e8644d61e8d92bd5b9e72c10cf13ef010eccfbfa4df'
+    # v3 无官方修复版；仅认可已完成修补前复现及五包全量测试的精确网关，原版本和原始告警均保留。
+    $caddyPath = Join-Path $filesystem 'usr/bin/caddy'
+    $josePatchPath = Join-Path $PSScriptRoot '../deploy/server-trial/go-jose-v3-patch/CVE-2026-116587.patch'
+    $verifiedJoseBackport = $name -eq 'web' -and (Test-Path -LiteralPath $caddyPath -PathType Leaf) -and
+        (Test-Path -LiteralPath $josePatchPath -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $caddyPath).Hash.ToLowerInvariant() -eq '1ce9f6231dbfc3f2f0e65cfcb7ecfd432b427bc764f3c969c5848c953f417a8b' -and
+        (Get-FileHash -LiteralPath $josePatchPath).Hash.ToLowerInvariant() -eq '51e3634b0977d8b5db214cb6619b2cea62160945784bb8e22778ef9d7af3e0c0'
     $decisions = @()
     foreach ($rule in $high) {
         $remaining = @($rule.properties.purls)
@@ -77,7 +84,10 @@ foreach ($name in $required) {
             $remaining = @($remaining | Where-Object { $_ -notin $covered })
         }
         $patchedPurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:apk/alpine/libxml2@2\.13\.9-r2(?:\?|$)' })
+        $patchedJosePurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:golang/github\.com/go-jose/go-jose/v3@v?3\.0\.5(?:\?|$)' })
         $decision = if ($verifiedBackport -and $rule.id -eq 'CVE-2026-86140' -and $patchedPurls.Count -gt 0 -and $patchedPurls.Count -eq @($rule.properties.purls).Count) {
+            'VERIFIED_BINARY_BACKPORT'
+        } elseif ($verifiedJoseBackport -and $rule.id -eq 'CVE-2026-116587' -and $patchedJosePurls.Count -gt 0 -and $patchedJosePurls.Count -eq @($rule.properties.purls).Count) {
             'VERIFIED_BINARY_BACKPORT'
         } elseif ($null -ne $vex -and @($rule.properties.purls).Count -gt 0 -and $remaining.Count -eq 0) { 'VENDOR_VERIFIED_NOT_AFFECTED' } else { 'BLOCK' }
         if ($decision -eq 'BLOCK') { $unresolved++ }

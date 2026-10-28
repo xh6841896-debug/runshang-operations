@@ -5,4 +5,6 @@
 *.yaml text eol=lf
 # Linux 服务配置不能带 CR，否则扫描器等原生配置解析器会拒绝参数。
 *.conf text eol=lf
+# 统一差异补丁的上下文前缀必须保留空格和原始制表符，按补丁数据处理，不能当作源码缩进去改写。
+deploy/server-trial/go-jose-v3-patch/*.patch text eol=lf -whitespace
 *.png binary

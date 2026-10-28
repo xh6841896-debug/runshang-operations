@@ -9,7 +9,18 @@ WORKDIR /src
 ARG GOPROXY=https://proxy.golang.org
 ENV GOPROXY=${GOPROXY} GOSUMDB=sum.golang.org
 RUN go mod init runshang/caddy-security && \
-    go get github.com/caddyserver/caddy/v2@v2.11.7 golang.org/x/net@v0.60.0 github.com/go-jose/go-jose/v4@v4.1.6 && \
+    go get github.com/caddyserver/caddy/v2@v2.11.7 golang.org/x/net@v0.60.0 github.com/go-jose/go-jose/v4@v4.1.6
+# smallstep 仍依赖未维护的 v3，保留其接口与原版本标识，只回补上游 RSA 边界并运行原模块全部测试。
+RUN apk add --no-cache patch
+COPY go-jose-v3-patch/ /security/go-jose-v3-patch/
+RUN cp -a /go/pkg/mod/github.com/go-jose/go-jose/v3@v3.0.5 /src/go-jose-v3 && \
+    chmod -R u+w /src/go-jose-v3 && \
+    echo '79f510a4b97fa2e34ec37932cab57e64dfdc9fa6c314654d1ccc2dd93898a532  /src/go-jose-v3/jwk.go' | sha256sum -c - && \
+    cp /security/go-jose-v3-patch/rsa_bounds_test.go /src/go-jose-v3/runshang_rsa_bounds_test.go && \
+    cd /src/go-jose-v3 && gofmt -w runshang_rsa_bounds_test.go && \
+    patch -p1 < /security/go-jose-v3-patch/CVE-2026-116587.patch && \
+    GOMAXPROCS=2 go test -p 2 ./... -count=1 && \
+    cd /src && go mod edit -replace github.com/go-jose/go-jose/v3=/src/go-jose-v3 && \
     GOMAXPROCS=2 CGO_ENABLED=0 go build -p 2 -trimpath -mod=mod -ldflags '-s -w -X github.com/caddyserver/caddy/v2.CustomVersion=v2.11.7-runshang.1' -o /out/caddy github.com/caddyserver/caddy/v2/cmd/caddy
 FROM scratch
 COPY --from=caddy-build /out/caddy /usr/bin/caddy
