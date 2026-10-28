@@ -65,7 +65,7 @@ async function download(version: any) {
         <div v-if="editable" class="courseware-actions">
           <ArtForm v-if="result.sharedFiles.length" @submit.prevent="save">
             <label :for="`courseware-${agendaId}`">{{ $t("选择讲师已有课件") }}</label>
-            <div class="courseware-select"><select :id="`courseware-${agendaId}`" v-model="selected" :disabled="busy"><option value="">{{ $t("选择课件版本") }}</option><option v-for="item in result.sharedFiles" :key="item.id" :value="item.id">{{ item.name }} · V{{ item.version }} · {{ new Date(item.uploadedAt).toLocaleDateString(dateLocale()) }}</option></select><button class="secondary-action" :disabled="busy || !selected">{{ $t("关联课件") }}</button></div>
+            <div class="courseware-select"><ArtSelect :id="`courseware-${agendaId}`" v-model="selected" :disabled="busy"><option value="">{{ $t("选择课件版本") }}</option><option v-for="item in result.sharedFiles" :key="item.id" :value="item.id">{{ item.name }} · V{{ item.version }} · {{ new Date(item.uploadedAt).toLocaleDateString(dateLocale()) }}</option></ArtSelect><button class="secondary-action" :disabled="busy || !selected">{{ $t("关联课件") }}</button></div>
           </ArtForm>
           <UploadQueue :policy="policy" :upload="upload"><template #metadata><small>{{ $t("归入当前议程材料，关联不可变文件版本；不会确认授课。") }}</small></template></UploadQueue>
         </div>

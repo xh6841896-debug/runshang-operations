@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { expect, test, type Locator, type Page } from "../fixtures/isolated-test";
 
 // 所有接口均在浏览器网络边界隔离；长表单测试只使用虚构员工和角色，绝不写入本地真实账号。
@@ -78,7 +79,7 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
 
     await dialog.getByLabel("姓名",{exact:true}).fill("新测试员工");
     await dialog.getByLabel(/^内部账号/).fill("interaction-new");
-    await dialog.getByRole("combobox",{name:"所属部门",exact:true}).selectOption(department.id);
+    await chooseOption(dialog.getByRole("combobox",{name:"所属部门",exact:true}), department.id);
     await dialog.getByLabel(/^临时密码/).fill("Test-only-2026!");
     await dialog.getByLabel(roles[0]!.name,{exact:true}).check();
     await save.click();

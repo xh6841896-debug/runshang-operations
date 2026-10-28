@@ -21,7 +21,7 @@ it("20个活动默认两页，切换20条后只剩一页", async () => {
   expect(wrapper.findAll("tbody tr")).toHaveLength(10);
   expect(wrapper.findAll("tbody tr")[0]!.text()).toContain("活动11");
   expect(wrapper.findAll("button").find(button => button.text() === "下一页")!.attributes("disabled")).toBeDefined();
-  await wrapper.get('[aria-label="每页显示条数"]').setValue("20");
+  await wrapper.get('.pagination-size .art-select-constraint').setValue("20");
   expect(wrapper.findAll("tbody tr")).toHaveLength(20);
   expect(wrapper.findAll("button").find(button => button.text() === "上一页")!.attributes("disabled")).toBeDefined();
   wrapper.unmount();

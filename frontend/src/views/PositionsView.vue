@@ -27,7 +27,7 @@ onMounted(load);
 <template>
  <div class="page-wrap">
   <header class="page-heading"><h1>{{$t('岗位管理')}}</h1><button class="primary-action" :disabled="busy" @click="edit()">＋ {{$t('新增岗位')}}</button></header>
-  <ArtSearchForm @search="page=0" @reset="search='';status='';page=0"><label>{{$t('关键词')}}<span class="art-input-group"><input v-model="search" :placeholder="$t('岗位名称或编码')" @input="page=0" /></span></label><label>{{$t('状态')}}<select v-model="status" @change="page=0"><option value="">{{$t('全部状态')}}</option><option value="ACTIVE">{{$t('启用')}}</option><option value="DISABLED">{{$t('停用')}}</option></select></label><button type="button" class="secondary-action" :disabled="busy" @click="load">{{$t('刷新')}}</button></ArtSearchForm>
+  <ArtSearchForm @search="page=0" @reset="search='';status='';page=0"><label>{{$t('关键词')}}<span class="art-input-group"><input v-model="search" :placeholder="$t('岗位名称或编码')" @input="page=0" /></span></label><label>{{$t('状态')}}<ArtSelect v-model="status" @change="page=0"><option value="">{{$t('全部状态')}}</option><option value="ACTIVE">{{$t('启用')}}</option><option value="DISABLED">{{$t('停用')}}</option></ArtSelect></label><button type="button" class="secondary-action" :disabled="busy" @click="load">{{$t('刷新')}}</button></ArtSearchForm>
   <PageState v-if="busy" kind="loading" :title="$t('正在读取岗位')" />
   <PageState v-else-if="error" kind="error" :title="$t('加载失败')" :description="$t(error)"><button class="secondary-action" @click="load">{{$t('重试')}}</button></PageState>
   <section v-else class="content-panel"><header class="business-table-tools"><span>{{$t('岗位用于标记工作职责，访问权限由角色决定。')}}</span><TableDisplayMenu :preferences="preferences" /></header>

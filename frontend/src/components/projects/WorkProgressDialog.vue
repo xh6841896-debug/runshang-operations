@@ -29,7 +29,7 @@ async function save() {
   <el-dialog :model-value="true" :title="terminal ? $t('重新开启执行记录') : $t('更新执行进度')" width="min(560px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
     <ArtForm v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="save">
       <p>{{ work.name }}</p><p v-if="error" class="identity-error" role="alert">{{ $t(error) }}</p>
-      <label>{{ $t("执行状态") }}<select name="status" v-model="status"><option v-for="s in states" :key="s" :value="s">{{ $t(stateLabels[s]) }}</option></select></label>
+      <label>{{ $t("执行状态") }}<ArtSelect name="status" v-model="status"><option v-for="s in states" :key="s" :value="s">{{ $t(stateLabels[s]) }}</option></ArtSelect></label>
       <label>{{ $t("进度（%）") }}<input name="progress" v-model.number="progress" type="number" required min="0" :max="['IN_PROGRESS','BLOCKED'].includes(status) ? 99 : 100" step="1" :readonly="['NOT_STARTED','COMPLETED'].includes(status)" /></label>
       <label>{{ $t("执行结果") }}<textarea name="result" v-model="result" maxlength="3000" rows="3" /></label>
 

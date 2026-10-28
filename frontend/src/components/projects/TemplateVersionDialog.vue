@@ -48,7 +48,7 @@ onMounted(() => { if (props.mode === "history") void load(); });
     <div v-else class="identity-form" :aria-busy="busy">
       <p v-if="busy" role="status">{{ $t("正在读取发布记录…") }}</p>
       <p v-else-if="!error && !versions.length" role="status" class="project-empty-inline">{{ $t("尚未发布版本，请先完成模板草稿。") }}</p>
-      <label v-if="versions.length">{{ $t("查看版本") }}<select name="selected" v-model="selected"><option v-for="version in versions" :key="version.id" :value="version.id">V{{ version.version }} · {{ version.publishedAt ? new Date(version.publishedAt).toLocaleString(dateLocale()) : '' }}</option></select></label>
+      <label v-if="versions.length">{{ $t("查看版本") }}<ArtSelect name="selected" v-model="selected"><option v-for="version in versions" :key="version.id" :value="version.id">V{{ version.version }} · {{ version.publishedAt ? new Date(version.publishedAt).toLocaleString(dateLocale()) : '' }}</option></ArtSelect></label>
       <template v-for="version in versions.filter(item => item.id === selected)" :key="version.id"><h3>{{ version.snapshot.templateName }} · V{{ version.version }}</h3><p>{{ version.snapshot.description }}</p><div class="project-module-strip"><span v-for="module in version.snapshot.definition.modules" :key="module">{{ $t(moduleLabels[module]) }}</span></div><PresetSummary :definition="version.snapshot.definition" /></template>
     </div>
   </el-dialog>

@@ -47,7 +47,7 @@ describe("项目概览的数据范围", () => {
   it("首页可使用5条待办分页，条数控件准确显示并能恢复10条", async () => {
     const wrapper=mount(WorkspaceTodosPanel,{props:{initialPageSize:5},global:{stubs}}); await flushPromises();
     expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({projectId:"",page:0}),5);
-    const size=wrapper.get('[aria-label="每页显示条数"]'); expect((size.element as HTMLSelectElement).value).toBe("5");
+    const size=wrapper.get('.pagination-size .art-select-constraint'); expect((size.element as HTMLSelectElement).value).toBe("5");
     await size.setValue("10"); await flushPromises(); expect(executionApi.workspace).toHaveBeenLastCalledWith(expect.objectContaining({page:0}),10); wrapper.unmount();
   });
   it("切换项目后，迟到的阶段响应不能覆盖当前项目", async () => {

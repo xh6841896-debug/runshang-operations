@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { expect, test, type Page } from "../fixtures/isolated-test";
 
 // 固定数据只用于浏览器交互验证；真实授权、事务和滑动凭证重放由后端容器测试覆盖。
@@ -48,7 +49,7 @@ test("employee creation requires confirmation and submits precise fields with CS
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("姓名", { exact: true }).fill("陈新员工");
   await dialog.getByLabel(/^内部账号/).fill("employee-new");
-  await dialog.getByRole("combobox", { name: "所属部门", exact: true }).selectOption("dept-1");
+  await chooseOption(dialog.getByRole("combobox", { name: "所属部门", exact: true }), "dept-1");
   // 八字符密码可提交，强度按组合实时变化，不给弱密码额外增加提交限制。
   await expect(dialog.getByLabel(/^临时密码/)).toHaveAttribute("minlength", "8");
   await dialog.getByLabel(/^临时密码/).fill("12345678");
@@ -128,8 +129,8 @@ test("batch employee creation parses pasted rows without changing passwords", as
   await page.route("**/api/v1/admin/identity/employees/batch", route => { submitted = route.request().postDataJSON(); return route.fulfill({ json: envelope(["employee-one", "employee-two"]) }); });
   await page.goto("/admin/identity"); await page.getByRole("button", { name: "批量创建", exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox", { name: "统一所属部门" }).selectOption("dept-1");
-  await dialog.getByRole("combobox", { name: "初始角色" }).selectOption("role-member");
+  await chooseOption(dialog.getByRole("combobox", { name: "统一所属部门" }), "dept-1");
+  await chooseOption(dialog.getByRole("combobox", { name: "初始角色" }), "role-member");
   await dialog.getByLabel("员工数据", { exact: true }).fill("employee-one\t陈一\tTemporary-test-password-1\nemployee-two\t陈二\t Temporary-test-password-2 ");
   await dialog.getByLabel("已核对名单均为内部员工、部门及初始角色正确").check();
   await dialog.getByRole("button", { name: "确认批量创建" }).click(); await expect(dialog).toBeHidden();
@@ -171,7 +172,7 @@ test("organization tree includes descendants and employee table and cards preser
   const tree = page.getByRole("navigation", { name: "部门层级" });
   await tree.getByRole("button", { name: /^项目运营部/ }).click();
   await expect(page.locator(".employee-row")).toHaveCount(2);
-  await page.getByRole("combobox", { name: "账号状态", exact: true }).selectOption("DISABLED");
+  await chooseOption(page.getByRole("combobox", { name: "账号状态", exact: true }), "DISABLED");
   await expect(page.locator(".employee-row")).toHaveCount(1);
   await expect(page.locator(".employee-row")).toContainText("陈培训");
   await page.getByRole("button", { name: "卡片视图", exact: true }).click();

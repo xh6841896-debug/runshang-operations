@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
 
 // 使用正式页面与隔离接口数据验证精简流程；文件生成、扫描和权限边界由后端集成测试覆盖。
@@ -72,9 +73,9 @@ for (const attendance of [false, true]) test(`${attendance ? "签到表" : "名�
   });
   await page.goto(`/projects/${projectId}?tab=activities&activity=activity-done&activityTab=${attendance ? "attendance" : "roster"}`);
   await page.getByLabel("姓名 / 手机号", { exact: true }).fill("张三");
-  await page.getByRole("combobox", { name: "名单状态", exact: true }).selectOption("FORMAL");
+  await chooseOption(page.getByRole("combobox", { name: "名单状态", exact: true }), "FORMAL");
   await page.getByRole("button", { name: "查询", exact: true }).click();
-  if (attendance) await page.getByRole("combobox", { name: "签到节点", exact: true }).selectOption("node-afternoon");
+  if (attendance) await chooseOption(page.getByRole("combobox", { name: "签到节点", exact: true }), "node-afternoon");
   await page.getByRole("button",{name:"名单与签到更多工具"}).click();
   const archiveButton = page.getByRole("button", { name: "归档到项目材料", exact: true });
   await expect(archiveButton).toBeEnabled();
@@ -176,7 +177,7 @@ test("20个活动默认分两页，修改每页条数后回到首页", async ({ 
   await expect(module.getByRole("button", { name: "下一页", exact: true })).toBeDisabled();
   await module.getByRole("button", { name: "上一页", exact: true }).click();
   await expect(module.locator("tbody tr").first()).toContainText("分页活动1");
-  await module.getByRole("combobox", { name: "每页显示条数", exact: true }).selectOption("20");
+  await chooseOption(module.getByRole("combobox", { name: "每页显示条数", exact: true }), "20");
   await expect(module.locator("tbody tr")).toHaveCount(20);
   await expect(module.getByRole("button", { name: "下一页", exact: true })).toBeDisabled();
 });

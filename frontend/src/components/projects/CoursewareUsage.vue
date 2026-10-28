@@ -56,7 +56,7 @@ function state(item: any) { return item.cancelled || item.activityStatus === "CA
       </ul>
       <p v-else-if="!error">{{ $t("尚未关联活动。") }}</p>
       <ArtForm v-if="writableTargets.length" @submit.prevent="link">
-        <label>{{ $t("关联到讲师的议程") }}<select v-model="target" :disabled="busy"><option value="">{{ $t("选择活动与议程") }}</option><option v-for="item in writableTargets" :key="item.agendaId" :value="item.agendaId">{{ item.projectName }} / {{ item.activityName }} / {{ item.agendaName }}</option></select></label>
+        <label>{{ $t("关联到讲师的议程") }}<ArtSelect v-model="target" :disabled="busy"><option value="">{{ $t("选择活动与议程") }}</option><option v-for="item in writableTargets" :key="item.agendaId" :value="item.agendaId">{{ item.projectName }} / {{ item.activityName }} / {{ item.agendaName }}</option></ArtSelect></label>
         <button class="secondary-action" :disabled="busy || !target">{{ $t("关联此版本") }}</button>
       </ArtForm>
     </section>

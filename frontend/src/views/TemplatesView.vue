@@ -10,6 +10,8 @@ import { templateApi, moduleLabels, confirmationLabels, type TemplateOverview, t
 import RecycleActionDialog from "../components/RecycleActionDialog.vue";
 import PageState from "../components/PageState.vue";
 import ProjectTypeEditor from "../components/projects/ProjectTypeEditor.vue";
+import PaginationControl from '../components/PaginationControl.vue';
+import { useDefaultPageSize } from '../composables/useUserPreferences';
 import "../styles/identity.css";
 import "../styles/projects.css";
 
@@ -18,9 +20,15 @@ defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ changed: []; editingChange: [value: boolean] }>();
 const appearance = useAppearancePreferences(), linear = computed(() => appearance.value === "linear");
 // 查找与状态仅过滤本次已授权返回的类型，不改变冻结模板或已有项目。
+const data = ref<TemplateOverview>({ types: [], templates: [] });
 const query = ref(""), status = ref("");
 const typeRows = computed(() => data.value.types.filter(item => (!status.value || item.status === status.value) && (item.name + " " + (item.description || "")).toLowerCase().includes(query.value.trim().toLowerCase())));
-const data = ref<TemplateOverview>({ types: [], templates: [] });
+// 类型接口返回已授权全集，界面分页只切片展示，不改变配置、冻结快照或删除目标。
+const page=ref(0),pageSize=useDefaultPageSize();
+const pageTypeRows=computed(()=>typeRows.value.slice(page.value*pageSize.value,(page.value+1)*pageSize.value));
+function paginate(next:number,size:number){pageSize.value=size;page.value=next;}
+watch([query,status],()=>page.value=0);
+watch(()=>typeRows.value.length,total=>page.value=Math.min(page.value,Math.max(0,Math.ceil(total/pageSize.value)-1)));
 const busy = ref(true), error = ref(""), denied = ref(false), notice = useTransientMessage();
 // 回收类型后只影响新项目选择，已有项目的冻结快照继续保留。
 const trashType = ref<ProjectType>();
@@ -46,14 +54,15 @@ onMounted(load);
     <PageState v-else-if="error" :kind="denied ? 'forbidden' : 'error'" :title="denied ? $t('无项目类型管理权限') : $t('配置加载失败')" :description="$t(error)"><button v-if="!denied" class="secondary-action" @click="load">{{ $t("重试") }}</button></PageState>
     <section v-else-if="!editing" class="identity-panel identity-panel-body">
       <!-- Art 的筛选栏同时服务目录和表格，避免旧版正文丢失查找入口。 -->
-        <div class="type-directory-toolbar"><label class="type-search art-input-group"><AppIcon name="search" :size="16" /><input v-model="query" type="search" :placeholder="$t('查找项目类型')" :aria-label="$t('查找项目类型')" maxlength="160" /></label><label class="type-status"><span>{{ $t("状态") }}</span><select v-model="status" :aria-label="$t('项目类型状态')"><option value="">{{ $t("全部状态") }}</option><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select></label><span class="type-result-count">{{ typeRows.length }}{{ $t(" 个类型") }}</span></div>
+        <div class="type-directory-toolbar"><label class="type-search art-input-group"><AppIcon name="search" :size="16" /><input v-model="query" type="search" :placeholder="$t('查找项目类型')" :aria-label="$t('查找项目类型')" maxlength="160" /></label><label class="type-status"><span>{{ $t("状态") }}</span><ArtSelect v-model="status" :aria-label="$t('项目类型状态')"><option value="">{{ $t("全部状态") }}</option><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect></label><span class="type-result-count">{{ typeRows.length }}{{ $t(" 个类型") }}</span></div>
       <template v-if="linear">
 
         <PageState v-if="!typeRows.length" kind="empty" :title="data.types.length ? $t('没有匹配的项目类型') : $t('暂无项目类型')" compact />
-        <ul v-else class="type-records" :aria-label="$t('项目类型目录')"><li v-for="record in typeRows" :key="record.id"><span class="type-record-icon"><AppIcon name="layers" :size="20" /></span><div class="type-record-main"><div class="type-record-title"><button @click="edit(record)">{{ record.name }}</button><span class="identity-status" :class="{disabled:record.status !== 'ACTIVE'}">{{ record.status === 'ACTIVE' ? $t("启用") : $t("停用") }}</span></div><p v-if="record.description">{{ record.description }}</p><div class="type-modules"><span v-for="module in record.modules || []" :key="module">{{ $t(moduleLabels[module]) }}</span><span v-if="!record.modules?.length">{{ $t("通用项目") }}</span></div></div><div class="type-confirmation"><small>{{ $t("默认确认角色") }}</small><span>{{ $t(confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN']) }}</span></div><div class="type-record-actions"><button class="identity-link" :aria-label="$t('编辑') + record.name" @click="edit(record)">{{ $t("编辑") }}</button><el-popover placement="bottom-end" trigger="click" :width="160"><template #reference><button class="secondary-action type-more" :aria-label="record.name + $t('的更多操作')"><AppIcon name="more" :size="16" /></button></template><button class="identity-link" @click="trashType = record">{{ $t("移入回收站") }}</button></el-popover></div></li></ul>
+        <ul v-else class="type-records" :aria-label="$t('项目类型目录')"><li v-for="record in pageTypeRows" :key="record.id"><span class="type-record-icon"><AppIcon name="layers" :size="20" /></span><div class="type-record-main"><div class="type-record-title"><button @click="edit(record)">{{ record.name }}</button><span class="identity-status" :class="{disabled:record.status !== 'ACTIVE'}">{{ record.status === 'ACTIVE' ? $t("启用") : $t("停用") }}</span></div><p v-if="record.description">{{ record.description }}</p><div class="type-modules"><span v-for="module in record.modules || []" :key="module">{{ $t(moduleLabels[module]) }}</span><span v-if="!record.modules?.length">{{ $t("通用项目") }}</span></div></div><div class="type-confirmation"><small>{{ $t("默认确认角色") }}</small><span>{{ $t(confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN']) }}</span></div><div class="type-record-actions"><button class="identity-link" :aria-label="$t('编辑') + record.name" @click="edit(record)">{{ $t("编辑") }}</button><el-popover placement="bottom-end" trigger="click" :width="160"><template #reference><button class="secondary-action type-more" :aria-label="record.name + $t('的更多操作')"><AppIcon name="more" :size="16" /></button></template><button class="identity-link" @click="trashType = record">{{ $t("移入回收站") }}</button></el-popover></div></li></ul>
       </template>
       <PageState v-else-if="!typeRows.length" kind="empty" :title="$t('暂无项目类型')" />
-      <div v-else class="identity-table-scroll"><ArtNativeTable scope="views/TemplatesView.vue:3650" class="identity-table"><thead><tr><th>{{ $t("类型") }}</th><th>{{ $t("默认模块") }}</th><th>{{ $t("默认确认角色") }}</th><th>{{ $t("状态") }}</th><th>{{ $t("操作") }}</th></tr></thead><tbody><tr v-for="record in typeRows" :key="record.id"><td><strong>{{ record.name }}</strong><small v-if="record.description">{{ record.description }}</small></td><td>{{ $t((record.modules || []).map(module => $t(moduleLabels[module])).join('、') || $t("通用项目")) }}</td><td>{{ $t(confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN']) }}</td><td>{{ record.status === 'ACTIVE' ? $t("启用") : $t("停用") }}</td><td><div class="identity-actions type-row-actions"><button class="identity-link" @click="edit(record)">{{ $t("编辑类型") }}</button><button class="identity-link" @click="trashType = record">{{ $t("删除类型") }}</button></div></td></tr></tbody></ArtNativeTable></div>
+      <div v-else class="identity-table-scroll"><ArtNativeTable scope="views/TemplatesView.vue:3650" class="identity-table"><thead><tr><th>{{ $t("类型") }}</th><th>{{ $t("默认模块") }}</th><th>{{ $t("默认确认角色") }}</th><th>{{ $t("状态") }}</th><th>{{ $t("操作") }}</th></tr></thead><tbody><tr v-for="record in pageTypeRows" :key="record.id"><td><strong>{{ record.name }}</strong><small v-if="record.description">{{ record.description }}</small></td><td>{{ $t((record.modules || []).map(module => $t(moduleLabels[module])).join('、') || $t("通用项目")) }}</td><td>{{ $t(confirmationLabels[record.confirmationRole || 'SYSTEM_ADMIN']) }}</td><td>{{ record.status === 'ACTIVE' ? $t("启用") : $t("停用") }}</td><td><div class="identity-actions type-row-actions"><button class="identity-link" @click="edit(record)">{{ $t("编辑类型") }}</button><button class="identity-link" @click="trashType = record">{{ $t("删除类型") }}</button></div></td></tr></tbody></ArtNativeTable></div>
+      <PaginationControl v-if="typeRows.length" :page="page" :page-size="pageSize" :total="typeRows.length" @change="paginate" />
     </section>
     <RecycleActionDialog v-if="trashType" kind="PROJECT_TYPE" :id="trashType.id" :name="trashType.name" :revision="trashType.revision" @close="trashType = undefined" @saved="trashType = undefined; notice = '项目类型已移入回收站。'; emit('changed'); load()" />
     <ProjectTypeEditor v-if="editing" :record="selected" :embedded="embedded" @close="editing = false" @saved="saved" />

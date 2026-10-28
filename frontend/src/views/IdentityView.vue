@@ -122,8 +122,8 @@ onMounted(load);
           <div class="identity-toolbar">
             <div class="identity-filters">
               <label class="org-search">{{ $t("查找员工") }}<span class="art-input-group"><AppIcon name="search" :size="17" /><input v-model="search" type="search" :placeholder="$t('姓名或账号')" @input="page = 1" /></span></label>
-              <label>{{ $t("所属部门") }}<select v-model="departmentFilter" @change="page = 1"><option value="">{{ $t("全部部门") }}</option><option v-for="{ department, depth } in departmentRows" :key="department.id" :value="department.id">{{ '　'.repeat(depth) + department.name }}</option></select></label>
-              <label>{{ $t("账号状态") }}<select v-model="statusFilter" @change="page = 1"><option value="">{{ $t("全部状态") }}</option><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select></label>
+              <label>{{ $t("所属部门") }}<ArtSelect v-model="departmentFilter" @change="page = 1"><option value="">{{ $t("全部部门") }}</option><option v-for="{ department, depth } in departmentRows" :key="department.id" :value="department.id">{{ '　'.repeat(depth) + department.name }}</option></ArtSelect></label>
+              <label>{{ $t("账号状态") }}<ArtSelect v-model="statusFilter" @change="page = 1"><option value="">{{ $t("全部状态") }}</option><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect></label>
               <button class="identity-link" @click="clearFilters">{{ $t("清除") }}</button>
             </div>
             <div class="identity-actions"><button class="secondary-action" @click="batch = true">{{ $t("批量创建") }}</button><button v-if="!linear" class="primary-action" @click="editor = { kind: 'employees' }"><AppIcon name="plus" :size="17" />{{ $t("新建员工") }}</button></div>

@@ -9,7 +9,9 @@ import { useAppearancePreferences } from "../../composables/useAppearancePrefere
 import "../../styles/project-module.css";
 import PageState from "../PageState.vue";
 import OwnerBadge from "./OwnerBadge.vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import PaginationControl from '../PaginationControl.vue';
+import { useDefaultPageSize } from '../../composables/useUserPreferences';
 import type { ProjectDetail, ProjectMember } from "../../api/projects";
 import ProjectMemberDialog from "./ProjectMemberDialog.vue";
 /** 有效成员和历史退出记录分开显示；仅草稿及执行中允许维护，移出不删除历史关系。 */
@@ -21,6 +23,11 @@ const emit = defineEmits<{ changed: [] }>();
 const history = ref(false), dialog = ref(false), removing = ref(false), selected = ref<ProjectMember>();
 const editable = computed(() => props.project.canManage && ["DRAFT", "ACTIVE"].includes(props.project.status));
 const rows = computed(() => props.project.members.filter(member => history.value || member.leftAt === null));
+// 成员权限仍来自完整项目关系，仅对当前展示切页；显示历史或成员数量变化时回到首页。
+const page=ref(0),pageSize=useDefaultPageSize();
+const pageRows=computed(()=>rows.value.slice(page.value*pageSize.value,(page.value+1)*pageSize.value));
+function paginate(next:number,size:number){pageSize.value=size;page.value=next;}
+watch([history,()=>rows.value.length],()=>page.value=0);
 function open(member?: ProjectMember, remove = false) { selected.value = member; removing.value = remove; dialog.value = true; }
 function saved() { dialog.value = false; emit("changed"); }
 const date = (value: string) => new Date(value).toLocaleString(dateLocale());
@@ -33,14 +40,15 @@ const date = (value: string) => new Date(value).toLocaleString(dateLocale());
     <label v-else class="project-check project-history-toggle"><input v-model="history" type="checkbox" />{{ $t("显示历史退出记录") }}</label>
     <PageState v-if="!rows.length" kind="empty" :title="$t('暂无项目成员')" :description="$t('添加参与项目的员工，再分配管理或执行职责。')"><button v-if="editable" class="secondary-action" @click="open()">{{ $t("添加项目成员") }}</button></PageState>
     <ul v-else-if="linear" class="member-records" :aria-label="$t('项目成员列表')">
-      <li v-for="member in rows" :key="member.id" :class="{'member-left': member.leftAt}">
+      <li v-for="member in pageRows" :key="member.id" :class="{'member-left': member.leftAt}">
         <div class="member-person"><OwnerBadge :name="member.displayName" /><p>{{ member.departmentName }}<span v-if="member.employeeStatus === 'DISABLED'">{{ $t(" · 账号已停用") }}</span></p></div>
         <div class="member-duty"><strong>{{ member.employeeId === project.managerId && !member.leftAt ? $t("项目负责人") : member.responsibility === 'MANAGER' ? $t("管理职责") : $t("普通成员") }}</strong><small>{{ member.leftAt ? $t("已退出 · ") + date(member.leftAt) : $t("加入于 ") + date(member.joinedAt) }}</small></div>
         <ActionMenu v-if="editable && !member.leftAt && member.employeeId !== project.managerId" :label="member.displayName + $t('的更多操作')"><template #primary><button class="identity-link" :disabled="member.employeeStatus === 'DISABLED'" @click="open(member)">{{ $t("调整职责") }}</button></template><button class="identity-link" @click="open(member, true)">{{ $t("移出项目") }}</button></ActionMenu>
         <span v-else class="member-record-note">{{ member.leftAt ? $t("历史记录") : editable && project.status === 'DRAFT' ? $t("通过编辑项目转交") : '' }}</span>
       </li>
     </ul>
-    <div v-else class="identity-table-scroll"><ArtNativeTable scope="components/projects/ProjectMembersPanel.vue:2384" class="identity-table"><thead><tr><th>{{ $t("员工 / 部门") }}</th><th>{{ $t("职责") }}</th><th>{{ $t("加入时间") }}</th><th>{{ $t("当前状态") }}</th><th v-if="editable">{{ $t("操作") }}</th></tr></thead><tbody><tr v-for="member in rows" :key="member.id"><td><OwnerBadge :name="member.displayName" /><small v-if="member.employeeId === project.managerId && !member.leftAt">{{ $t("项目负责人") }}</small><small>{{ member.departmentName }}{{ member.employeeStatus === 'DISABLED' ? $t(" · 账号已停用") : '' }}</small></td><td>{{ member.responsibility === 'MANAGER' ? $t("管理职责") : $t("普通成员") }}</td><td>{{ date(member.joinedAt) }}</td><td><span class="module-status" :data-state="member.leftAt ? 'DISABLED' : 'ACTIVE'">{{ member.leftAt ? $t("已退出") : $t("有效成员") }}</span><small v-if="member.leftAt">{{ date(member.leftAt) }}</small></td><td v-if="editable"><div v-if="!member.leftAt && member.employeeId !== project.managerId" class="identity-row-actions"><button class="identity-link" :disabled="member.employeeStatus === 'DISABLED'" @click="open(member)">{{ $t("调整职责") }}</button><button class="identity-link" @click="open(member, true)">{{ $t("移出项目") }}</button></div><span v-else class="identity-muted">{{ member.leftAt ? $t("历史记录") : project.status === 'DRAFT' ? $t("通过编辑项目转交") : $t("项目负责人") }}</span></td></tr></tbody></ArtNativeTable></div>
+    <div v-else class="identity-table-scroll"><ArtNativeTable scope="components/projects/ProjectMembersPanel.vue:2384" class="identity-table"><thead><tr><th>{{ $t("员工 / 部门") }}</th><th>{{ $t("职责") }}</th><th>{{ $t("加入时间") }}</th><th>{{ $t("当前状态") }}</th><th v-if="editable">{{ $t("操作") }}</th></tr></thead><tbody><tr v-for="member in pageRows" :key="member.id"><td><OwnerBadge :name="member.displayName" /><small v-if="member.employeeId === project.managerId && !member.leftAt">{{ $t("项目负责人") }}</small><small>{{ member.departmentName }}{{ member.employeeStatus === 'DISABLED' ? $t(" · 账号已停用") : '' }}</small></td><td>{{ member.responsibility === 'MANAGER' ? $t("管理职责") : $t("普通成员") }}</td><td>{{ date(member.joinedAt) }}</td><td><span class="module-status" :data-state="member.leftAt ? 'DISABLED' : 'ACTIVE'">{{ member.leftAt ? $t("已退出") : $t("有效成员") }}</span><small v-if="member.leftAt">{{ date(member.leftAt) }}</small></td><td v-if="editable"><div v-if="!member.leftAt && member.employeeId !== project.managerId" class="identity-row-actions"><button class="identity-link" :disabled="member.employeeStatus === 'DISABLED'" @click="open(member)">{{ $t("调整职责") }}</button><button class="identity-link" @click="open(member, true)">{{ $t("移出项目") }}</button></div><span v-else class="identity-muted">{{ member.leftAt ? $t("历史记录") : project.status === 'DRAFT' ? $t("通过编辑项目转交") : $t("项目负责人") }}</span></td></tr></tbody></ArtNativeTable></div>
+    <PaginationControl v-if="rows.length" :page="page" :page-size="pageSize" :total="rows.length" @change="paginate" />
     <ProjectMemberDialog v-if="dialog" :project="project" :member="selected" :removing="removing" @close="dialog = false" @saved="saved" />
   </section>
 </template>

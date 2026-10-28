@@ -26,7 +26,7 @@ describe('统一设置入口',()=>{
  });
  it('本人偏好保存并按员工隔离',async()=>{
   const {wrapper,router}=await render('/settings');expect(router.currentRoute.value.fullPath).toBe('/account/profile?tab=preferences');
-  await wrapper.get('[aria-label="默认每页条数"]').setValue('50');await flushPromises();
+  await wrapper.findAll('label').find(label=>label.text().startsWith('默认每页条数'))!.get('.art-select-constraint').setValue('50');await flushPromises();
   const key='runshang.user-preferences.v1:'+useAuthStore().user!.id;expect(JSON.parse(localStorage.getItem(key)!).pageSize).toBe(50);
   await router.push('/settings?section=notifications');await flushPromises();await wrapper.get('input[value="ACTIVITY"]').setValue(false);expect(JSON.parse(localStorage.getItem(key)!).noticeKinds).not.toContain('ACTIVITY');
   useAuthStore().user={...useAuthStore().user!,id:'other-'+account};await flushPromises();expect((wrapper.get('input[value="ACTIVITY"]').element as HTMLInputElement).checked).toBe(true);wrapper.unmount();

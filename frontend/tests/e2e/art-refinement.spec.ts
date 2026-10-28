@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { expect, test, type Page, type Locator } from '../fixtures/isolated-test';
 import { prepareArtPage } from '../fixtures/art-design-server';
 import { envelope, project, resource, user } from '../fixtures/art-design-data';
@@ -39,8 +40,8 @@ test('settings have one home and sidebar uses permission filtered secondary menu
  if(mobile)await page.getByRole('button',{name:'打开导航',exact:true}).click();
  await nav.getByRole('button',{name:'共享资源子菜单'}).click();await nav.getByRole('link',{name:'共享场地',exact:true}).click();await expect(page).toHaveURL(/kind=VENUE/);
  await page.getByRole('button',{name:'账号菜单',exact:true}).click();await expect(page.getByRole('menuitem',{name:'系统设置',exact:true})).toHaveCount(0);await page.getByRole('menuitem',{name:'个人中心',exact:true}).click();
- const profile=page.getByRole('navigation',{name:'个人中心分类'});await profile.getByRole('link',{name:'工作习惯',exact:true}).click();await page.getByLabel('默认每页条数',{exact:true}).selectOption('50');await profile.getByRole('link',{name:'通知偏好',exact:true}).click();await expect(page.getByText('显示的事项类型',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'系统设置',exact:true}).click();await page.getByRole('switch',{name:'日程日历',exact:true}).uncheck();await page.getByLabel('表格信息密度',{exact:true}).selectOption('compact');await expect(page.locator('html')).toHaveAttribute('data-density','compact');await page.getByRole('button',{name:'关闭系统设置'}).click();
+ const profile=page.getByRole('navigation',{name:'个人中心分类'});await profile.getByRole('link',{name:'工作习惯',exact:true}).click();await chooseOption(page.getByRole('combobox',{name:'默认每页条数',exact:true}), '50');await profile.getByRole('link',{name:'通知偏好',exact:true}).click();await expect(page.getByText('显示的事项类型',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'系统设置',exact:true}).click();await page.getByRole('switch',{name:'日程日历',exact:true}).uncheck();await chooseOption(page.getByRole('combobox',{name:'表格信息密度',exact:true}), 'compact');await expect(page.locator('html')).toHaveAttribute('data-density','compact');await page.getByRole('button',{name:'关闭系统设置'}).click();
  await page.goto('/settings/security');await expect(page).toHaveURL(/account\/profile\?tab=security$/);await expect(page.getByLabel('当前密码',{exact:true})).toBeVisible();await oneInputFrame(page.locator('.account-input').first());
  expect(server.writes).toEqual([]);expect(server.unknown).toEqual([]);
 });

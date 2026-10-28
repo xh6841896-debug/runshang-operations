@@ -15,7 +15,7 @@ watch([choice, detail], () => {
 
 <template>
   <div class="reason-options">
-    <label>{{ $t("变更原因（选填）") }}<select v-model="choice"><option value="">{{ $t("不填写") }}</option><option v-for="option in options" :key="option">{{ $t(option) }}</option><option>{{ $t("其他") }}</option></select></label>
+    <label>{{ $t("变更原因（选填）") }}<ArtSelect v-model="choice"><option value="">{{ $t("不填写") }}</option><option v-for="option in options" :key="option">{{ $t(option) }}</option><option>{{ $t("其他") }}</option></ArtSelect></label>
     <label v-if="choice">{{ $t("补充说明（选填）") }}<input v-model="detail" maxlength="500" /></label>
   </div>
 </template>

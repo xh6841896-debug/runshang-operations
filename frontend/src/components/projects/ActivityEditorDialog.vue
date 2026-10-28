@@ -63,7 +63,7 @@ async function save() {
       <label>{{ $t("活动名称") }}<input name="name" v-model="form.name" required maxlength="160" /></label>
       <div class="identity-fields">
         <label>{{ $t("活动类型") }}<input name="kind" v-model="form.kind" list="activity-kind-options" maxlength="100" /><datalist id="activity-kind-options"><option value="集中培训" /><option value="上门辅导" /><option value="交流研讨" /><option value="项目会议" /></datalist></label>
-        <label>{{ $t("举办方式") }}<select name="deliveryMode" v-model="form.deliveryMode"><option v-for="(label, value) in deliveryModes" :key="value" :value="value">{{ $t(label) }}</option></select></label>
+        <label>{{ $t("举办方式") }}<ArtSelect name="deliveryMode" v-model="form.deliveryMode"><option v-for="(label, value) in deliveryModes" :key="value" :value="value">{{ $t(label) }}</option></ArtSelect></label>
         <label>{{ $t("开始时间") }}<ArtDatePicker name="startsAt" v-model="form.startsAt" type="datetime-local" step="60" required /></label>
         <label>{{ $t("结束时间") }}<ArtDatePicker name="endsAt" v-model="form.endsAt" :min="form.startsAt || undefined" type="datetime-local" step="60" required /></label>
       </div>

@@ -62,14 +62,14 @@ async function save() {
         <div v-if="kind === 'departments'" class="identity-fields">
           <label>{{ $t("部门名称") }}<input name="name" v-model="form.name" required maxlength="128" autofocus /></label>
           <label>{{ $t("部门编码") }}<input name="code" v-model="form.code" required pattern="[A-Za-z0-9_-]{1,64}" maxlength="64" /><small>{{ $t("字母、数字、下划线或短横线") }}</small></label>
-          <label>{{ $t("上级部门") }}<select name="parentId" v-model="form.parentId"><option :value="null">{{ $t("无（顶级部门）") }}</option><option v-for="department in data.departments.filter(item => item.id !== record?.id && item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
-          <label>{{ $t("部门总监") }}<select name="managerEmployeeId" v-model="form.managerEmployeeId"><option :value="null">{{ $t("暂不指定") }}</option><option v-for="employee in managerOptions" :key="employee.id" :value="employee.id">{{ employee.displayName }}（{{ employee.username }}）</option></select></label>
+          <label>{{ $t("上级部门") }}<ArtSelect name="parentId" v-model="form.parentId"><option :value="null">{{ $t("无（顶级部门）") }}</option><option v-for="department in data.departments.filter(item => item.id !== record?.id && item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></ArtSelect></label>
+          <label>{{ $t("部门总监") }}<ArtSelect name="managerEmployeeId" v-model="form.managerEmployeeId"><option :value="null">{{ $t("暂不指定") }}</option><option v-for="employee in managerOptions" :key="employee.id" :value="employee.id">{{ employee.displayName }}（{{ employee.username }}）</option></ArtSelect></label>
           <label>{{ $t("排序") }}<input name="sortOrder" v-model.number="form.sortOrder" type="number" min="0" step="1" required /></label>
         </div>
         <div v-if="kind === 'employees'" class="identity-fields">
           <label>{{ $t("姓名") }}<input name="displayName" v-model="form.displayName" required maxlength="128" autofocus /></label>
           <label>{{ $t("内部账号") }}<input name="username" v-model="form.username" required pattern="[A-Za-z0-9_.@+\-]{1,128}" maxlength="128" autocomplete="off" /></label>
-          <label>{{ $t("所属部门") }}<select name="departmentId" v-model="form.departmentId" required><option value="" disabled>{{ $t("请选择部门") }}</option><option v-for="department in data.departments.filter(item => item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label>
+          <label>{{ $t("所属部门") }}<ArtSelect name="departmentId" v-model="form.departmentId" required><option value="" disabled>{{ $t("请选择部门") }}</option><option v-for="department in data.departments.filter(item => item.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></ArtSelect></label>
           <label v-if="!record">{{ $t("临时密码") }}<input name="initialPassword" v-model="form.initialPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" /><small>{{ $t("至少 8 个字符；员工首次登录须自行修改。") }}</small><PasswordStrength :password="form.initialPassword" /></label>
           <fieldset v-if="data.positions?.length" class="identity-checks full-width"><legend>{{ $t('分配岗位') }}</legend><label v-for="position in data.positions.filter(item=>item.status==='ACTIVE'||form.positionIds.includes(item.id))" :key="position.id"><input name="positionIds" v-model="form.positionIds" type="checkbox" :value="position.id" />{{ position.name }}{{ position.status==='DISABLED'?$t('（已停用）'):'' }}</label></fieldset>
           <fieldset class="identity-checks full-width"><legend>{{ $t("分配角色（至少一项）") }}</legend><label v-for="role in data.roles.filter(item => item.status === 'ACTIVE')" :key="role.id"><input name="roleIds" v-model="form.roleIds" type="checkbox" :value="role.id" />{{ role.name }}</label></fieldset>
@@ -88,7 +88,7 @@ async function save() {
           <fieldset class="identity-checks full-width"><legend>{{ $t("菜单与操作权限") }}</legend><label v-for="permission in permissionOptions" :key="permission.id"><input name="permissionIds" v-model="form.permissionIds" type="checkbox" :value="permission.id" />{{ $t(permission.description) }}</label></fieldset>
         </div>
         <div class="identity-fields">
-          <label>{{ $t("状态") }}<select name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select></label>
+          <label>{{ $t("状态") }}<ArtSelect name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect></label>
         </div>
       </fieldset>
       <div v-if="confirming" ref="confirmationBox" class="identity-notice" role="status" tabindex="-1"><strong>{{ $t("确认") }}{{ $t(title) }}？</strong><p v-if="kind === 'employees' || kind === 'roles'">{{ $t("账号或角色调整会使相关员工的旧会话失效。") }}</p><p v-if="form.reason.trim()">{{ $t("操作原因：") }}{{ form.reason }}</p></div>

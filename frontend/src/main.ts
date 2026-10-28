@@ -15,6 +15,7 @@ import App from "./App.vue";
 import ArtForm from "./components/art/ArtForm.vue";
 import ArtNativeTable from "./components/art/ArtNativeTable.vue";
 import ArtDatePicker from "./components/art/ArtDatePicker.vue";
+import ArtSelect from "./components/art/ArtSelect.vue";
 import { translateUi } from "./locales";
 import router from "./router";
 import { pinia } from "./stores";
@@ -40,6 +41,8 @@ import "./styles/business-system.css";
 import "./styles/art-workspace.css";
 // Art 正文、组合输入和微动效统一覆盖旧页面规则，避免内部输入框重复绘制边框。
 import "./styles/art-refinement.css";
+// 控件细节最后统一：Element 下拉、连续列表表面、菜单过渡和主题滚动条。
+import "./styles/art-controls.css";
 
 
 const app = createApp(App);
@@ -60,6 +63,8 @@ window.addEventListener(SESSION_EXPIRED_EVENT, () => {
 app.component("ArtForm", ArtForm);
 // 全站日期控件共享 Art 面板与原生字段校验桥接，提交值沿用现有接口格式。
 app.component("ArtDatePicker", ArtDatePicker);
+// 所有业务下拉保留原值和校验，统一使用 Art 的可访问浮层，避免调用系统原生矩形菜单。
+app.component("ArtSelect", ArtSelect);
 app.component("ArtNativeTable", ArtNativeTable);
 app.component("ElButton", ElButton);
 app.component("ElDialog", ElDialog);

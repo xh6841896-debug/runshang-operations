@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { expect, test, type Page } from "../fixtures/isolated-test";
 
 // 所有员工、项目与请求均使用隔离夹具，外观验收不读取或变更本机真实业务数据。
@@ -33,7 +34,7 @@ for(const width of [320,768,1440])test(`personal preferences remain mounted at $
  await page.locator('.art-profile-main').evaluate(el=>el.setAttribute('data-stable-card','yes'));const documents:string[]=[];page.on('request',req=>{if(req.resourceType()==='document')documents.push(req.url());});
  const nav=page.getByRole('navigation',{name:'个人中心分类'});
  for(const name of ['安全设置','通知偏好','工作习惯']){await nav.getByRole('link',{name,exact:true}).click();await expect(page.locator('.art-profile-main')).toHaveAttribute('data-stable-card','yes');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
- await page.getByLabel('默认每页条数',{exact:true}).selectOption('25');await page.getByRole('button',{name:'系统设置',exact:true}).click();await page.getByLabel('表格信息密度',{exact:true}).selectOption('compact');await expect(page.locator('html')).toHaveAttribute('data-density','compact');await page.getByRole('button',{name:'关闭系统设置'}).click();expect(documents).toEqual([]);await page.reload();await expect(page.getByLabel('默认每页条数',{exact:true})).toHaveValue('25');await page.screenshot({path:info.outputPath(`personal-art-${width}.png`),fullPage:true,animations:'disabled'});
+ await chooseOption(page.getByRole('combobox',{name:'默认每页条数',exact:true}), '25');await page.getByRole('button',{name:'系统设置',exact:true}).click();await chooseOption(page.getByRole('combobox',{name:'表格信息密度',exact:true}), 'compact');await expect(page.locator('html')).toHaveAttribute('data-density','compact');await page.getByRole('button',{name:'关闭系统设置'}).click();expect(documents).toEqual([]);await page.reload();await expect(page.getByLabel('默认每页条数',{exact:true})).toHaveValue('25');await page.screenshot({path:info.outputPath(`personal-art-${width}.png`),fullPage:true,animations:'disabled'});
 });
 test('ordinary employees cannot obtain management access through old settings links',async({page})=>{
  await prepare(page);const calls:string[]=[];page.on('request',req=>{if(req.url().includes('/api/v1/admin/'))calls.push(req.url());});

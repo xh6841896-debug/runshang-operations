@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { expect, test } from "../fixtures/isolated-test";
 
 // 浏览器只使用隔离网络夹具，验证真实账号菜单、分页及恢复交互，不操作线上业务数据。
@@ -24,7 +25,7 @@ test("settings retain recycle bin access and server pagination follows page size
   await expect(page.getByRole("heading", { name: "回收站", exact: true })).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(10);
   await page.getByRole("button", { name: "下一页", exact: true }).click(); await expect(page.locator("tbody tr")).toHaveCount(2);
-  await page.getByLabel("每页显示条数").selectOption("20"); await expect(page.locator("tbody tr")).toHaveCount(12);
+  await chooseOption(page.getByRole('combobox',{name:"每页显示条数",exact:true}), "20"); await expect(page.locator("tbody tr")).toHaveCount(12);
   await page.getByRole("button", { name: "恢复回收项目0", exact: true }).click(); await expect(page.locator("tbody tr")).toHaveCount(11);
   // 恢复结果同时验证列表更新及全局成功反馈，提示不再占据表格正文。
   await expect(page.locator(".operation-toast")).toContainText("已恢复");

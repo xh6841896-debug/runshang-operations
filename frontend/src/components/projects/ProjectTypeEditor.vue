@@ -45,8 +45,8 @@ async function save() {
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ $t(error) }}</p>
       <label>{{ $t("类型名称") }}<input name="name" v-model="form.name" required maxlength="100" /></label>
       <fieldset class="execution-collaborators"><legend>{{ $t("默认模块") }}</legend><label v-for="(label, key) in moduleLabels" :key="key" class="project-check"><input name="modules" v-model="form.modules" type="checkbox" :value="key" />{{ $t(label) }}</label></fieldset>
-      <label>{{ $t("默认确认角色") }}<select name="confirmationRole" v-model="form.confirmationRole"><option v-for="(name, key) in confirmationLabels" :key="key" :value="key">{{ $t(name) }}</option></select></label>
-      <div><div class="identity-fields"><label>{{ $t("使用状态") }}<select name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select></label></div></div>
+      <label>{{ $t("默认确认角色") }}<ArtSelect name="confirmationRole" v-model="form.confirmationRole"><option v-for="(name, key) in confirmationLabels" :key="key" :value="key">{{ $t(name) }}</option></ArtSelect></label>
+      <div><div class="identity-fields"><label>{{ $t("使用状态") }}<ArtSelect name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect></label></div></div>
       <p v-if="record && form.status === 'DISABLED'" class="identity-notice">{{ $t("停用后不能用于新建项目，已有项目保持不变。") }}</p>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="requestClose">{{ $t("取消") }}</button><button class="primary-action" :disabled="busy">{{ busy ? $t("保存中…") : $t("保存类型") }}</button></div>
     </ArtForm>

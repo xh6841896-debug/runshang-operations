@@ -38,7 +38,7 @@ onMounted(load);
   <el-dialog :model-value="true" :title="$t('归档到项目材料')" width="min(580px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
     <ArtForm v-field-errors="formFeedback" class="identity-form" @submit.prevent="archive">
       <p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p>
-      <label>{{ $t("归档到") }}<select name="materialId" v-model="materialId" :disabled="busy"><option value="">{{ $t("新增材料") }}</option><option v-for="item in rows.filter(row => !row.supplementary && !['COMPLETED','EXEMPT'].includes(row.status) && !!row.categoryId && (!row.activityId || row.activityId === activityId))" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+      <label>{{ $t("归档到") }}<ArtSelect name="materialId" v-model="materialId" :disabled="busy"><option value="">{{ $t("新增材料") }}</option><option v-for="item in rows.filter(row => !row.supplementary && !['COMPLETED','EXEMPT'].includes(row.status) && !!row.categoryId && (!row.activityId || row.activityId === activityId))" :key="item.id" :value="item.id">{{ item.name }}</option></ArtSelect></label>
       <PaginationControl :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="changePage" />
       <label v-if="!materialId">{{ $t("材料名称") }}<input name="name" v-model="name" required maxlength="160" /></label>
       <button class="primary-action" :disabled="busy">{{ busy ? $t("归档中…") : $t("生成并归档") }}</button>

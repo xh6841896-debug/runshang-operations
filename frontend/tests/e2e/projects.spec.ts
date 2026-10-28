@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
 
 // 页面测试使用明确的临时数据验证交互；权限和快照隔离另由真实容器集成测试覆盖。
@@ -57,7 +58,7 @@ test("task business links can be selected saved and reopened", async ({ page }, 
   const dialog = page.getByRole("dialog"); await dialog.getByLabel("名称", { exact: true }).fill("核对活动成果");
   await expect(dialog.locator("details")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"新建企业",exact:true})).toHaveCount(0);
-  await dialog.getByRole("combobox", { name: "关联活动", exact: true }).selectOption("activity-1"); await dialog.getByRole("combobox", { name: "关联材料项", exact: true }).selectOption("material-1");
+  await chooseOption(dialog.getByRole("combobox", { name: "关联活动", exact: true }), "activity-1"); await chooseOption(dialog.getByRole("combobox", { name: "关联材料项", exact: true }), "material-1");
   await dialog.getByRole("combobox", { name: "关联企业", exact: true }).fill("测试企业");
   await page.getByRole("option", { name: "关联测试企业 · 测试地区", exact: true }).click();
   const inner=dialog.locator('.el-select__input').first();
@@ -91,7 +92,7 @@ for (const linked of [false, true]) test(`evaluation submits ${linked ? "selecte
   await page.goto("/projects/project-1?tab=activities&activity=activity-1&activityTab=evaluation"); await page.getByRole("button", { name: "录入一份评价", exact: true }).click();
   const dialog = page.getByRole("dialog");
   if (linked) {
-    await dialog.getByRole("button", { name: "搜索名单", exact: true }).click(); await dialog.getByRole("combobox", { name: "名单人员", exact: true }).selectOption("person-1");
+    await dialog.getByRole("button", { name: "搜索名单", exact: true }).click(); await chooseOption(dialog.getByRole("combobox", { name: "名单人员", exact: true }), "person-1");
     await dialog.getByRole("button", { name: "下一页", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "名单人员", exact: true })).toHaveValue("person-1");
   } else await expect(dialog.getByText("对应名单人员（可空）", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("评分", { exact: true }).fill("5");
@@ -259,7 +260,7 @@ for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts 
   await page.getByRole("button", { name: mode, exact: true }).click();
   if (mode === "更新进度") {
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("combobox", { name: "执行状态", exact: true }).selectOption("COMPLETED");
+    await chooseOption(dialog.getByRole("combobox", { name: "执行状态", exact: true }), "COMPLETED");
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
     await dialog.getByRole("button", { name: "保存进度", exact: true }).click();
@@ -392,7 +393,7 @@ test("project common entries and more features stay reachable on a short screen"
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
   await page.goto("/projects/project-1?tab=tasks");
   // 长列表导航场景显式选择25条，默认10条分页由分页回归单独核对。
-  await page.getByRole("combobox", { name: "每页显示条数", exact: true }).selectOption("25");
+  await chooseOption(page.getByRole("combobox", { name: "每页显示条数", exact: true }), "25");
   const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
   await expect(page.getByText("导航可达性任务 25", { exact: true })).toBeVisible();
   // 先离开页面顶部，再从常驻导航展开更多，不能要求用户滚到长任务列表底部寻找入口。
@@ -505,7 +506,7 @@ test("initiation adds eligible confirmer and submits with refreshed revision", a
   await page.getByRole("region", { name: "项目状态操作" }).getByRole("button", { name: "提交立项", exact: true }).click();
   await expect(page).toHaveURL(originalUrl);
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "添加确认人", exact: true }).click();
-  await dialog.getByRole("combobox", { name: "选择员工" }).selectOption(director.id);
+  await chooseOption(dialog.getByRole("combobox", { name: "选择员工" }), director.id);
   await dialog.getByRole("button", { name: "添加并选中", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "指定立项确认人" })).toHaveValue(director.id);
   await dialog.getByRole("button", { name: "提交立项", exact: true }).click();
@@ -560,7 +561,7 @@ test("inline type management clears disabled selection and keeps project input",
   const editor = manager;
   await expect(page.getByRole("dialog")).toHaveCount(1);
   // 类型使用状态已经直接展开。
-  await editor.getByRole("combobox", { name:"使用状态", exact:true }).selectOption("DISABLED");
+  await chooseOption(editor.getByRole("combobox", { name:"使用状态", exact:true }), "DISABLED");
   await editor.getByRole("button", { name: "保存类型", exact: true }).click();
   await expect(manager.getByRole("button", {name:"编辑类型",exact:true})).toBeVisible();
   await manager.getByRole("button", { name: "返回新建项目", exact: true }).click();

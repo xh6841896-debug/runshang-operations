@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { expect, test, type Page } from '../fixtures/isolated-test';
 import { prepareArtPage } from '../fixtures/art-design-server';
 import { envelope, project, user } from '../fixtures/art-design-data';
@@ -70,7 +71,7 @@ test('display controls change their actual targets and copy only preferences',as
  await page.getByRole('switch',{name:'显示搜索',exact:true}).uncheck();await expect(page.locator('.art-search-button')).toHaveCount(0);
  await page.getByRole('switch',{name:'显示消息通知',exact:true}).uncheck();await expect(page.locator('.art-header').getByRole('button',{name:'消息通知'})).toHaveCount(0);
  await page.getByRole('button',{name:'阴影',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-box','shadow');
- await page.getByLabel('圆角大小',{exact:true}).selectOption('4');await expect(page.locator('.identity-panel')).toHaveCSS('border-radius','4px');
+ await chooseOption(page.getByRole('combobox',{name:'圆角大小',exact:true}), '4');await expect(page.locator('.identity-panel')).toHaveCSS('border-radius','4px');
  await page.getByLabel('菜单宽度',{exact:true}).fill('');await expect(page.locator('.art-sidebar')).toHaveCSS('width','230px');
  await page.getByLabel('菜单宽度',{exact:true}).fill('0');await page.getByLabel('菜单宽度',{exact:true}).press('Tab');await expect(page.locator('.art-sidebar')).toHaveCSS('width','180px');
  await page.getByLabel('菜单宽度',{exact:true}).fill('280');await page.getByLabel('菜单宽度',{exact:true}).press('Tab');await expect(page.locator('.art-sidebar')).toHaveCSS('width','280px');

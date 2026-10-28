@@ -69,7 +69,7 @@ onMounted(() => load());
       <div class="identity-panel-body">
         <!-- Art 搜索表单只替换呈现，项目查询与返回筛选仍使用原接口。 -->
         <ArtSearchForm :busy="busy" @search="load(true)" @reset="clearFilters"><label class="project-search">{{ $t("搜索项目") }}<span class="art-input-group"><AppIcon name="search" :size="16" /><input v-model="search" :placeholder="$t('项目名称或编号')" maxlength="160" /></span></label>
-            <label>{{ $t("项目类型") }}<select v-model="typeId"><option value="">{{ $t("全部类型") }}</option><option v-for="type in catalog.types" :key="type.id" :value="type.id">{{ type.name }}</option></select></label>
+            <label>{{ $t("项目类型") }}<ArtSelect v-model="typeId"><option value="">{{ $t("全部类型") }}</option><option v-for="type in catalog.types" :key="type.id" :value="type.id">{{ type.name }}</option></ArtSelect></label>
 <template #actions><div class="project-toolbar-end"><span class="identity-muted">{{ result.total }}{{ $t(" 个项目") }}</span><div class="project-view-group" role="group" :aria-label="$t('项目视图')"><button type="button" :aria-label="$t('列表视图')" :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" @click="view = 'list'"><AppIcon name="list" :size="16" /></button><button type="button" :aria-label="$t('卡片视图')" :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" @click="view = 'grid'"><AppIcon name="grid" :size="16" /></button></div></div></template></ArtSearchForm>
         <!-- 列表和卡片切换保留筛选，读取新结果时只显示进度，避免全页清空闪烁。 -->
         <div v-if="busy&&result.items.length" class="art-filter-progress" aria-hidden="true" />

@@ -5,14 +5,19 @@
 import { ref, watch } from "vue";
 import type { WorkflowKind } from "../../api/workflow";
 import { apiRequest, ApiError } from "../../api/http";
+import PaginationControl from '../PaginationControl.vue';
+import { useDefaultPageSize } from '../../composables/useUserPreferences';
 const props = defineProps<{ kind: WorkflowKind }>();
 const emit = defineEmits<{ close: []; selected: [project: string] }>();
 const search = ref(""); const page = ref(0); const items = ref<any[]>([]); const total = ref(0); const loading = ref(false); const error = ref("");
+// 选择项目也沿用统一分页，不再用固定 25 条推算服务端结果。
+const pageSize=useDefaultPageSize();
+function paginate(next:number,size:number){pageSize.value=size;if(page.value!==next)page.value=next;else void load();}
 let request = 0;
 async function load() {
   const current = ++request; loading.value = true; error.value = "";
   try {
-    const result = await apiRequest<any>(`/projects?${new URLSearchParams({ search: search.value, page: String(page.value) })}`);
+    const result = await apiRequest<any>(`/projects?${new URLSearchParams({ search: search.value, page: String(page.value),pageSize:String(pageSize.value) })}`);
     if (current !== request) return;
     total.value = result.total;
     items.value = result.items.filter((project: any) => (props.kind === "materials" ? ["DRAFT", "ACTIVE"].includes(project.status) : project.status === "ACTIVE") && (props.kind !== "activities" || project.enabledModules?.includes("activities")));
@@ -38,6 +43,6 @@ async function selectProject(id: string) {
     <p v-else-if="loading" role="status">{{ $t("正在读取项目…") }}</p>
     <ul v-if="!loading && items.length" class="workflow-project-options"><li v-for="item in items" :key="item.id"><button type="button" @click="selectProject(item.id)"><strong>{{ item.name }}</strong><span>{{ item.code }} · {{ item.managerName }}</span></button></li></ul>
     <p v-else-if="!loading && !error" class="workflow-empty">{{ search ? $t("本页没有匹配的项目") : $t("本页没有可新建此业务的项目") }}</p>
-    <footer class="workflow-pagination"><button class="secondary-action" type="button" :disabled="loading || page === 0" @click="page--">{{ $t("上一页") }}</button><span>{{ $t("第 ") }}{{ page + 1 }}{{ $t(" 页") }}</span><button class="secondary-action" type="button" :disabled="loading || (page + 1) * 25 >= total" @click="page++">{{ $t("下一页") }}</button></footer>
+    <PaginationControl class="workflow-pagination" :page="page" :page-size="pageSize" :total="total" :busy="loading" @change="paginate" />
   </ElDialog>
 </template>

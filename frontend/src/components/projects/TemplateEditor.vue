@@ -47,15 +47,15 @@ async function save() {
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ $t(error) }}</p>
 
       <div class="identity-fields">
-        <label>{{ $t("所属项目类型") }}<select name="typeId" v-model="form.typeId" required :disabled="!!record"><option value="">{{ $t("请选择类型") }}</option><option v-for="type in types" :key="type.id" :value="type.id">{{ type.name }}{{ type.status === 'DISABLED' ? $t("（已停用）") : '' }}</option></select></label>
+        <label>{{ $t("所属项目类型") }}<ArtSelect name="typeId" v-model="form.typeId" required :disabled="!!record"><option value="">{{ $t("请选择类型") }}</option><option v-for="type in types" :key="type.id" :value="type.id">{{ type.name }}{{ type.status === 'DISABLED' ? $t("（已停用）") : '' }}</option></ArtSelect></label>
         <label>{{ $t("模板名称") }}<input name="name" v-model="form.name" required maxlength="100" /></label>
         <label>{{ $t("模板编码") }}<input name="code" v-model="form.code" required pattern="[A-Z][A-Z0-9_-]{0,63}" maxlength="64" /><small>{{ $t("大写字母开头，可含数字、下划线和短横线。") }}</small></label>
-        <label>{{ $t("模板使用状态") }}<select name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select><small>{{ $t("停用立即阻止新建使用，历史项目仍可查看。") }}</small></label>
+        <label>{{ $t("模板使用状态") }}<ArtSelect name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect><small>{{ $t("停用立即阻止新建使用，历史项目仍可查看。") }}</small></label>
       </div>
       <label>{{ $t("模板说明") }}<textarea name="description" v-model="form.description" maxlength="1000" rows="2" /></label>
       <fieldset class="project-inline-checks"><legend>{{ $t("可选业务模块") }}</legend><label v-for="(label, key) in moduleLabels" :key="key" class="project-check"><input :checked="form.definition.modules.includes(key)" type="checkbox" @change="toggle(key, ($event.target as HTMLInputElement).checked)" />{{ $t(label) }}</label></fieldset>
 
-      <label>{{ $t("默认确认角色") }}<select name="definition.confirmationRole" v-model="form.definition.confirmationRole"><option v-for="(label, role) in confirmationLabels" :key="role" :value="role">{{ $t(label) }}</option></select></label>
+      <label>{{ $t("默认确认角色") }}<ArtSelect name="definition.confirmationRole" v-model="form.definition.confirmationRole"><option v-for="(label, role) in confirmationLabels" :key="role" :value="role">{{ $t(label) }}</option></ArtSelect></label>
       <TemplatePlanEditor v-model="form.definition" />
       <TemplateRequirementsEditor v-model="form.definition" />
       <label class="project-check"><input name="confirmed" v-model="confirmed" type="checkbox" required />{{ $t("已核对模板预设及使用状态") }}</label>

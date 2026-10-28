@@ -43,7 +43,7 @@ function openMenu(item:Menu){if(!props.mobile&&p.value.sidebarCollapsed)p.value.
     <div v-for="item in menu" :key="item.id" class="art-menu-item"><div class="art-menu-link-row">
      <RouterLink v-if="item.to" :to="item.to" :class="{active:selected(item)}" :aria-current="selected(item)?'page':undefined" :title="t(item.label)" @click="emit('navigate')"><ArtIcon :name="item.icon" /><span>{{t(item.label)}}</span></RouterLink>
      <button v-else type="button" class="art-menu-parent" :class="{active:selected(item)}" :title="t(item.label)" :aria-label="t(item.label)+$t('子菜单')" :aria-expanded="expanded.includes(item.id)" @click="openMenu(item)"><ArtIcon :name="item.icon" /><span>{{t(item.label)}}</span><ArtIcon class="art-menu-chevron" name="down" :size="14" /></button>
-    </div><Transition name="art-submenu"><div v-if="item.children&&expanded.includes(item.id)" class="art-submenu"><RouterLink v-for="child in item.children" :key="child.to" :to="child.to" :class="{active:active(child.to)}" :aria-current="active(child.to)?'page':undefined" @click="emit('navigate')">{{t(child.label)}}</RouterLink></div></Transition></div>
+    </div><Transition name="art-submenu"><div v-if="item.children&&expanded.includes(item.id)" class="art-submenu-collapse"><div class="art-submenu"><RouterLink v-for="child in item.children" :key="child.to" :to="child.to" :class="{active:active(child.to)}" :aria-current="active(child.to)?'page':undefined" @click="emit('navigate')">{{t(child.label)}}</RouterLink></div></div></Transition></div>
    </nav><!-- 产品名称统一放在内容区页脚，侧栏不再重复展示。 -->
   </div>
  </div>

@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
 // 界面用例模拟存储返回值；真实权限、快照时间边界和默认关闭规则由后端集成测试覆盖。
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1kAAAAASUVORK5CYII=";
@@ -52,7 +53,7 @@ test("lecturer image upload preserves multipart and refreshes private gallery",a
  await dialog.locator("input[type=file]").setInputFiles({name:"讲师.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
  // 新队列直接显示选中的文件，并提供图片裁剪，文件仍由显式保存提交。
  await expect(dialog.getByRole("button",{name:"裁剪图片",exact:true})).toBeVisible();
- await dialog.getByRole("combobox",{name:"分类",exact:true}).selectOption("讲师照片");
+ await chooseOption(dialog.getByRole("combobox",{name:"分类",exact:true}), "讲师照片");
  await dialog.getByRole("button",{name:"开始保存",exact:true}).click();
  // 上传反馈位于全局浮层，附件刷新和本地预览释放仍由下方断言验证。
  await expect(dialog.locator(".upload-queue").getByRole("status")).toHaveText("已保存");
@@ -67,7 +68,7 @@ test("document selection defaults to courseware and retains failure for retry",a
  await page.route("**/api/v1/resources/resource-1/files",r=>r.request().method()==="GET"?r.fulfill({json:envelope([])}):r.fulfill({status:503,json:{code:"FILES_UNAVAILABLE",message:"文件服务暂不可用"}}));
  await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"查看测试讲师详情"}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
  await dialog.locator("input[type=file]").setInputFiles({name:"课程资料.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-test")});
- await expect(dialog.getByRole("combobox",{name:"分类",exact:true})).toHaveValue("课件");
+ await expect(dialog.locator(".upload-file-info .el-select__placeholder")).toHaveText("课件");
  await dialog.getByRole("button",{name:"开始保存",exact:true}).click();
  await expect(dialog.getByRole("alert")).toContainText("文件服务暂不可用");
  await expect(dialog.getByLabel("资料名称",{exact:true})).toHaveValue("课程资料.pdf");

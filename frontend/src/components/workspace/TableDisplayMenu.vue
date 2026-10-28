@@ -17,7 +17,7 @@ const ordered=computed({get:()=>[...props.preferences.visible.value,...props.pre
     <div class="table-display-menu">
       <strong v-if="preferences.definitions.value.length">{{ $t("显示列") }}</strong>
       <VueDraggable v-if="preferences.definitions.value.length" v-model="ordered" handle=".column-drag-handle" :disabled="disabled" :animation="art.motion?150:0"><div v-for="column in ordered" :key="column.id" class="table-column-option"><button type="button" class="column-drag-handle" :aria-label="$t('拖动调整')+column.label+$t('列顺序')" :disabled="disabled">⠿</button><label><input type="checkbox" :checked="preferences.value.columns.includes(column.id)" :disabled="disabled || column.required" @change="preferences.toggle(column.id, ($event.target as HTMLInputElement).checked)" />{{ $t(column.label) }}</label></div></VueDraggable>
-      <label class="table-density-label">{{ $t("行间距") }}<select v-model="preferences.value.density"><option value="comfortable">{{ $t("舒适") }}</option><option value="compact">{{ $t("紧凑") }}</option></select></label>
+      <label class="table-density-label">{{ $t("行间距") }}<ArtSelect v-model="preferences.value.density"><option value="comfortable">{{ $t("舒适") }}</option><option value="compact">{{ $t("紧凑") }}</option></ArtSelect></label>
       <!-- 与 Art 基础及高级表格一致，斑马纹和单元格边框由员工按表设置。 -->
       <label><input type="checkbox" v-model="preferences.value.stripe" :disabled="disabled" />{{ $t("斑马纹") }}</label>
       <label><input type="checkbox" v-model="preferences.value.border" :disabled="disabled" />{{ $t("单元格边框") }}</label>

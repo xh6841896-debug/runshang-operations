@@ -29,7 +29,7 @@ const enterpriseCategory = computed({ get: () => form.value.profile.industry || 
   <div class="identity-fields">
     <label v-if="['LECTURER','PARTNER'].includes(kind)" class="full-width">{{ $t("擅长领域 / 服务能力") }}<textarea name="profile.expertise" v-model="form.profile.expertise" maxlength="1000" /></label>
     <template v-if="kind === 'VENUE'"><label>{{ $t("容纳人数") }}<input name="profile.capacity" v-model.number="form.profile.capacity" type="number" min="0" max="100000" /></label><label class="full-width">{{ $t("设施及适用活动") }}<textarea name="profile.facilities" v-model="form.profile.facilities" maxlength="1000" /></label></template>
-    <label>{{ $t("使用状态") }}<select name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></select></label>
+    <label>{{ $t("使用状态") }}<ArtSelect name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect></label>
   </div>
   <label v-if="kind === 'ENTERPRISE'" class="project-check"><input name="duplicateReviewed" v-model="form.duplicateReviewed" type="checkbox" />{{ $t("已核对相似名称和地区，确认保留此企业") }}</label>
 </template>

@@ -9,7 +9,7 @@ import { fileExtensions, fileKind, fingerprint, safeRelativePath, type FilePolic
 const props = withDefaults(defineProps<{ policy?: FilePolicy; upload: UploadAction; category?: string; folders?: boolean; prepare?: (files: File[]) => Promise<{file: File; path: string}[]>; blocked?: boolean }>(), { category: "资料" });
 const emit = defineEmits<{ saved: [entry: UploadEntry]; changed: [entries: UploadEntry[]]; busy: [value: boolean] }>();
 const cropEntry=ref<UploadEntry>();
-const rows = ref<UploadEntry[]>([]), error = ref(""), working = ref(false), preparing = ref(false), input = ref<HTMLInputElement>();
+const rows = ref<UploadEntry[]>([]), error = ref(""), working = ref(false), preparing = ref(false), input = ref<HTMLInputElement>(),folderInput=ref<HTMLInputElement>(),dragging=ref(false);
 const accept = computed(() => (props.policy?.extensions.length ? props.policy.extensions : fileExtensions).map(ext => "." + ext).join(","));
 const enabled = computed(() => !!props.policy?.available && !props.blocked);
 let controller: AbortController | undefined;
@@ -61,15 +61,17 @@ onBeforeUnmount(() => controller?.abort());
 </script>
 <template>
   <section class="upload-queue" :aria-label="$t('文件上传队列')">
-    <div class="upload-drop" @dragover.prevent @drop.prevent="choose(Array.from($event.dataTransfer?.files || []))">
-      <AppIcon name="file" :size="26" /><strong>{{ $t("拖放文件到此处，或选择多个文件") }}</strong>
-      <input ref="input" :aria-label="$t('选择上传文件')" name="file" type="file" multiple :accept="accept" :disabled="working || preparing" @change="selected" />
-      <label v-if="folders">{{ $t("选择文件夹") }}<input :aria-label="$t('选择上传文件夹')" type="file" webkitdirectory multiple :disabled="working || preparing" @change="selected" /></label>
-      <small>{{ $t("支持 ") }}{{ (policy?.extensions.length ? policy.extensions : fileExtensions).join('、') }}{{ $t("；单文件最多 ") }}{{ ((policy?.maxBytes || 50*1024*1024)/1024/1024).toFixed(0) }}{{ $t(" MB。支持保存下载不代表支持在线预览。") }}</small>
+    <div class="upload-drop" :class="{'is-dragging':dragging}" @dragover.prevent="dragging=true" @dragleave.self="dragging=false" @drop.prevent="dragging=false;choose(Array.from($event.dataTransfer?.files || []))">
+      <span class="upload-drop-icon"><AppIcon name="file" :size="28" /></span><strong>{{ $t("拖放文件到此处，或选择多个文件") }}</strong>
+      <div class="upload-pick-actions"><button type="button" class="primary-action" :disabled="working||preparing" @click="input?.click()"><AppIcon name="plus" :size="16" />{{$t('选择文件')}}</button><button v-if="folders" type="button" class="secondary-action" :disabled="working||preparing" @click="folderInput?.click()">{{$t('选择文件夹')}}</button></div>
+      <input ref="input" class="upload-file-input" tabindex="-1" aria-hidden="true" :aria-label="$t('选择上传文件')" name="file" type="file" multiple :accept="accept" :disabled="working || preparing" @change="selected" />
+      <input v-if="folders" ref="folderInput" class="upload-file-input" tabindex="-1" aria-hidden="true" :aria-label="$t('选择上传文件夹')" type="file" webkitdirectory multiple :disabled="working || preparing" @change="selected" />
+      <details class="upload-format-hint"><summary>{{$t('文件格式与大小要求')}}</summary><small>{{ $t("支持 ") }}{{ (policy?.extensions.length ? policy.extensions : fileExtensions).join('、') }}{{ $t("；单文件最多 ") }}{{ ((policy?.maxBytes || 50*1024*1024)/1024/1024).toFixed(0) }}{{ $t(" MB。支持保存下载不代表支持在线预览。") }}</small></details>
     </div>
     <p v-if="!policy?.available" role="status">{{ $t("上传服务未启用或不可用：可选择文件查看，当前不能保存。") }}</p>
     <p v-if="preparing" role="status">{{ $t("正在读取文件与检查重复…") }}</p><p v-if="error" role="alert">{{ $t(error) }}</p>
     <ul><li v-for="row in rows" :key="row.id"><AppIcon name="file" :size="20" /><div class="upload-file-info"><strong>{{ row.file.name }}</strong><small>{{ $t(fileKind(row.file.name)) }} · {{ (row.file.size/1024).toFixed(1) }} KB · {{ row.path }}</small><slot name="metadata" :entry="row"><label>{{ $t("资料名称") }}<input v-model="row.name" maxlength="160" :disabled="working || row.status==='saved'" /></label><label>{{ $t("分类") }}<input v-model="row.category" maxlength="40" :disabled="working || row.status==='saved'" /></label></slot><progress v-if="row.status==='uploading'" :value="row.percent" max="100" :aria-label="row.file.name+$t('上传进度')" /><span role="status">{{ row.status==='uploading' ? (row.percent===100 ? $t("传输完成，正在扫描并保存…") : $t("上传中 {0}%",[row.percent])) : ({ready:$t("待保存"),saved:$t("已保存"),failed:$t("失败"),cancelled:$t("已取消传输，请核对保存结果"),duplicate:$t("重复，已跳过")})[row.status] }}</span><p v-if="row.error" role="alert">{{ $t(row.error) }}</p></div><div class="upload-row-actions"><button v-if="!working && row.status!=='saved' && ['image/png','image/jpeg'].includes(row.file.type)" type="button" class="identity-link" :disabled="preparing" @click="cropEntry=row">{{ $t("裁剪图片") }}</button><button v-if="row.status==='uploading'" type="button" class="identity-link" @click="controller?.abort()">{{ $t("取消") }}</button><button v-if="['failed','cancelled'].includes(row.status) && row.sha256" type="button" class="identity-link" :disabled="working || !enabled" @click="run(row)">{{ row.status==='cancelled'?$t("核对后重试"):$t("重试") }}</button><button v-if="!working && row.status!=='saved'" type="button" class="identity-link" @click="remove(row)">{{ $t("移除") }}</button></div></li></ul>
+    <slot name="before-save" />
     <button v-if="rows.some(row => row.status==='ready')" type="button" class="primary-action" :disabled="!enabled || working || preparing" @click="run()">{{ working ? $t("正在处理…") : $t("开始保存") }}</button>
     <ArtImageCropDialog v-if="cropEntry" :file="cropEntry.file" @close="cropEntry=undefined" @cropped="replaceCropped" />
   </section>
@@ -77,4 +79,8 @@ onBeforeUnmount(() => controller?.abort());
 <style scoped>
 /* 队列使用系统表单与颜色，逐文件结果可读；窄屏元数据自动堆叠。 */
 .upload-drop{display:grid;gap:12px;justify-items:start;padding:20px;border:1px dashed var(--rs-border-strong);border-radius:10px;background:var(--rs-surface-subtle)}.upload-queue small{display:block;color:var(--rs-text-secondary);font-size:12px;line-height:1.7;overflow-wrap:anywhere}.upload-queue ul{list-style:none;padding:0}.upload-queue li{display:flex;gap:12px;padding:16px 0;border-bottom:1px solid var(--rs-border)}.upload-file-info{flex:1;min-width:0}.upload-file-info strong{overflow-wrap:anywhere}.upload-file-info label{display:inline-grid;gap:5px;margin:8px 12px 8px 0;font-size:12px;max-width:100%}.upload-file-info input{min-width:0;max-width:100%;padding:7px;border:1px solid var(--rs-border);border-radius:5px}.upload-file-info progress{display:block;width:100%;margin:8px 0}.upload-file-info span,.upload-queue p{font-size:12px;line-height:1.7}.upload-queue [role=alert]{color:var(--rs-danger)}.upload-row-actions{display:flex;align-items:start;gap:8px;flex-wrap:wrap}
+
+
+/* 拾取按钮与原生文件输入分离，保留可测试的文件入口；长格式说明折叠后不挤占归属核对空间。 */
+.upload-drop{position:relative;justify-items:center;text-align:center;gap:14px;padding:28px 24px;border-radius:12px;transition:border-color .18s,background .18s}.upload-drop.is-dragging{border-color:var(--rs-primary);background:var(--rs-primary-soft)}.upload-drop-icon{display:grid;place-items:center;width:54px;height:54px;border-radius:14px;background:var(--rs-primary-soft);color:var(--rs-primary)}.upload-pick-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}.upload-file-input{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;overflow:hidden;clip-path:inset(50%)}.upload-format-hint{max-width:650px;font-size:12px;color:var(--rs-text-secondary);line-height:1.7}.upload-format-hint summary{cursor:pointer}.upload-format-hint small{padding-top:10px}.upload-drop strong{font-size:14px;font-weight:500}.upload-queue>ul:empty{display:none}@media(prefers-reduced-motion:reduce){.upload-drop{transition:none}}
 </style>

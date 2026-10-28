@@ -20,7 +20,7 @@ const definition = defineModel<TemplateDefinition>({ required: true });
       <p v-if="!definition[group].length" class="identity-muted">{{ $t("尚未设置") }}{{ group === 'milestones' ? $t("里程碑") : $t("任务") }}{{ $t("预设。") }}</p>
       <fieldset v-for="(item, index) in definition[group]" :key="index" class="project-preset-row">
         <legend>{{ group === 'milestones' ? $t("里程碑") : $t("任务") }} {{ index + 1 }}</legend>
-        <div class="identity-fields"><label>{{ $t("名称") }}<input :name="`definition.${group}[${index}].name`" v-model="item.name" required maxlength="160" /></label><label>{{ $t("所属阶段") }}<select :name="`definition.${group}[${index}].stageCode`" v-model="item.stageCode"><option value="">{{ $t("不指定阶段") }}</option><option v-for="stage in definition.stages" :key="stage.code" :value="stage.code">{{ stage.name || stage.code }}</option></select></label></div>
+        <div class="identity-fields"><label>{{ $t("名称") }}<input :name="`definition.${group}[${index}].name`" v-model="item.name" required maxlength="160" /></label><label>{{ $t("所属阶段") }}<ArtSelect :name="`definition.${group}[${index}].stageCode`" v-model="item.stageCode"><option value="">{{ $t("不指定阶段") }}</option><option v-for="stage in definition.stages" :key="stage.code" :value="stage.code">{{ stage.name || stage.code }}</option></ArtSelect></label></div>
         <label>{{ $t("说明") }}<textarea :name="`definition.${group}[${index}].description`" v-model="item.description" maxlength="1000" rows="2" /></label>
         <button type="button" class="identity-link" :aria-label="$t('删除{0} {1}',[group === 'milestones' ? '里程碑' : '任务',index + 1])" @click="definition[group].splice(index, 1)">{{ $t("删除此预设") }}</button>
       </fieldset>

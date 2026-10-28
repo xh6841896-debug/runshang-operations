@@ -1,3 +1,4 @@
+import { chooseOption } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
 import { newDocument } from "../../src/venue/layout";
 
@@ -31,7 +32,7 @@ test("主导航设置在赛事后，搜索保留键盘开关且首页可选活�
   await expect(nav.getByRole('link',{name:'系统设置',exact:true})).toHaveCount(0);await expect(nav.getByRole('link',{name:'赛事大屏',exact:true})).toBeVisible();
   if(info.project.name.includes("mobile"))await page.getByRole('button',{name:'关闭导航',exact:true}).click();
   await expect(page.locator('.art-profile-main')).toBeVisible();
-  await expect(page.getByLabel("登录后默认首页").locator('option[value="/activities"]')).toHaveCount(1);await page.getByLabel("登录后默认首页").selectOption("/tasks");
+  await expect(page.getByLabel("登录后默认首页").locator('option[value="/activities"]')).toHaveCount(1);await chooseOption(page.getByRole('combobox',{name:"登录后默认首页",exact:true}), "/tasks");
   await page.locator(".art-profile-main").getByRole("heading").first().click();await page.keyboard.press("/");await expect(page.getByRole("dialog",{name:"搜索工作空间"})).toBeVisible();await page.keyboard.press("Escape");await expect(page.getByRole("button",{name:"搜索工作空间",exact:true})).toBeFocused();
 
 });
@@ -48,7 +49,7 @@ test("场地自定义物品、收起面板、上下双视图、排布先预览�
 test("历史导入预览路径与归属，服务关闭时不能保存",async({page})=>{
   await fixture(page);await page.goto("/materials");await page.getByRole("button",{name:"历史批量归档",exact:true}).click();
   await page.getByLabel("选择上传文件",{exact:true}).setInputFiles([{name:"历史.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")}]);
-  await page.locator(".archive-batch-fields select").first().selectOption("p");await page.getByRole("button",{name:"批量指定",exact:true}).click();await page.getByRole("button",{name:"预览匹配并检查重复",exact:true}).click();
+  await chooseOption(page.locator(".archive-batch-fields select").first(), "p");await page.getByRole("button",{name:"批量指定",exact:true}).click();await page.getByRole("button",{name:"预览匹配并检查重复",exact:true}).click();
   await page.getByText("已核对每个文件的项目、活动和分类",{exact:false}).click();await expect(page.getByRole("button",{name:"开始保存",exact:true})).toBeDisabled();await expect(page.getByText("上传服务未启用或不可用",{exact:false})).toBeVisible();
 });
 test("议程讲师模块关闭时显示启用入口且不显示关联单位",async({page})=>{
