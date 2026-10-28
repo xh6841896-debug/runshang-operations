@@ -7,7 +7,8 @@ param(
 # 从当前发布清单扫描实际镜像，禁止沿用过期的固定标签、漏扫存储或调用不存在的验收脚本。
 $ErrorActionPreference = 'Stop'
 # 默认调用 Docker 自带的 Scout 插件，也允许指定独立且已校验的 Scout 二进制。
-$scoutPrefix = if ($ScoutExecutable -eq 'docker') { @('scout') } else { @() }
+# 条件表达式会展开单项数组，显式保留数组类型，确保原生进程收到 scout 子命令。
+[string[]]$scoutPrefix = if ($ScoutExecutable -eq 'docker') { @('scout') } else { @() }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $resultPath = Join-Path $OutputDirectory 'result.json'
 @{status='BLOCKED';checkedAt=(Get-Date -Format o);reason='CURRENT_VERIFICATION_INCOMPLETE'} |
