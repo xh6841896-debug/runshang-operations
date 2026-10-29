@@ -6,11 +6,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { VenueDocument, VenueObject } from "../../venue/layout";
 import { useArtTheme } from "../../composables/useArtTheme";
 import { downloadBlob } from "../../venue/layout";
+import { canvasPng, venueExportSize } from "../../venue/export";
 /** 三维只投影同一份编辑文档，不另存模型；延迟加载并在离开预览时释放 WebGL 资源。 */
 const props = defineProps<{ document: VenueDocument }>();
 const {resolvedTheme}=useArtTheme();
 const dark=()=>resolvedTheme.value==="dark";
 const host = ref<HTMLDivElement>(), error = ref("");
+const exporting=ref(false),exportError=ref("");
 let renderer: THREE.WebGLRenderer | undefined, controls: OrbitControls | undefined, observer: ResizeObserver | undefined;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45,1,.05,2000), content = new THREE.Group();
 let frame = 0, timer: ReturnType<typeof setTimeout> | undefined, lastRoom = "", disposed = false, renderPending = true;
@@ -57,15 +59,35 @@ function rebuild() {
 function fit() { const {width:w,length:l}=props.document.room, span=Math.max(w,l); camera.position.set(w/2+span*.8,span*.8,l/2+span*.9); controls?.target.set(w/2,0,l/2); camera.far=Math.max(100,span*10); camera.updateProjectionMatrix(); controls?.update(); }
 function animate() { if(disposed) return; frame=requestAnimationFrame(animate); if(renderer && document.visibilityState!=='hidden') { const changed=controls?.update(); if(changed || renderPending) {renderer.render(scene,camera);renderPending=false;} } }
 function lost(event: Event) { event.preventDefault(); error.value="三维画布暂时不可用，可继续二维编辑。关闭再开启三维可重新载入。"; }
-function exportImage() { if(!renderer) return; rebuild(); renderer.render(scene,camera); renderer.domElement.toBlob(blob=> { if(blob) downloadBlob(`${props.document.name}-三维预览.png`,blob); },"image/png"); }
+/** 离屏画布单独渲染 4K，不截取屏幕像素，也不改变当前视角、交互画布或设备像素比。 */
+async function exportImage() {
+  if(!renderer || exporting.value)return;exporting.value=true;exportError.value='';
+  let output:THREE.WebGLRenderer|undefined;
+  try{
+    rebuild();
+    const size=venueExportSize(host.value?.clientWidth||0,host.value?.clientHeight||0),context=renderer.getContext();
+    const maximum=Math.min(renderer.capabilities.maxTextureSize,context.getParameter(context.MAX_RENDERBUFFER_SIZE));
+    if(Math.max(size.width,size.height)>maximum)throw new Error('当前设备不支持 4K 三维导出，请换用支持 4K 的设备；平面图可使用 SVG。');
+    output=new THREE.WebGLRenderer({antialias:true,alpha:false});output.setPixelRatio(1);output.setSize(size.width,size.height,false);
+    output.setClearColor(renderer.getClearColor(new THREE.Color()),renderer.getClearAlpha());
+    const exportCamera=camera.clone();exportCamera.aspect=size.width/size.height;exportCamera.updateProjectionMatrix();
+    output.render(scene,exportCamera);
+    const outputContext=output.getContext();
+    if(outputContext.isContextLost()||outputContext.drawingBufferWidth!==size.width||outputContext.drawingBufferHeight!==size.height)throw new Error('当前设备无法完成 4K 三维渲染，请释放图形内存后重试。');
+    const blob=await canvasPng(output.domElement);
+    if(!disposed)downloadBlob(`${props.document.name}-三维预览.png`,blob);
+  }catch(cause){if(!disposed)exportError.value=cause instanceof Error?cause.message:'超高清三维图生成失败，请重试。';}
+  finally{output?.dispose();output?.forceContextLoss();exporting.value=false;}
+}
 onMounted(() => { try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setClearColor("#f5f7f9"); renderer.domElement.setAttribute("aria-label","场地三维同步预览，可拖动旋转、滚轮缩放、右键平移"); renderer.domElement.setAttribute("role","img"); host.value!.appendChild(renderer.domElement); renderer.domElement.addEventListener("webglcontextlost",lost); controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.addEventListener("change",()=>{renderPending=true;}); controls.maxPolarAngle=Math.PI/2-.02; scene.add(new THREE.HemisphereLight("#ffffff","#8795a3",2.7)); const light=new THREE.DirectionalLight("#ffffff",2.3); light.position.set(10,20,10); scene.add(light,content); observer=new ResizeObserver(()=> { if(!host.value || !renderer) return; const w=host.value.clientWidth,h=host.value.clientHeight; renderer.setSize(w,h); renderPending=true; camera.aspect=w/Math.max(1,h); camera.updateProjectionMatrix(); }); observer.observe(host.value!); rebuild(); animate(); } catch { error.value="此浏览器未提供可用的 WebGL。二维编辑和方案保存仍可使用，请在支持三维的浏览器中预览。"; } });
 watch(resolvedTheme,rebuild);
 // 限频而非等待拖动结束，持续拖动时三维仍会跟随；静止时不重复绘制整场物品。
 watch(()=>props.document,()=> { if(!timer) timer=setTimeout(()=>{timer=undefined;rebuild();},90); },{deep:true});
 onBeforeUnmount(()=> { disposed=true; if(timer) clearTimeout(timer); cancelAnimationFrame(frame); observer?.disconnect(); controls?.dispose(); clean(); renderer?.domElement.removeEventListener("webglcontextlost",lost); renderer?.dispose(); renderer?.forceContextLoss(); });
 </script>
-<template><section class="venue-three"><div class="three-heading"><strong>{{ $t("三维同步预览") }}</strong><div><button type="button" :disabled="!!error" @click="exportImage">{{ $t("导出三维图") }}</button><button type="button" @click="fit">{{ $t("重置视角") }}</button></div></div><p v-if="error" role="status">{{ $t(error) }}</p><div v-show="!error" ref="host" class="three-host" /><small>{{ $t("左键旋转 · 滚轮缩放 · 右键平移 · 示意模型，尺寸取自二维文档") }}</small></section></template>
+<template><section class="venue-three"><div class="three-heading"><strong>{{ $t("三维同步预览") }}</strong><div><button type="button" :disabled="!!error||exporting" @click="exportImage">{{ exporting?$t("正在导出…"):$t("导出三维图（4K）") }}</button><button type="button" @click="fit">{{ $t("重置视角") }}</button></div></div><p v-if="error" role="status">{{ $t(error) }}</p><p v-if="exportError" role="alert">{{ $t(exportError) }}</p><div v-show="!error" ref="host" class="three-host" /><small>{{ $t("左键旋转 · 滚轮缩放 · 右键平移 · 示意模型，尺寸取自二维文档") }}</small></section></template>
 <style scoped>
 /* 预览高度固定，编辑属性时不引发布局跳动；失败提示不阻止二维工作流。 */
+.three-heading{align-items:center;flex-wrap:wrap}.three-heading>div{display:flex;gap:8px;flex-wrap:wrap}.venue-three>[role="alert"]{color:var(--rs-danger)}
 .venue-three { border-top:1px solid var(--rs-border); background:#f5f7f9; }.three-heading { display:flex; justify-content:space-between; gap:12px; padding:12px 16px; font-size:13px; }.three-heading button { border:1px solid var(--rs-border); padding:5px 9px; background:white; border-radius:5px; font:inherit; cursor:pointer; }.three-host { height:380px; min-width:0; overflow:hidden; }.three-host :deep(canvas) { display:block; width:100%; height:100%; }.venue-three small,.venue-three>p { display:block; padding:12px 16px; color:var(--rs-text-secondary); font-size:12px; line-height:1.8; }
 </style>
