@@ -5,7 +5,7 @@
   "files": {
     "frontend/src/views/LoginView.vue": "f8e3f5a5ec14538d27c35c47f745079692f2c54318b721eda966f8ca6c20a24e",
     "frontend/tests/e2e/taste-flows.spec.ts": "cc345208c3075f5b6023c58c653ebab8626893bfa57d07d17380c6c2646dc603",
-    "scripts/ci-test-scope.py": "25a8bfc1e5951cac17da7346cfcf60013f13d87d627c5e1505f681d24e81c406",
+    "scripts/ci-test-scope.py": "8169a37910ad449ba0887d166b8f3aa8364acab5c1fc83e99252f652c18c8a9a",
     "CHANGELOG.md": "8125838349397cf38747453656f2f6f1406e0eb5893fd5b13b4851852cf31a06"
   }
 }

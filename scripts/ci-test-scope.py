@@ -57,7 +57,7 @@ if __name__ == '__main__':
         raise SystemExit(0)
     commands = {
         'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/RaceOutput.spec.ts', 'tests/RaceElementLayout.spec.ts', 'tests/SmartArchiveDialog.spec.ts', '--maxWorkers=2']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/taste-flows.spec.ts', '--grep', '^taste login composition', '--config', 'playwright.release.config.ts', '--workers=2']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/taste-flows.spec.ts', '--grep', 'taste login composition', '--config', 'playwright.release.config.ts', '--workers=2']),
         'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=Competition2026RulesTest,RaceIntegrationTest,WorkflowOptimizationIntegrationTest#historicalImportPreservesClosedStateAndIsIdempotent+historicalDuplicateDoesNotBypassRevocationAfterScan+historicalSharingUsesOneObjectAndKeepsAuthorizedSource+privateContentRechecksRevocationAndNeverExposesStorageKeys+historicalResourceResolutionIsIdempotentAndFlagsAmbiguousNames', 'verify']),
     }
     if args.mode == 'validate':
