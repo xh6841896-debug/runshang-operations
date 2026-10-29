@@ -75,5 +75,6 @@ onMounted(load);
 <style scoped>
 /* 业务表面随主题变化，媒体和业务自定义颜色保持原有语义。 */
 /* 二维码保持正方形留白，操作按钮使用等高布局，避免再次出现面板错位。 */
+.registration-code :deep(.art-qr-code){justify-self:center;width:fit-content}
 .registration-code{display:grid;gap:18px}.registration-code h3,.registration-code p{margin:0}.registration-code-meta{display:flex;justify-content:space-between;color:var(--rs-text-secondary)}.registration-code img{justify-self:center;max-width:100%;height:auto}.registration-code-link{display:grid;gap:8px}.registration-code-link input{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--rs-border-strong);border-radius:8px;color:var(--rs-text);background:var(--rs-surface)}.registration-code-actions{display:flex;flex-wrap:wrap;gap:10px}.registration-code-actions button{flex:1;min-height:44px}.registration-code-confirm{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--rs-border)}
 </style>

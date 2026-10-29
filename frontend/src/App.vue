@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ArtFireworksEffect from "./components/art/ArtFireworksEffect.vue";
 import { computed, watchEffect } from "vue";
+import { useRoute } from 'vue-router';
 import { ElConfigProvider } from 'element-plus';
 import elementEnglish from 'element-plus/es/locale/lang/en';
 import elementChinese from 'element-plus/es/locale/lang/zh-cn';
@@ -15,8 +16,10 @@ useArtFeedback();
 const preferences = useUserPreferences();
 // Element 内置按钮、表格空态和日期组件同步语言；切换不重建路由或正在编辑的表单。
 const art=useArtPreferences();
+// 公开报名的窗口标题由活动接口返回的名称维护，主题和语言同步不能再覆盖它。
+const route=useRoute();
 const elementLocale=computed(()=>art.value.locale==='en'?elementEnglish:elementChinese);
-watchEffect(()=>{uiLanguage.value=art.value.locale;document.documentElement.lang=art.value.locale==='en'?'en':'zh-CN';document.title=translateUi('培训及会展项目管理系统');try{localStorage.setItem('runshang.ui-language.v1',art.value.locale);}catch{/* 拒绝存储时语言只在当前会话生效。 */}});
+watchEffect(()=>{uiLanguage.value=art.value.locale;document.documentElement.lang=art.value.locale==='en'?'en':'zh-CN';if(route.name!=='public-registration')document.title=translateUi('培训及会展项目管理系统');try{localStorage.setItem('runshang.ui-language.v1',art.value.locale);}catch{/* 拒绝存储时语言只在当前会话生效。 */}});
 watchEffect(() => { document.documentElement.dataset.density = preferences.value.density; });
 </script>
 

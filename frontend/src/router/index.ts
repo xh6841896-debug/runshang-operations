@@ -149,9 +149,9 @@ router.beforeEach(async (to) => {
   return true;
 });
 
-// 浏览器标签只展示本地化产品名称，具体业务页面名称仍由工作区页头提供。
-router.afterEach(() => {
-  document.title = translateUi("培训及会展项目管理系统");
+// 报名加载期间先显示通用活动入口，成功后由页面使用真实活动名称；后台沿用产品名称。
+router.afterEach(to => {
+  document.title = translateUi(to.name==='public-registration'?"活动报名":"培训及会展项目管理系统");
 });
 
 // 只处理实际路由加载失败，保留目标用于手动恢复；不自动重试可能具有写副作用的业务动作。

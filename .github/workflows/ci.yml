@@ -18,8 +18,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 守卫先验证增量清单；只改前端时不拉起无关的后端与数据库测试环境。
+  scope:
+    name: Affected scope
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.paths.outputs.frontend }}
+      backend: ${{ steps.paths.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: paths
+        run: python3 scripts/ci-test-scope.py impacts
   # 前端门禁：锁定依赖、类型、单元测试、生产构建、漏洞审计和浏览器测试。
   frontend:
+    needs: scope
+    if: needs.scope.outputs.frontend == 'true'
     name: Frontend checks
     runs-on: ubuntu-latest
     defaults:
@@ -57,6 +73,8 @@ jobs:
 
   # 后端定向 verify 通过 Testcontainers 验证赛事、归档及权限；仍拒绝空测试或跳过。
   backend:
+    needs: scope
+    if: needs.scope.outputs.backend == 'true'
     name: Backend checks
     runs-on: ubuntu-latest
     defaults:
