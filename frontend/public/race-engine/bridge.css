@@ -14,3 +14,5 @@ main>:not(.viewport),body>dialog,.center,.wall>#panorama{display:none!important}
 .race-custom-visual[hidden]{display:none}
 /* 十队保持原版尺寸；超过十队才按队数压缩行距，避免末尾队伍被裁掉。 */
 .side:not(.result-mode) .runner{transform:translate3d(0,var(--row-y),0) scale(var(--row-scale)) scaleY(var(--lane-density,1))}
+/* 加赛与待复核只补充业务状态，不覆盖原版榜单、影片和颁奖布局。 */
+.race-round-status{position:absolute;left:5%;right:5%;bottom:12px;margin:0;text-align:center;color:#ffe6ae;font-size:20px;z-index:8}

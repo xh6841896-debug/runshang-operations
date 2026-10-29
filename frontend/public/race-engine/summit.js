@@ -4,7 +4,8 @@ import {mountCinematicAwards,prepareCinematic} from './cinematic-awards.js'
 import {mountRenderedStage} from './rendered-stage.js'
 import {playSound,stopSounds} from './sound.js'
 import {nextQuestion,answerFeedback} from './questions.js'
-export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=false){
+export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=false,target=150){
+  // 联机新赛制登顶线为 100，旧场次仍为 150；沿用原版柱体、影片和缓动时间轴。
   const root=document.documentElement,$=s=>document.querySelector(s)
   if(root.dataset.round==='3')return
   const wall=$('.wall'),sources=reduced||skipHandoff?[]:captureFinalists(wall)
@@ -24,7 +25,7 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
     state.forEach((team,index)=>{
       const row=document.createElement('div');row.className='summit-runner';row.dataset.team=team.no
       row.style.setProperty('--x',`${70+index*232}px`);row.style.setProperty('--y','840px')
-      row.innerHTML=`<div class="summit-column" role="progressbar" aria-valuemin="0" aria-valuemax="150"><div class="summit-finish-zone" aria-hidden="true"></div><i aria-hidden="true"></i>${[50,100,150].map(value=>`<span class="summit-tick" data-value="${value}" style="--tick:${value/150}" aria-hidden="true"><b>${value===150?'150 分':value}</b></span>`).join('')}<b class="summit-cap" aria-hidden="true"></b></div><span class="summit-number"></span><strong></strong><b class="summit-score">0</b><span class="summit-unit">分</span><span class="score-delta" aria-hidden="true"></span>`
+      row.innerHTML=`<div class="summit-column" role="progressbar" aria-valuemin="0" aria-valuemax="${target}"><div class="summit-finish-zone" aria-hidden="true"></div><i aria-hidden="true"></i>${(target===100?[20,60,100]:[50,100,150]).map(value=>`<span class="summit-tick" data-value="${value===target?150:value}" style="--tick:${value/target}" aria-hidden="true"><b>${value===target?`${target} 分`:value}</b></span>`).join('')}<b class="summit-cap" aria-hidden="true"></b></div><span class="summit-number"></span><strong></strong><b class="summit-score">0</b><span class="summit-unit">分</span><span class="score-delta" aria-hidden="true"></span>`
       row.insertAdjacentHTML('beforeend',`<div class="score-sparks" aria-hidden="true">${Array.from({length:24},(_,i)=>`<i style="--dx:${Math.cos(i*2.4)*(65+i%5*12)}px;--dy:${-45-i%7*17}px;--spin:${i*47}deg"></i>`).join('')}</div>`)
       row.querySelector('.summit-number').textContent=String(team.no).padStart(2,'0');row.querySelector('strong').textContent=team.name
       row.querySelector('.summit-column').setAttribute('aria-label',`${team.name}得分进度`)
@@ -44,10 +45,10 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
   state.forEach(t=>{const option=document.createElement('option');option.value=t.no;option.textContent=`${String(t.no).padStart(2,'0')} · ${t.name}`;$('#summit-team').append(option)})
   const status=text=>$('.summit-status').textContent=text
   function progress(row,value){
-    const points=Math.round(value),p=Math.max(0,Math.min(1,value/150)),column=row.querySelector('.summit-column'),locked=row.classList.contains('summit-qualified'),closing=!locked&&points>=120&&points<150
+    const points=Math.round(value),p=Math.max(0,Math.min(1,value/target)),column=row.querySelector('.summit-column'),locked=row.classList.contains('summit-qualified'),closing=!locked&&points>=target*.8&&points<target
     row.style.setProperty('--progress',p)
     column.querySelector('i').style.transform=`scaleY(${p})`
-    column.setAttribute('aria-valuenow',Math.max(0,Math.min(150,points)))
+    column.setAttribute('aria-valuenow',Math.max(0,Math.min(target,points)))
     column.setAttribute('aria-valuetext',`${points} 分`)
     row.classList.toggle('is-closing',closing)
   }
@@ -89,11 +90,11 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
     })
     if(disposed)return
     views.forEach(v=>v.querySelector(`[data-team="${no}"]`).classList.remove('is-scoring','is-deducting'))
-    if(team.score>=150){if(!winners.includes(no))winners.push(no);views.forEach(v=>v.querySelector(`[data-team="${no}"]`).classList.add('summit-qualified'))}
+    if(team.score>=target){if(!winners.includes(no))winners.push(no);views.forEach(v=>v.querySelector(`[data-team="${no}"]`).classList.add('summit-qualified'))}
     standings()
     const remaining=state.filter(t=>!winners.includes(t.no)),distinct=new Set(remaining.map(t=>t.score)).size===remaining.length
     // 联机展示由服务端决定终赛；原计分缓动、粒子和收光演出保留。
-    if(!controlled&&(winners.length>=2||(winners.length===1&&team.score>=150&&distinct)))finish()
+    if(!controlled&&(winners.length>=2||(winners.length===1&&team.score>=target&&distinct)))finish()
     else status(winners.length?'首队已达线，其余队伍有同分，继续答题；第二队达线即结束。':`${team.name}：${team.score} 分`)
     busy=false;controls()
   }
@@ -112,7 +113,7 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
   function showAwards(){
     if(disposed||!finished||root.dataset.summitPhase==='awards')return
     clearTimeout(awardTimer);confirmAwards.hidden=true;root.dataset.summitPhase='awards'
-    const remaining=state.filter(t=>!winners.includes(t.no)).sort((a,b)=>b.score-a.score||a.no-b.no)
+    const remaining=state.filter(t=>!winners.includes(t.no)).sort((a,b)=>b.score-a.score||(b.tiebreakScore||0)-(a.tiebreakScore||0)||a.no-b.no)
     film=mountCinematicAwards(wall,[...winners.map(no=>state.find(t=>t.no===no)),...remaining],moving,preparedFilm)
     playSound('award')
     views.forEach(v=>{
@@ -161,6 +162,8 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
     for(const team of state){
       const next=snapshot.teams.find(t=>t.no===team.no);if(!next)continue;
       team.name=next.name;
+      // 加赛只裁定同分名次，不混入常规积分，也不改变原版颁奖演出。
+      team.tiebreakScore=snapshot.tiebreakScores?.[team.no]||0;
       views.forEach(v=>v.querySelector(`[data-team="${team.no}"] strong`).textContent=next.name);
       wall.querySelectorAll(`.film-team[data-team="${team.no}"] strong`).forEach(name=>name.textContent=next.name);
       if(animate&&team.score!==next.round3Score)await score(team.no,next.round3Score-team.score);

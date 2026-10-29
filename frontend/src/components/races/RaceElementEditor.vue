@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import type { RaceScreenLayout, RaceState } from '../../api/races';
+import { computed, ref, watch } from 'vue';
+import type { RaceElementPosition, RaceScreenLayout, RaceState } from '../../api/races';
 import { copyRaceLayout, moveRaceElement, raceElementDefinitions, raceElementPosition } from '../../utils/raceLayout';
 import RaceOutput from './RaceOutput.vue';
 import RaceStage from './RaceStage.vue';
@@ -9,7 +9,10 @@ import RaceStage from './RaceStage.vue';
 const props=defineProps<{state:RaceState;name:string;screen:'left'|'right';layout:RaceScreenLayout;background?:string}>();
 const emit=defineEmits<{'update:layout':[layout:RaceScreenLayout]}>();
 const preview=ref<'round2'|'final'>('final'),selected=ref('final-name-1');
-const elements=computed(()=>raceElementDefinitions(preview.value==='final',props.state.teams.length));
+// 原版引擎返回未加校准位移的真实几何，坐标输入与拖动使用同一个原版基准。
+const bounds=ref<Record<string,RaceElementPosition & {width:number;height:number}>>({});
+watch(preview,()=>{bounds.value={};});
+const elements=computed(()=>raceElementDefinitions(preview.value==='final',props.state.teams.length).filter(item=>!Object.keys(bounds.value).length||bounds.value[item.id]).map(item=>({...item,...bounds.value[item.id]})));
 const element=computed(()=>elements.value.find(item=>item.id===selected.value) || elements.value[0]!);
 const position=computed(()=>raceElementPosition(element.value,props.layout));
 const previewState=computed<RaceState>(()=>({...props.state,phase:preview.value==='final'?'ROUND3':'ROUND2',finalists:props.state.finalists.length===5?props.state.finalists:props.state.teams.slice(0,5).map(t=>t.no),finishers:[],tiebreakTeams:[],tiebreakScores:{}}));
@@ -32,7 +35,7 @@ function reset(all=false){
       <div class="element-coordinate-fields"><label>{{ $t('选中元素') }}<ArtSelect :model-value="element.id" @update:model-value="selected=String($event)"><option v-for="item in elements" :key="item.id" :value="item.id">{{ $t(item.label) }}</option></ArtSelect></label><label>X · {{ $t('设计像素') }}<input :value="Math.round(position.x*1280)/100" type="number" min="0" max="1280" step="1" @input="coordinate('x',$event)" /></label><label>Y · {{ $t('设计像素') }}<input :value="Math.round(position.y*1152)/100" type="number" min="0" max="1152" step="1" @input="coordinate('y',$event)" /></label><button type="button" class="secondary-action" @click="reset()">{{ $t('复位选中元素') }}</button><button type="button" class="secondary-action" @click="reset(true)">{{ $t('恢复默认位置') }}</button></div>
       <p class="race-help">{{ $t('设计画布为 1280 × 1152。位置按排名槽位保存，预览不改变比赛阶段、队伍或成绩；需保存后才更新正式播放。') }}</p>
     </div>
-    <RaceOutput :screen="screen" :layout="layout"><RaceStage :state="previewState" :name="name" :screen="screen" :layout="layout" :background="background" :selected="element.id" editable still @select="selected=$event" @move="emit('update:layout',$event)" /></RaceOutput>
+    <RaceOutput :screen="screen" :layout="layout"><RaceStage :key="preview" :state="previewState" :name="name" :screen="screen" :layout="layout" :background="background" :selected="element.id" editable still @bounds="bounds=$event" @select="selected=$event" @move="emit('update:layout',$event)" /></RaceOutput>
   </section>
 </template>
 <style scoped>

@@ -41,7 +41,7 @@ test('整包自动排除视频、精选照片、去重并关联课件，文件�
   await page.getByRole('button',{name:'预览',exact:true}).click();const preview=page.getByRole('dialog',{name:'赵甲课程.pptx',exact:true});await expect(preview.locator('pre')).toContainText('主讲：赵甲');await page.screenshot({path:info.outputPath('private-course-preview.png'),fullPage:true});
 });
 
-test('2026 原生舞台可独立拖动队名和进度条，保存后只更新对应屏幕',async({page},info)=>{
+test('2026 原版舞台可独立拖动队名和进度条，保存后只更新对应屏幕',async({page},info)=>{
   await prepareArtPage(page);let session:RaceSession={...race,state:{...race.state,rulesVersion:2,phase:'ROUND3',teams:Array.from({length:10},(_,i)=>({no:i+1,name:`合成队伍${i+1}`,round2Score:100-i*10,round3Score:i<5?i*20:0})),finalists:[1,2,3,4,5],finishers:[],leftLayout:defaultRaceLayout(),rightLayout:defaultRaceLayout(),finalSection:'BUZZER'}};
   let layouts=0;await page.route('**/api/v1/races/**',route=>{
     const path=new URL(route.request().url()).pathname;
@@ -54,9 +54,53 @@ test('2026 原生舞台可独立拖动队名和进度条，保存后只更新对
   });
   await page.goto(`/races/${session.id}?section=display`);await page.getByRole('button',{name:'调整画面元素',exact:true}).first().click();const dialog=page.getByRole('dialog',{name:'画面元素校准 · 1号屏',exact:true});
   const name=dialog.locator('[data-element="final-name-1"]'),progress=dialog.locator('[data-element="final-progress-1"]');await expect(name).toBeVisible();await name.scrollIntoViewIfNeeded();const before=await name.boundingBox(),other=await progress.boundingBox();
+  const original=dialog.frameLocator('.race-engine').locator('.wall>.left'),card=original.locator('.summit-runner[data-team="1"]'),column=card.locator('.summit-column');
+  await expect(card.locator('strong')).toHaveText('合成队伍1');const originalBefore=await card.boundingBox(),columnBefore=await column.boundingBox();
   await page.mouse.move(before!.x+before!.width/2,before!.y+before!.height/2);await page.mouse.down();await page.mouse.move(before!.x+before!.width/2+36,before!.y+before!.height/2-25,{steps:8});await page.mouse.up();
   const after=await name.boundingBox();expect(after!.x-before!.x).toBeGreaterThan(25);expect(Math.abs((await progress.boundingBox())!.x-other!.x)).toBeLessThan(1);
+  // 校准必须真正移动原版金框，不能只移动上面透明的命中区域；进度条保持独立。
+  await expect.poll(async()=>(await card.boundingBox())!.x-originalBefore!.x).toBeGreaterThan(25);
+  expect(Math.abs((await column.boundingBox())!.x-columnBefore!.x)).toBeLessThan(1);
   await page.screenshot({path:info.outputPath('race-element-calibration.png'),fullPage:true});await dialog.getByRole('button',{name:'完成调整',exact:true}).click();await page.getByRole('button',{name:'保存两屏布局',exact:true}).click();await expect.poll(()=>layouts).toBe(1);expect(session.state.leftLayout?.elements?.['final-name-1']).toBeDefined();expect(session.state.rightLayout?.elements?.['final-name-1']).toBeUndefined();expect(session.state.teams[0]?.round3Score).toBe(0);
+});
+
+test('新赛制保留原版追逐、晋级、百分享度与颁奖影片',async({page},info)=>{
+  await prepareArtPage(page);
+  // 只替换 HTTP 为隔离快照，原版 JS、字体、CSS、影片及分数动画全部真实运行。
+  let session:RaceSession={...race,state:{...race.state,rulesVersion:2,phase:'ROUND2',teams:Array.from({length:10},(_,i)=>({no:i+1,name:`原版队伍${i+1}`,round2Score:100-i*10,round3Score:0})),finalists:[],finishers:[],leftLayout:defaultRaceLayout(),rightLayout:defaultRaceLayout(),finalSection:'BUZZER'}};
+  await page.route('**/api/v1/races/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith('/playback'))return route.fulfill({json:envelope({serverRevision:session.revision,players:[]})});
+    return route.fulfill({json:envelope(session)});
+  });
+  await page.goto(`/race-display/${session.id}?screen=left`);
+  const view=page.frameLocator('.race-engine'),left=view.locator('.wall>.left'),right=view.locator('.wall>.right');
+  await expect(left.locator('.runner')).toHaveCount(10);await expect(view.locator('html')).toHaveAttribute('data-motion','full');
+  await expect(left.locator('[data-team="1"] .odometer')).toHaveText('100');
+  session.state.teams[1]!.round2Score=120;session.revision++;
+  await expect(left.locator('.runner[data-team="2"]')).toHaveAttribute('data-rank','1');await expect(right.locator('[data-team="2"] .odometer')).toHaveText('120');
+  session.state.phase='ROUND2_TIEBREAK';session.state.tiebreakTeams=[5,6];session.state.tiebreakScores={5:10,6:0};session.revision++;
+  await expect(left.locator('.race-round-status')).toContainText('原版队伍5 10分');
+  session.state.phase='QUALIFIED';session.state.finalists=[2,1,3,4,5];session.revision++;
+  await expect(left).toHaveClass(/result-mode/);await expect(left.locator('.runner.qualified')).toHaveCount(5);
+  session.state.phase='ROUND3';session.revision++;
+  await expect(left.locator('.summit-runner')).toHaveCount(5,{timeout:45000});
+  await expect(left.locator('.summit-column').first()).toHaveAttribute('aria-valuemax','100');
+  await expect(left.locator('.summit-tick[data-value="150"] b').first()).toHaveText('100 分');
+  session.state.teams[1]!.round3Score=100;session.state.finishers=[2];session.revision++;
+  await expect(left.locator('[data-team="2"] .summit-score')).toHaveText('100',{timeout:30000});
+  await expect(left.locator('.summit-runner[data-team="2"]')).toHaveClass(/summit-qualified/);
+  session.state.phase='FINAL_REVIEW';session.revision++;
+  await expect(left.locator('.race-round-status')).toContainText('等待最终结果确认');
+  await expect(view.locator('.film-team')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('original-final-design.png'),fullPage:true});
+  // 常规分同分时按服务端加赛分确定第二名，不能按队号误发奖。
+  session.state.tiebreakScores={1:0,5:10};session.state.phase='AWARDS';session.revision++;
+  await expect(view.locator('html')).toHaveAttribute('data-summit-phase','awards',{timeout:45000});
+  await expect(view.locator('.film-team')).toHaveCount(10);await expect(view.locator('.film-awards video').first()).toHaveCount(1);
+  await expect(left.locator('.film-team.gold strong')).toHaveText(['原版队伍2','原版队伍5']);
+  await page.screenshot({path:info.outputPath('original-awards-design.png'),fullPage:true});
+  expect(await page.locator('.race-native-stage').count()).toBe(0);
 });
 
 test('私有 PDF 使用实际 worker 绘制当前页并安全关闭',async({page})=>{

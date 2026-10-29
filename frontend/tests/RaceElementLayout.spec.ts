@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultRaceLayout, type RaceState } from '../src/api/races';
 import { copyRaceLayout, moveRaceElement, raceElementDefinitions, raceElementPosition } from '../src/utils/raceLayout';
 import RaceStage from '../src/components/races/RaceStage.vue';
+import RaceWall from '../src/components/races/RaceWall.vue';
 
 // 定向验证坐标草稿隔离与真实舞台交互；不运行或模拟整站业务流程。
 describe('赛事元素校准',()=>{
@@ -23,12 +24,16 @@ describe('赛事元素校准',()=>{
   it('真实画面仅在校准模式允许方向键微调',async()=>{
     const state:RaceState={rulesVersion:2,phase:'ROUND3',finalSection:'REQUIRED',teams:Array.from({length:10},(_,i)=>({no:i+1,name:`队伍${i+1}`,round2Score:0,round3Score:0})),finalists:[1,2,3,4,5],finishers:[],leftBackground:null,rightBackground:null,reducedMotion:false};
     const wrapper=mount(RaceStage,{props:{state,name:'校准彩排',screen:'left',layout:defaultRaceLayout()}});
-    await wrapper.get('[data-element="final-name-1"]').trigger('keydown',{key:'ArrowRight'});
+    // 新赛制仍使用原版 iframe，只有引擎报告真实几何后才生成校准手柄。
+    expect(wrapper.get('iframe').attributes('src')).toContain('race-engine/index.html');
+    expect(wrapper.find('[data-element="final-name-1"]').exists()).toBe(false);
     expect(wrapper.emitted('move')).toBeUndefined();
     await wrapper.setProps({editable:true});
+    wrapper.findComponent(RaceWall).vm.$emit('bounds',{'final-name-1':{x:5,y:70,width:17,height:20}},'left');
+    await wrapper.vm.$nextTick();
     await wrapper.get('[data-element="final-name-1"]').trigger('keydown',{key:'ArrowRight',shiftKey:true});
     const saved=wrapper.emitted('move')?.[0]?.[0] as ReturnType<typeof defaultRaceLayout>;
-    expect(saved.elements?.['final-name-1']?.x).toBeCloseTo(4.981,3);
+    expect(saved.elements?.['final-name-1']?.x).toBeCloseTo(5.781,3);
     expect(saved.elements?.['final-progress-1']).toBeUndefined();wrapper.unmount();
   });
 });

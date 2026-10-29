@@ -1,3 +1,4 @@
+import {applyCalibration} from './calibration.js'
 import {enterSummit} from './summit.js'
 import {prepareMedia,mediaUrl} from './media-cache.js'
 
@@ -23,7 +24,11 @@ function backgrounds(value){
   })
 }
 async function render(snapshot){
-  const {state}=snapshot
+  const original=snapshot.state
+  // 赛制版本只改变分数刻度和阶段解释，不能切换用户已经确认的画面设计。
+  const finalPhases=['ROUND3','ROUND3_TIEBREAK','FINAL_REVIEW','AWARDS']
+  const state={...original,phase:original.phase==='ROUND2_TIEBREAK'?'ROUND2':finalPhases.includes(original.phase)&&original.phase!=='AWARDS'?'ROUND3':original.phase}
+  window.raceDisplayOrder=[...state.teams].sort((a,b)=>b.round2Score-a.round2Score||(original.tiebreakScores?.[b.no]||0)-(original.tiebreakScores?.[a.no]||0)||a.no-b.no).map(t=>t.no)
   // 断线跨过多个版本或明确恢复时直接应用当前成绩，不排队补演旧计分；正常逐次计分保留原动效。
   const catchUp=lastRevision>=0 && (snapshot.revision>lastRevision+1 || snapshot.resume!==lastResume)
   // 与字体初始化并行准备原影片；转场开始前完整下载一次，所有原版播放器共享同一内存地址。
@@ -43,25 +48,26 @@ async function render(snapshot){
   if(state.phase==='ROUND2'||state.phase==='QUALIFIED'){
     if(summit){summit.dispose();summit=null}
     // 背景续签和场次改名不重播成绩；真正计分继续走原仓库的数字、光条及反超动画。
-    const scoreChanged=!previous||state.teams.some(t=>previous.teams.find(p=>p.no===t.no)?.round2Score!==t.round2Score||previous.teams.find(p=>p.no===t.no)?.name!==t.name)
-    if(scoreChanged||phase!==state.phase||catchUp)renderer.syncScores(state.teams,!catchUp&&phase==='ROUND2'&&state.phase==='ROUND2')
-    if(state.phase==='QUALIFIED'&&phase!=='QUALIFIED')renderer.showQualification(!catchUp)
+    const scoreChanged=!previous||JSON.stringify(previous.tiebreakScores)!==JSON.stringify(state.tiebreakScores)||state.teams.some(t=>previous.teams.find(p=>p.no===t.no)?.round2Score!==t.round2Score||previous.teams.find(p=>p.no===t.no)?.name!==t.name)
+    if(scoreChanged||phase!==state.phase||catchUp)renderer.syncScores(state.teams,!snapshot.still&&!catchUp&&phase==='ROUND2'&&state.phase==='ROUND2',snapshot.still)
+    if(state.phase==='QUALIFIED'&&phase!=='QUALIFIED')renderer.showQualification(!snapshot.still&&!catchUp,snapshot.still)
   }else{
     await movies
     if(!summit){
       const handoff=phase==='QUALIFIED'
-      if(!handoff){renderer.syncScores(state.teams,false);renderer.showQualification(false)}
+      if(!handoff){renderer.syncScores(state.teams,false,snapshot.still);renderer.showQualification(false,snapshot.still)}
       const teams=state.finalists.map(no=>state.teams.find(t=>t.no===no)).filter(Boolean).map(t=>({no:t.no,name:t.name}))
-      summit=enterSummit(teams,false,()=>{},!handoff,true)
+      summit=enterSummit(teams,!!snapshot.still,()=>{},!handoff,true,original.rulesVersion===2?100:150)
     }else if(previous?.phase==='AWARDS'&&state.phase==='ROUND3'){
       summit.dispose();summit=null
       const teams=state.finalists.map(no=>state.teams.find(t=>t.no===no)).map(t=>({no:t.no,name:t.name}))
-      summit=enterSummit(teams,false,()=>{},true,true)
+      summit=enterSummit(teams,!!snapshot.still,()=>{},true,true,original.rulesVersion===2?100:150)
     }
     // 公网首次加载可能超过原版颁奖的 4.5 秒保护时间；先准备影片，再开始原版演出。
     if(state.phase==='AWARDS'&&phase!=='AWARDS')await summit.prepareAwards()
-    await summit.syncSnapshot(state,!catchUp&&phase==='ROUND3')
+    await summit.syncSnapshot(state,!snapshot.still&&!catchUp&&phase==='ROUND3')
   }
+  applyCalibration(snapshot)
   phase=state.phase;previous=structuredClone(state)
   lastRevision=snapshot.revision;lastResume=snapshot.resume
   document.documentElement.dataset.synced='true'
