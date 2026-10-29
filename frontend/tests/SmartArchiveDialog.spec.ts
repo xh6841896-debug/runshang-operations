@@ -34,4 +34,28 @@ describe('智能归档整批提交',()=>{
     const wrapper=await render(30);await wrapper.get('.smart-summary button').trigger('click');expect(wrapper.findAll('.smart-details li')).toHaveLength(25);
     await wrapper.findAll('.smart-details .pagination-buttons button').find(button=>button.text()==='下一页')!.trigger('click');expect(wrapper.findAll('.smart-details li')).toHaveLength(5);wrapper.unmount();
   },15000);
+  it('活动目录名没有命中父项目时仍能选择历史项目和其首场活动',async()=>{
+    const activity='40000000-0000-4000-8000-000000000001',folder='第一场海外仓政策解读辅导会';
+    const original=vi.mocked(apiRequest).getMockImplementation()!;
+    vi.mocked(apiRequest).mockImplementation(async(path,options)=>{
+      if(path.startsWith('/projects?'))return {items:new URL(path,'http://test.invalid').searchParams.get('search')?[]:[{id:project,name:'2025 年万企项目',code:'2025-WQ'}],total:1};
+      if(path===`/projects/${project}`)return {id:project,name:'2025 年万企项目',code:'2025-WQ',status:'CLOSED',enabledModules:['roster'],canManage:true};
+      if(path===`/projects/${project}/activities`)return [{id:activity,name:folder,starts_at:'2025-02-21T01:00:00Z'}];
+      return original(path,options);
+    });
+    const wrapper=mount(SmartArchiveDialog,{global:{stubs:{ElDialog:{template:'<div><slot /><slot name="footer" /></div>'}}}});await flushPromises();
+    const file=new File(['活动时间：2025年2月21日\n活动方案'],'方案.txt');Object.defineProperty(file,'webkitRelativePath',{value:`${folder}/方案.txt`});
+    const input=wrapper.get('input[aria-label="选择上传文件"]');Object.defineProperty(input.element,'files',{value:[file]});await input.trigger('change');
+    await vi.waitFor(()=>expect(wrapper.find('.smart-summary').exists()).toBe(true));
+    await vi.waitFor(()=>expect(wrapper.find('.smart-target-fields select').exists()).toBe(true));
+    expect((wrapper.get('.smart-search input').element as HTMLInputElement).value).toBe('');
+    expect(wrapper.get('.smart-target-fields select').text()).toContain('2025 年万企项目');
+    await wrapper.findAll('.smart-target-fields select')[0]!.setValue(project);await flushPromises();
+    expect(wrapper.findAll('.smart-target-fields select')[1]!.text()).toContain(folder);
+    await wrapper.findAll('.smart-target-fields select')[1]!.setValue(activity);await flushPromises();
+    vi.mocked(uploadFile).mockResolvedValue({materialId:material,duplicate:false});
+    await wrapper.get('.smart-footer .primary-action').trigger('click');await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledOnce());
+    const [path,body]=vi.mocked(uploadFile).mock.calls[0]!;expect(path).toBe(`/projects/${project}/historical-materials`);expect(body.get('activityId')).toBe(activity);expect(body.get('materialDate')).toBe('2025-02-21');
+    wrapper.unmount();
+  });
 });
