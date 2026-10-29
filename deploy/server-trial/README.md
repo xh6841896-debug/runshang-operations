@@ -2,6 +2,62 @@
 
 本目录用于 Ubuntu + Docker Compose 的独立服务器试用环境。正式配置启用私有文件存储、AES256 加密、版本控制、ClamAV 扫描和审计；应用与路径式 S3 共用一个公网 IP 的 HTTPS 443 入口。微信入口保持关闭，服务器数据库与本机数据库分别保存业务数据，不自动同步。
 
+## 2026-10-20 可视化配置、表格与赛事控制台发布
+
+已发布应用源码 `cc9c4e1293cf07b309bf567e01d3ccc8f1c5f460`，包含企业报名页设计及版本发布、场地二维编辑与三维预览、表单清理、自定义表格模板、材料包排版、赛事控制台与独立双屏，以及原版完整登录 Logo。主站与 H5 静态包分别构建，公开报名地址继续使用 `https://h5.vdian.cc/hwpx/`；H5 网关补齐拼图绑定 Cookie 的认证子路径。
+
+后端和网关镜像为 `runshang/backend:visual-20261020-cc9c4e1`、`runshang/web:visual-20261020-cc9c4e1`。存储和扫描器保留原引擎，分别用 `runshang/seaweedfs:4.48-curl-20261020`、`runshang/clamav:1.5.4-curl-20261020` 补齐 curl 安全修复；数据库和 Redis 镜像及容器保留。V36—V38 向前迁移完成，旧业务数据摘要一致，真实加密备份恢复核验及异机副本检查通过。六镜像无尚未处置的高危或严重告警；既有 libxml2 二进制回补判定及中低危原始记录保留，不能表述为全部零告警。
+
+线上八组只读及隔离样本检查通过，主站和 H5 独立浏览器均确认新 Logo 与拼图 Cookie 路径。完整发布过程、索引方法、首次挂载顺序误判回退及边界见 [20261020 发布记录](../../docs/发布记录-20261020-可视化配置与赛事优化.md)。受限证据位于服务器 `deployments/visual-forms-races-20261020-cc9c4e1/`，不将业务备份、运行凭据或 Cookie 提交源码仓库。
+
+## 2026-10-17 H5 报名签到入口修复
+
+已发布 [H5 入口](https://h5.vdian.cc/hwpx/)，专用静态文件从自有 HTTPS 域名的 `/h5-assets/` 加载，业务 API、微信回调和会话保持在 H5 的 `/hwpx/` 下。后端及网关镜像分别为 `runshang/backend:h5-20261017-2`、`runshang/web:h5-20261017-2`；只替换原 JAR 中的 `PublicEntryLinks` 和 `ProductionConfiguration`，其余 JAR 条目、依赖、已发布迁移及原后台前端保持原内容，没有执行迁移或重建数据服务。运行 JAR SHA-256 为 `77d0e03ae32288d53ce08652d30a690a262b6cdfb16ffd3dc26d8baaa9a22859`。
+
+真实线上报名、签到页面加载及刷新、静态模块跨域加载、CSRF 来源校验、授权跳转和 `/hwpx/` 下的 Secure/HttpOnly 会话已确认正常，授权回调地址为 `https://h5.vdian.cc/hwpx/api/v1/public/wechat/callback`。检查仅读取现有活动、发起授权跳转，没有模拟微信身份或写入报名签到记录；当时所有现有活动均已过报名截止与签到开放时段，真实手机微信授权及提交仍待本人实扫确认。加密备份及失败回退记录保存在服务器受限目录，最终交付记录为 `deployments/h5-20261017-3/`。部署方式见 [H5 子目录部署](../../docs/H5子目录部署.md)。
+
+## 2026-10-17 源码整合（早于本次入口发布）
+
+本机及完整项目仓库同步应用仓库 `codex/ui-h5-release-20261016` 的提交 `aff638be8449a9b603622da4f8bef3ca0ad1bf40`，包含新版工作区、活动中心、外观设置及 H5 固定子目录支持。原赛事查看授权、软删除与相关测试继续保留，已发布 V1—V35 迁移未改动，新版新增 V36 项目类型数据迁移；同时归档下面的独立 8080 网关配置。本次是源码同步及提交，不作为新应用已部署或真实微信授权已通过的依据。H5 配套发布步骤及 2026-10-16 的检查结果见 [H5 子目录部署](../../docs/H5子目录部署.md)。
+
+整合后保留赛事导航第五项，并修复同一成绩版本下查看管理授权未刷新的问题。类型检查、根目录与 H5 生产构建通过；前端 141 项单元测试、后端公共链接/微信身份/赛事规则 27 项测试、桌面和手机赛事/外观 36 项浏览器测试及 H5 子目录 2 项测试全部通过。浏览器业务接口使用隔离夹具，覆盖动画直达与重播、双屏同步、权限变化、子目录刷新和报名入口路径，不能替代服务器真实微信授权联调。
+
+## 2026-10-15 技术部域名回源入口
+
+按用户明确要求新增独立 HTTP 8080 前端网关，供技术部将已有微信授权域名的 HTTPS 请求转发过来。配置为 [Caddyfile.wechat-proxy](Caddyfile.wechat-proxy) 和 [compose.wechat-proxy.yml](compose.wechat-proxy.yml)，只新增 `wechat-proxy` 服务，复用当前已验收的网关镜像，以严格校验证书的 HTTPS 连接转发至现有网关。前端页面、`/api`、私有文件、防嵌入及权限规则继续沿用现有入口。
+
+2026-10-15 该服务已在服务器启动：8080 监听、首页与原 HTTPS 首页内容一致、匿名 API 拒绝、敏感路径拒绝、Secure Cookie 和原有六个容器及配置未变均已验证。当时外网直连 8080 超时，主机和 Docker 已允许该端口，抓包未发现外部探测请求抵达；该轮未标记公网接入完成。维护机证据位于 `.tools/wechat-proxy-20261015/`，服务器受限记录位于 `deployments/wechat-proxy-20261015/`。后续日期的公网与 H5 检查记录见上文链接，不能把不同时间的结果混为同一轮验收。
+
+服务器目录下的独立启动命令如下；不得用此操作重建全部业务服务或发布后端内部端口：
+
+```bash
+docker compose --env-file .env -f compose.yml -f compose.wechat-proxy.yml -p runshang-server-trial up -d --no-deps --no-build --pull never wechat-proxy
+```
+
+取得技术部完整 HTTPS 入口及转发出口 IP 后，再配置报名公共地址、跨域白名单和必要的路径适配，按其出口 IP 收紧 8080 的云侧来源规则，并完成真实微信授权联调。当前不修改公众号配置、回调地址或会话安全策略；HTTP IP 入口用于回源接入测试，正式用户继续通过 HTTPS 访问。需要撤销新增入口时，只停止并移除 `wechat-proxy` 服务，保留原业务容器、卷和 HTTPS 入口。
+
+## 2026-10-13 安全修复部署约定
+
+本次发布保留赛事大屏功能，修复手机短屏导航，并升级到 Spring Boot 4.0.8、Framework 7.0.9。JSON 2 桥接保留既有日期与审计序列化约定；会话仍采用 `RUNSHANG_SESSION`、HttpOnly、Secure 和 SameSite=Lax。六个镜像标签以 [.env.example](.env.example) 为准，迁移服务与业务后端使用同一镜像。下方较早日期的版本与验收记录均为历史资料。
+
+当前线上应用对应源码提交 `25bac60ffcb1717f8a0bced1224625e54b8d5eb4`，实际 JAR SHA-256 为 `f846684a516c235f95e00d6fd31d5454a476da8d97dd0f9861e03adcb0033a44`。服务器受限记录在 `deployments/five-gates-20261013-25bac60/`，包含原配置、发布前后完整加密备份、精确镜像导入核对、原始 SBOM/告警与线上只读验收；维护机另存完整备份及独立恢复密钥，不提交业务资料。
+
+发布必须核对实际 JAR、实际镜像和真实文件流程。`scripts/audit-runtime-dependencies.py` 检查所有运行 JAR 及内嵌 Maven 坐标；镜像门禁导出精确镜像文件系统，按实体安装数据库补全 SPDX，并保留原始告警。任何查询失败、包库存不完整或尚未处置的高危告警均阻断。ClamAV 的 libxml2 同 ABI 回补须同时匹配源码补丁与实际库 SHA，不能修改 APK 版本消警。后续引擎更新须重新检查官方非 root 入口、病毒库更新、正常文件及病毒文件拒绝行为。
+
+```powershell
+# 清单只含 images 下 postgres/redis/storage/backend/web/clamav 六项的 tag、id，不包含运行凭据。
+./scripts/check-release-images.ps1 -ImageManifest /secure/release-images.json -OutputDirectory /secure/new-image-scan
+```
+
+异机演练须使用完整加密备份、独立恢复密钥和通过可信通道核对的 SHA。提前离线导入备份配置引用的原镜像，并准备 Python 3.12+、cryptography、单独的病毒库源卷及 JDK 21；目标目录和项目名必须是新的。工具保留原数据库 ACL、还原私有文件卷及网关卷，逐个读取数据库引用对象并核对 SHA；会话失效，业务外发关闭，HTTPS 仅监听维护机回环地址。解密数据必须放在受限目录，演练完成后仅清理该项目拥有的容器与卷。
+
+```bash
+# 此命令仅用于隔离维护机；不得复用线上项目名、运行目录或业务卷。
+python deploy/server-trial/restore-drill.py --backup /secure/full.tar.enc --key-file /secure/backup.key --sha256 TRUSTED_SHA256 --target /secure/new-restore --project runshang-restore-unique --definitions-volume verified_definitions --keytool /jdk21/bin/keytool
+```
+
+Ubuntu 安全更新配置见 [host-security.conf](host-security.conf)，安全源覆盖必须经实际 dry-run 核验；服务器重启后核对新内核、服务健康和 HTTPS。SSH 密钥认证加固及失联自动回退步骤见 [SSH-SECURITY.md](SSH-SECURITY.md)。应用更新前重新执行 `backup-full` 与 `verify-full`，保存旧配置和镜像；更新只替换批准的镜像键，禁止删除数据卷或逆向迁移。
+
 ## 2026-10-12 至 2026-10-13 赛事大屏发布
 
 服务器入口为 [赛事大屏](https://hwpx.vdian.cc/races)。后台导航位于第五项；先创建比赛场次，再设置队伍，逐队点击加减分按钮。一个播放网页同时输出 1、3 号屏，左右主视觉独立上传，计分与环节同步。原版动效默认开启，详细现场操作及 LED 映射边界见 [赛事大屏说明](../../docs/赛事大屏.md)。权限更新会撤销旧会话，需要重新登录。
@@ -95,7 +151,7 @@ docker load -i /path/to/security-patches-20261009.tar.gz
 
 存储容器显式使用 `1000:1000`，以匹配已验证镜像内 `/data` 的归属。其 `cap_drop: [ALL]` 保持不变；遇到配置读取或数据卷写入权限错误时，应核对上述属主与运行身份，不能通过放宽文件读取权限或增加绕过文件权限的能力修复。
 
-3. 云安全组及宿主防火墙允许 TCP 80、443；SSH 仅按运维来源开放。不要开放 5432、6379、8080、3310 或 SeaweedFS 管理/S3 内部端口。Caddy 为 IP 显式使用 Let’s Encrypt `shortlived` 证书，保留 `caddy_data` 卷，并持续允许证书验证和续期。HTTPS 与私有存储路由见 [Caddyfile](Caddyfile)。
+3. 默认云安全组及宿主防火墙允许 TCP 80、443；SSH 仅按运维来源开放。不要发布后端内部 8080、5432、6379、3310 或 SeaweedFS 管理/S3 内部端口。上文可选的主机 8080 是独立前端回源网关，按用户授权启用并在取得技术部出口 IP 后限制来源。Caddy 为 IP 显式使用 Let’s Encrypt `shortlived` 证书，保留 `caddy_data` 卷，并持续允许证书验证和续期。HTTPS 与私有存储路由见 [Caddyfile](Caddyfile)。
 
 4. 腾讯云的公网 IP 经 NAT 映射，本轮服务器自身无法通过公网回环访问 EIP。已安装的 `runshang-public-ip-loopback.service` 只把本实例 `106.55.4.200/32` 绑定到 `lo`，供容器沿用同一 TLS 主机名访问 HTTPS 存储，不修改物理网卡、默认路由、sysctl 或云安全组。新服务器或 EIP 变更时必须先核对本实例地址并调整该文件，不能照搬绑定别人的 IP。安装命令为：
 

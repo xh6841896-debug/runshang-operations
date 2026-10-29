@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { chooseOption } from '../fixtures/select-option';
+import { test, expect, type Page } from "../fixtures/isolated-test";
 
 // 页面测试使用明确的临时数据验证交互；权限和快照隔离另由真实容器集成测试覆盖。
 const definition = { modules: [], stages: [{ code: "PREP", name: "项目准备", description: "核对委托依据" }], milestones: [], tasks: [{ name: "整理需求", stageCode: "PREP", description: "形成需求清单" }], indicators: [{ name: "服务企业数", unit: "家", target: 10, calculation: "按服务记录去重" }], materials: [{ name: "项目方案", required: true, description: "经确认版本" }], executionTypes: [], confirmationRole: "DEPARTMENT_MANAGER" };
@@ -19,6 +20,7 @@ async function prepare(page: Page, readOnly = false) {
   await page.route("**/api/v1/auth/csrf", r => r.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", parameterName: "_csrf", token: "project-test-csrf" }) }));
   await page.route("**/api/v1/projects**", r => {
     const path = new URL(r.request().url()).pathname;
+    if(path.endsWith("/partners"))return r.fulfill({json:envelope([])});
     // 概览使用真实结构的待办和阶段分页，避免通用项目列表桩掩盖组件数据契约问题。
     if (path.endsWith("/notices")) return r.fulfill({json:envelope({counts:[],todos:{items:[],total:0,page:0}})});
     if (path.endsWith("/work")) return r.fulfill({json:envelope({items:[],total:0,page:0})});
@@ -54,10 +56,15 @@ test("task business links can be selected saved and reopened", async ({ page }, 
   });
   await page.goto("/projects/project-1?tab=tasks"); await page.getByRole("button", { name: "新增任务", exact: true }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByLabel("名称", { exact: true }).fill("核对活动成果");
-  await dialog.getByText("更多信息（选填）", { exact: true }).click();
-  await dialog.getByRole("combobox", { name: "关联活动", exact: true }).selectOption("activity-1"); await dialog.getByRole("combobox", { name: "关联材料项", exact: true }).selectOption("material-1");
-  await dialog.getByLabel("搜索企业", { exact: true }).fill("测试企业"); await dialog.getByRole("button", { name: "搜索", exact: true }).click();
-  await dialog.getByRole("combobox", { name: "搜索结果", exact: true }).selectOption("enterprise-1");
+  await expect(dialog.locator("details")).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:"新建企业",exact:true})).toHaveCount(0);
+  await chooseOption(dialog.getByRole("combobox", { name: "关联活动", exact: true }), "activity-1"); await chooseOption(dialog.getByRole("combobox", { name: "关联材料项", exact: true }), "material-1");
+  await dialog.getByRole("combobox", { name: "关联企业", exact: true }).fill("测试企业");
+  await page.getByRole("option", { name: "关联测试企业 · 测试地区", exact: true }).click();
+  const inner=dialog.locator('.el-select__input').first();
+  await expect(inner).toHaveCSS('border-top-width','0px');await expect(inner).toHaveCSS('box-shadow','none');
+  await expect(dialog.locator('.el-select__wrapper').first()).not.toHaveCSS('box-shadow','none');
+  expect((await dialog.locator('.el-select__wrapper').first().boundingBox())!.height).toBeLessThanOrEqual(44);
   // 原因留空仍可保存关联任务，名称与业务关联字段继续按正式表单提交。
   await expect(dialog.getByLabel("变更原因（选填）", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -65,8 +72,9 @@ test("task business links can be selected saved and reopened", async ({ page }, 
   await dialog.getByRole("button", { name: "保存计划", exact: true }).click(); await expect(dialog).toBeHidden();
   expect(saved).toMatchObject({ activityId: "activity-1", enterpriseId: "enterprise-1", materialId: "material-1", reason: "" });
   await expect(page.getByText("关联企业：关联测试企业", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "编辑计划", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "关联活动", exact: true })).toHaveValue("activity-1");
-  await expect(dialog.getByRole("combobox", { name: "关联材料项", exact: true })).toHaveValue("material-1"); await expect(dialog.getByRole("combobox", { name: "搜索结果", exact: true })).toHaveValue("enterprise-1");
+  await page.getByRole("button",{name:"核对活动成果的更多操作",exact:true}).click();
+  await page.locator('.record-action-popover:visible').getByRole("button", { name: "编辑计划", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "关联活动", exact: true })).toHaveValue("activity-1");
+  await expect(dialog.getByRole("combobox", { name: "关联材料项", exact: true })).toHaveValue("material-1"); await expect(dialog.getByText("关联测试企业", {exact:true})).toBeVisible();
 });
 
 // 匿名与名单关联分别覆盖；跨项目伪造标识另由真实后端集成测试拒绝。
@@ -81,10 +89,10 @@ for (const linked of [false, true]) test(`evaluation submits ${linked ? "selecte
     return r.fulfill({ json: envelope({ items: [{ id: "survey-1", name: "满意度问卷", enabled: true, questions: [{ code: "score", title: "满意度", type: "SCORE", required: true, options: [] }] }] }) });
   });
   await page.route("**/api/v1/projects/project-1/activities/activity-1/roster?**", r => r.fulfill({ json: envelope({ items: new URL(r.request().url()).searchParams.get("page") === "1" ? [{ id: "person-2", name: "名单乙", enterprise_name: "乙企业", position: "" }] : [{ id: "person-1", name: "名单甲", enterprise_name: "甲企业", position: "" }], page: 0, total: 26 }) }));
-  await page.goto("/projects/project-1?tab=evaluation"); await page.getByRole("button", { name: "录入一份评价", exact: true }).click();
+  await page.goto("/projects/project-1?tab=activities&activity=activity-1&activityTab=evaluation"); await page.getByRole("button", { name: "录入一份评价", exact: true }).click();
   const dialog = page.getByRole("dialog");
   if (linked) {
-    await dialog.getByRole("button", { name: "搜索名单", exact: true }).click(); await dialog.getByRole("combobox", { name: "名单人员", exact: true }).selectOption("person-1");
+    await dialog.getByRole("button", { name: "搜索名单", exact: true }).click(); await chooseOption(dialog.getByRole("combobox", { name: "名单人员", exact: true }), "person-1");
     await dialog.getByRole("button", { name: "下一页", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "名单人员", exact: true })).toHaveValue("person-1");
   } else await expect(dialog.getByText("对应名单人员（可空）", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("评分", { exact: true }).fill("5");
@@ -109,6 +117,7 @@ for (const width of [320, 768, 1024, 1440]) {
       await expect(dialog.getByRole("button", { name: "创建项目" })).toBeDisabled();
     expect(await dialog.evaluate(el => el.getBoundingClientRect().width <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`wizard-${width}.png`), fullPage: true, animations: "disabled" });
+    // 已成功保存草稿可以直接关闭，再次打开的恢复能力由草稿专项用例覆盖。
     await page.keyboard.press("Escape"); await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "新建项目", exact: true })).toBeFocused();
     await page.goto("/templates"); await page.getByRole("button", { name: "编辑类型" }).click();
@@ -209,11 +218,13 @@ test("created project shows a transient popup without next-step guidance", async
 // 员工待办直达材料后可以上传；界面能力来自服务端，上传不夹带清单分类写入。
 test("assigned employee uploads material with compact layout and spaced actions", async ({ page }) => {
   await prepare(page, true); let uploaded = false, classificationWrites = 0;
+  await page.route("**/api/v1/resource-files/policy",r=>r.fulfill({json:envelope({available:true,maxBytes:52428800,extensions:["pdf"]})}));
   const item = { id: "material-1", name: "项目方案", required: true, description: "", status: "MISSING", revision: 0, ownerId: owner.id, ownerName: owner.displayName, directoryName: "项目材料", categoryId: null, categoryName: null, workId: null, workName: null, activityId: null, serviceId: null, supplementary: false, canUpload: true };
   await page.route("**/api/v1/projects/project-1", r => r.fulfill({json: envelope({...project, status: "ACTIVE", canManage: false, executionInitialized: true})}));
   await page.route("**/api/v1/projects/project-1/work-options", r => r.fulfill({json: envelope({stages: [], executions: [], activities: [], materials: []})}));
   await page.route("**/api/v1/projects/project-1/materials**", r => {
     const path = new URL(r.request().url()).pathname;
+    if(path.endsWith("/partners"))return r.fulfill({json:envelope([])});
     if (r.request().method() === "PUT") { classificationWrites++; return r.fulfill({json: envelope(null)}); }
     if (path.endsWith("/files")) {
       if (r.request().method() === "POST") { uploaded = true; expect(r.request().headers()["x-xsrf-token"]).toBe("project-test-csrf"); return r.fulfill({json: envelope("version-1")}); }
@@ -222,20 +233,19 @@ test("assigned employee uploads material with compact layout and spaced actions"
     return r.fulfill({json: envelope({items: [item], total: 1, page: 0})});
   });
   await page.goto("/projects/project-1?tab=materials");
-  await expect(page.getByRole("button", {name: "上传文件", exact: true})).toBeVisible();
-  const summary = await page.locator(".project-detail-summary").boundingBox(), nav = await page.locator(".project-groups").boundingBox();
+  await expect(page.getByRole("button", {name: "上传与文件", exact: true})).toBeVisible();
+  const summary = await page.locator(".project-detail-summary").boundingBox(), nav = await page.locator(".project-feature-nav").boundingBox();
   expect(nav!.y - summary!.y - summary!.height).toBeGreaterThanOrEqual(12);
   expect(nav!.y - summary!.y - summary!.height).toBeLessThanOrEqual(32);
-  const upload = await page.getByRole("button", {name: "上传文件", exact: true}).boundingBox(), view = await page.getByRole("button", {name: "查看文件", exact: true}).boundingBox();
-  expect(view!.x - upload!.x - upload!.width).toBeGreaterThanOrEqual(11);
+  await expect(page.getByRole("button", {name:"查看文件",exact:true})).toHaveCount(0);
   await expect(page.locator(".identity-table").getByText("只读", {exact: true})).toHaveCount(0);
-  await page.getByRole("button", {name: "上传文件", exact: true}).click();
+  await page.getByRole("button", {name: "上传与文件", exact: true}).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", {name: "保存分类"})).toHaveCount(0);
-  await dialog.getByLabel("文件", {exact: true}).setInputFiles({name: "方案.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF")});
-  await dialog.getByRole("button", {name: "上传并扫描"}).click();
+  await dialog.getByLabel("选择上传文件", {exact: true}).setInputFiles({name: "方案.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF")});
+  await dialog.getByRole("button", {name: "开始保存"}).click();
   await expect(dialog.getByText("V1 · 方案.pdf", {exact: true})).toBeVisible();
-  await expect(page.locator(".operation-toast")).toContainText("文件已上传。");
+  await expect(dialog.locator(".upload-queue").getByRole("status")).toHaveText("已保存");
   expect(classificationWrites).toBe(0); expect(uploaded).toBe(true);
 });
 
@@ -250,7 +260,7 @@ for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts 
   await page.getByRole("button", { name: mode, exact: true }).click();
   if (mode === "更新进度") {
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("combobox", { name: "执行状态", exact: true }).selectOption("COMPLETED");
+    await chooseOption(dialog.getByRole("combobox", { name: "执行状态", exact: true }), "COMPLETED");
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
     await dialog.getByRole("button", { name: "保存进度", exact: true }).click();
@@ -260,16 +270,14 @@ for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts 
   expect(submitted).toMatchObject({ status: "COMPLETED", progress: 100, result: "", reason: "" });
 });
 
-test("project details group common tabs and reject disabled optional routes", async ({ page }) => {
+test("project details keep common entries and reject disabled optional routes", async ({ page }) => {
   await prepare(page, true); await page.goto("/projects/project-1");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组" });
-  await expect(navigation.locator(".project-group-strip").getByRole("button")).toHaveCount(4);
-  await expect(navigation.getByRole("button", { name: "项目概览", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
   await expect(navigation.getByRole("link")).toHaveCount(3);
-  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveCount(0);
-  await navigation.getByRole("button", { name: "项目协作", exact: true }).click();
-  await expect(navigation.getByRole("link")).toHaveCount(4);
-  await expect(navigation.getByRole("link", { name: "成员", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "概览", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "活动", exact: true })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "项目协作", exact: true }).getByRole("link", { name: "成员", exact: true }).click();
+  await expect(page.getByRole("navigation", {name:"项目协作"}).getByRole("link", {name:"成员",exact:true})).toHaveAttribute("aria-current","page");
   await expect(page.getByRole("button", { name: "编辑项目" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=members"); await expect(page.getByRole("button", { name: "批量添加成员" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=attendance"); await expect(page.getByRole("heading", { name: "此项目未启用该模块" })).toBeVisible();
@@ -315,16 +323,17 @@ test("project list and cards retain task progress region and owner", async ({ pa
   await prepare(page);
   await page.route("**/api/v1/projects?*", r => r.fulfill({ json: envelope({ items: [{ ...project, taskTotal: 5, taskCompleted: 2, progress: 40 }, { ...project, id: "empty-project", name: "尚无任务项目", taskTotal: 0, taskCompleted: 0, progress: null, status: "ACTIVE" }], total: 2, page: 0 }) }));
   await page.goto("/projects");
-  const list=page.getByRole("table", { name: "项目管理列表" });
-  await expect(list.getByRole("columnheader", { name: "所属区域", exact: true })).toBeVisible();
+  const list=page.locator('.art-business-table');
+  await expect(list.getByRole("columnheader", { name: /^所属区域/ })).toBeVisible();
   // 两个项目位于同一区域，分别核对两行，避免同名文本产生严格模式歧义。
   await expect(list.getByText("宁德", { exact: true })).toHaveCount(2);
   await expect(list.getByRole("row").nth(1).getByText("宁德", { exact: true })).toBeVisible();
   await expect(list.getByRole("row").nth(2).getByText("宁德", { exact: true })).toBeVisible();
   await expect(list.getByRole("progressbar", { name: "任务完成率" })).toHaveAttribute("aria-valuenow","40");
-  await expect(list.getByText("暂无任务", { exact: true })).toBeVisible();
-  await expect(list.locator(".project-symbol svg")).toHaveCount(2);
-  await expect(list.locator(".owner-badge")).toHaveCount(2);
+  await expect(list.locator(".el-table__body-wrapper").getByText("暂无任务", { exact: true })).toBeVisible();
+  // Art 表格将主副文本直接放在单元格中，继续检查两行真实编号和负责人。
+  await expect(list.locator(".el-table__body-wrapper .business-record-code")).toHaveCount(2);
+  await expect(list.locator(".el-table__body-wrapper tbody").getByText(owner.displayName,{exact:true})).toHaveCount(2);
   await page.getByRole("button", { name: "卡片视图", exact: true }).click();
   await expect(page.getByRole("button", { name: "卡片视图", exact: true })).toHaveAttribute("aria-pressed","true");
   await expect(page.locator(".project-preview-card")).toHaveCount(2);
@@ -334,27 +343,14 @@ test("project list and cards retain task progress region and owner", async ({ pa
   await expect(list).toBeVisible();
 });
 
-/** 重号不清空创建表单，允许手动更正或清空后交由数据库分配。 */
-test("manual project number survives duplicate conflict and can return to automatic allocation", async ({ page }) => {
-  await prepare(page); const submissions: Record<string,unknown>[]=[];
-  await page.route("**/api/v1/projects", r => {
-    submissions.push(r.request().postDataJSON());
-    return submissions.length===1 ? r.fulfill({ status: 409, json: envelope(null,"PROJECT_CODE_EXISTS","项目编号已存在，请修改编号或留空自动生成") }) : r.fulfill({ json: envelope(project.id) });
-  });
-  const dialog=await wizard(page);
-  await expect(dialog.getByText("补充资料（选填）", { exact: true })).toHaveCount(0);
-  await expect(dialog.getByLabel("委托或服务单位", { exact: true })).toBeVisible();
-  await dialog.getByLabel("项目名称", { exact: true }).fill("保留编号填写");
-  await dialog.getByLabel("项目编号", { exact: true }).fill("CUSTOM-001");
-  await dialog.getByRole("button", { name: "创建项目", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("项目编号已存在");
-  await expect(dialog.getByLabel("项目编号", { exact: true })).toHaveValue("CUSTOM-001");
-  await expect(dialog.getByLabel("项目名称", { exact: true })).toHaveValue("保留编号填写");
-  await dialog.getByLabel("项目编号", { exact: true }).fill("");
-  await dialog.getByRole("button", { name: "创建项目", exact: true }).click();
-  await expect(dialog).toBeHidden();
-  expect(submissions[0]).toMatchObject({ code: "CUSTOM-001" });
-  expect(submissions[1]).toMatchObject({ code: "" });
+/** 项目编号由后台统一分配，不再增加自定义编号输入及冲突处理步骤。 */
+test("project creation uses automatic numbering without redundant input",async({page})=>{
+  await prepare(page);let submitted:Record<string,unknown>|undefined;
+  await page.route('**/api/v1/projects',r=>{submitted=r.request().postDataJSON();return r.fulfill({json:envelope(project.id)});});
+  const dialog=await wizard(page);await expect(dialog.getByLabel('项目编号',{exact:true})).toHaveCount(0);
+  await expect(dialog.getByLabel('服务对象',{exact:true})).toHaveCount(0);
+  await dialog.getByLabel('项目名称',{exact:true}).fill('自动编号项目');await dialog.getByRole('button',{name:'创建项目',exact:true}).click();
+  await expect(page).toHaveURL(/projects\/project-1/);expect(submitted).not.toHaveProperty('code');
 });
 
 
@@ -378,38 +374,41 @@ async function prepareAllModules(page: Page) {
   });
 }
 
-test("project compact groups keep every module reachable on a short screen", async ({ page }, testInfo) => {
+// 手机只常驻四个业务入口，靠后的协作功能从更多菜单进入，不横向铺满所有模块。
+for (const width of [390, 393]) test(`phone project navigation stays compact at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 480 }); await prepareAllModules(page);
+  await page.goto("/projects/project-1?tab=activities");
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
+  await expect(navigation.getByRole("link")).toHaveCount(4, { timeout: 15000 });
+  await expect.poll(async () => (await navigation.boundingBox())!.height).toBeLessThanOrEqual(130);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("navigation", { name: "项目协作", exact: true }).getByRole("link", { name: "日志", exact: true }).click();
+  await expect(page).toHaveURL(/tab=audit$/);
+  await expect(page.getByRole("navigation", {name:"项目协作"}).getByRole("link", {name:"日志",exact:true})).toHaveAttribute("aria-current","page");
+});
+
+test("project common entries and more features stay reachable on a short screen", async ({ page }, testInfo) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await prepareAllModules(page);
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
   await page.goto("/projects/project-1?tab=tasks");
   // 长列表导航场景显式选择25条，默认10条分页由分页回归单独核对。
-  await page.getByRole("combobox", { name: "每页显示条数", exact: true }).selectOption("25");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
+  await chooseOption(page.getByRole("combobox", { name: "每页显示条数", exact: true }), "25");
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
   await expect(page.getByText("导航可达性任务 25", { exact: true })).toBeVisible();
-  // 先离开页面顶部，再从常驻导航切组，不能要求用户滚到长任务列表底部寻找入口。
+  // 先离开页面顶部，再从常驻导航展开更多，不能要求用户滚到长任务列表底部寻找入口。
   await page.evaluate(() => window.scrollBy(0, 700));
-  const expected = [
-    { group: "项目概览", first: "overview", names: ["概览", "指标", "阶段"] },
-    { group: "日常执行", first: "tasks", names: ["任务", "执行事项", "问题", "企业服务"] },
-    { group: "活动安排", first: "activities", names: ["活动", "讲师", "名单", "签到", "评价"] },
-    { group: "材料归档", first: "materials", names: ["材料"] },
-    { group: "项目协作", first: "members", names: ["成员", "资源快照", "沟通", "日志"] },
-  ];
-  await expect(navigation.locator(".project-group-strip button")).toHaveCount(5);
-  for (const entry of expected) {
-    await navigation.getByRole("button", { name: entry.group, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp("tab=" + entry.first + "(?:&|$)"));
-    await expect(navigation.getByRole("button", { name: entry.group, exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(navigation.getByRole("link")).toHaveCount(entry.names.length);
-    for (const name of entry.names) await expect(navigation.getByRole("link", { name, exact: true })).toHaveCount(1);
-    const box = (await navigation.boundingBox())!;
-    expect(box.height).toBeLessThanOrEqual(130);
-    expect(box.y).toBeGreaterThanOrEqual(63);
-    expect(box.y + box.height).toBeLessThanOrEqual(481);
+  await expect(navigation.getByRole("link")).toHaveCount(4);
+  const box = (await navigation.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(130); expect(box.y).toBeGreaterThanOrEqual(63); expect(box.y + box.height).toBeLessThanOrEqual(481);
+  // 常用业务拆为概览／任务子内容，协作入口直接可见，各入口继续沿用原授权路由。
+  for(const [primary,group,names] of [['概览','概览内容',['基本情况','阶段','指标']],['任务','任务内容',['任务清单','执行记录','问题','企业服务']]] as const){
+    await navigation.getByRole('link',{name:primary,exact:true}).click();
+    for(const name of names)await expect(page.getByRole('navigation',{name:group,exact:true}).getByRole('link',{name,exact:true})).toHaveCount(1);
   }
-  await expect(navigation.getByRole("link", { name: "日志", exact: true })).toBeVisible();
-  await navigation.getByRole("link", { name: "日志", exact: true }).click();
+  const collaboration=page.getByRole('navigation',{name:'项目协作',exact:true});
+  for(const name of ['成员','资源快照','沟通','日志'])await expect(collaboration.getByRole('link',{name,exact:true})).toHaveCount(1);
+  await collaboration.getByRole('link',{name:'日志',exact:true}).click();
   await expect(page).toHaveURL(/tab=audit$/);
   await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
   // 切换后的业务标题也必须进入视口，不能仅验证导航仍可点击而留下空白内容区。
@@ -422,7 +421,7 @@ test("project compact groups keep every module reachable on a short screen", asy
 /** 复核截图中的实际新建执行事项，并覆盖共用弹窗的任务和问题，长页面开窗不能移动常驻导航。 */
 test("new work dialogs at a scrolled position preserve the sticky shell",async({page})=>{
   await prepareAllModules(page); await page.setViewportSize({width:1440,height:900});
-  for(const [tab,name] of [["tasks","新增任务"],["executions","新增执行事项"],["issues","新增问题"]]) {
+  for(const [tab,name] of [["tasks","新增任务"],["executions","新增执行记录"],["issues","新增问题"]]) {
     await page.goto("/projects/project-1?tab="+tab);
     const trigger=page.getByRole("button",{name,exact:true}); await expect(trigger).toBeVisible();
     // 保持业务按钮真实存在，仅增加其前方留白以稳定得到页面底部的已滚动场景。
@@ -431,31 +430,28 @@ test("new work dialogs at a scrolled position preserve the sticky shell",async({
     const dialog=page.getByRole("dialog",{name,exact:true}); await expect(dialog).toBeVisible();
     const scroll=await page.evaluate(()=>scrollY); expect(scroll).toBeGreaterThan(1000);
     // 页面到底时浏览器可产生不足一个像素的取整差异，不能把该差异误判为导航位移。
-    expect(Math.abs((await page.locator(".workspace-sidebar").boundingBox())!.y)).toBeLessThan(1); expect(Math.abs((await page.locator(".workspace-header").boundingBox())!.y)).toBeLessThan(1);
+    expect(Math.abs((await page.locator(".art-sidebar").boundingBox())!.y)).toBeLessThan(1); expect(Math.abs((await page.locator(".art-header").boundingBox())!.y)).toBeLessThan(1);
     await dialog.getByRole("button",{name:"取消",exact:true}).click(); await expect(dialog).toBeHidden();
     await expect(page.locator("body")).not.toHaveClass(/el-popup-parent--hidden/);
     expect(await page.evaluate(()=>scrollY)).toBe(scroll);
   }
 });
 
-test("project compact groups follow direct links and keep the current module", async ({ page }) => {
+test("project more features follow direct links and keep the current module", async ({ page }) => {
   await prepareAllModules(page);
-  await page.goto("/projects/project-1?tab=attendance");
-  const navigation = page.getByRole("navigation", { name: "项目工作分组", exact: true });
-  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveAttribute("aria-pressed", "true");
-  const current = navigation.getByRole("link", { name: "签到", exact: true });
+  await page.goto("/projects/project-1?tab=audit");
+  const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
+  const current = page.getByRole("navigation", { name: "项目协作", exact: true }).getByRole("link", { name: "日志", exact: true });
   await expect(current).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "线下签到", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
   const before = await page.evaluate(() => window.history.length);
-  await navigation.getByRole("button", { name: "活动安排", exact: true }).click();
   await current.click();
-  await expect(page).toHaveURL(/tab=attendance$/);
+  await expect(page).toHaveURL(/tab=audit$/);
   expect(await page.evaluate(() => window.history.length)).toBe(before);
-  await navigation.getByRole("button", { name: "日常执行", exact: true }).click();
+  await navigation.getByRole("link", { name: "任务", exact: true }).click();
   await expect(page).toHaveURL(/tab=tasks$/);
   await page.goBack();
-  await expect(current).toHaveAttribute("aria-current", "page");
-  await expect(navigation.getByRole("button", { name: "活动安排", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("navigation", {name:"项目协作"}).getByRole("link", {name:"日志",exact:true})).toHaveAttribute("aria-current","page");
 });
 
 // 历史模板项目仍保留阶段和原始数据，只停止请求、呈现独立里程碑页面及里程碑预设。
@@ -489,6 +485,7 @@ test("pending initiation uses one return-to-draft entry for a manager who can co
   await page.route("**/api/v1/projects/project-1/transition", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
   await page.goto("/projects/project-1");
   await expect(page.getByRole("button", { name: "撤回提交", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "项目更多操作", exact: true }).click();
   await expect(page.getByRole("button", { name: "退回草稿", exact: true })).toHaveCount(1);
   await page.getByRole("button", { name: "退回草稿", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "退回草稿", exact: true });
@@ -509,7 +506,7 @@ test("initiation adds eligible confirmer and submits with refreshed revision", a
   await page.getByRole("region", { name: "项目状态操作" }).getByRole("button", { name: "提交立项", exact: true }).click();
   await expect(page).toHaveURL(originalUrl);
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "添加确认人", exact: true }).click();
-  await dialog.getByRole("combobox", { name: "选择员工" }).selectOption(director.id);
+  await chooseOption(dialog.getByRole("combobox", { name: "选择员工" }), director.id);
   await dialog.getByRole("button", { name: "添加并选中", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "指定立项确认人" })).toHaveValue(director.id);
   await dialog.getByRole("button", { name: "提交立项", exact: true }).click();
@@ -521,7 +518,186 @@ test("project creation preserves planned start and end minutes", async ({ page }
   await prepare(page); let sent: Record<string, unknown> | undefined;
   await page.route("**/api/v1/projects", r => { sent = r.request().postDataJSON(); return r.fulfill({ json: envelope(project.id) }); });
   const dialog = await wizard(page); await dialog.getByLabel("项目名称", { exact: true }).fill("分钟计划项目");
+  // 简化后周期字段直接可见，仍核对提交精度。
   await dialog.getByLabel("计划开始时间", { exact: true }).fill("2026-10-11T09:35"); await dialog.getByLabel("计划结束时间", { exact: true }).fill("2026-10-11T17:45");
   await dialog.getByRole("button", { name: "创建项目", exact: true }).click(); await expect(page).toHaveURL(/projects\/project-1/);
   expect(sent).toMatchObject({ details: { startDate: "2026-10-11T09:35", endDate: "2026-10-11T17:45" } });
+});
+
+// 创建流程在同一窗口维护类型时保留已填信息，并用服务端返回标识自动选择新类型。
+test("inline type creation preserves form and creates project with returned type", async ({ page }, info) => {
+  await prepare(page); let created = false; let sent: Record<string, unknown> | undefined;
+  const newType = { ...type, id: "inline-type", name: "会展项目" };
+  await page.route("**/api/v1/projects/catalog", r => r.fulfill({ json: envelope({ types: created ? [type, newType] : [type], versions: [] }) }));
+  await page.route("**/api/v1/admin/project-templates/types", r => { created = true; return r.fulfill({ json: envelope(newType.id) }); });
+  await page.route("**/api/v1/projects", r => { sent = r.request().postDataJSON(); return r.fulfill({ json: envelope(project.id) }); });
+  const dialog = await wizard(page);
+  await dialog.getByLabel("项目名称", { exact: true }).fill("会展流程验证");
+  await dialog.getByRole("button", { name: "新建类型", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "新建项目类型", exact: true });
+  await editor.getByLabel("类型名称", { exact: true }).fill(newType.name);
+  await editor.getByRole("button", { name: "保存类型", exact: true }).click();
+  const create = page.getByRole("dialog", { name: "新建项目", exact: true });
+  await expect(editor).toBeHidden();
+  await expect(create.getByRole("button", { name: newType.name, exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(create.getByLabel("项目名称", { exact: true })).toHaveValue("会展流程验证");
+  await page.screenshot({ path: info.outputPath("inline-type-created.png"), fullPage: true });
+  await create.getByRole("button", { name: "创建项目", exact: true }).click();
+  await expect(page).toHaveURL(/projects\/project-1/);
+  expect(sent).toMatchObject({ typeId: newType.id, details: { name: "会展流程验证" } });
+});
+
+// 内嵌管理复用原版本校验和停用规则，返回时旧选择失效但项目草稿保留。
+test("inline type management clears disabled selection and keeps project input", async ({ page }) => {
+  await prepare(page); let disabled = false;
+  await page.route("**/api/v1/projects/catalog", r => r.fulfill({ json: envelope({ types: disabled ? [] : [type], versions: [] }) }));
+  await page.route("**/api/v1/admin/project-templates/types/type-1", r => { disabled = true; expect(r.request().postDataJSON()).toMatchObject({status:"DISABLED", revision:0}); return r.fulfill({json:envelope(type.id)}); });
+  await wizard(page);
+  const create = page.getByRole("dialog", { name: "新建项目", exact: true });
+  await create.getByLabel("项目名称", { exact: true }).fill("保留草稿");
+  await create.getByRole("button", { name: "管理类型", exact: true }).click();
+  const manager = page.getByRole("dialog", { name: "管理项目类型", exact: true });
+  await manager.getByRole("button", { name: "编辑类型", exact: true }).click();
+  const editor = manager;
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  // 类型使用状态已经直接展开。
+  await chooseOption(editor.getByRole("combobox", { name:"使用状态", exact:true }), "DISABLED");
+  await editor.getByRole("button", { name: "保存类型", exact: true }).click();
+  await expect(manager.getByRole("button", {name:"编辑类型",exact:true})).toBeVisible();
+  await manager.getByRole("button", { name: "返回新建项目", exact: true }).click();
+  await expect(create.getByLabel("项目名称", { exact: true })).toHaveValue("保留草稿");
+  await expect(create.getByRole("button", { name: "创建项目", exact: true })).toBeDisabled();
+});
+
+// 仅有项目创建权限的员工不能看到类型维护入口，也不会请求管理员目录。
+test("project creator without type permission can only choose existing types", async ({ page }) => {
+  await prepare(page);
+  await page.route("**/api/v1/auth/me", r => r.fulfill({ json: envelope({ ...user, roles: ["PROJECT_MANAGER"], permissions: ["workspace:view", "project:read", "project:manage"] }) }));
+  const dialog = await wizard(page);
+  await expect(dialog.getByRole("button", { name: "新建类型", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "管理类型", exact: true })).toHaveCount(0);
+  await dialog.getByLabel("项目名称", { exact: true }).fill("已有类型项目");
+  await expect(dialog.getByRole("button", { name: "创建项目", exact: true })).toBeEnabled();
+});
+
+
+// 状态按钮同处摘要操作区；不同状态和窄屏不能重新生成独立操作行。
+for (const status of ["DRAFT", "ACTIVE"]) test(`workflow header consolidates ${status} actions`, async ({page},info)=>{
+  await prepare(page);
+  await page.route("**/api/v1/projects/project-1",r=>r.fulfill({json:envelope({...project,status,executionInitialized:status==="ACTIVE"})}));
+  await page.route("**/api/v1/projects/project-1/closure",r=>r.fulfill({json:envelope({risks:[],confirmers:[],canConfirm:false})}));
+  await page.goto("/projects/project-1");
+  const header=page.locator(".project-detail-summary");
+  await expect(header.getByRole("button",{name:status==="DRAFT"?"提交立项":"检查并提交结项",exact:true})).toBeVisible();
+  await header.getByRole("button",{name:"项目更多操作",exact:true}).click();
+  await expect(page.locator(".project-action-menu:visible").getByRole("button",{name:"取消项目",exact:true})).toBeVisible();
+  await expect(page.locator(".project-page > .execution-lifecycle")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath(`workflow-${status}.png`),fullPage:true});
+});
+
+// 取消已修改草稿会保留继续填写的选择，空白草稿则直接退出。
+test("workflow dirty form preserves input until explicit discard",async({page})=>{
+  await prepare(page);// 强制草稿保存失败，验证未持久化编辑的退出确认。
+  await page.route("**/api/v1/form-drafts/*",r=>r.request().method()==="PUT"?r.fulfill({status:503,json:{code:"DRAFT_UNAVAILABLE",message:"测试草稿保存失败"}}):r.fallback());
+  const dialog=await wizard(page);
+  await dialog.getByLabel("项目名称",{exact:true}).fill("暂未保存的项目");
+  await dialog.getByRole("button",{name:"取消",exact:true}).click();
+  await page.getByRole("button",{name:"继续填写",exact:true}).click();
+  await expect(dialog.getByLabel("项目名称",{exact:true})).toHaveValue("暂未保存的项目");
+  await dialog.getByRole("button",{name:"取消",exact:true}).click();
+  await page.getByRole("button",{name:"放弃修改",exact:true}).click();
+  await expect(dialog).toBeHidden();
+});
+
+// 活动标识由地址传递，第二场的名单、签到和评价不能静默切回第一场。
+test("workflow keeps activity across roster attendance and evaluation",async({page})=>{
+  await prepare(page);const activities=[{id:"a1",name:"第一场",status:"PLANNED"},{id:"a2",name:"第二场",status:"PLANNED"}];
+  await page.route("**/api/v1/projects/project-1",r=>r.fulfill({json:envelope({...project,status:"ACTIVE",enabledModules:["activities","roster","attendance","evaluation"]})}));
+  await page.route("**/api/v1/projects/project-1/activities**",r=>{
+    const path=new URL(r.request().url()).pathname;
+    if(path.endsWith("/activities"))return r.fulfill({json:envelope(activities)});
+    if(path.endsWith("/attendance"))return r.fulfill({json:envelope({nodes:[],counts:[]})});
+    if(path.endsWith("/roster")||path.endsWith("/surveys"))return r.fulfill({json:envelope({items:[],total:0,page:0})});
+    return r.fulfill({json:envelope({agenda:[]})});
+  });
+  await page.goto("/projects/project-1?tab=activities&activity=a2&activityTab=roster");
+  await expect(page).toHaveURL(/activity=a2/);
+  for(const name of ["现场签到","活动评价","报名与名单"]){
+    await page.getByRole("navigation",{name:"当前活动分区",exact:true}).getByRole("link",{name,exact:true}).click();
+    await expect(page).toHaveURL(/activity=a2/);
+  }
+});
+
+// 风险记录位于第二个服务端页，直接跳到记录后返回必须重新读取结项检查。
+test("workflow closure locates paginated risk and refreshes on return",async({page})=>{
+  await prepare(page);let checks=0;
+  await page.route("**/api/v1/projects/project-1",r=>r.fulfill({json:envelope({...project,status:"ACTIVE",executionInitialized:true})}));
+  await page.route("**/api/v1/projects/project-1/closure",r=>{checks++;return r.fulfill({json:envelope({risks:[{id:"task-26",name:"需要处理的任务",kind:"TASK",risk:"未完成"}],confirmers:[],canConfirm:false})});});
+  const tasks=Array.from({length:26},(_,i)=>({id:`task-${i+1}`,name:i===25?"需要处理的任务":`其他任务${i}`,kind:"TASK",status:"NOT_STARTED",progress:0,collaborators:[],priority:"NORMAL",canExecute:true}));
+  await page.route("**/api/v1/projects/project-1/work?**",r=>{const pageIndex=Number(new URL(r.request().url()).searchParams.get("page"));return r.fulfill({json:envelope({items:tasks.slice(pageIndex*25,(pageIndex+1)*25),total:26,page:pageIndex})});});
+  await page.goto("/projects/project-1");await page.getByRole("button",{name:"检查并提交结项",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"去处理",exact:true}).click();
+  await expect(page.locator("#record-task-26")).toBeVisible();
+  await expect(page.locator("#record-task-26")).toHaveClass(/focused-record/);
+  const before=checks;await page.locator(".project-summary-actions").getByRole("button",{name:"返回结项检查",exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"提交结项",exact:true})).toBeVisible();expect(checks).toBeGreaterThan(before);
+});
+
+// 材料只有一个归属入口，沿用当前活动，保存清单后继续到同一材料的文件窗口。
+test("workflow material saves affiliation and continues to files",async({page})=>{
+  await prepare(page);let saved:Record<string,unknown>|undefined;
+  await page.route("**/api/v1/projects/project-1",r=>r.fulfill({json:envelope({...project,status:"ACTIVE",executionInitialized:true,enabledModules:["activities"]})}));
+  await page.route("**/api/v1/projects/project-1/activities",r=>r.fulfill({json:envelope([{id:"a2",name:"第二场"}])}));
+  await page.route("**/api/v1/projects/project-1/work-options",r=>r.fulfill({json:envelope({stages:[],executions:[],activities:[],materials:[]})}));
+  await page.route("**/api/v1/projects/project-1/materials**",r=>{
+    if(r.request().method()==="POST"){saved=r.request().postDataJSON();return r.fulfill({json:envelope("new-material")});}
+    if(new URL(r.request().url()).pathname.endsWith("/files"))return r.fulfill({json:envelope({uploadEnabled:false,canUpload:true,material:{name:"第二场成果",revision:0,directory_name:"项目材料"},versions:[],reviews:[]})});
+    return r.fulfill({json:envelope({items:saved?[{...saved,id:"new-material",status:"MISSING",canUpload:true}]:[],total:saved?1:0,page:0})});
+  });
+  await page.goto("/projects/project-1?tab=materials&activity=a2");await page.getByRole("button",{name:"新增材料项",exact:true}).click();
+  const dialog=page.getByRole("dialog");await dialog.getByLabel("材料名称",{exact:true}).fill("第二场成果");
+  await expect(dialog.getByRole("combobox",{name:"材料归属",exact:true})).toHaveValue("activity:a2");
+  await dialog.getByRole("button",{name:"保存并上传文件",exact:true}).click();
+  await expect(page.getByRole("dialog")).toContainText("第二场成果");
+  expect(saved).toMatchObject({activityId:"a2",workId:null,serviceId:null});
+  await expect(page.getByRole("button",{name:"上传与文件",exact:true})).toHaveCount(1);
+});
+
+
+// 企业选择继续使用项目授权目录，搜索失败保留宿主草稿，恢复后仅提交真实选项标识。
+test("workflow resource lookup failure preserves task input and recovers",async({page})=>{
+  await prepare(page);let available=false,saved:Record<string,unknown>|undefined;
+  await page.route("**/api/v1/projects/project-1",r=>r.fulfill({json:envelope({...project,status:"ACTIVE",executionInitialized:true})}));
+  await page.route("**/api/v1/projects/project-1/work-options",r=>r.fulfill({json:envelope({stages:[],executions:[],activities:[],materials:[]})}));
+  await page.route("**/api/v1/projects/project-1/resource-options?**",r=>{
+    return !available?r.fulfill({status:503,json:envelope(null,"TEMPORARY","资源读取失败，请重试")}):r.fulfill({json:envelope({items:[{id:"chosen-enterprise",name:"流程内企业",region:"测试地区",status:"ACTIVE"}],total:1,page:0})});
+  });
+  await page.route("**/api/v1/projects/project-1/work",r=>{saved=r.request().postDataJSON();return r.fulfill({json:envelope("new-task")});});
+  await page.goto("/projects/project-1?tab=tasks");await page.getByRole("button",{name:"新增任务",exact:true}).click();
+  const host=page.getByRole("dialog",{name:"新增任务",exact:true});await host.getByLabel("名称",{exact:true}).fill("等待资源的任务");
+  const picker=host.getByRole("combobox",{name:"关联企业",exact:true});await picker.fill("流程内企业");
+  await expect(host.getByRole('alert')).toContainText('资源读取失败');await expect(host.getByLabel("名称",{exact:true})).toHaveValue("等待资源的任务");
+  available=true;await host.getByRole("button",{name:"重试",exact:true}).click();await picker.click();await page.getByRole("option",{name:"流程内企业 · 测试地区",exact:true}).click();
+  await host.getByRole('button',{name:'保存计划',exact:true}).click();await expect(host).toBeHidden();
+  expect(saved).toMatchObject({name:"等待资源的任务",enterpriseId:"chosen-enterprise"});
+});
+
+
+// 具备独立资源维护权限时仍可在任务内新建企业；拒绝保存不能清空宿主，成功后直接选用新标识。
+test("workflow creates resource in flow and preserves host on server rejection",async({page})=>{
+  await prepare(page);let attempts=0,input:Record<string,unknown>|undefined;
+  await page.route("**/api/v1/auth/me",r=>r.fulfill({json:envelope({...user,permissions:[...user.permissions,"resource:read","resource:manage"]})}));
+  await page.route("**/api/v1/projects/project-1",r=>r.fulfill({json:envelope({...project,status:"ACTIVE",executionInitialized:true})}));
+  await page.route("**/api/v1/projects/project-1/work-options",r=>r.fulfill({json:envelope({stages:[],executions:[],activities:[],materials:[]})}));
+  await page.route("**/api/v1/resources",r=>{attempts++;input=r.request().postDataJSON();return attempts===1?r.fulfill({status:409,json:envelope(null,"RESOURCE_DUPLICATE","请核对重复企业")}):r.fulfill({json:envelope("new-enterprise")});});
+  await page.goto("/projects/project-1?tab=tasks");await page.getByRole("button",{name:"新增任务",exact:true}).click();
+  const host=page.getByRole("dialog",{name:"新增任务",exact:true});await host.getByLabel("名称",{exact:true}).fill("等待资源的任务");
+  await host.getByRole("button",{name:"新建企业",exact:true}).click();
+  const resource=page.getByRole("dialog",{name:"新建企业",exact:true});await resource.getByLabel("名称",{exact:true}).fill("流程内企业");await resource.getByLabel("联系人",{exact:true}).fill("测试联系人");
+  await resource.getByRole("button",{name:"保存并选用",exact:true}).click();await expect(resource.getByRole("alert")).toContainText("请核对重复企业");
+  await expect(host.getByLabel("名称",{exact:true})).toHaveValue("等待资源的任务");await expect(resource.getByLabel("联系人",{exact:true})).toHaveValue("测试联系人");
+  await resource.getByRole("checkbox").check();await resource.getByRole("button",{name:"保存并选用",exact:true}).click();
+  await expect(resource).toBeHidden();await expect(host.getByText("流程内企业",{exact:true})).toBeVisible();
+  expect(input).toMatchObject({kind:"ENTERPRISE",name:"流程内企业",duplicateReviewed:true,profile:{contact:"测试联系人"}});
 });

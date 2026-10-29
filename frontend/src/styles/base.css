@@ -1,4 +1,6 @@
 /* 浏览器基础归一化与全局交互基线。 */
+/* 表格说明对辅助技术可读；全局提供，独立直达项目列表也不会把 caption 显示成额外标题。 */
+.workflow-visually-hidden { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 * {
   box-sizing: border-box;
 }

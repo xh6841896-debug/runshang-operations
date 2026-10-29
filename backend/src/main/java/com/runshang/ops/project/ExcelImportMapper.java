@@ -8,7 +8,7 @@ import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.stereotype.Component;
 
-/** 固定列名导入契约，题目编码即评价列映射；所有行进入业务服务前再次执行 Bean Validation。 */
+/** 规范字段导入契约（可配置标题在预览阶段映射），题目编码即评价列映射；所有行进入业务服务前再次执行 Bean Validation。 */
 @Component
 public class ExcelImportMapper {
     private final ObjectMapper mapper; private final Validator validator;

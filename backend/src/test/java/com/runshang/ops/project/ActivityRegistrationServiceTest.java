@@ -25,13 +25,14 @@ class ActivityRegistrationServiceTest {
     @Mock ProjectAudit audit;
     @Mock WechatBindingService binding;
     @Mock WechatIdentityService wechat;
+    @Mock RegistrationPageService pages;
     private final String token="a".repeat(43);
     private final UUID project=UUID.randomUUID(),activity=UUID.randomUUID(),submission=UUID.randomUUID();
     private final ObjectMapper mapper=new ObjectMapper();
     private ActivityRegistrationService service;
     private Map<String,Object> context;
     @BeforeEach void setup() {
-        service=new ActivityRegistrationService(jdbc,access,directory,audit,mapper,new PublicEntryLinks("https://registration.example.com"),binding,wechat);
+        service=new ActivityRegistrationService(jdbc,access,directory,audit,mapper,new PublicEntryLinks("https://registration.example.com"),binding,wechat,pages);
         context=new HashMap<>(Map.of("project_id",project,"activity_id",activity,"enabled",true,"modules_enabled",true,
             "project_status","ACTIVE","department_status","ACTIVE","activity_status","PLANNED",
             "starts_at",Timestamp.from(Instant.now().plusSeconds(3600))));

@@ -1,6 +1,7 @@
 package com.runshang.ops.project;
 
 import static com.runshang.ops.project.TemplateCatalogService.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runshang.ops.common.exception.ApiException;
 import com.runshang.ops.identity.management.ProjectDirectory;
 import java.util.*;
@@ -16,15 +17,18 @@ import org.springframework.transaction.annotation.Transactional;
 @PreAuthorize("hasAuthority('project:read')")
 public class RosterService {
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ResourceService resources;
-    private final ProjectAudit audit; private final ProjectDirectory directory;
-    public RosterService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit,ProjectDirectory directory) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; this.directory=directory; }
+    private final ProjectAudit audit; private final ProjectDirectory directory; private final ObjectMapper mapper;
+    public RosterService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit,ProjectDirectory directory,ObjectMapper mapper) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; this.directory=directory; this.mapper=mapper; }
     @Transactional(readOnly=true)
     public Map<String,Object> list(UUID project,UUID activity,String search,String status,int page) {
         access.read(project,"roster"); access.activity(project,activity);
         if (search.length()>100 || page<0 || page>100000 || !Set.of("","PENDING","FORMAL","WAITLIST","REJECTED","CANCELLED").contains(status)) fail("INVALID_FILTER","名单筛选无效");
         String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         String where=" WHERE project_id=? AND activity_id=? AND (?='' OR status=?) AND (name ILIKE ? ESCAPE '!' OR phone ILIKE ? ESCAPE '!')";
-        return Map.of("items",jdbc.queryForList("SELECT * FROM activity_roster"+where+" ORDER BY created_at,id LIMIT 25 OFFSET ?",project,activity,status,status,pattern,pattern,page*25),"total",count("SELECT count(*) FROM activity_roster"+where,project,activity,status,status,pattern,pattern),"page",page,
+        var items=jdbc.queryForList("SELECT * FROM activity_roster"+where+" ORDER BY created_at,id LIMIT 25 OFFSET ?",project,activity,status,status,pattern,pattern,page*25);
+        // 只有通过项目范围授权的名单接口读取答案，按提交时的字段快照解释，不混用当前设计。
+        items.forEach(person -> { Object data=person.remove("registration_data"); try { person.put("registrationData",mapper.readTree(data==null?"{}":data.toString())); } catch (java.io.IOException exception) { throw new IllegalStateException("报名资料解析失败",exception); } });
+        return Map.of("items",items,"total",count("SELECT count(*) FROM activity_roster"+where,project,activity,status,status,pattern,pattern),"page",page,
                 "counts",jdbc.queryForList("SELECT status,count(*) AS total FROM activity_roster WHERE project_id=? AND activity_id=? GROUP BY status",project,activity));
     }
     public UUID save(UUID project,UUID activity,UUID id,ActivityRequests.Roster input) {

@@ -4,7 +4,7 @@ import com.runshang.ops.common.exception.ApiException;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 
-/** 沿用原展示项目的前五晋级、150 分达线和同奖并列规则；客户端只展示结果，不自行裁定比赛。 */
+/** 按快照版本分派规则；历史场次保留 150 分赛制，新场次执行 2026 后两轮，客户端不自行裁定比赛。 */
 public final class RaceRules {
     private RaceRules() {}
     public static List<String> names(List<String> names) {
@@ -20,9 +20,16 @@ public final class RaceRules {
         for (int i=0;i<clean.size();i++) state.teams.add(new RaceState.Team(i+1,clean.get(i),0,0));
         return state;
     }
+    public static RaceState create(List<String> names,int rulesVersion) {
+        if (rulesVersion!=1 && rulesVersion!=2) fail("RACE_RULES_VERSION","未知赛事规则版本");
+        var state=create(names); state.rulesVersion=rulesVersion;
+        if (rulesVersion==2 && !state.teams.isEmpty() && state.teams.size()!=10) fail("RACE_TEAMS","新赛制请设置首轮晋级的 10 支队伍");
+        return state;
+    }
     public static void rename(RaceState state,List<String> names) {
         if (names!=null && names.isEmpty() && state.teams.isEmpty()) return;
         var clean=names(names);
+        if (state.rulesVersion==2 && clean.size()!=10) fail("RACE_TEAMS","新赛制请设置首轮晋级的 10 支队伍");
         // 尚未计分时允许调整队伍数量；有成绩后只改队名，避免换队导致成绩错配。
         if (clean.size()!=state.teams.size()) {
             if (!state.phase.equals("ROUND2") || state.teams.stream().anyMatch(t->t.round2Score()!=0 || t.round3Score()!=0))
@@ -33,6 +40,7 @@ public final class RaceRules {
         state.teams.replaceAll(t->new RaceState.Team(t.no(),clean.get(t.no()-1),t.round2Score(),t.round3Score()));
     }
     public static void apply(RaceState state,String action,Integer teamNo,Integer delta,boolean confirmed,boolean reducedMotion) {
+        if (state.rulesVersion==2) { Competition2026Rules.apply(state,action,teamNo,delta,confirmed,reducedMotion); return; }
         switch(action) {
             case "SCORE" -> score(state,teamNo,delta);
             case "QUALIFY" -> {

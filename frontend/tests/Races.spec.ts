@@ -8,21 +8,35 @@ import { useRaceBackgrounds } from "../src/composables/useRaceBackgrounds";
 import RaceEditor from "../src/components/races/RaceEditor.vue";
 import RaceWall from "../src/components/races/RaceWall.vue";
 import RaceScorePanel from "../src/components/races/RaceScorePanel.vue";
+import RaceViewersDialog from "../src/components/races/RaceViewersDialog.vue";
+import RaceControlView from "../src/views/RaceControlView.vue";
 
 // 仅替换传输层；测试真实组件与轮询生命周期，不依赖浏览器间共享 storage。
-vi.mock("../src/api/races", async original => ({ ...await original<typeof import("../src/api/races")>(), raceApi: { detail:vi.fn(), command:vi.fn(), preview:vi.fn(), update:vi.fn(), create:vi.fn() } }));
+vi.mock("../src/api/races", async original => ({ ...await original<typeof import("../src/api/races")>(), raceApi: { detail:vi.fn(), command:vi.fn(), preview:vi.fn(), update:vi.fn(), create:vi.fn(), viewers:vi.fn(), saveViewers:vi.fn(), remove:vi.fn(), history:vi.fn(),playbackStatus:vi.fn(),reportPlayback:vi.fn() } }));
 vi.mock("../src/stores/auth",()=>({useAuthStore:()=>({can:()=>false})}));
+const {replace}=vi.hoisted(()=>({replace:vi.fn()}));
+vi.mock("vue-router",()=>({useRoute:()=>({params:{id:"race-1"},query:{}}),useRouter:()=>({replace})}));
 function session(revision=0): RaceSession {
   return {id:"race-1",name:"单一窗口知识竞赛",projectId:null,projectName:null,revision,canManage:true,updatedAt:"2026-10-12T00:00:00Z",state:{phase:"ROUND2",teams:Array.from({length:10},(_,i)=>({no:i+1,name:`队伍${i+1}`,round2Score:0,round3Score:0})),finalists:[],finishers:[],leftBackground:null,rightBackground:null,reducedMotion:true}};
 }
 let wrapper:VueWrapper | undefined;
 beforeEach(()=>{ vi.useFakeTimers(); vi.clearAllMocks(); });
-afterEach(()=>{ wrapper?.unmount(); wrapper=undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(()=>{ wrapper?.unmount(); wrapper=undefined; vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function connect() {
   let result!:ReturnType<typeof useRaceSession>;
   wrapper=mount(defineComponent({setup(){result=useRaceSession(ref("race-1"));return()=>null;}})); return result;
 }
 describe("赛事同步与冲突复核",()=>{
+  it("同版本快照刷新管理授权，不重置已确认的成绩",async()=>{
+    // 计分结果与随后的详情可能分别携带授权标记；同一成绩版本也要接受最新授权和撤权。
+    vi.mocked(raceApi.detail).mockResolvedValueOnce({...session(),canManage:false,canManageViewers:false});
+    const state=connect();await flushPromises();const confirmed=state.session.value!.state;
+    state.accept({...session(),canManage:true,canManageViewers:true});
+    expect(state.session.value?.canManage).toBe(true);expect(state.session.value?.canManageViewers).toBe(true);
+    state.accept({...session(),canManage:false,canManageViewers:false});
+    expect(state.session.value?.canManage).toBe(false);expect(state.session.value?.canManageViewers).toBe(false);
+    expect(state.session.value?.state).toBe(confirmed);
+  });
   it("慢速旧查询不能覆盖刚保存的新分数",async()=>{
     let complete!:(value:RaceSession)=>void;
     vi.mocked(raceApi.detail).mockResolvedValueOnce(session()).mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve;}));
@@ -65,19 +79,19 @@ describe("现场直接计分与原版展示",()=>{
     wrapper=mount(RaceEditor,{global:{stubs:{ElDialog:{template:"<div><slot /></div>"}}}});
     expect(wrapper.find('textarea').exists()).toBe(false);
     await wrapper.get('input').setValue('现场竞赛');await wrapper.get('form').trigger('submit');await flushPromises();
-    expect(raceApi.create).toHaveBeenCalledWith({name:'现场竞赛',projectId:null,teams:[],revision:0});
+    expect(raceApi.create).toHaveBeenCalledWith({name:'现场竞赛',projectId:null,teams:[],revision:0,rulesVersion:2});
   });
   it("行内按钮绑定本队，名次变化保持行顺序，零分禁扣分",async()=>{
     const value=session();wrapper=mount(RaceScorePanel,{props:{session:value,disabled:false}});
     expect(wrapper.find('select').exists()).toBe(false);
     expect(wrapper.get('[data-team="3"] [aria-label$="减10分"]').attributes('disabled')).toBeDefined();
     await wrapper.get('[data-team="3"] [aria-label$="加30分"]').trigger('click');
-    expect(wrapper.emitted('command')?.[0]).toEqual([{action:'SCORE',teamNo:3,delta:30,reason:''}]);
+    expect(wrapper.emitted('command')?.[0]).toEqual([{action:'SCORE',teamNo:3,delta:30}]);
     const next=session(1);next.state.teams[2]!.round2Score=30;await wrapper.setProps({session:next});
     expect(wrapper.findAll('.race-score-row').map(row=>row.attributes('data-team'))).toEqual(Array.from({length:10},(_,i)=>String(i+1)));
     expect(wrapper.get('[data-team="3"] .race-score-team').text()).toContain('当前第 1 名');
     await wrapper.get('[data-team="3"] [aria-label$="减10分"]').trigger('click');
-    expect(wrapper.emitted('command')?.[1]).toEqual([{action:'SCORE',teamNo:3,delta:-10,reason:''}]);
+    expect(wrapper.emitted('command')?.[1]).toEqual([{action:'SCORE',teamNo:3,delta:-10}]);
     await wrapper.setProps({disabled:true});expect(wrapper.findAll('.race-score-buttons button').every(button=>button.attributes('disabled')!==undefined)).toBe(true);
   });
   it("只向同源当前渲染器发送一次快照，两侧背景仍分别传递",async()=>{
@@ -89,6 +103,64 @@ describe("现场直接计分与原版展示",()=>{
     window.dispatchEvent(new MessageEvent('message',{origin:'https://external.invalid',source:element.contentWindow,data:{type:'race:engine-ready'}}));
     expect(post).not.toHaveBeenCalled();
     window.dispatchEvent(new MessageEvent('message',{origin:window.location.origin,source:element.contentWindow,data:{type:'race:engine-ready'}}));
-    expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'race:snapshot',snapshot:{state:value.state,backgrounds:{left:'left.png',right:'right.png'}}}),window.location.origin);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'race:snapshot',snapshot:{state:value.state,backgrounds:{left:'left.png',right:'right.png'},revision:0,resume:0}}),window.location.origin);
+  });
+});
+
+/** 就绪必须同时具备当前渲染器的版本回执和媒体检查，外站消息或未来版本不能伪造成功。 */
+it('播放回执只接受同源当前 iframe，媒体失败不误报就绪',async()=>{
+  const value=session(4);wrapper=mount(RaceWall,{props:{state:value.state,name:value.name,backgrounds:{left:'',right:''},revision:4,preflight:true}});
+  const frame=wrapper.get('iframe').element as HTMLIFrameElement;Object.defineProperty(frame,'contentWindow',{value:window});
+  const send=(type:string,revision?:number,origin=window.location.origin)=>window.dispatchEvent(new MessageEvent('message',{origin,source:window,data:{type,revision}}));
+  send('race:engine-ready');send('race:engine-applied',5);send('race:engine-applied',4,'https://foreign.invalid');expect(wrapper.emitted('applied')).toBeUndefined();
+  send('race:engine-applied',4);expect(wrapper.emitted('applied')).toEqual([[4]]);expect(wrapper.emitted('status')?.at(-1)).toEqual(['STARTING']);
+  send('race:media-error');send('race:media-ready');expect(wrapper.emitted('status')?.at(-1)).toEqual(['ERROR']);
+  (wrapper.vm as unknown as {checkMedia:()=>void}).checkMedia();send('race:media-ready');expect(wrapper.emitted('status')?.at(-1)).toEqual(['READY']);
+});
+
+// 真实表单验证授权版本与删除确认；服务端权限和跨账号数据范围另由集成测试覆盖。
+describe("指定查看员工与删除场次",()=>{
+  it("跨部门选人、搜索及保存使用打开名单时的版本",async()=>{
+    vi.mocked(raceApi.viewers).mockResolvedValue({revision:4,employeeIds:["employee-2"],employees:[{id:"employee-2",displayName:"播放员",departmentName:"执行部",available:true},{id:"employee-3",displayName:"协助员",departmentName:"设计部",available:true}]});
+    vi.mocked(raceApi.saveViewers).mockResolvedValue(session(5));
+    wrapper=mount(RaceViewersDialog,{props:{session:session()},global:{stubs:{ElDialog:{template:"<div><slot /></div>"}}}}); await flushPromises();
+    await wrapper.get('input[type="search"]').setValue('设计部');
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(1);
+    await wrapper.get('input[value="employee-3"]').setValue(true); await wrapper.setProps({session:session(7)});
+    await wrapper.get('form').trigger('submit'); await flushPromises();
+    expect(raceApi.saveViewers).toHaveBeenCalledWith('race-1',4,['employee-2','employee-3']);
+    expect(wrapper.emitted('saved')?.[0]).toEqual([session(5)]);
+  });
+  it("员工目录加载失败不能保存空名单误撤授权",async()=>{
+    vi.mocked(raceApi.viewers).mockRejectedValueOnce(new Error('暂时无法读取员工目录'));
+    wrapper=mount(RaceViewersDialog,{props:{session:session()},global:{stubs:{ElDialog:{template:"<div><slot /></div>"}}}}); await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('暂时无法读取员工目录');
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined();
+    await wrapper.get('form').trigger('submit'); expect(raceApi.saveViewers).not.toHaveBeenCalled();
+  });
+  async function control(readOnly=false) {
+    const value=session(); value.canManage=!readOnly; value.canManageViewers=!readOnly;
+    vi.mocked(raceApi.detail).mockResolvedValue(value); vi.mocked(raceApi.history).mockResolvedValue([]);
+    // 这里验证业务授权与删除事务；浮层展开及真实菜单定位由浏览器回归覆盖。
+    wrapper=mount(RaceControlView,{global:{stubs:{RouterLink:{template:'<a><slot /></a>'},ActionMenu:{template:'<div><slot name="primary"/><slot/></div>'},RaceWall:true,RaceBackgroundPanel:true}}}); await flushPromises();
+    return wrapper;
+  }
+  it("取消删除不写入，确认后以当前版本删除并退出控制台",async()=>{
+    // happy-dom 不实现原生确认框；这里只替换用户选择，真实对话框在浏览器回归中验证。
+    const confirm=vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);vi.stubGlobal('confirm',confirm);vi.mocked(raceApi.remove).mockResolvedValue(undefined);
+    await control();const button=wrapper!.findAll('button').find(b=>b.text()==='删除比赛场次')!;
+    await button.trigger('click');expect(raceApi.remove).not.toHaveBeenCalled();
+    await button.trigger('click');await flushPromises();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('成绩及审计记录保留'));
+    expect(raceApi.remove).toHaveBeenCalledWith('race-1',0);expect(replace).toHaveBeenCalledWith('/races');
+  });
+  it("删除遇到计分冲突只复核，不自动重试删除",async()=>{
+    await control();vi.mocked(raceApi.remove).mockRejectedValueOnce(new ApiError(409,'REVISION_CONFLICT','比赛已更新，请重新核对'));
+    vi.mocked(raceApi.detail).mockResolvedValue(session(1));vi.stubGlobal('confirm',vi.fn(()=>true));
+    await wrapper!.findAll('button').find(b=>b.text()==='删除比赛场次')!.trigger('click');await flushPromises();
+    expect(wrapper!.get('[role="alert"]').text()).toContain('比赛已更新');expect(raceApi.remove).toHaveBeenCalledTimes(1);expect(replace).not.toHaveBeenCalled();
+  });
+  it("只读账号没有授权和删除入口",async()=>{
+    await control(true);const buttons=wrapper!.findAll('button').map(button=>button.text());expect(buttons).not.toContain('删除比赛场次');expect(buttons).not.toContain('指定查看员工');
   });
 });

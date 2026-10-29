@@ -31,6 +31,15 @@ class ProductionConfigurationTest {
     @Test void completeExplicitProductionConfigurationIsAccepted() {
         assertThatCode(()->configure(env(),security("https://ops.company.test"),files(true))).doesNotThrowAnyException();
     }
+    @Test void h5AndEmployeeOriginsAreExplicitWhileUnsafeListsRemainRejected() {
+        // 双入口只放行两个指定 HTTPS 域名，不能借 H5 接入扩大为任意来源。
+        var origins=List.of("https://ops.company.test","https://h5.company.test");
+        assertThatCode(()->configure(env(),new SecurityProperties(origins,List.of("172.30.10.2"),null,null),files(true))).doesNotThrowAnyException();
+        for(var invalid:List.of(List.<String>of(),List.of(origins.getFirst(),origins.getFirst()),
+                List.of(origins.getFirst(),"http://h5.company.test"),List.of(origins.getFirst(),"https://*.company.test"),
+                List.of(origins.getFirst(),"https://h5.company.test/hwpx/"),List.of(origins.getFirst(),origins.getLast(),"https://third.company.test")))
+            assertThatThrownBy(()->configure(env(),new SecurityProperties(invalid,List.of("172.30.10.2"),null,null),files(true))).isInstanceOf(IllegalStateException.class);
+    }
     @Test void disabledFilesAllowSecureProductionWithoutStorageCredentials() {
         var disabled=disabledFiles();
         assertThatCode(()->configure(env(),security("https://ops.company.test"),disabled)).doesNotThrowAnyException();

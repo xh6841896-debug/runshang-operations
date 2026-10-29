@@ -1,3 +1,4 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 import { ref, watch } from "vue";
 
@@ -14,8 +15,8 @@ watch([choice, detail], () => {
 
 <template>
   <div class="reason-options">
-    <label>变更原因（选填）<select v-model="choice"><option value="">不填写</option><option v-for="option in options" :key="option">{{ option }}</option><option>其他</option></select></label>
-    <label v-if="choice">补充说明（选填）<input v-model="detail" maxlength="500" /></label>
+    <label>{{ $t("变更原因（选填）") }}<ArtSelect v-model="choice"><option value="">{{ $t("不填写") }}</option><option v-for="option in options" :key="option">{{ $t(option) }}</option><option>{{ $t("其他") }}</option></ArtSelect></label>
+    <label v-if="choice">{{ $t("补充说明（选填）") }}<input v-model="detail" maxlength="500" /></label>
   </div>
 </template>
 

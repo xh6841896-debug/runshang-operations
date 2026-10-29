@@ -1,4 +1,6 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+// 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
 import { computed, ref, watch } from "vue";
 import { projectApi, type Project } from "../../api/projects";
 import { resourceApi, resourceLabels, type Resource, type ResourceKind } from "../../api/resources";
@@ -32,18 +34,18 @@ function changeScope(value: "projects" | "resources") { scope.value = value; voi
 watch(() => props.open, value => { ++request; busy.value = false; if (value) { query.value = ""; scope.value = "projects"; searched.value = false; projects.value = []; resources.value = []; error.value = ""; } });
 </script>
 <template>
-  <el-dialog :model-value="open" title="搜索工作空间" width="min(680px, calc(100vw - 24px))" class="workspace-search-dialog" @close="emit('close')" @opened="input?.focus()">
-    <form class="workspace-search-form" @submit.prevent="search">
-      <label class="search-input"><AppIcon name="search" /><input ref="input" v-model="query" aria-label="项目名称、编号或资源名称" placeholder="搜索项目、资源…" maxlength="160" autocomplete="off" /></label>
-      <button class="primary-action" :disabled="busy">{{ busy ? '搜索中…' : '搜索' }}</button>
-    </form>
-    <div class="workspace-search-scopes"><button :class="{selected:scope === 'projects'}" :aria-pressed="scope === 'projects'" @click="changeScope('projects')">项目</button><button v-if="canSearchResources" :class="{selected:scope === 'resources'}" :aria-pressed="scope === 'resources'" @click="changeScope('resources')">共享资源</button><select v-if="scope === 'resources'" v-model="kind" aria-label="资源分类" @change="search"><option v-for="(label,key) in resourceLabels" :key="key" :value="key">{{ label }}</option></select></div>
-    <p v-if="error" class="identity-error" role="alert">{{ error }} <button class="identity-link" @click="search">重试</button></p>
-    <p v-else-if="busy" class="search-status" role="status">正在搜索…</p>
+  <el-dialog :model-value="open" :title="$t('搜索工作空间')" width="min(680px, calc(100vw - 24px))" class="workspace-search-dialog" @close="emit('close')" @opened="input?.focus()">
+    <ArtForm class="workspace-search-form" @submit.prevent="search">
+      <label class="search-input art-input-group"><AppIcon name="search" /><input ref="input" v-model="query" :aria-label="$t('项目名称、编号或资源名称')" :placeholder="$t('搜索项目、资源…')" maxlength="160" autocomplete="off" /></label>
+      <button class="primary-action" :disabled="busy">{{ busy ? $t("搜索中…") : $t("搜索") }}</button>
+    </ArtForm>
+    <div class="workspace-search-scopes"><button :class="{selected:scope === 'projects'}" :aria-pressed="scope === 'projects'" @click="changeScope('projects')">{{ $t("项目") }}</button><button v-if="canSearchResources" :class="{selected:scope === 'resources'}" :aria-pressed="scope === 'resources'" @click="changeScope('resources')">{{ $t("共享资源") }}</button><ArtSelect v-if="scope === 'resources'" v-model="kind" :aria-label="$t('资源分类')" @change="search"><option v-for="(label,key) in resourceLabels" :key="key" :value="key">{{ $t(label) }}</option></ArtSelect></div>
+    <p v-if="error" class="identity-error" role="alert">{{ $t(error) }} <button class="identity-link" @click="search">{{ $t("重试") }}</button></p>
+    <p v-else-if="busy" class="search-status" role="status">{{ $t("正在搜索…") }}</p>
     <template v-else-if="searched">
-      <p class="search-status" role="status">{{ total ? '共 ' + total + ' 项结果' : '没有符合条件的结果' }}</p>
-      <div class="workspace-search-results"><RouterLink v-for="item in projects" :key="item.id" :to="'/projects/' + item.id" @click="emit('close')"><span class="search-result-icon"><AppIcon name="folder" /></span><span><strong>{{ item.name }}</strong><small>{{ item.code }} · {{ item.snapshot.typeName }}</small></span><AppIcon name="chevron" :size="16" /></RouterLink><RouterLink v-for="item in resources" :key="item.id" :to="{path:'/resources',query:{kind:item.kind,search:query}}" @click="emit('close')"><span class="search-result-icon"><AppIcon name="users" /></span><span><strong>{{ item.name }}</strong><small>{{ resourceLabels[item.kind] }} · {{ item.region || '未设地区' }}</small></span><AppIcon name="chevron" :size="16" /></RouterLink></div>
-      <RouterLink v-if="total > 10" class="search-more identity-link" :to="{path:scope === 'projects' ? '/projects' : '/resources',query:{search:query,...(scope === 'resources' ? {kind} : {})}}" @click="emit('close')">查看全部结果 →</RouterLink>
+      <p class="search-status" role="status">{{ total ? $t("共 ") + total + $t(" 项结果") : $t("没有符合条件的结果") }}</p>
+      <div class="workspace-search-results"><RouterLink v-for="item in projects" :key="item.id" :to="'/projects/' + item.id" @click="emit('close')"><span class="search-result-icon"><AppIcon name="folder" /></span><span><strong>{{ item.name }}</strong><small>{{ item.code }} · {{ item.snapshot.typeName }}</small></span><AppIcon name="chevron" :size="16" /></RouterLink><RouterLink v-for="item in resources" :key="item.id" :to="{path:'/resources',query:{kind:item.kind,search:query}}" @click="emit('close')"><span class="search-result-icon"><AppIcon name="users" /></span><span><strong>{{ item.name }}</strong><small>{{ $t(resourceLabels[item.kind]) }} · {{ item.region || $t("未设地区") }}</small></span><AppIcon name="chevron" :size="16" /></RouterLink></div>
+      <RouterLink v-if="total > 10" class="search-more identity-link" :to="{path:scope === 'projects' ? '/projects' : '/resources',query:{search:query,...(scope === 'resources' ? {kind} : {})}}" @click="emit('close')">{{ $t("查看全部结果 →") }}</RouterLink>
     </template>
   </el-dialog>
 </template>

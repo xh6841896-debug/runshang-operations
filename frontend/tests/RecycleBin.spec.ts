@@ -17,7 +17,7 @@ it("pages through server results and restores the selected revision", async () =
   expect(mocks.list).toHaveBeenLastCalledWith("PROJECT", 0, 10);
   await wrapper.findAll("button").find(button => button.text() === "下一页")!.trigger("click"); await flushPromises();
   expect(mocks.list).toHaveBeenLastCalledWith("PROJECT", 1, 10);
-  await wrapper.get('select[aria-label="每页显示条数"]').setValue("20"); await flushPromises();
+  await wrapper.get('.pagination-size .art-select-constraint').setValue("20"); await flushPromises();
   expect(mocks.list).toHaveBeenLastCalledWith("PROJECT", 0, 20);
   await wrapper.get('button[aria-label="恢复已取消项目"]').trigger("click"); await flushPromises();
   expect(mocks.restore).toHaveBeenCalledWith("PROJECT", item.id, 2);

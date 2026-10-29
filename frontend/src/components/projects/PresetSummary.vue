@@ -1,3 +1,4 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 import { computed } from "vue";
 import type { TemplateDefinition } from "../../api/projects";
@@ -18,8 +19,8 @@ const groups = computed(() => [
 <template>
   <div class="project-preset-summary">
     <section v-for="group in groups" :key="group.title">
-      <h3>{{ group.title }}</h3>
-      <p v-if="!group.rows.length" class="project-empty-inline" role="status">暂无{{ group.title }}。</p>
+      <h3>{{ $t(group.title) }}</h3>
+      <p v-if="!group.rows.length" class="project-empty-inline" role="status">{{ $t("暂无") }}{{ $t(group.title) }}。</p>
       <ul v-else class="project-preset-list"><li v-for="(row, index) in group.rows" :key="index"><strong>{{ row.name }}</strong><p v-if="row.detail">{{ row.detail }}</p></li></ul>
     </section>
   </div>

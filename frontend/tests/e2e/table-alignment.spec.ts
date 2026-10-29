@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "../fixtures/isolated-test";
 
 // 用真实浏览器几何验证复合单元格与列起点；接口夹具仅限测试页面，不触碰服务器业务数据。
 const envelope = (data: unknown) => ({ code: "OK", data });
@@ -41,36 +41,35 @@ async function expectLocalScroll(page: Page, table: Locator) {
 }
 async function center(locator: Locator) { const box = (await locator.boundingBox())!; return box.y + box.height / 2; }
 
-test("项目主副文本共用起点且图标头像居中整个资料组", async ({ page }, info) => {
+test("Art 项目表格的列起点、主副文本和固定列在横向滚动后对齐", async ({ page }, info) => {
   await page.setViewportSize({ width: info.project.name === "chromium" ? 1440 : 390, height: 900 });
   await prepare(page); await page.goto("/projects");
-  const table = page.getByRole("table", { name: "项目管理列表", exact: true });
-  await expect(table.getByRole("link", { name: project.name, exact: true })).toBeVisible();
-  await expectColumnStarts(table);
-  // 验证可见标题文字而非仅验证 th/td 内边距，防止图标槽让正文文字看起来歪斜。
-  const headingPairs = [[".project-name-heading", ".project-name-link"], [".project-region-heading", ".project-region>span"], [".project-owner-heading", ".owner-badge>span:last-child"]];
-  for (const [heading, content] of headingPairs) expect(Math.abs((await table.locator(heading!).boundingBox())!.x - (await table.locator("tbody tr").first().locator(content!).boundingBox())!.x)).toBeLessThanOrEqual(1);
-  for (const row of await table.locator("tbody tr").all()) {
-    const copy = row.locator(".project-name-copy"), link = copy.locator("a"), code = copy.locator("small");
-    expect(Math.abs((await link.boundingBox())!.x - (await code.boundingBox())!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(await center(row.locator(".project-symbol")) - await center(copy))).toBeLessThanOrEqual(1);
-    const owner = row.locator(".project-owner-cell"), name = owner.locator(".owner-badge > span:last-child"), department = owner.locator(".project-department");
-    expect(Math.abs((await name.boundingBox())!.x - (await department.boundingBox())!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(await center(owner.locator(".owner-avatar")) - await center(owner))).toBeLessThanOrEqual(1);
-    expect(Math.abs(await center(copy) - await center(owner))).toBeLessThanOrEqual(1);
+  const table=page.locator('.art-business-table');
+  await expect(table.getByRole('link',{name:project.name,exact:true})).toBeVisible();
+  const check=async()=>{
+    // Element 在滚动事件后的下一帧同步表头，等待真实几何稳定，仍执行 1px 的严格起点检查。
+    await expect.poll(async()=>table.evaluate(root=>{
+      const headers=[...root.querySelectorAll('thead th:not(.gutter)')];
+      const cells=[...root.querySelectorAll('.el-table__body-wrapper tbody tr:first-child td')];
+      const start=(cell:Element)=>cell.querySelector('.cell')!.getBoundingClientRect().left;
+      return Math.max(...headers.map((header,index)=>Math.abs(start(header)-start(cells[index]!))));
+    })).toBeLessThanOrEqual(1);
+
+  };
+  await check();
+  for(const row of await table.locator('tbody tr').all()){
+    const name=row.locator('.business-record-name'),code=row.locator('.business-record-code');
+    const offsets=await row.evaluate(el=>{const a=el.querySelector('.business-record-name')!.getBoundingClientRect(),b=el.querySelector('.business-record-code')!.getBoundingClientRect();return {x:Math.abs(a.x-b.x),height:a.height};});
+    expect(offsets.x).toBeLessThanOrEqual(1);expect(offsets.height).toBeLessThanOrEqual(48);
+    await expect(name).toHaveAttribute('title',(await name.textContent())!);await expect(code).toBeVisible();
   }
-  const first = table.locator("tbody tr").first();
-  // 长标题限制两行以稳定行高；完整名称仍保留在链接标题和可访问名称中。
-  for (const link of await table.locator(".project-name-link").all()) {
-    expect((await link.boundingBox())!.height).toBeLessThanOrEqual(48);
-    expect(await link.getAttribute("title")).toBe(await link.textContent());
-  }
-  await expect(first.locator(".project-date-cell")).toHaveCSS("white-space", "nowrap");
-  await expectLocalScroll(page, table);
-  await page.screenshot({ path: info.outputPath("project-table-aligned.png"), fullPage: true });
-  // 名称仍是独立键盘链接；布局调整不牺牲正式详情入口与可见焦点。
-  const link = first.getByRole("link", { name: project.name, exact: true }); await link.focus(); await expect(link).toBeFocused();
-  await link.press("Enter"); await expect(page).toHaveURL(/\/projects\/project-alignment$/);
+  const scroll=table.locator('.el-scrollbar__wrap');
+  await scroll.evaluate(el=>{el.scrollLeft=el.scrollWidth;});await check();
+  await scroll.evaluate(el=>{el.scrollLeft=0;});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.screenshot({path:info.outputPath('project-table-aligned.png'),fullPage:true});
+  const link=table.getByRole('link',{name:project.name,exact:true});await link.focus();await expect(link).toBeFocused();
+  await link.press('Enter');await expect(page).toHaveURL(/\/projects\/project-alignment/);
 });
 
 test("员工表格的头像资料与行内操作保持对应列起点", async ({ page }) => {

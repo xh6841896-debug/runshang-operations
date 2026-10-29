@@ -16,3 +16,16 @@
   font-weight: 400;
   line-height: 1.5;
 }
+/* Element Plus 已由外层 wrapper 绘制边框，内部真实 input 不再套用普通表单控件的边框与内边距。 */
+:is(.identity-form,.identity-fields,.project-form,.race-form,.resource-picker,.editor-label) :is(.el-input__inner,.el-select__input,.el-range-input) {
+  border:0!important;box-shadow:none!important;background:transparent!important;padding:0!important;border-radius:0!important;min-height:0!important;outline:0!important;
+}
+:is(.identity-form,.identity-fields,.resource-picker) .el-select__input {width:auto!important;min-width:0!important;}
+/* 复合控件的内部输入只承载文字，避免继承普通输入框 40px 高度后把外框再次撑高。 */
+:is(.identity-form,.identity-fields,.project-form,.resource-picker) :is(.el-input__wrapper,.el-select__wrapper) {min-height:40px;box-sizing:border-box;}
+:is(.identity-form,.identity-fields,.project-form,.resource-picker) :is(.el-select__input,.el-range-input) {height:24px!important;line-height:24px;}
+:is(.identity-form,.identity-fields,.project-form,.resource-picker) .el-input__inner {height:var(--el-input-inner-height,30px)!important;}
+:is(.el-input__wrapper,.el-select__wrapper,.el-textarea):has(.has-field-error) {box-shadow:0 0 0 1px var(--rs-danger) inset!important;}
+/* 错误提示挂在完整控件下方，红框交给实际 wrapper，避免外框和内部输入重复绘制。 */
+:is(.el-input,.el-select,.el-textarea).has-field-error{box-shadow:none!important;border:0!important}
+.el-input.has-field-error .el-input__wrapper,.el-select.has-field-error .el-select__wrapper,.el-textarea.has-field-error .el-textarea__inner{box-shadow:0 0 0 1px var(--rs-danger) inset!important}

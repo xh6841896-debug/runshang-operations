@@ -1,7 +1,8 @@
+import ArtDatePicker from "../src/components/art/ArtDatePicker.vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, ref } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiRequest, ApiError } from "../src/api/http";
+import { ApiError } from "../src/api/http";
 import { identityApi, type IdentityOverview } from "../src/api/identity";
 import { participantApi } from "../src/api/participants";
 import { materialApi } from "../src/api/materials";
@@ -32,7 +33,7 @@ describe("业务表单字段反馈适配", () => {
   it("签到结束不晚于开始时直接标记结束时间，且不发送无效请求", async () => {
     const wrapper = mount(AttendanceCheckInDialog, { attachTo: document.body, global, props: { projectId: "project-a", activityId: "activity-a", canManage: true, node: { id: "node-a", name: "入场", occurs_at: "2026-10-10T08:00:00+08:00" } } }); wrappers.push(wrapper);
     await flushPromises();
-    await wrapper.get('input[name="endsAt"]').setValue(wrapper.get<HTMLInputElement>('input[name="startsAt"]').element.value);
+    await wrapper.findAllComponents(ArtDatePicker)[1]!.get("input.el-input__inner").setValue(wrapper.get<HTMLInputElement>('input[name="startsAt"]').element.value.replace("T"," "));
     await wrapper.get("form").trigger("submit"); await flushPromises();
     expect(wrapper.get('input[name="endsAt"]').attributes("aria-invalid")).toBe("true");
     expect(wrapper.get(".field-error-message").text()).toBe("结束时间必须晚于开始时间");
@@ -62,15 +63,12 @@ describe("业务表单字段反馈适配", () => {
     expect(wrapper.find(".identity-error").exists()).toBe(false);
   });
 
-  it("补充归档日期和类别按 API 字段名显示服务端错误", async () => {
-    vi.mocked(apiRequest).mockRejectedValue(new ApiError(400, "VALIDATION_FAILED", "请检查输入内容", undefined, { categoryId: "请选择可用类别", materialDate: "请选择有效材料日期" }));
-    const wrapper = mount(SupplementMaterialDialog, { attachTo: document.body, global, props: { projectId: "project-a", categories: [] } }); wrappers.push(wrapper);
-    const input = wrapper.get<HTMLInputElement>('input[name="file"]');
-    Object.defineProperty(input.element, "files", { configurable: true, value: [new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" })] });
-    await input.trigger("change"); await wrapper.get("form").trigger("submit"); await flushPromises();
-    expect(wrapper.get('[name="categoryId"]').attributes("aria-invalid")).toBe("true");
-    expect(wrapper.get('[name="materialDate"]').attributes("aria-invalid")).toBe("true");
-    expect(wrapper.find(".identity-error").exists()).toBe(false);
+  it("补充归档沿用批量队列，文件完成后关闭才刷新父页面", async () => {
+    // 旧单文件表单已由历史队列替代，包装器不得在首文件成功时销毁剩余上传任务。
+    const wrapper=mount(SupplementMaterialDialog,{props:{projectId:'project-a',categories:[]},global:{stubs:{HistoricalArchiveDialog:{name:'HistoricalArchiveDialog',props:['projectId'],emits:['saved','close'],template:'<div />'}}}});wrappers.push(wrapper);
+    const queue=wrapper.getComponent({name:'HistoricalArchiveDialog'});expect(queue.props('projectId')).toBe('project-a');
+    queue.vm.$emit('saved');await flushPromises();expect(wrapper.emitted('saved')).toBeUndefined();
+    queue.vm.$emit('close');await flushPromises();expect(wrapper.emitted('saved')).toEqual([[]]);expect(wrapper.emitted('close')).toBeUndefined();
   });
 
   it("模板第二行、嵌套材料和题目错误不会误标模板名称或第一行", async () => {

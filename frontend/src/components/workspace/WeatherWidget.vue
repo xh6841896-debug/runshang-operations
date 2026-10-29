@@ -1,5 +1,7 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { uiLanguage } from "../../locales";
 import AppIcon from "../AppIcon.vue";
 
 /** 浏览器授权定位后按约1公里网格查询天气和中文城市，不保存坐标或发送账号资料；失败不回退任意城市。
@@ -34,7 +36,7 @@ async function readWeather(position: GeolocationPosition, current: number) {
     })(),
     (async () => {
       try {
-        const url = "https://api.bigdatacloud.net/data/reverse-geocode-client?" + new URLSearchParams({ ...coordinates, localityLanguage:"zh" });
+        const url = "https://api.bigdatacloud.net/data/reverse-geocode-client?" + new URLSearchParams({ ...coordinates, localityLanguage:uiLanguage.value });
         const response = await fetch(url, options);
         if (!response.ok) throw new Error("city");
         const data = await response.json();
@@ -57,13 +59,15 @@ function load() {
   } catch { if (current === requestNumber) phase.value = "unavailable"; }
 }
 onMounted(load);
+// 已授权定位的天气按界面语言重新读取城市名，仍只使用原有约公里网格坐标。
+watch(uiLanguage,()=>{if(phase.value==='ready')load();});
 // 浏览器定位回调无法取消，离开页面后用序号拒绝迟到结果，并终止已经发出的天气请求。
 onUnmounted(() => { requestNumber++; controller?.abort(); });
 </script>
 <template>
-  <div class="weather-widget"><AppIcon name="sun" class="weather-sun" :size="22" /><div><div class="weather-value" aria-live="polite"><strong v-if="temperature !== undefined">{{ temperature }}°</strong><span>{{ label }}</span><button v-if="!busy && (phase !== 'ready' || cityPhase === 'failed') && phase !== 'unsupported'" type="button" class="identity-link" :aria-label="phase === 'failed' ? '重试天气' : '重新定位'" @click="load"><AppIcon name="refresh" :size="13" /></button></div><div class="weather-location"><span v-if="city">{{ city }}</span><span v-else-if="cityPhase === 'failed'">城市暂不可用</span><a v-if="temperature !== undefined" href="https://open-meteo.com/" target="_blank" rel="noreferrer" title="查看天气数据来源" aria-label="天气数据来源">天气数据</a></div></div></div>
+  <div class="weather-widget"><AppIcon name="sun" class="weather-sun" :size="22" /><div><div class="weather-value" aria-live="polite"><strong v-if="temperature !== undefined">{{ temperature }}°</strong><span>{{ $t(label) }}</span><button v-if="!busy && (phase !== 'ready' || cityPhase === 'failed') && phase !== 'unsupported'" type="button" class="identity-link" :aria-label="phase === 'failed' ? $t('重试天气') : $t('重新定位')" @click="load"><AppIcon name="refresh" :size="13" /></button></div><div class="weather-location"><span v-if="city">{{ city }}</span><span v-else-if="cityPhase === 'failed'">{{ $t("城市暂不可用") }}</span></div></div></div>
 </template>
 <style scoped>
 /* 定位和服务失败显示真实状态；天气以小体量显示，不插入默认城市或模拟温度。 */
-.weather-widget{display:flex;align-items:center;gap:10px}.weather-sun{color:var(--rs-warning)}.weather-value{display:flex;align-items:center;gap:5px;font-size:12px;min-height:22px}.weather-value strong{font-size:17px;font-weight:500}.weather-location{display:flex;gap:8px;align-items:center;font-size:10px;color:var(--rs-text-secondary)}.weather-location a{color:var(--rs-text-secondary);font-size:9px;text-decoration:none}.weather-value button{padding:2px;min-height:28px;min-width:28px}
+.weather-widget{display:flex;align-items:center;gap:10px}.weather-sun{color:var(--rs-warning)}.weather-value{display:flex;align-items:center;gap:5px;font-size:12px;min-height:22px}.weather-value strong{font-size:17px;font-weight:500}.weather-location{display:flex;gap:8px;align-items:center;font-size:10px;color:var(--rs-text-secondary)}.weather-value button{padding:2px;min-height:28px;min-width:28px}
 </style>

@@ -1,3 +1,4 @@
+/* 业务表面统一使用主题令牌，避免深色模式残留硬编码白底。 */
 /* 项目页面复用内部系统色彩与表单尺度；仅表格和页签局部滚动，正文在手机端自然换行。 */
 .project-page { display: grid; gap: 20px; min-width: 0; }
 /* 五个业务分组自然换行，取消项目导航的横向滚动；短动效跟随项目的默认开启约定。 */
@@ -11,7 +12,7 @@
 .report-charts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; border-top:1px solid var(--rs-border); padding-top:24px; }
 .report-chart { display:flex; gap:20px; align-items:center; }
 .report-ring { width:88px; height:88px; flex-shrink:0; border-radius:50%; background:conic-gradient(var(--rs-primary) var(--progress),var(--rs-primary-soft) 0); display:grid; place-items:center; }
-.report-ring span { width:68px; height:68px; background:white; border-radius:50%; display:grid; place-items:center; font-weight:600; }
+.report-ring span { width:68px; height:68px; background:var(--rs-surface); border-radius:50%; display:grid; place-items:center; font-weight:600; }
 .report-chart small { display:block; margin-top:8px; color:var(--rs-text-secondary); }
 .report-charts,.report-hero { animation:report-enter .18s ease-out; }
 @keyframes report-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
@@ -53,7 +54,7 @@
 .project-wizard-steps .active > span { background: var(--rs-primary); border-color: var(--rs-primary); color: white; }
 .project-wizard-steps .done > span { background: var(--rs-primary-soft); border-color: var(--rs-primary); color: var(--rs-primary); }
 .project-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.project-choice { display: grid; gap: 12px; text-align: left; padding: 20px; background: white; color: var(--rs-text); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); overflow-wrap: anywhere; }
+.project-choice { display: grid; gap: 12px; text-align: left; padding: 20px; background: var(--rs-surface); color: var(--rs-text); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); overflow-wrap: anywhere; }
 .project-choice > strong { font-size: 15px; }
 .project-choice > span { font-size: 13px; color: var(--rs-text-secondary); line-height: 1.6; }
 .project-choice:hover { border-color: var(--rs-primary); }
@@ -72,7 +73,7 @@
 .project-page .identity-actions > label, .project-page section > label { display: grid; gap: 6px; min-width: 0; font-size: 13px; margin: 0; }
 .project-page .identity-actions:has(> label) { align-items:flex-end; }
 .project-page .identity-actions > label > input:not([type='checkbox']), .project-page .identity-actions > label > select,
-.project-page section > label > select { min-width: 0; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--rs-border-strong); border-radius: 8px; color: var(--rs-text); background: white; }
+.project-page section > label > select { min-width: 0; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--rs-border-strong); border-radius: 8px; color: var(--rs-text); background: var(--rs-surface); }
 /* 键盘焦点由全局 focus-visible 样式统一绘制；步骤标题只用于程序化焦点定位。 */
 @media (max-width: 767px) {
   .project-page .identity-actions > label { width: 100%; }

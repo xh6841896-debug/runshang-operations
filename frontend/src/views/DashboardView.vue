@@ -1,58 +1,82 @@
+<!-- 工作台围绕项目推进、个人待办和日程组织，保留真实授权数据与卡片布局偏好。 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useWorkspacePreferences } from "../composables/useWorkspacePreferences";
-import ProjectReportPanel from "../components/projects/ProjectReportPanel.vue";
-import WorkspaceTodosPanel from "../components/projects/WorkspaceTodosPanel.vue";
-import WorkspaceCalendar from "../components/workspace/WorkspaceCalendar.vue";
-import WeatherWidget from "../components/workspace/WeatherWidget.vue";
-import AppIcon from "../components/AppIcon.vue";
-import PageState from "../components/PageState.vue";
-import { workspaceOverview, updateLabel, type WorkspaceOverview } from "../api/workspace";
-import { projectIcon } from "../api/project-presentation";
-import ProjectStatusBadge from "../components/projects/ProjectStatusBadge.vue";
-import ProjectProgress from "../components/projects/ProjectProgress.vue";
-import OwnerBadge from "../components/projects/OwnerBadge.vue";
-import { useAuthStore } from "../stores/auth";
-import { ApiError } from "../api/http";
-import "../styles/identity.css";
-import "../styles/projects.css";
-import "../styles/execution.css";
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { VueDraggable } from 'vue-draggable-plus';
+import { useDashboardLayout, type DashboardWidget } from '../composables/useDashboardLayout';
+import { useArtPreferences } from '../composables/useArtPreferences';
+import { useWorkspacePreferences } from '../composables/useWorkspacePreferences';
+import WorkspacePageHeader from '../components/workspace/WorkspacePageHeader.vue';
+import WorkspaceTodosPanel from '../components/projects/WorkspaceTodosPanel.vue';
+import WorkspaceCalendar from '../components/workspace/WorkspaceCalendar.vue';
+import WeatherWidget from '../components/workspace/WeatherWidget.vue';
+import ProjectCreateWizard from '../components/projects/ProjectCreateWizard.vue';
+import ProjectStatusBadge from '../components/projects/ProjectStatusBadge.vue';
+import ProjectProgress from '../components/projects/ProjectProgress.vue';
+import AppIcon from '../components/AppIcon.vue';
+import PageState from '../components/PageState.vue';
+import { workspaceOverview, updateLabel, type WorkspaceOverview } from '../api/workspace';
+import { useAuthStore } from '../stores/auth';
+import { ApiError } from '../api/http';
+import { dateLocale } from '../locales';
+import '../styles/identity.css';
+import '../styles/projects.css';
+import '../styles/execution.css';
 
-/** 工作台将授权统计、真实待办和辅助日程组合；组件设置只影响显示，不改变业务数据。 */
-const auth=useAuthStore(), data=ref<WorkspaceOverview>(),busy=ref(false),error=ref("");
-const widgets=useWorkspacePreferences();
-const now=new Date(),dateLabel=new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"}).format(now);
-const greeting=computed(()=>now.getHours()<12 ? "上午好" : now.getHours()<18 ? "下午好" : "晚上好");
-async function load(){busy.value=true;error.value="";data.value=undefined;try{data.value=await workspaceOverview();}catch(cause){error.value=cause instanceof ApiError ? cause.message : "工作台加载失败。";}finally{busy.value=false;}}
-onMounted(()=>{if(auth.can("project:read"))void load();});
+const auth=useAuthStore(),widgets=useWorkspacePreferences(),art=useArtPreferences();
+const data=ref<WorkspaceOverview>(),busy=ref(false),error=ref(''),creating=ref(false),arranging=ref(false);
+const {layout,reset:resetLayout}=useDashboardLayout();
+const widgetLabels:Record<DashboardWidget,string>={projects:'项目进展',todos:'我的待办',calendar:'日程日历',updates:'项目动态'};
+type Column='main'|'aside';
+const columnNames:Column[]=['main','aside'];
+function enabled(id:DashboardWidget){return id==='calendar'||id==='updates'?widgets.value[id]:true;}
+function displayed(column:Column){return layout[column].filter(enabled);}
+function place(column:Column,ids:DashboardWidget[]){layout[column]=[...ids,...layout[column].filter(id=>!enabled(id))];}
+function moveWidget(id:DashboardWidget,column:Column,direction:-1|1|'other'){
+ if(direction==='other'){layout[column]=layout[column].filter(value=>value!==id);layout[column==='main'?'aside':'main'].unshift(id);return;}
+ const visible=displayed(column),from=visible.indexOf(id),to=from+direction;
+ if(to<0||to>=visible.length)return;visible.splice(from,1);visible.splice(to,0,id);place(column,visible);
+}
+// 仅在既有最近 25 个授权项目中优先展示未结束项目，不把样本数量冒充全公司状态统计。
+const recentProjects=computed(()=>[...(data.value?.projects||[])].sort((a,b)=>Number(['CLOSED','CANCELLED'].includes(a.status))-Number(['CLOSED','CANCELLED'].includes(b.status))||b.updatedAt.localeCompare(a.updatedAt)).slice(0,5));
+const now=new Date(),dateLabel=computed(()=>new Intl.DateTimeFormat(dateLocale(),{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(now));
+const greeting=computed(()=>now.getHours()<12?'上午好':now.getHours()<18?'下午好':'晚上好');
+let request=0;
+async function load(){const current=++request;busy.value=true;error.value='';data.value=undefined;try{const result=await workspaceOverview();if(current===request)data.value=result;}catch(cause){if(current===request)error.value=cause instanceof ApiError?cause.message:'工作台加载失败。';}finally{if(current===request)busy.value=false;}}
+watch(()=>[auth.user?.id,auth.can('project:read')],()=>{if(auth.can('project:read'))void load();},{immediate:true});
+onBeforeUnmount(()=>request++);
 </script>
 <template>
-  <div class="page-wrap redesigned-dashboard">
-    <header class="page-heading dashboard-heading"><div><p class="dashboard-date">{{ dateLabel }}</p><h1>{{ greeting }}，{{ auth.user?.displayName }}。</h1></div><div class="dashboard-heading-actions"><WeatherWidget v-if="widgets.weather" /></div></header>
-    <template v-if="auth.can('project:read')">
-      <ProjectReportPanel />
-      <div class="dashboard-grid" :class="{'dashboard-without-aside':!widgets.calendar && !widgets.updates}">
-        <div class="dashboard-primary"><WorkspaceTodosPanel :initial-page-size="5" />
-          <section class="content-panel recent-projects"><header class="widget-heading"><h2><AppIcon name="folder" :size="17" />近期项目</h2><RouterLink class="identity-link" to="/projects">查看全部 →</RouterLink></header>
-            <PageState v-if="busy" kind="loading" title="正在读取项目" compact />
-            <PageState v-else-if="error" kind="error" title="未能读取项目" :description="error" compact><button class="secondary-action" @click="load">重试</button></PageState>
-            <p v-else-if="!data?.projects.length" class="dashboard-empty">暂无可查看的项目</p>
-            <div v-else class="identity-table-scroll"><table class="identity-table"><thead><tr><th>项目</th><th>状态</th><th>完成进度</th><th>负责人</th></tr></thead><tbody><tr v-for="project in data.projects.slice(0,3)" :key="project.id"><td><RouterLink class="project-name-link" :to="'/projects/'+project.id"><span class="recent-project-icon"><AppIcon :name="projectIcon(project)" :size="18" /></span><span><strong>{{ project.name }}</strong><small>{{ project.code }} · {{ project.snapshot.typeName }}</small></span></RouterLink></td><td><ProjectStatusBadge :status="project.status" /></td><td class="recent-progress"><ProjectProgress :value="project.progress" /></td><td><OwnerBadge :name="project.managerName" /></td></tr></tbody></table></div>
-          </section>
-        </div>
-        <aside v-if="widgets.calendar || widgets.updates" class="dashboard-secondary">
-          <WorkspaceCalendar v-if="widgets.calendar" :events="data?.events || []" :busy="busy" :error="error" :partial="data?.calendarPartial" @retry="load" />
-          <section v-if="widgets.updates" id="project-updates" class="content-panel project-updates"><header class="widget-heading"><h2><AppIcon name="clock" :size="17" />项目动态</h2><button class="identity-link" :disabled="busy" @click="load">刷新</button></header><div class="updates-body"><p v-if="busy" class="dashboard-empty" role="status">正在读取动态…</p><p v-else-if="error" class="identity-error" role="alert">{{ error }}</p><p v-else-if="!data?.updates.length" class="dashboard-empty">暂无项目动态</p><ol v-else class="updates-list"><li v-for="item in data.updates.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{ item.actorName || '系统' }}</strong> {{ updateLabel(item.action) }}<small>{{ new Date(item.occurredAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) }} · {{ item.projectName }}</small></RouterLink></li></ol><p v-if="data?.updatesPartial" class="dashboard-scope" role="status">部分动态未能读取 <button class="identity-link" @click="load">重试</button></p></div></section>
-        </aside>
-      </div>
-    </template>
-    <section v-else class="content-panel"><PageState kind="empty" title="暂无可查看的项目"><RouterLink to="/account/security" class="secondary-action">账号与密码</RouterLink></PageState></section>
-  </div>
+ <div class="page-wrap redesigned-dashboard">
+  <WorkspacePageHeader :title="$t('工作台')" :eyebrow="$t('项目运营 · 你的工作空间')" :subtitle="$t(greeting)+(art.locale==='en'?', ':'，')+auth.user?.displayName+' · '+dateLabel">
+   <template #actions><WeatherWidget v-if="widgets.weather" /><button v-if="auth.can('project:read')" type="button" class="secondary-action" :aria-pressed="arranging" @click="arranging=!arranging"><AppIcon name="grid" :size="16" />{{$t(arranging?'完成布局':'调整布局')}}</button><button v-if="arranging" type="button" class="identity-link" @click="resetLayout">{{$t('恢复默认布局')}}</button><button v-if="auth.can('project:manage')||auth.can('project:assigned-manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />{{$t('新建项目')}}</button></template>
+  </WorkspacePageHeader>
+  <template v-if="auth.can('project:read')">
+   <p v-if="arranging" class="dashboard-layout-hint" role="status">{{$t('拖动卡片手柄可调整顺序或移动到另一列；也可使用上移、下移和换列按钮。布局自动保存到当前账号。')}}</p>
+   <div class="dashboard-board" :class="{'is-arranging':arranging}">
+    <VueDraggable v-for="column in columnNames" :key="column" :model-value="displayed(column)" :disabled="!arranging" group="dashboard-widgets" handle=".dashboard-drag-handle" :animation="art.motion?150:0" :delay="120" :delay-on-touch-only="true" ghost-class="dashboard-drag-ghost" class="dashboard-column" :aria-label="$t(column==='main'?'工作台主列':'工作台辅助列')" @update:model-value="place(column,$event)">
+     <article v-for="id in displayed(column)" :key="id" class="dashboard-tile" :data-widget="id">
+      <header v-if="arranging" class="dashboard-tile-tools"><button type="button" class="dashboard-drag-handle" :aria-label="$t('拖动')+$t(widgetLabels[id])"><AppIcon name="menu" :size="16" />{{$t(widgetLabels[id])}}</button><div><button type="button" :disabled="displayed(column).indexOf(id)===0" :aria-label="$t('上移')+$t(widgetLabels[id])" @click="moveWidget(id,column,-1)">↑</button><button type="button" :disabled="displayed(column).indexOf(id)===displayed(column).length-1" :aria-label="$t('下移')+$t(widgetLabels[id])" @click="moveWidget(id,column,1)">↓</button><button type="button" :aria-label="$t('换列')+$t(widgetLabels[id])" @click="moveWidget(id,column,'other')">⇄</button></div></header>
+      <section v-if="id==='projects'" class="content-panel dashboard-projects">
+       <header class="widget-heading"><h2><AppIcon name="folder" :size="18" />{{$t('项目进展')}}</h2><RouterLink to="/projects" class="identity-link">{{$t('项目列表')}}<span v-if="data"> · {{data.total}}</span></RouterLink></header>
+       <PageState v-if="busy" kind="loading" :title="$t('正在读取项目')" compact /><PageState v-else-if="error" kind="error" :title="$t('读取失败')" :description="$t(error)" compact><button class="secondary-action" @click="load">{{$t('重试')}}</button></PageState>
+       <PageState v-else-if="!recentProjects.length" kind="empty" :title="$t('暂无可查看的项目')" compact />
+       <div v-else class="dashboard-project-list"><RouterLink v-for="project in recentProjects" :key="project.id" :to="'/projects/'+project.id" class="dashboard-project-row"><span class="dashboard-project-copy"><strong>{{project.name}}</strong><small>{{project.code}} · {{project.managerName||$t('未分配')}}</small></span><span class="dashboard-project-status"><ProjectStatusBadge :status="project.status" /><ProjectProgress :value="project.progress" /></span></RouterLink></div>
+       <footer class="dashboard-project-scope">{{$t('最近更新的授权项目，优先显示未结束项目')}}</footer>
+      </section>
+      <WorkspaceTodosPanel v-else-if="id==='todos'" :initial-page-size="5" />
+      <WorkspaceCalendar v-else-if="id==='calendar'" :events="data?.events||[]" :busy="busy" :error="$t(error)" :partial="data?.calendarPartial" @retry="load" />
+      <section v-else-if="id==='updates'" class="content-panel project-updates"><header class="widget-heading"><h2>{{$t('项目动态')}}</h2><button class="identity-link" :disabled="busy" @click="load">{{$t('刷新')}}</button></header><div class="updates-body"><p v-if="busy" role="status">{{$t('正在读取动态…')}}</p><p v-else-if="error" role="alert">{{$t(error)}}</p><p v-else-if="!data?.updates.length">{{$t('暂无项目动态')}}</p><ol v-else class="updates-list"><li v-for="item in data.updates.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{item.actorName||$t('系统')}}</strong> {{$t(updateLabel(item.action))}}<small>{{item.projectName}}</small></RouterLink></li></ol><p v-if="data?.updatesPartial" role="status">{{$t('部分动态未能读取，请重试。')}}</p></div></section>
+     </article>
+    </VueDraggable>
+   </div>
+  </template>
+  <PageState v-else kind="empty" :title="$t('暂无可查看的项目')"><RouterLink to="/account/profile?tab=security" class="secondary-action">{{$t('账号与密码')}}</RouterLink></PageState>
+  <ProjectCreateWizard v-if="creating" @close="creating=false" />
+ </div>
 </template>
 <style scoped>
-/* 主业务与辅助栏随可用空间分配宽度；超宽屏并排呈现待办和近期项目，窄屏依阅读顺序堆叠。 */
-.dashboard-heading{align-items:center;margin-bottom:26px}.dashboard-date{margin:0 0 9px;color:var(--rs-primary);font-size:11px;font-weight:600;letter-spacing:1px}.dashboard-heading h1{font-size:27px;letter-spacing:-.6px}.dashboard-heading-actions{display:flex;align-items:center;gap:22px;flex-wrap:wrap}.dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,24vw,420px);gap:24px;align-items:start}.dashboard-without-aside{grid-template-columns:minmax(0,1fr)}.dashboard-primary,.dashboard-secondary{display:grid;gap:20px;min-width:0}.dashboard-primary :deep(.execution-section){margin:0}.widget-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--rs-border)}.widget-heading h2{display:flex;align-items:center;gap:9px;font-size:15px;margin:0}.widget-heading h2 svg{color:var(--rs-primary)}.recent-projects .identity-table-scroll{border:0}.recent-projects .identity-table{min-width:620px}.recent-progress{min-width:130px}.project-name-link{display:flex;align-items:center;gap:12px;color:var(--rs-text);text-decoration:none;min-width:200px}.project-name-link strong{font-size:13px;font-weight:500}.project-name-link small{color:var(--rs-text-secondary)}.recent-project-icon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:6px;background:var(--rs-primary-soft);color:var(--rs-primary)}.dashboard-empty{margin:0;padding:24px;color:var(--rs-text-secondary);font-size:13px}.updates-body{padding:22px}.updates-body .dashboard-empty{padding:4px 0}.updates-list{list-style:none;padding:0;margin:0}.updates-list li{position:relative;padding:0 0 20px 18px;border-left:1px solid var(--rs-border)}.updates-list li:last-child{padding-bottom:0;border-left-color:transparent}.updates-list li::before{content:"";position:absolute;left:-3px;top:5px;width:5px;height:5px;border-radius:50%;background:#8cb4d0}.updates-list a{font-size:12px;text-decoration:none;color:var(--rs-text);overflow-wrap:anywhere;line-height:1.7}.updates-list strong{font-weight:500}.updates-list small{display:block;color:var(--rs-text-secondary);font-size:10px;margin-top:6px}.dashboard-scope{font-size:10px;line-height:1.7;color:var(--rs-text-secondary);margin:16px 0 0}
-@media(min-width:2200px){.dashboard-grid{grid-template-columns:minmax(0,1fr) clamp(360px,20vw,480px)}.dashboard-without-aside{grid-template-columns:minmax(0,1fr)}.dashboard-primary{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}}
-@media(max-width:1180px){.dashboard-grid{grid-template-columns:minmax(0,1fr)}.dashboard-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-heading-actions{gap:14px}.dashboard-heading h1{font-size:25px}}
-@media(max-width:700px){.dashboard-secondary{grid-template-columns:minmax(0,1fr)}.dashboard-heading{align-items:flex-start;gap:20px}.dashboard-heading-actions{width:100%;justify-content:space-between}.dashboard-date{font-size:10px}.dashboard-heading h1{font-size:24px}.widget-heading{padding-inline:18px}.updates-body{padding:20px}}
+/* 两列独立排列，项目卡片提供实际推进入口；一个待办面板承担筛选与处理，不再重复堆叠统计卡。 */
+.dashboard-board{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(320px,1fr);gap:20px;align-items:start}.dashboard-column{display:flex;flex-direction:column;gap:20px;min-width:0;min-height:80px}.dashboard-tile{min-width:0}.dashboard-tile :deep(.execution-section){margin:0}.dashboard-layout-hint{margin:0 0 16px;color:var(--rs-text-secondary);font-size:13px;line-height:1.7}.is-arranging .dashboard-column{padding:8px;border:1px dashed var(--rs-border-strong);border-radius:12px}.dashboard-tile-tools{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;background:var(--rs-primary-soft);border-radius:8px;margin-bottom:8px;gap:8px}.dashboard-tile-tools button{border:0;background:transparent;color:var(--rs-primary);min-height:32px;padding:4px 8px;display:inline-flex;align-items:center;gap:6px;font-size:12px;border-radius:4px;cursor:pointer}.dashboard-tile-tools button:disabled{opacity:.35;cursor:default}.dashboard-drag-handle{cursor:grab!important;touch-action:none}.dashboard-tile-tools>div{display:flex}.dashboard-drag-ghost{opacity:.35;outline:2px dashed var(--rs-primary)}.widget-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px;border-bottom:1px solid var(--rs-border)}.widget-heading h2{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:500;margin:0}.widget-heading h2 svg{color:var(--rs-primary)}.dashboard-project-row{display:flex;align-items:center;gap:16px;padding:18px 20px;border-bottom:1px solid var(--rs-border);transition:background .2s}.dashboard-project-row:hover{background:var(--rs-surface-subtle)}.dashboard-project-copy{flex:1;min-width:0}.dashboard-project-copy strong{display:block;font-size:14px;font-weight:500;overflow-wrap:anywhere}.dashboard-project-copy small{display:block;margin-top:8px;font-size:12px;color:var(--rs-text-secondary);overflow-wrap:anywhere}.dashboard-project-status{display:grid;gap:10px;justify-items:end;flex-shrink:0}.dashboard-project-scope{padding:12px 20px;font-size:11px;color:var(--rs-text-secondary)}.updates-body{padding:20px}.updates-list{list-style:none;padding:0;margin:0}.updates-list li{padding:0 0 20px 18px;border-left:1px solid var(--rs-border)}.updates-list a{font-size:13px;overflow-wrap:anywhere;line-height:1.7}.updates-list small{display:block;color:var(--rs-text-secondary);font-size:12px;margin-top:6px}
+@media(max-width:1100px){.dashboard-board{grid-template-columns:minmax(0,1fr) minmax(290px,.85fr)}}
+@media(max-width:760px){.dashboard-board{grid-template-columns:minmax(0,1fr)}.dashboard-project-row{padding:16px;gap:12px}.dashboard-project-status :deep(.project-progress){min-width:90px}.dashboard-project-status :deep(.project-progress-track){width:60px}}
 </style>

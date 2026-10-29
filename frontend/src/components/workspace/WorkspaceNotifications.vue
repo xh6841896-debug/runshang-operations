@@ -1,15 +1,25 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from "vue";
+// 列表新打开时采用当前员工默认条数，分页查询仍由原接口校验权限。
+import { useDefaultPageSize } from "../../composables/useUserPreferences";
+import { computed, onUnmounted, ref, watch } from "vue";
+import { useUserPreferences } from "../../composables/useUserPreferences";
 import { useRoute } from "vue-router";
 import AppIcon from "../AppIcon.vue";
+import ArtIcon from "../art/ArtIcon.vue";
+import { useArtLabels } from "../../composables/useArtLabels";
 import PaginationControl from "../PaginationControl.vue";
 import { ApiError, apiRequest } from "../../api/http";
 import { executionApi, riskLabels, workTab, type Todo, type Workspace } from "../../api/execution";
 
 /** 消息复用服务端按本人职责筛选的待办与确认事项；关闭后丢弃结果，避免跨账号残留。 */
 const route = useRoute(), open = ref(false), busy = ref(false), error = ref("");
-const data = ref<Workspace>(), page = ref(0), pageSize = ref(10);
+const t=useArtLabels();
+const data = ref<Workspace>(), page = ref(0), pageSize = useDefaultPageSize();
 const bell = ref<HTMLButtonElement>();
+// 偏好只筛选当前已授权结果，不改变服务端待办、阅读状态或业务提醒职责。
+const preferences = useUserPreferences();
+const visibleTodos = computed(() => (data.value?.todos.items || []).filter(item => preferences.value.noticeKinds.includes(item.kind) && (!preferences.value.unreadOnly || !item.read)));
 // 下拉层不锁定正文滚动；Esc 仅关闭本层并将键盘焦点交还铃铛。
 function closeWithEscape(event: KeyboardEvent) {
   if (event.key === "Escape" && open.value) { open.value = false; bell.value?.focus(); }
@@ -42,18 +52,18 @@ onUnmounted(() => { ++request; document.removeEventListener("keydown", closeWith
 </script>
 <template>
   <el-popover v-model:visible="open" trigger="click" placement="bottom-end" :offset="10" :popper-style="{ width: 'min(440px, calc(100vw - 24px))', padding: '0' }">
-    <template #reference><button ref="bell" type="button" class="icon-control" aria-label="消息通知" :aria-expanded="open" aria-haspopup="dialog"><AppIcon name="bell" :size="20" /></button></template>
-    <section class="notification-dropdown" role="dialog" aria-label="消息通知" aria-modal="false">
-    <div class="notification-heading"><strong>待处理事项<span v-if="data"> · {{ data.todos.total }}</span></strong><button class="identity-link" :disabled="busy" @click="load">刷新</button></div>
-    <p v-if="busy" role="status" class="notification-state">正在读取消息…</p>
-    <div v-if="error" class="notification-error" role="alert"><p>{{ error }}</p><button class="secondary-action" :disabled="busy" @click="load">重试</button></div>
+    <template #reference><button ref="bell" type="button" class="icon-control notifications-control" :aria-label="t('消息通知')" :aria-expanded="open" aria-haspopup="dialog"><ArtIcon name="bell" :size="20" /></button></template>
+    <section class="notification-dropdown" role="dialog" :aria-label="$t('消息通知')" aria-modal="false">
+    <div class="notification-heading"><strong>{{ $t("待处理事项") }}<span v-if="data"> · {{ data.todos.total }}</span></strong><button class="identity-link" :disabled="busy" @click="load">{{ $t("刷新") }}</button></div>
+    <p v-if="busy" role="status" class="notification-state">{{ $t("正在读取消息…") }}</p>
+    <div v-if="error" class="notification-error" role="alert"><p>{{ $t(error) }}</p><button class="secondary-action" :disabled="busy" @click="load">{{ $t("重试") }}</button></div>
     <template v-if="data && !busy">
-      <div v-if="!data.todos.items.length" class="notification-empty"><AppIcon name="bell" :size="26" /><p>暂无消息</p></div>
-      <ul v-else class="notification-list"><li v-for="item in data.todos.items" :key="item.kind + '-' + item.id" :class="{ 'notification-read': item.read }">
+      <div v-if="!visibleTodos.length" class="notification-empty"><AppIcon name="bell" :size="26" /><p>{{ data.todos.items.length ? $t("本页没有符合通知偏好的事项") : $t("暂无消息") }}</p><RouterLink to="/settings?section=notifications" @click="open=false">{{ $t("调整通知偏好") }}</RouterLink></div>
+      <ul v-else class="notification-list"><li v-for="item in visibleTodos" :key="item.kind + '-' + item.id" :class="{ 'notification-read': item.read }">
         <span class="notification-icon" aria-hidden="true"><AppIcon :name="icon(item.kind)" :size="18" /></span>
-        <div class="notification-copy"><RouterLink :to="{ path: '/projects/' + item.projectId, query: { tab: workTab(item.kind) } }" @click="open = false">{{ item.name }}</RouterLink><small>{{ item.projectName }}</small><div class="notification-meta"><span>{{ riskLabels[item.risk] || '待处理' }}</span><time v-if="item.dueDate">{{ item.dueDate }}</time></div><button type="button" class="identity-link notification-read-action" @click="mark(item)">{{ item.read ? '标为未读' : '标为已读' }}</button></div>
+        <div class="notification-copy"><RouterLink :to="{ path: '/projects/' + item.projectId, query: { tab: workTab(item.kind) } }" @click="open = false">{{ item.name }}</RouterLink><small>{{ item.projectName }}</small><div class="notification-meta"><span>{{ $t(riskLabels[item.risk] || $t("待处理")) }}</span><time v-if="item.dueDate">{{ item.dueDate }}</time></div><button type="button" class="identity-link notification-read-action" @click="mark(item)">{{ item.read ? $t("标为未读") : $t("标为已读") }}</button></div>
       </li></ul>
-      <PaginationControl aria-label="消息分页" v-if="data.todos.total > 0" :page="page" :page-size="pageSize" :total="data.todos.total" :busy="busy" @change="turn" />
+      <PaginationControl :aria-label="$t('消息分页')" v-if="data.todos.total > 0" :page="page" :page-size="pageSize" :total="data.todos.total" :busy="busy" @change="turn" />
     </template>
     </section>
   </el-popover>

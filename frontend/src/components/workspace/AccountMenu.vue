@@ -1,30 +1,17 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { useRoute } from "vue-router";
-import { useAuthStore } from "../../stores/auth";
-import AppIcon from "../AppIcon.vue";
-import { useWorkspacePreferences } from "../../composables/useWorkspacePreferences";
-
-/** 右上角账号菜单向下展开安全入口；可见性仅改善导航，真正授权仍由后端独立校验。 */
-const emit = defineEmits<{ logout: [] }>();
-const auth = useAuthStore(), route = useRoute(), open = ref(false), settingsOpen = ref(false);
-const widgets = useWorkspacePreferences();
-const initial = computed(() => auth.user?.displayName?.slice(0, 1) || "内");
-const identityVisible = computed(() => auth.can("identity:manage") && auth.user?.roles.includes("SYSTEM_ADMIN"));
-// 回收入口仅对至少具备一种现有管理权限的账号开放，服务端仍按对象复核。
-const recycleVisible = computed(() => (auth.can("project:read") && (auth.can("project:manage") || auth.can("project:assigned-manage"))) || (auth.can("resource:read") && auth.can("resource:manage")) || (auth.user?.roles.includes("SYSTEM_ADMIN") && auth.can("template:manage")));
-watch(() => route.fullPath, () => { open.value = false; settingsOpen.value = false; });
+import { computed, nextTick, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { useAuthStore } from '../../stores/auth';
+import { useArtLabels } from '../../composables/useArtLabels';
+import ArtIcon from '../art/ArtIcon.vue';
+const emit=defineEmits<{logout:[];lock:[];help:[]}>();
+const auth=useAuthStore(),route=useRoute(),t=useArtLabels(),open=ref(false),trigger=ref<HTMLButtonElement>(),menu=ref<HTMLElement>();
+const initial=computed(()=>auth.user?.displayName?.slice(0,1)||'内');
+watch(()=>route.fullPath,()=>{open.value=false;});
+// 头像菜单保持原有键盘循环与焦点归还，真实员工身份替代参考模板的演示头像和邮箱。
+async function openFromKeyboard(){open.value=true;await nextTick();menu.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();}
+function closeFromKeyboard(){open.value=false;trigger.value?.focus();}
+function moveFocus(direction:1|-1){const items=Array.from(menu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]')||[]);if(items.length)items[(items.indexOf(document.activeElement as HTMLElement)+direction+items.length)%items.length]?.focus();}
 </script>
-<template>
-  <el-popover v-model:visible="open" placement="bottom-end" :width="244" trigger="click">
-    <template #reference><button class="account-control" type="button" aria-label="账号菜单" :aria-expanded="open"><span class="account-avatar">{{ initial }}</span><span class="account-copy"><strong>{{ auth.user?.displayName }}</strong><small>{{ auth.user?.username }}</small></span><AppIcon name="chevron" :size="14" /></button></template>
-    <div class="account-popover"><span>登录账号</span><strong>{{ auth.user?.username }}</strong><RouterLink v-if="identityVisible" to="/admin/identity" @click="open = false"><AppIcon name="users" :size="16" />组织与权限</RouterLink><RouterLink v-if="auth.can('audit:read')" to="/audit" @click="open = false"><AppIcon name="shield" :size="16" />审计记录</RouterLink><RouterLink v-if="recycleVisible" to="/recycle-bin" @click="open = false"><AppIcon name="trash" :size="16" />回收站</RouterLink><RouterLink to="/account/security" @click="open = false"><AppIcon name="lock" :size="16" />账号与密码</RouterLink><button type="button" @click="open = false; settingsOpen = true"><AppIcon name="settings" :size="16" />工作台设置</button><button type="button" @click="open = false; emit('logout')"><AppIcon name="logout" :size="16" />退出登录</button></div>
-  </el-popover>
-  <!-- 弹窗挂到 body，避免页头背景滤镜将固定遮罩限制在页头范围；动效仍保持默认开启。 -->
-  <el-dialog v-model="settingsOpen" append-to-body title="工作台设置" width="min(460px, calc(100vw - 24px))"><div class="workspace-widget-options"><label><span><AppIcon name="sun" />天气</span><input v-model="widgets.weather" type="checkbox" /></label><label><span><AppIcon name="calendar" />日程日历</span><input v-model="widgets.calendar" type="checkbox" /></label><label><span><AppIcon name="clock" />项目动态</span><input v-model="widgets.updates" type="checkbox" /></label></div><template #footer><button class="primary-action" @click="settingsOpen=false">完成</button></template></el-dialog>
-</template>
-
-<style scoped>
-/* 设置表单独立于弹出菜单，保持窄屏触达面积，并沿用对话框唯一正文滚动区。 */
-.workspace-widget-options label{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;border-bottom:1px solid var(--rs-border)}.workspace-widget-options label>span{display:flex;align-items:center;gap:12px}.workspace-widget-options svg{color:var(--rs-primary)}.workspace-widget-options input{width:18px;height:18px;accent-color:var(--rs-primary)}
-</style>
+<template><el-popover v-model:visible="open" placement="bottom-end" :width="240" trigger="click" :offset="10" :show-arrow="false" popper-class="art-account-popper"><template #reference><button ref="trigger" class="art-account-control" type="button" :aria-label="t('账号菜单')" aria-haspopup="menu" :aria-expanded="open" @keydown.down.prevent="openFromKeyboard" @keydown.esc.stop.prevent="closeFromKeyboard"><span class="art-account-avatar">{{initial}}</span></button></template><div ref="menu" class="art-account-menu" role="menu" :aria-label="$t('账号操作')" @keydown.down.prevent="moveFocus(1)" @keydown.up.prevent="moveFocus(-1)" @keydown.esc.stop.prevent="closeFromKeyboard"><div class="art-account-heading"><span class="art-account-avatar">{{initial}}</span><div><strong>{{auth.user?.displayName}}</strong><small>{{auth.user?.username}}</small></div></div><RouterLink role="menuitem" to="/account/profile"><ArtIcon name="user" :size="18" />{{t('个人中心')}}</RouterLink><button role="menuitem" @click="open=false;emit('help')"><ArtIcon name="book" :size="18" />{{t('使用帮助')}}</button><button role="menuitem" @click="open=false;emit('lock')"><ArtIcon name="lock" :size="18" />{{t('锁定屏幕')}}</button><button role="menuitem" class="art-account-logout" @click="open=false;emit('logout')">{{t('退出登录')}}</button></div></el-popover></template>

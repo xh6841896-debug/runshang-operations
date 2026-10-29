@@ -1,0 +1,194 @@
+/* Art 正文及交互补全。参数来自 MIT 版本 header-bar；组合控件由一个外框承担焦点。 */
+:root[data-appearance="art"] .art-input-group {
+ display:flex;align-items:center;gap:10px;min-width:0;min-height:38px;padding:0 12px;
+ border:1px solid var(--rs-border-strong);border-radius:6px;background:var(--rs-surface);
+ transition:border-color .2s,box-shadow .2s;
+}
+:root[data-appearance="art"] .art-input-group:hover{border-color:var(--rs-text-faint)}
+:root[data-appearance="art"] .art-input-group:focus-within{outline:0;border-color:var(--rs-primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--rs-primary) 18%,transparent)}
+:root[data-appearance="art"] .art-input-group>input,
+:root[data-appearance="art"] .art-input-group>input:is(:focus,:focus-visible){
+ flex:1;width:100%;min-width:0;height:36px;min-height:0;padding:0;border:0;border-radius:0;
+ outline:0;box-shadow:none;background:transparent;color:var(--rs-text);font-size:14px;
+}
+:root[data-appearance="art"] :is(.project-search,.org-search) .art-input-group>.app-icon,
+:root[data-appearance="art"] .art-input-group>.app-icon{position:static;flex-shrink:0;color:var(--rs-text-secondary)}
+:root[data-appearance="art"] .business-input.art-input-group{min-height:40px}
+:root[data-appearance="art"] .business-input.art-input-group>input{height:38px}
+:root[data-appearance="art"] .art-input-group>button{flex-shrink:0}
+/* 组件库的输入内核同样不绘制原生焦点圈，键盘焦点由其 wrapper 的 is-focus 状态保留。 */
+:root[data-appearance="art"] :is(.el-input__inner,.el-select__input):focus-visible{outline:0}
+:root[data-appearance="art"] .el-select:focus-within .el-select__wrapper{box-shadow:0 0 0 1px var(--rs-primary) inset}
+
+/* Art 原版设置/刷新 180°、铃铛/沟通 ±5°；键盘聚焦也可得到反馈。 */
+@keyframes art-rotate180{from{transform:rotate(0)}to{transform:rotate(180deg)}}
+@keyframes art-shake{0%,100%{transform:rotate(0)}25%,75%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+@keyframes art-move-up{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes art-expand{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}
+:root[data-appearance="art"][data-motion="on"] :is(.art-settings-control,.art-refresh-control):is(:hover,:focus-visible)>.art-icon{animation:art-rotate180 .5s}
+:root[data-appearance="art"][data-motion="on"] :is(.notifications-control,.art-chat-control):is(:hover,:focus-visible)>.art-icon{animation:art-shake .5s ease-in-out;transform-origin:top center}
+:root[data-appearance="art"][data-motion="on"] .art-language-control:is(:hover,:focus-visible)>.art-icon{animation:art-move-up .4s}
+:root[data-appearance="art"][data-motion="on"] .art-fullscreen-control:is(:hover,:focus-visible)>.art-icon{animation:art-expand .6s forwards}
+:root[data-appearance="art"] .art-menu-parent{width:100%;height:42px;display:flex;align-items:center;gap:12px;padding:0 16px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;font:inherit;font-size:14px;cursor:pointer;transition:background .3s,color .3s}
+:root[data-appearance="art"] .art-menu-parent>.art-icon{flex-shrink:0;color:var(--rs-text-secondary)}
+:root[data-appearance="art"] .art-menu-parent:hover{background:var(--art-gray-200)}
+:root[data-appearance="art"] .art-menu-parent.active{color:var(--rs-primary);background:var(--rs-primary-soft)}
+:root[data-appearance="art"] .art-menu-parent.active>.art-icon{color:var(--rs-primary)}
+:root[data-appearance="art"] .art-menu-chevron{margin-left:auto;transition:transform .25s}
+:root[data-appearance="art"] .art-menu-parent[aria-expanded="true"]>.art-menu-chevron{transform:rotate(180deg)}
+:root[data-appearance="art"] .art-submenu>a.active{color:var(--rs-primary);background:var(--rs-primary-soft)}
+.art-submenu-enter-active,.art-submenu-leave-active{transition:opacity .2s,transform .2s}
+.art-submenu-enter-from,.art-submenu-leave-to{opacity:0;transform:translateY(-6px)}
+:root[data-appearance="art"] .art-workspace[data-collapsed="true"] .art-sidebar .art-menu-parent{justify-content:center;padding:0}
+:root[data-appearance="art"] .art-workspace[data-collapsed="true"] .art-sidebar .art-menu-parent :is(span,.art-menu-chevron){display:none}
+:root[data-appearance="art"] .art-sidebar-body[data-menu-style="dark"] .art-menu-parent:hover{background:#0f1015}
+:root[data-appearance="art"] .art-sidebar-body[data-menu-style="dark"] .art-menu-parent.active{background:#27282d;color:#fff}
+
+/* 正文沿用 Art 的筛选卡片、20px 间隔、轻表头和分组表单，不改变字段和业务动作。 */
+:root[data-appearance="art"] .art-content :is(.workspace-page-header,.editor-heading){margin-bottom:20px}
+:root[data-appearance="art"] .art-content :is(.identity-panel-body,.resource-directory-body){padding:20px}
+:root[data-appearance="art"] .art-content :is(.identity-toolbar,.workflow-filters,.resource-filter-bar){gap:16px;padding:16px 0 20px;margin-bottom:20px;border-bottom:1px solid var(--rs-border);align-items:end}
+:root[data-appearance="art"] .art-content .workflow-filters{padding:20px;background:var(--rs-surface);border:1px solid var(--art-card-border);border-radius:var(--rs-radius-md)}
+:root[data-appearance="art"] .art-content :is(.identity-filters,.workflow-filters){column-gap:16px;row-gap:16px}
+:root[data-appearance="art"] .art-content :is(.identity-filters,.workflow-filters)>label:not(.workflow-mine){min-width:160px}
+:root[data-appearance="art"] .art-content :is(.identity-filters,.workflow-filters) :is(input:not([type=checkbox]),select){height:38px}
+:root[data-appearance="art"] .art-content :is(.identity-table,.project-table,.workflow-table) th{height:46px;background:var(--rs-surface-subtle);font-size:13px;font-weight:500;color:var(--rs-text-secondary)}
+:root[data-appearance="art"] .art-content :is(.identity-table,.project-table,.workflow-table) td{padding-block:16px;font-size:14px}
+:root[data-appearance="art"] .art-content :is(.project-preview-card,.project-summary-card,.project-overview-card){background:var(--rs-surface);border-color:var(--art-card-border);border-radius:var(--rs-radius-md)}
+:root[data-appearance="art"] .art-content :is(.project-detail-tabs,.project-section-nav){margin-bottom:20px}
+:root[data-appearance="art"] .art-content details>summary{cursor:pointer;transition:color .2s}
+:root[data-appearance="art"] .art-content details>summary:hover{color:var(--rs-primary)}
+:root[data-appearance="art"] :is(.el-dialog,.el-drawer){--el-text-color-primary:var(--rs-text);color:var(--rs-text)}
+:root[data-appearance="art"] .el-dialog{padding:0;border-radius:var(--rs-radius-md)}
+:root[data-appearance="art"] .el-dialog__header{padding:20px 56px 20px 24px;margin:0;border-bottom:1px solid var(--rs-border)}
+:root[data-appearance="art"] .el-dialog :is(.identity-form,.project-details-fields){gap:20px}
+:root[data-appearance="art"] .el-dialog :is(.identity-form,.identity-fields,.project-details-fields) label{font-size:14px;line-height:1.6;gap:8px}
+:root[data-appearance="art"] .el-dialog :is(.identity-form,.identity-fields) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select){min-height:38px}
+:root[data-appearance="art"] .el-dialog :is(.identity-form,.identity-fields) :is(textarea,select,input):disabled{color:var(--rs-text-secondary);background:var(--rs-surface-soft)}
+:root[data-appearance="art"] .el-dialog :is(.project-wizard-actions,.identity-actions){justify-content:flex-end;padding-top:20px;border-top:1px solid var(--rs-border);gap:12px}
+:root[data-appearance="art"] .el-dialog .project-choices{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+:root[data-appearance="art"] .art-profile-tabs{flex-wrap:wrap;row-gap:0}
+:root[data-appearance="art"] .art-profile-tabs>a{white-space:nowrap}
+
+/* 编辑器主题只作用于编辑视图：导出文档、物品颜色及实际尺寸仍取业务数据。 */
+:root[data-appearance="art"] .visual-editor :is(.editor-workspace,.venue-plan,.venue-three){background:var(--rs-surface-subtle)}
+:root[data-appearance="art"] .visual-editor :is(.editor-pane,.venue-toolbar,.venue-selector,.plan-tools,.three-heading){background:var(--rs-surface);color:var(--rs-text)}
+:root[data-appearance="art"] .visual-editor :is(.editor-label input,.editor-label select,.editor-label textarea,.plan-tools button,.three-heading button,.editor-palette button,.editor-tabs button){background:var(--rs-surface);color:var(--rs-text);border-color:var(--rs-border-strong)}
+:root[data-appearance="art"] .visual-editor :is(.editor-palette,.editor-tabs) button[aria-pressed="true"]{background:var(--rs-primary-soft);color:var(--rs-primary);border-color:var(--rs-primary)}
+:root[data-appearance="art"] .visual-editor .venue-views{display:grid;grid-template-columns:minmax(0,1fr)}
+:root[data-appearance="art"] .visual-editor .venue-views .three-host{height:380px}
+:root[data-appearance="art"] .visual-editor .venue-views .plan-svg{height:clamp(320px,45dvh,520px)}
+:root[data-appearance="art"][data-theme="dark"] .visual-editor .plan-svg>rect:first-of-type{fill:#202226;stroke:#73738c}
+:root[data-appearance="art"][data-theme="dark"] .visual-editor #venue-meter-grid path{stroke:#393946}
+:root[data-appearance="art"][data-theme="dark"] .visual-editor .plan-dimension{fill:#ababba}
+:root[data-appearance="art"] .visual-editor :is(.venue-issue,.venue-estimate){background:var(--rs-warning-soft);border-color:var(--rs-warning);color:var(--rs-warning)}
+:root[data-appearance="art"] .visual-editor :is(.venue-issue.blocking,.editor-error){background:var(--rs-danger-soft);border-color:var(--rs-danger);color:var(--rs-danger)}
+:root[data-appearance="art"] .visual-editor .editor-message{background:var(--rs-success-soft);border-color:var(--rs-success);color:var(--rs-success)}
+@media(max-width:760px){
+ :root[data-appearance="art"] .art-content :is(.identity-panel-body,.resource-directory-body){padding:16px}
+ :root[data-appearance="art"] .art-content .workflow-filters{padding:16px}
+ :root[data-appearance="art"] .el-dialog{padding:0}
+ :root[data-appearance="art"] .el-dialog :is(.identity-fields,.project-details-fields){grid-template-columns:minmax(0,1fr)}
+ :root[data-appearance="art"] .art-content .identity-filters>label{flex:1;min-width:140px}
+}
+/* 保留用户和操作系统的减弱动效选择；新添微动效不能越过该设置。 */
+:root[data-motion="off"] :is(.art-icon,.art-submenu){animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){:root[data-appearance="art"] :is(.art-icon,.art-submenu){animation:none!important;transition:none!important}}
+
+/* Art 表单内核由组件外框承担边框与焦点，不能继承旧原生字段的第二层边框。 */
+:root[data-appearance="art"] .el-input .el-input__inner{border:0;outline:0;box-shadow:none;background:transparent;padding:0;min-height:0;height:32px}
+:root[data-appearance="art"] .el-textarea .el-textarea__inner{border:0;background:var(--rs-surface);box-shadow:0 0 0 1px var(--rs-border-strong) inset}
+:root[data-appearance="art"] .el-textarea .el-textarea__inner:focus{box-shadow:0 0 0 1px var(--rs-primary) inset}
+/* 筛选表单共用底边与控件高度；复选框不能继承普通文本输入的全宽和最小高度。 */
+:root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields){align-items:flex-end}
+:root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields)>label{display:flex;flex-direction:column;gap:8px;min-width:0}
+:root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields) :is(input:not([type=checkbox]):not([type=radio]),select){box-sizing:border-box;height:38px;min-height:38px;line-height:20px;margin:0}
+:root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields) input:is([type=checkbox],[type=radio]){width:16px;height:16px;min-width:16px;min-height:16px;margin:0;padding:0;flex:0 0 16px;accent-color:var(--rs-primary)}
+:root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields) label:has(>input:is([type=checkbox],[type=radio])){display:inline-flex;flex-direction:row;align-items:center;justify-content:flex-start;align-self:flex-end;gap:8px;min-height:38px;min-width:0;flex:0 0 auto}
+:root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields) :is(.primary-action,.secondary-action){height:38px;min-height:38px;margin:0;align-self:flex-end;white-space:nowrap}
+/* 当前事项采用平直标签下划线，清除旧按钮圆角及阴影，避免下方出现额外圆角轮廓。 */
+:root[data-appearance="art"] .art-content .workspace-action-tabs{gap:20px;padding:0 20px;border-bottom:1px solid var(--rs-border)}
+:root[data-appearance="art"] .art-content .workspace-action-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:12px 0;min-height:46px;background:transparent;box-shadow:none;color:var(--rs-text-secondary)}
+:root[data-appearance="art"] .art-content .workspace-action-tabs button[aria-pressed="true"]{color:var(--rs-primary);border-bottom-color:var(--rs-primary)}
+/* 标签操作紧跟标签列表，头像下方不再保留单独下箭头。 */
+:root[data-appearance="art"] .art-work-tabs{justify-content:flex-start;gap:8px}
+:root[data-appearance="art"] .art-work-tabs>nav{flex:0 1 auto;min-width:0}
+:root[data-appearance="art"] .art-tab-more{flex-shrink:0}
+:root[data-appearance="art"] .art-account-control{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+/* 透明品牌标记不随主题反转；深色菜单只切换文字颜色。 */
+:root[data-appearance="art"] .art-workspace[data-collapsed="true"] .art-sidebar-inner .art-sidebar-brand .company-brand{display:none}
+:root[data-appearance="art"] .resource-directory-layout{display:block;min-width:0}
+:root[data-appearance="art"] .art-logout>.company-brand{margin-bottom:24px}
+@media(max-width:760px){:root[data-appearance="art"] .art-mobile-drawer .art-sidebar-brand .company-brand{display:inline-flex!important}}
+/* 移动端筛选控件统一触达高度，复选框本体仍保持 16px。 */
+@media(max-width:760px){
+ :root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields) :is(input:not([type=checkbox]):not([type=radio]),select,.primary-action,.secondary-action){height:42px;min-height:42px}
+ :root[data-appearance="art"] :is(.identity-filters,.workflow-filters,.resource-filter-bar,.art-search-fields) label:has(>input:is([type=checkbox],[type=radio])){min-height:42px}
+}
+/* 焦点只由控件自身的一层边框表达；文字内核与 Element wrapper 不再叠加全局外圈。 */
+:root[data-appearance="art"] :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea):is(:focus,:focus-visible){outline:0!important;border-color:var(--rs-primary);box-shadow:0 0 0 1px var(--rs-primary) inset}
+:root[data-appearance="art"] :is(.el-input__wrapper,.el-select__wrapper):focus-visible{outline:0!important}
+:root[data-appearance="art"] :is(.el-input__inner,.el-select__input,.el-range-input):is(:focus,:focus-visible){outline:0!important;border:0!important;box-shadow:none!important}
+:root[data-appearance="art"] :is(.art-input-group,.business-input,.account-input,.region-picker):focus-within{outline:0!important;border-color:var(--rs-primary);box-shadow:none!important}
+:root[data-appearance="art"] :is(.art-input-group,.business-input,.account-input,.region-picker) :is(input,select,textarea):is(:focus,:focus-visible){outline:0!important;border:0!important;box-shadow:none!important}
+/* 深色使用原品牌字样的反色文字层，裁掉反色图标后叠回原色标记；原图字体和字距不变。 */
+:root[data-appearance="art"][data-theme="dark"] .company-brand,:root[data-appearance="art"] .art-sidebar-body[data-menu-style="dark"] .company-brand{--company-logo-filter:invert(1);--company-logo-blend:screen;--company-logo-clip:inset(0 0 0 30%);--company-mark-display:block}
+:root[data-appearance="art"] .art-sidebar-body[data-menu-style="light"] .company-brand{--company-logo-filter:none;--company-logo-blend:normal;--company-logo-clip:none;--company-mark-display:none}
+/* Element 弹层及表格也从根节点继承深浅表面，包含挂到 body 的抽屉和日期/选择浮层。 */
+:root[data-appearance="art"]{--el-bg-color:var(--rs-surface);--el-bg-color-overlay:var(--rs-surface);--el-fill-color-blank:var(--rs-surface);--el-fill-color-light:var(--rs-surface-soft);--el-fill-color-lighter:var(--rs-surface-subtle);--el-text-color-primary:var(--rs-text);--el-text-color-regular:var(--rs-text);--el-text-color-secondary:var(--rs-text-secondary);--el-border-color:var(--rs-border-strong);--el-border-color-light:var(--rs-border);--el-border-color-lighter:var(--rs-border)}
+
+/* 下拉地区保持同一外框；公共报名继续使用其自身发布的主题色。 */
+:root[data-appearance="art"] .region-picker.is-open{outline:0!important;box-shadow:none!important}
+:root[data-appearance="art"] .registration-field :is(input:not([type=checkbox]):not([type=radio]),select,textarea):is(:focus,:focus-visible){outline:0!important;border-color:var(--form-primary,var(--rs-primary));box-shadow:0 0 0 1px var(--form-primary,var(--rs-primary)) inset}
+:root[data-appearance="art"] .el-loading-mask{background:color-mix(in srgb,var(--rs-surface) 90%,transparent)}
+:root[data-appearance="art"]{--el-fill-color:var(--rs-surface-soft);--el-fill-color-extra-light:var(--rs-surface-subtle);--el-disabled-bg-color:var(--rs-surface-soft);--el-disabled-text-color:var(--rs-text-faint);--el-color-primary-light-9:var(--rs-primary-soft);--el-color-info-light-9:var(--rs-surface-subtle)}
+
+/* 组合搜索框由外壳统一绘制边线，覆盖搜索表单对普通 input 的规则，焦点与静止态均不套双框。 */
+:root[data-appearance="art"] .art-input-group input:not([type=checkbox]):not([type=radio]){border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;padding:0!important;border-radius:0!important;min-width:0}
+/* Element 的 colgroup 和固定列依赖固定布局；表格外层工具栏不再重复绘制顶部边线。 */
+:root[data-appearance="art"] .business-table-tools{border-bottom:0}
+:root[data-appearance="art"] .art-business-table{border-top:0;overflow:hidden}
+:root[data-appearance="art"] .art-business-table :is(table,thead,tbody,tr){border:0;box-shadow:none}
+:root[data-appearance="art"] .art-business-table .el-table__border-left-patch{background:var(--rs-surface-subtle)}
+/* 空草稿不预留行；表单在短弹窗中从顶部紧凑排列，长表单仅正文滚动。 */
+:root[data-appearance="art"] .el-dialog .art-business-form{align-content:start;margin:0}
+
+/* 所有 Element 组合控件只由 wrapper 画线，日期范围的两个文字内核也不得继承页面原生 input 样式。 */
+:root[data-appearance="art"] :is(.el-input__inner,.el-select__input,.el-range-input){border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;padding:0!important;border-radius:0!important;min-height:0!important}
+:root[data-appearance="art"] .art-date-picker .el-input__inner{height:30px!important;line-height:30px}
+:root[data-appearance="art"] .art-date-picker .el-range-input{height:24px!important;line-height:24px}
+:root[data-appearance="art"] .art-date-picker .el-date-editor--daterange{min-width:0}
+:root[data-appearance="art"] .art-date-picker.has-field-error :is(.el-input__wrapper,.el-range-editor){box-shadow:0 0 0 1px var(--rs-danger) inset!important}
+
+/* 范围选择在手机上按上下两个月排列，快捷项横向滚动，按钮与日期面板均留在可达区域。 */
+@media(max-width:600px){
+ .art-date-popper .el-date-range-picker{width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto}
+ .art-date-popper .el-date-range-picker .el-picker-panel__body{min-width:0;margin-left:0}
+ .art-date-popper .el-date-range-picker__content{width:100%;float:none;border-left:0}
+ .art-date-popper .el-date-range-picker .el-picker-panel__sidebar{position:static;width:100%;display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--rs-border)}
+ .art-date-popper .el-date-range-picker .el-picker-panel__shortcut{width:auto;flex-shrink:0}
+}
+
+/* 筛选与操作的文字都从同一基线开始；复选项与普通筛选字段保持相同触达高度。 */
+:root[data-appearance="art"] .art-search-fields label.workflow-mine{display:inline-flex;flex-direction:row;align-items:center;align-self:flex-end;gap:8px;min-height:38px;min-width:0;white-space:nowrap}
+:root[data-appearance="art"] :is(.art-business-table,.art-native-table) :is(.business-row-actions,.identity-row-actions){justify-content:flex-start;align-items:center}
+:root[data-appearance="art"] :is(.art-business-table,.art-native-table) .identity-link{padding-inline:0}
+/* 响应期间保留原列表，只显示细进度；返回新结果后统一淡入，避免筛选造成全页闪烁。 */
+.workflow-results{position:relative;min-height:220px}.art-filter-content{min-width:0}
+.art-filter-progress{height:2px;position:absolute;inset:0 0 auto;overflow:hidden;background:var(--rs-primary-soft)}
+.art-filter-progress::after{content:"";display:block;width:35%;height:100%;background:var(--rs-primary);animation:art-query-progress 1s ease-in-out infinite}
+.art-filter-enter-active,.art-filter-leave-active{transition:opacity .18s ease,transform .18s ease}
+.art-filter-enter-from{opacity:0;transform:translateY(6px)}.art-filter-leave-to{opacity:0;transform:translateY(-4px)}
+@keyframes art-query-progress{from{transform:translateX(-100%)}to{transform:translateX(390%)}}
+/* 原生勾选和单选保留键盘语义，只增加状态反馈；减弱动效设置同时关闭内容过渡和控件动效。 */
+:root[data-motion="on"] input:is([type=checkbox],[type=radio]):checked{animation:art-check-feedback .16s ease-out}
+@keyframes art-check-feedback{0%{transform:scale(.85)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+:root[data-motion="off"] .art-filter-progress::after{animation:none!important;transform:none!important;width:100%}
+:root[data-motion="off"] :is(.art-filter-enter-active,.art-filter-leave-active){transition:none!important;animation:none!important;transform:none!important}
+@media(prefers-reduced-motion:reduce){.art-filter-enter-active,.art-filter-leave-active{transition:none!important;transform:none!important}.art-filter-progress::after,input:is([type=checkbox],[type=radio]):checked{animation:none!important}}
+
+/* 路由横向入场只在动画期间裁切画布边缘，避免窄屏出现横向滚动；完成后恢复正常溢出诊断。 */
+:root[data-appearance="art"] .art-content:has(>.art-page-boundary:is([class*="-enter-active"],[class*="-leave-active"])){overflow-x:clip}
+/* 关闭动效或系统减少运动时，连入场首帧的平移也移除，不能只把持续时间改为零。 */
+:root[data-motion="off"] .art-content>.art-page-boundary{transform:none!important}
+@media(prefers-reduced-motion:reduce){.art-content>.art-page-boundary{transform:none!important}}

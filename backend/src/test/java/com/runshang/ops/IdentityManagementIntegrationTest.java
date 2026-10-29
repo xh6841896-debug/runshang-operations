@@ -13,7 +13,7 @@ import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,9 +38,9 @@ import org.testcontainers.utility.DockerImageName;
 /** 真实数据库与 Redis 的管理闭环测试；包含全安全链、CSRF、审计、事务回滚和取消 MFA 后的登录兼容性。 */
 class IdentityManagementIntegrationTest {
     // 身份权限验证与部署共用加固镜像，避免测试仍依赖旧镜像。
-    @Container static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"));
+    @Container static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"));
     // 加固镜像同样必须支持员工会话索引及权限变更后的批量撤销。
-    @Container static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003")).withExposedPorts(6379);
+    @Container static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003"))).withExposedPorts(6379);
     static final String PASSWORD = "Correct-test-password-2026";
     static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
     static final String ROOT = "/api/v1/admin/identity";
@@ -307,6 +307,27 @@ class IdentityManagementIntegrationTest {
         perform(post(ROOT + "/employees/batch"), Map.of("employees", Arrays.asList((Object) null)), admin).andExpect(status().isBadRequest());
         var body = employeeBody("long-password-" + UUID.randomUUID(), department, "PROJECT_MEMBER"); body.put("initialPassword", "密码".repeat(15));
         perform(post(ROOT + "/employees"), body, admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PASSWORD_POLICY"));
+    }
+
+    /** 岗位创建、员工分配、停用保留、清空及修订冲突均通过真实安全链与事务验证。 */
+    @Test void positionLifecyclePreservesAssignmentsAndDoesNotGrantPermissions() throws Exception {
+        var position=new HashMap<String,Object>(Map.of("code","POST_"+UUID.randomUUID().toString().replace("-",""),"name","模拟项目统筹岗位","description","测试内部职责","status","ACTIVE","sortOrder",1,"revision",0));
+        UUID id=created(perform(post(ROOT+"/positions"),position,admin));
+        String username="position-"+UUID.randomUUID();var employee=employeeBody(username,department,"PROJECT_MEMBER");employee.put("positionIds",List.of(id));
+        UUID person=created(perform(post(ROOT+"/employees"),employee,admin));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_employee_position WHERE employee_id=? AND position_id=?",Long.class,person,id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_employee_role er JOIN iam_role r ON r.id=er.role_id WHERE er.employee_id=? AND r.code='SYSTEM_ADMIN'",Long.class,person)).isZero();
+        position.put("revision",1);position.put("status","DISABLED");perform(put(ROOT+"/positions/"+id),position,admin).andExpect(status().isOk());
+        perform(put(ROOT+"/positions/"+id),position,admin).andExpect(status().isConflict());
+        var rejected=employeeBody("rejected-"+UUID.randomUUID(),department,"PROJECT_MEMBER");rejected.put("positionIds",List.of(id));
+        perform(post(ROOT+"/employees"),rejected,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("POSITION_DISABLED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_employee WHERE username=?",Long.class,rejected.get("username"))).isZero();
+        employee.remove("initialPassword");employee.remove("positionIds");employee.put("revision",revision("iam_employee",person));
+        perform(put(ROOT+"/employees/"+person),employee,admin).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_employee_position WHERE employee_id=?",Long.class,person)).isEqualTo(1);
+        employee.put("positionIds",List.of());employee.put("revision",revision("iam_employee",person));perform(put(ROOT+"/employees/"+person),employee,admin).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM iam_employee_position WHERE employee_id=?",Long.class,person)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND action IN ('POSITION_CREATE','POSITION_UPDATE')",Long.class,id.toString())).isEqualTo(2);
     }
 
     /** 测试夹具用真实 BCrypt 和角色关系创建员工，不依赖本地引导账号。 */

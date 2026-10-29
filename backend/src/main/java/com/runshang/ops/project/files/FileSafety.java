@@ -15,7 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 文件边界集中校验；拒绝宏、加密压缩包和未知格式，扫描失败时禁止降级为可用文件。 */
+/** 文件边界集中校验；ZIP受限展开并检查，RAR/7Z仅保存扫描原包，扫描失败禁止降级为可用文件。 */
 @Component
 @EnableConfigurationProperties(FileProperties.class)
 public class FileSafety {
@@ -23,9 +23,7 @@ public class FileSafety {
     private final FileProperties config;
     // 重绘会同时持有原图和清理图；保留像素边界以控制小内存服务器的单次解码开销。
     private static final long MAX_IMAGE_PIXELS=20_000_000;
-    private static final Map<String,String> MIME=Map.of("pdf","application/pdf","png","image/png","jpg","image/jpeg","jpeg","image/jpeg",
-            "docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    private static final Map<String,String> MIME=FileContentChecks.MIME;
     public FileSafety(FileProperties config) { this.config=config; }
     public boolean available() {
         return config.enabled() && config.storageApproved() && config.maxBytes()>0 && config.maxBytes()<=50*1024*1024
@@ -37,7 +35,7 @@ public class FileSafety {
     }
     /** 只向界面公开可用性与上传限制，不返回存储地址、扫描地址或凭据。 */
     public Map<String,Object> publicPolicy() {
-        return Map.of("available",available(),"maxBytes",config.maxBytes(),"maxImagePixels",MAX_IMAGE_PIXELS,"extensions",config.allowedExtensions());
+        return Map.of("available",available(),"maxBytes",config.maxBytes(),"maxImagePixels",MAX_IMAGE_PIXELS,"extensions",config.allowedExtensions(),"supportedExtensions",MIME.keySet(),"previewExtensions",List.of("png","jpg","jpeg"));
     }
     /** 对象存储地址只接受 HTTPS 服务根地址，拒绝内嵌凭据、查询串和片段。 */
     private boolean secureEndpoint(String endpoint) {
@@ -54,27 +52,26 @@ public class FileSafety {
         if (name.isBlank() || name.length()>160 || name.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}].*") || name.startsWith(".") || name.endsWith(".") || !name.equals(name.trim())) reject("文件名无效，请使用不含路径或控制字符的名称");
         int dot=name.lastIndexOf('.'); String ext=dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);
         if (!config.allowedExtensions().contains(ext)) reject("不支持此文件格式，请选择 "+String.join("、",new TreeSet<>(config.allowedExtensions()))+" 文件");
-        if (!Objects.equals(MIME.get(ext),file.getContentType())) reject("文件声明类型与扩展名不匹配，请重新导出为正确格式后上传");
+        // 文件夹与 ZIP 解包条目可能没有浏览器 MIME；空类型和通用二进制必须通过实际内容验证，已声明具体类型则核对。
+        String declared=Objects.toString(file.getContentType(),"").toLowerCase(Locale.ROOT);
+        if (!declared.isBlank() && !declared.equals("application/octet-stream") && !Objects.equals(MIME.get(ext),declared)
+                && !Set.of("application/x-zip-compressed","application/x-rar-compressed","audio/x-wav","audio/x-m4a","text/plain").contains(declared)) reject("文件声明类型与扩展名不匹配，请重新导出为正确格式后上传");
         if (file.isEmpty()) reject("文件为空，请重新选择有内容的文件");
         if (file.getSize()>config.maxBytes()) reject("文件超过单文件 "+megabytes(config.maxBytes())+" MB 限制，请缩小文件后重试");
         try (InputStream input=file.getInputStream()) {
             byte[] bytes=input.readNBytes((int)config.maxBytes()+1);
             if (bytes.length==0) reject("文件为空，请重新选择有内容的文件");
             if (bytes.length>config.maxBytes()) reject("单文件最多 "+megabytes(config.maxBytes())+" MB，请缩小文件后重试");
-            boolean signature=switch(ext) {
-                case "pdf" -> starts(bytes,new byte[]{37,80,68,70,45});
-                case "png" -> starts(bytes,new byte[]{(byte)137,80,78,71,13,10,26,10});
-                case "jpg","jpeg" -> starts(bytes,new byte[]{(byte)255,(byte)216,(byte)255});
-                case "docx","xlsx" -> starts(bytes,new byte[]{80,75,3,4});
-                default -> false;
-            };
+            boolean signature=FileContentChecks.signature(bytes,ext);
             if (!signature) reject("文件内容与扩展名不一致");
             scan(bytes);
-            if (Set.of("png","jpg","jpeg").contains(ext)) bytes=image(bytes,ext);
-            if (Set.of("docx","xlsx").contains(ext)) office(bytes,ext);
+            FileContentChecks.inspect(bytes,ext,config.allowedExtensions(),config.maxBytes());
+            if (Set.of("png","jpg","jpeg","gif","bmp","tif","tiff").contains(ext)) bytes=image(bytes,ext);
+            if (ext.equals("webp")) bytes=webp(bytes);
+            if (Set.of("docx","xlsx","pptx").contains(ext)) office(bytes,ext);
             if (bytes.length>config.maxBytes()) reject("图片清理后的文件超过单文件 "+megabytes(config.maxBytes())+" MB 限制，请缩小图片尺寸后重试");
             // 只有重编码图片改变了字节，需要复扫；PDF 和 Office 保留原字节，不重复扫描。
-            if (Set.of("png","jpg","jpeg").contains(ext)) scan(bytes);
+            if (MIME.get(ext).startsWith("image/")) scan(bytes);
             return new CleanFile(name,MIME.get(ext),bytes);
         } catch (IOException e) { throw new ApiException("FILE_PROCESSING_FAILED","无法安全读取或处理此文件",HttpStatus.BAD_REQUEST); }
     }
@@ -84,27 +81,57 @@ public class FileSafety {
             var readers=ImageIO.getImageReaders(input);
             if (!readers.hasNext()) { reject("图片无法解码"); return bytes; }
             var reader=readers.next();
-            try {
-                reader.setInput(input,true,true); int width=reader.getWidth(0),height=reader.getHeight(0);
-                if (width<=0 || height<=0) reject("图片宽高无效，请重新导出图片后上传");
-                long pixels=(long)width*height;
-                if (pixels>MAX_IMAGE_PIXELS) reject("图片尺寸为 "+width+" × "+height+"（"+BigDecimal.valueOf(pixels,4).stripTrailingZeros().toPlainString()+" 万像素），超过 "+MAX_IMAGE_PIXELS/10000+" 万像素限制，请缩小图片尺寸后重试；仅压缩文件体积不会减少像素数");
-                BufferedImage original=reader.read(0),clean=new BufferedImage(width,height,"png".equals(extension)?BufferedImage.TYPE_INT_ARGB:BufferedImage.TYPE_INT_RGB);
-                var graphics=clean.createGraphics(); try { graphics.drawImage(original,0,0,null); } finally { graphics.dispose(); }
-                var output=new ByteArrayOutputStream();
-                if (!ImageIO.write(clean,"png".equals(extension)?"png":"jpeg",output)) reject("图片无法安全编码");
-                return output.toByteArray();
-            } finally { reader.dispose(); }
+            String format=Set.of("jpg","jpeg").contains(extension)?"jpeg":Set.of("tif","tiff").contains(extension)?"tiff":extension;
+            var writers=ImageIO.getImageWritersByFormatName(format);
+            if(!writers.hasNext()) { reject("图片无法安全编码"); return bytes; }
+            var writer=writers.next();var output=new ByteArrayOutputStream();
+            try(var target=ImageIO.createImageOutputStream(output)) {
+                reader.setInput(input,false,true);int frames=reader.getNumImages(true);long pixels=0;
+                if(frames<1 || frames>300 || frames>1 && !writer.canWriteSequence()) reject("图片帧数超过安全处理范围");
+                writer.setOutput(target);if(frames>1)writer.prepareWriteSequence(null);
+                for(int frame=0;frame<frames;frame++) {
+                    int width=reader.getWidth(frame),height=reader.getHeight(frame);
+                    if(width<=0 || height<=0)reject("图片宽高无效，请重新导出图片后上传");
+                    pixels+=(long)width*height;
+                    if(pixels>MAX_IMAGE_PIXELS)reject("图片尺寸为 "+width+" × "+height+"（"+BigDecimal.valueOf(pixels,4).stripTrailingZeros().toPlainString()+" 万像素），超过 "+MAX_IMAGE_PIXELS/10000+" 万像素限制，请缩小图片尺寸后重试；仅压缩文件体积不会减少像素数");
+                    var original=reader.read(frame);var clean=new BufferedImage(width,height,Set.of("png","gif","tiff").contains(format)?BufferedImage.TYPE_INT_ARGB:BufferedImage.TYPE_INT_RGB);
+                    var graphics=clean.createGraphics();try{graphics.drawImage(original,0,0,null);}finally{graphics.dispose();}
+                    // 不复制原图元数据，GIF/TIFF 保留帧图像，但不保留可包含个人信息的注释和 EXIF。
+                    var image=new javax.imageio.IIOImage(clean,null,null);
+                    if(frames>1)writer.writeToSequence(image,null);else writer.write(null,image,null);
+                }
+                if(frames>1)writer.endWriteSequence();target.flush();return output.toByteArray();
+            } finally {writer.dispose();reader.dispose();}
         }
     }
+    /** WebP 保留压缩图像及动画数据，移除 EXIF/XMP；RIFF 长度、帧头与像素边界都必须有效。 */
+    private byte[] webp(byte[] bytes) throws IOException {
+        if(bytes.length<20 || Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(bytes,4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt())!=bytes.length-8L)reject("WebP 容器长度无效");
+        var output=new ByteArrayOutputStream();output.write(bytes,0,12);boolean image=false;long pixels=0;
+        for(int offset=12;offset<bytes.length;) {
+            if(offset+8>bytes.length)reject("WebP 条目头无效");
+            String chunk=new String(bytes,offset,4,StandardCharsets.US_ASCII);long length=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(bytes,offset+4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
+            long next=offset+8L+length+(length&1);if(next>bytes.length)reject("WebP 条目大小无效");
+            int data=offset+8;
+            if(chunk.equals("VP8X")) {if(length!=10)reject("WebP 画布头无效");pixels=(long)(uint24(bytes,data+4)+1)*(uint24(bytes,data+7)+1);}
+            if(chunk.equals("VP8 ")) {if(length<10 || (bytes[data+3]&255)!=157 || bytes[data+4]!=1 || bytes[data+5]!=42)reject("WebP 图像头无效");int w=((bytes[data+6]&255)|((bytes[data+7]&63)<<8)),h=((bytes[data+8]&255)|((bytes[data+9]&63)<<8));pixels=Math.max(pixels,(long)w*h);image=true;}
+            if(chunk.equals("VP8L")) {if(length<5 || bytes[data]!=47)reject("WebP 无损头无效");int bits=java.nio.ByteBuffer.wrap(bytes,data+1,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();pixels=Math.max(pixels,(long)((bits&16383)+1)*(((bits>>>14)&16383)+1));image=true;}
+            if(chunk.equals("ANMF")) {if(length<24)reject("WebP 动画帧无效");pixels+=(long)(uint24(bytes,data+6)+1)*(uint24(bytes,data+9)+1);image=true;}
+            if(pixels>MAX_IMAGE_PIXELS)reject("WebP 图片总像素超过限制，请缩小尺寸或减少帧数");
+            if(!Set.of("EXIF","XMP ").contains(chunk)) {byte[] block=Arrays.copyOfRange(bytes,offset,(int)next);if(chunk.equals("VP8X"))block[8]&=~12;output.write(block);}
+            offset=(int)next;
+        }
+        if(!image || pixels<=0)reject("WebP 缺少有效图像");byte[] clean=output.toByteArray();java.nio.ByteBuffer.wrap(clean,4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(clean.length-8);return clean;
+    }
+    private static int uint24(byte[] bytes,int offset) { return (bytes[offset]&255)|((bytes[offset+1]&255)<<8)|((bytes[offset+2]&255)<<16); }
     /** OOXML 容器仅验证结构和解压边界；恶意内容判断仍必须由扫描引擎完成。 */
-    private void office(byte[] bytes,String ext) throws IOException {
+    static void office(byte[] bytes,String ext) throws IOException {
         long expanded=0; int entries=0; boolean types=false,document=false; Set<String> seen=new HashSet<>();
         try (var zip=new ZipInputStream(new ByteArrayInputStream(bytes))) {
             for (var entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry()) {
                 String name=entry.getName(); String lower=name.toLowerCase(Locale.ROOT);
                 if (++entries>2000 || !seen.add(name) || name.contains("..") || name.contains("\\") || name.startsWith("/") || lower.contains("vbaproject") || lower.contains("embeddings/")) reject("Office 文件含不允许的嵌入内容或目录结构");
-                types|=name.equals("[Content_Types].xml"); document|=name.equals(ext.equals("docx")?"word/document.xml":"xl/workbook.xml");
+                types|=name.equals("[Content_Types].xml"); document|=name.equals(ext.equals("docx")?"word/document.xml":ext.equals("pptx")?"ppt/presentation.xml":"xl/workbook.xml");
                 byte[] buffer=new byte[8192]; int size;
                 while ((size=zip.read(buffer))!=-1) { expanded+=size; if (expanded>100*1024*1024L || expanded>bytes.length*100L) reject("Office 文件解压比例或大小超过限制"); }
             }
@@ -127,7 +154,6 @@ public class FileSafety {
             if (!terminated || !"stream: OK".equals(verdict)) throw new ApiException("SCAN_UNAVAILABLE","扫描服务未能完成检查，文件未保存，请稍后重试或联系管理员",HttpStatus.SERVICE_UNAVAILABLE);
         } catch (IOException e) { throw new ApiException("SCAN_UNAVAILABLE","扫描服务不可用，文件未入库，请联系管理员",HttpStatus.SERVICE_UNAVAILABLE); }
     }
-    private boolean starts(byte[] bytes,byte[] prefix) { return bytes.length>=prefix.length && Arrays.equals(Arrays.copyOf(bytes,prefix.length),prefix); }
     private static String megabytes(long bytes) { return String.format(Locale.ROOT,"%.2f",bytes/(1024d*1024d)).replaceAll("\\.?0+$",""); }
     private static void reject(String message) { throw new ApiException("FILE_REJECTED",message,HttpStatus.BAD_REQUEST); }
 }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../fixtures/isolated-test";
 
 /** 全部接口使用隔离夹具；只检验布局、滚动与分页，不读取真实员工或修改业务数据。 */
 async function prepare(page:Page) {
@@ -10,25 +10,26 @@ async function prepare(page:Page) {
   const items=Array.from({length:20},(_,index)=>({id:"todo-"+index,projectId:"layout-project",projectName:"大屏布局回归项目",name:"核对交付材料 "+(index+1),kind:"TASK",status:"IN_PROGRESS",priority:"NORMAL",risk:"TODO",dueDate:null,read:false}));
   await page.route("**/api/v1/projects/notices?**",route=>route.fulfill({json:envelope({counts:[],todos:{items,page:0,total:20}})}));
   await page.route("**/api/v1/projects/reports",route=>route.fulfill({json:envelope({summary:{projects:1}})}));
-  await page.addInitScript(()=>localStorage.setItem("runshang.workspace-widgets.v1:layout-employee",JSON.stringify({weather:false,calendar:true,updates:true})));
+  await page.addInitScript(()=>{const key="runshang.workspace-widgets.v1:layout-employee";if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({weather:false,calendar:true,updates:true}));});
 }
 
-test("opening a dialog at page bottom preserves navigation and background scroll position",async({page})=>{
+test("settings remain reachable from page bottom and preserve workspace preferences",async({page})=>{
   await prepare(page); await page.setViewportSize({width:1440,height:900}); await page.goto("/account/security");
   // 用额外正文高度稳定复现长页面，避免测试依赖某个业务表单是否恰好超过视口。
   await page.locator("main").evaluate(el=>{el.style.minHeight="2800px";});
   await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-  const previous=await page.evaluate(()=>scrollY); expect(previous).toBeGreaterThan(1000);
-  const sidebar=page.locator(".workspace-sidebar"), header=page.locator(".workspace-header");
+  expect(await page.evaluate(()=>scrollY)).toBeGreaterThan(1000);
+  const sidebar=page.locator(".art-sidebar"), header=page.locator(".art-header");
   expect((await sidebar.boundingBox())!.y).toBe(0);
-  await page.getByRole("button",{name:"账号菜单",exact:true}).click(); await page.getByRole("button",{name:"工作台设置",exact:true}).click();
-  const dialog=page.getByRole("dialog",{name:"工作台设置",exact:true}); await expect(dialog).toBeVisible();
-  expect((await sidebar.boundingBox())!.y).toBe(0); expect((await header.boundingBox())!.y).toBe(0);
-  await page.mouse.move(40,300); await page.mouse.wheel(0,-700); await page.waitForTimeout(250);
-  expect(await page.evaluate(()=>scrollY)).toBe(previous);
-  await dialog.getByRole("button",{name:"完成",exact:true}).click(); await expect(dialog).toBeHidden();
+  // 页面呈现统一由固定页头的齿轮管理，长页面底部仍能打开且保存员工偏好。
+  await page.getByRole("button",{name:"系统设置",exact:true}).click();await expect(page.locator('.art-settings-drawer')).toBeVisible();
+  expect((await sidebar.boundingBox())!.y).toBe(0);expect((await header.boundingBox())!.y).toBe(0);
+  await expect(page.getByRole('switch',{name:'天气',exact:true})).not.toBeChecked();await page.getByRole('switch',{name:'日程日历',exact:true}).uncheck();await page.getByRole('button',{name:'关闭系统设置'}).click();
+  await page.goto("/"); await page.reload();
+  await expect(page.getByRole("heading",{name:"日程日历",exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("runshang.workspace-widgets.v1:layout-employee")!))).toEqual({weather:false,calendar:false,updates:true});
   await expect(page.locator("body")).not.toHaveClass(/el-popup-parent--hidden/);
-  expect(await page.evaluate(()=>scrollY)).toBe(previous); expect((await sidebar.boundingBox())!.y).toBe(0);
+  expect((await sidebar.boundingBox())!.y).toBe(0);
 });
 
 for(const width of [1440,1920,2560,3840,390]) {
@@ -41,9 +42,11 @@ for(const width of [1440,1920,2560,3840,390]) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await expect(page.locator('.todo-content [aria-label="每页显示条数"]')).toHaveValue("5");
     if(width>=2200) {
-      const recent=await page.locator(".recent-projects").boundingBox(),todos=await page.locator(".execution-section").boundingBox();
-      expect(Math.abs(recent!.y-todos!.y)).toBeLessThan(2); expect(recent!.x).toBeGreaterThan(todos!.x+todos!.width);
-      expect((await page.locator(".dashboard-secondary").boundingBox())!.width).toBeGreaterThanOrEqual(360);
+      // 工作台改为可拖拽的两列，项目、待办、日历各出现一次；超宽屏仍不重复出现。
+      const tiles=await page.locator('.dashboard-tile').evaluateAll(elements=>elements.map(el=>({kind:(el as HTMLElement).dataset.widget,...(()=>{const b=el.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width};})()})));
+      const columns=[...new Set(tiles.map(tile=>Math.round(tile.x)))];expect(columns).toHaveLength(2);
+      for(const tile of tiles)expect(tile.width).toBeGreaterThan(300);
+      expect(await page.locator('.dashboard-tile[data-widget="todos"]').count()).toBe(1);
     }
   });
 }

@@ -95,11 +95,13 @@ services:
       DB_PASSWORD: ${APP_DB_PASSWORD}
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      APP_ALLOWED_ORIGINS: https://${APP_DOMAIN:?set APP_DOMAIN}
+      # 微信 H5 入口与后台可分别列为允许源，服务端继续精确校验 Origin。
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-https://${APP_DOMAIN:?set APP_DOMAIN}}
       APP_TRUSTED_PROXIES: ${APP_PROXY_IP}
       APP_SESSION_COOKIE_SECURE: "true"
       APP_MFA_ENCRYPTION_KEY: ${APP_MFA_ENCRYPTION_KEY:?set APP_MFA_ENCRYPTION_KEY}
-      APP_REGISTRATION_PUBLIC_BASE_URL: https://${APP_DOMAIN}
+      # 公开扫码地址可包含部署子目录，不使用来自浏览器的 Host 推算授权回跳。
+      APP_REGISTRATION_PUBLIC_BASE_URL: ${APP_REGISTRATION_PUBLIC_BASE_URL:-https://${APP_DOMAIN}}
       # 显式传入容器；Compose 插值文件不会自动成为容器环境，未接入公众号时保持关闭。
       APP_WECHAT_ENABLED: ${APP_WECHAT_ENABLED:-false}
       APP_WECHAT_APP_ID: ${APP_WECHAT_APP_ID:-}

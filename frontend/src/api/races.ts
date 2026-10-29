@@ -1,15 +1,30 @@
 import { apiRequest } from "./http";
 
 /** 场次独立创建，项目关联选填；两侧屏只读取这一份服务端快照，背景标识分别保存。 */
-export type RacePhase = "ROUND2" | "QUALIFIED" | "ROUND3" | "AWARDS";
+export type RacePhase = "ROUND2" | "ROUND2_TIEBREAK" | "QUALIFIED" | "ROUND3" | "ROUND3_TIEBREAK" | "FINAL_REVIEW" | "AWARDS";
 export type RaceScreen = "left" | "right";
 export interface RaceTeam { no: number; name: string; round2Score: number; round3Score: number }
-export interface RaceState { phase: RacePhase; teams: RaceTeam[]; finalists: number[]; finishers: number[]; leftBackground: string | null; rightBackground: string | null; reducedMotion: boolean }
-export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; canManage: boolean; updatedAt: string }
-export interface RaceInput { name: string; projectId: string | null; teams: string[]; revision: number }
-export interface RaceCommand { action: "SCORE" | "QUALIFY" | "START_FINAL" | "RESET" | "RESET_FINAL" | "MOTION"; teamNo?: number; delta?: number; confirmed?: boolean; reducedMotion?: boolean; reason?: string }
-export const racePhaseNames: Record<RacePhase, string> = { ROUND2: "第二环节", QUALIFIED: "晋级展示", ROUND3: "第三环节", AWARDS: "颁奖展示" };
+export interface RaceElementPosition {x:number;y:number}
+export interface RaceScreenLayout {width:number;height:number;fit:"CONTAIN"|"COVER"|"STRETCH";zoom:number;offsetX:number;offsetY:number;elements?:Record<string,RaceElementPosition>}
+// 旧快照默认沿用原生画布；两屏的布局保存在同一份比赛快照中。
+export const defaultRaceLayout=():RaceScreenLayout=>({width:1280,height:1152,fit:"CONTAIN",zoom:100,offsetX:0,offsetY:0,elements:{}});
+export interface RaceState { rulesVersion?:number;finalSection?:"REQUIRED"|"BUZZER";finalQuestions?:number;requiredAnswered?:number[];tiebreakTeams?:number[];tiebreakScores?:Record<number,number>;leftLayout?:RaceScreenLayout; rightLayout?:RaceScreenLayout; phase: RacePhase; teams: RaceTeam[]; finalists: number[]; finishers: number[]; leftBackground: string | null; rightBackground: string | null; reducedMotion: boolean }
+export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; canManage: boolean; canManageViewers?: boolean; updatedAt: string }
+/** 点名授权只允许查看和播放；员工目录与授权名单仅向场次管理员返回。 */
+export interface RaceViewers { revision: number; employeeIds: string[]; employees: { id: string; displayName: string; departmentName: string; available: boolean }[] }
+export interface RaceInput { name: string; projectId: string | null; teams: string[]; revision: number;rulesVersion?:number }
+export interface RaceCommand { action: "SCORE" | "QUALIFY" | "START_FINAL" | "RESET" | "RESET_FINAL" | "MOTION" | "START_TIEBREAK" | "START_BUZZER" | "NEXT_QUESTION" | "CONFIRM_AWARDS"; teamNo?: number; delta?: number; confirmed?: boolean; reducedMotion?: boolean; reason?: string }
+export const racePhaseNames: Record<RacePhase, string> = { ROUND2: "第二环节",ROUND2_TIEBREAK:"晋级加赛", QUALIFIED: "晋级展示", ROUND3: "第三环节",ROUND3_TIEBREAK:"决赛加赛",FINAL_REVIEW:"结果复核", AWARDS: "颁奖展示" };
+// 分界同分以加赛成绩裁定，稳定队号只用于显示；后端仍是唯一计分与阶段裁定来源。
+export const isRaceFinal=(state:RaceState)=>['ROUND3','ROUND3_TIEBREAK','FINAL_REVIEW','AWARDS'].includes(state.phase);
+export const isRaceTiebreak=(state:RaceState)=>state.phase.endsWith('_TIEBREAK');
+export const racePoints=(state:RaceState,team:RaceTeam)=>isRaceFinal(state)?team.round3Score:team.round2Score;
 export interface RaceHistory { action: string; phase: RacePhase; teamName: string | null; delta: number | null; reason: string; actorName: string; occurredAt: string }
+/** 已应用版本由播放渲染器确认；网页心跳不能替代现场视频信号与实体屏检查。 */
+export type RacePlaybackState = "STARTING" | "READY" | "ERROR" | "STATIC" | "CALIBRATION" | "EMPTY";
+export interface RaceOutputMetrics {viewportWidth:number;viewportHeight:number;screenWidth:number;screenHeight:number;pixelRatio:number}
+export interface RacePlaybackReport { receivedRevision:number; appliedRevision:number; state:RacePlaybackState; visible:boolean; fullscreen:boolean; screen:"both"|"left"|"right";metrics?:RaceOutputMetrics }
+export interface RacePlaybackStatus { serverRevision:number; players:{employeeName:string;reportedAt:number;online:boolean;playback:RacePlaybackReport}[] }
 const json = (value: unknown): RequestInit => ({ body: JSON.stringify(value) });
 // 局域网 HTTP 下 randomUUID 可能不可用，使用浏览器随机源生成同样格式的指令编号。
 function commandId() {
@@ -18,11 +33,19 @@ function commandId() {
   const text=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''); return `${text.slice(0,8)}-${text.slice(8,12)}-${text.slice(12,16)}-${text.slice(16,20)}-${text.slice(20)}`;
 }
 export const raceApi = {
-  list: (search: string, page: number) => apiRequest<{ items: RaceSession[]; total: number; page: number }>(`/races?${new URLSearchParams({ search, page: String(page) })}`),
+  layouts:(id:string,revision:number,left:RaceScreenLayout,right:RaceScreenLayout)=>apiRequest<RaceSession>(`/races/${id}/layouts`,{method:"PUT",...json({revision,left,right})}),
+  playbackStatus: (id:string) => apiRequest<RacePlaybackStatus>(`/races/${id}/playback`),
+  reportPlayback: (id:string,report:RacePlaybackReport) => apiRequest<{serverRevision:number}>(`/races/${id}/playback`,{method:"POST",...json(report)}),
+  // 仅请求当前分页；服务端继续限制条数并核对场次查看范围。
+  list: (search: string, page: number, pageSize=25) => apiRequest<{ items: RaceSession[]; total: number; page: number;pageSize:number }>(`/races?${new URLSearchParams({ search, page: String(page),pageSize:String(pageSize) })}`),
   detail: (id: string, signal?: AbortSignal) => apiRequest<RaceSession>(`/races/${id}`, { signal, cache: "no-store" }),
   history: (id: string) => apiRequest<RaceHistory[]>(`/races/${id}/history`),
   create: (input: RaceInput) => apiRequest<string>("/races", { method: "POST", ...json(input) }),
   update: (id: string, input: RaceInput) => apiRequest<RaceSession>(`/races/${id}`, { method: "PUT", ...json(input) }),
+  viewers: (id: string) => apiRequest<RaceViewers>(`/races/${id}/viewers`, { cache: "no-store" }),
+  saveViewers: (id: string, revision: number, employeeIds: string[]) => apiRequest<RaceSession>(`/races/${id}/viewers`, { method: "PUT", ...json({ revision, employeeIds }) }),
+  // 删除也提交确认时的修订号；若期间发生计分，必须复核后重新确认。
+  remove: (id: string, revision: number) => apiRequest<void>(`/races/${id}`, { method: "DELETE", ...json({ revision }) }),
   // 同一次操作的编号随请求体传入，服务端在行锁内去重，重试不会再次加分。
   command: (id: string, revision: number, command: RaceCommand, idempotencyKey = commandId()) => apiRequest<RaceSession>(`/races/${id}/commands`, { method: "POST", ...json({ ...command, revision, commandId:idempotencyKey }) }),
   policy: () => apiRequest<{ available: boolean; maxBytes: number; maxImagePixels: number; extensions: string[] }>("/races/file-policy"),
@@ -35,13 +58,14 @@ export const raceApi = {
 };
 /** 达线队伍按先后展示，其余同奖队伍按分数、队号稳定排列；晋级展示保留第二环节分数。 */
 export function raceTeams(state: RaceState): RaceTeam[] {
-  const final = ["ROUND3", "AWARDS"].includes(state.phase);
-  const teams = state.phase === "ROUND2" ? state.teams : state.teams.filter(t => state.finalists.includes(t.no));
+  const final = isRaceFinal(state);
+  const teams = ["ROUND2","ROUND2_TIEBREAK"].includes(state.phase) ? state.teams : state.teams.filter(t => state.finalists.includes(t.no));
   return [...teams].sort((a, b) => {
     if (final) {
       const ai = state.finishers.indexOf(a.no), bi = state.finishers.indexOf(b.no);
       if (ai >= 0 || bi >= 0) return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
     }
-    return (final ? b.round3Score - a.round3Score : b.round2Score - a.round2Score) || a.no - b.no;
+    return (final ? b.round3Score - a.round3Score : b.round2Score - a.round2Score)
+      || (state.rulesVersion===2?(state.tiebreakScores?.[b.no]||0)-(state.tiebreakScores?.[a.no]||0):0) || a.no - b.no;
   });
 }

@@ -1,3 +1,4 @@
+import { appPath } from "../app-path";
 /** 后端统一响应外壳；业务数据位于 data，requestId 用于关联服务端日志。 */
 export interface ApiEnvelope<T> {
   code: string;
@@ -79,7 +80,7 @@ async function parseEnvelope<T>(response: Response): Promise<ApiEnvelope<T>> {
 
 /** 从服务端刷新当前登录会话的 CSRF 令牌。 */
 export async function refreshCsrf(): Promise<void> {
-  const response = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+  const response = await fetch(appPath("api/v1/auth/csrf"), { credentials: "include" });
   const envelope = await parseEnvelope<CsrfView>(response);
   csrf = envelope.data;
 }
@@ -101,7 +102,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     if (csrf) headers.set(csrf.headerName, csrf.token);
   }
 
-  const response = await fetch(`/api/v1${path}`, {
+  const response = await fetch(appPath(`api/v1${path}`), {
     ...init,
     headers,
     credentials: "include",
@@ -123,12 +124,49 @@ export function clearSecurityContext(): void {
   csrf = null;
 }
 
+/** 私有内容只经带会话/CSRF 的同源接口读取；错误仍触发既有撤权退出，不缓存签名或持久化文件字节。 */
+export async function readPrivateContent(path:string,signal?:AbortSignal):Promise<Blob> {
+  if(!csrf)await refreshCsrf();
+  const headers=new Headers({Accept:'application/octet-stream'});if(csrf)headers.set(csrf.headerName,csrf.token);
+  const response=await fetch(appPath(`api/v1${path}`),{method:'POST',credentials:'include',headers,signal,cache:'no-store'});
+  if(!response.ok)try {await parseEnvelope(response);} catch(error) {
+    if(error instanceof ApiError && error.status===401 && ['AUTHENTICATION_REQUIRED','SESSION_REVOKED'].includes(error.code))window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    throw error;
+  }
+  return response.blob();
+}
+
+/** 上传沿用会话和 CSRF；百分比仅表示字节传输，扫描及数据库提交成功前不能显示已保存。 */
+export async function uploadFile<T>(path: string, body: FormData, progress: (percent: number) => void, signal: AbortSignal): Promise<T> {
+  if (!csrf) await refreshCsrf();
+  if (signal.aborted) throw new DOMException("已取消", "AbortError");
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open("POST", appPath(`api/v1${path}`)); xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    if (csrf) xhr.setRequestHeader(csrf.headerName, csrf.token);
+    xhr.upload.onprogress = event => { if (event.lengthComputable) progress(Math.round(event.loaded / event.total * 100)); };
+    xhr.onload = async () => {
+      try { resolve((await parseEnvelope<T>(new Response(xhr.responseText, { status: xhr.status }))).data); }
+      catch (cause) {
+        if (cause instanceof ApiError && cause.status === 401 && ["AUTHENTICATION_REQUIRED", "SESSION_REVOKED"].includes(cause.code)) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+        reject(cause);
+      }
+    };
+    xhr.onerror = () => reject(new Error("连接中断，请刷新文件列表确认保存结果后重试。"));
+    xhr.onabort = () => reject(new DOMException("传输已取消；服务端可能已开始处理，请核对结果后重试。", "AbortError"));
+    xhr.onloadend = () => signal.removeEventListener("abort", abort);
+    signal.addEventListener("abort", abort, { once: true }); xhr.send(body);
+  });
+}
+
 /** 二进制导出沿用会话和 CSRF，失败仍解析统一错误，不把错误 JSON 保存成压缩包。 */
 export async function downloadArchive(path: string, filename: string): Promise<void> {
   if (!csrf) await refreshCsrf();
   const headers = new Headers();
   if (csrf) headers.set(csrf.headerName, csrf.token);
-  const response = await fetch(`/api/v1${path}`, { method: "POST", credentials: "include", headers });
+  const response = await fetch(appPath(`api/v1${path}`), { method: "POST", credentials: "include", headers });
   if (!response.ok) { await parseEnvelope(response); return; }
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();

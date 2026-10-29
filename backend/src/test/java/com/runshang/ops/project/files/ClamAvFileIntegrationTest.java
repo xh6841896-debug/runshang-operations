@@ -11,6 +11,9 @@ import com.runshang.ops.common.exception.ApiException;
 import com.runshang.ops.identity.management.ProjectDirectory;
 import com.runshang.ops.project.*;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
@@ -20,7 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.ContainerLaunchException;
+import org.testcontainers.containers.wait.strategy.AbstractWaitStrategy;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.utility.*;
 
@@ -33,7 +37,29 @@ class ClamAvFileIntegrationTest {
             .withCopyToContainer(MountableFile.forHostPath(scannerConfig()),"/etc/clamav/clamd.conf")
             .withCreateContainerCmdModifier(command->command.getHostConfig().withPortBindings(
                     new PortBinding(Ports.Binding.bindIpAndPort("127.0.0.1",0),new ExposedPort(3310))))
-            .waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(3)));
+            .waitingFor(new AbstractWaitStrategy() {
+                /** Docker 转发端口可能在病毒库加载完成前接受连接；仅真实协议 PONG 才能证明引擎就绪。 */
+                @Override protected void waitUntilReady() {
+                    long deadline=System.nanoTime()+startupTimeout.toNanos();
+                    while(System.nanoTime()<deadline) {
+                        try(var socket=new Socket()) {
+                            socket.connect(new InetSocketAddress(waitStrategyTarget.getHost(),waitStrategyTarget.getMappedPort(3310)),1000);
+                            socket.setSoTimeout(1000);
+                            socket.getOutputStream().write("zPING\0".getBytes(StandardCharsets.US_ASCII));
+                            socket.getOutputStream().flush();
+                            if(Arrays.equals(socket.getInputStream().readNBytes(5),"PONG\0".getBytes(StandardCharsets.US_ASCII))) return;
+                        } catch(IOException notReady) {
+                            // 启动期间断连、拒绝或读取超时只重试就绪探针，不重试或放行任何待检业务文件。
+                        }
+                        try { Thread.sleep(200); }
+                        catch(InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new ContainerLaunchException("扫描器就绪检查被中断",interrupted);
+                        }
+                    }
+                    throw new ContainerLaunchException("扫描器未在启动时限内返回完整 PONG");
+                }
+            }.withStartupTimeout(Duration.ofMinutes(3)));
     /** 源码副本与CI都读取同一部署配置，避免测试使用另一套较弱扫描策略。 */
     private static String scannerConfig() {
         for(Path parent=Path.of("").toAbsolutePath();parent!=null;parent=parent.getParent()) {
@@ -51,7 +77,10 @@ class ClamAvFileIntegrationTest {
         // 真实业务导出必须同时兼容 JDK OOXML 结构检查和实际病毒引擎，不能只 mock prepare 掩盖格式问题。
         var jdbc=mock(JdbcTemplate.class);
         when(jdbc.queryForList(startsWith("SELECT name AS"),any(Object[].class))).thenReturn(List.of(Map.of("姓名","验收人员","手机号","","企业名称","验收企业","职务","","来源","验收","名单状态","FORMAL","名单ID",UUID.randomUUID())));
-        var exports=new ProjectExportService(jdbc,mock(ModuleAccess.class),mock(ProjectService.class),mock(ProjectDirectory.class),mock(ProjectAudit.class),new ObjectMapper());
+        var layouts=mock(com.runshang.ops.project.SpreadsheetLayoutService.class);
+        when(layouts.get("ROSTER")).thenReturn(new com.runshang.ops.project.SpreadsheetLayoutService.View(0,new com.runshang.ops.project.SpreadsheetLayoutService.Configuration(30,34,List.of()),List.of(),List.of()));
+        when(layouts.columns(eq("ROSTER"),anyList(),eq(false),any())).thenAnswer(call->((List<String>)call.getArgument(1)).stream().map(key->new com.runshang.ops.project.SpreadsheetLayoutService.Column(key,key,24,true)).toList());
+        var exports=new ProjectExportService(jdbc,mock(ModuleAccess.class),mock(ProjectService.class),mock(ProjectDirectory.class),mock(ProjectAudit.class),new ObjectMapper(),layouts);
         byte[] generated=exports.export(UUID.randomUUID(),UUID.randomUUID(),"ROSTER",null,false,"","FORMAL");
         assertThat(safety.prepare(new MockMultipartFile("file","系统活动名单.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",generated)).bytes()).isEqualTo(generated);

@@ -1,0 +1,4 @@
+# 只在现有已验收网关上增加 H5 专用制品，保留原后台页面、证书机制与非 root 身份。
+ARG WEB_BASE_IMAGE
+FROM ${WEB_BASE_IMAGE}
+COPY --chown=65532:65532 dist/ /srv/h5-assets/

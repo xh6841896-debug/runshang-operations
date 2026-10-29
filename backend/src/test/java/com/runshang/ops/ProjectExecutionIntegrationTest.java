@@ -14,7 +14,7 @@ import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -590,6 +590,38 @@ class ProjectExecutionIntegrationTest {
     }
     ResultActions participantPost(String url,Object body,Cookie cookie,String token) throws Exception {
         return mvc.perform(post(url).cookie(cookie).header("X-XSRF-TOKEN",token).contentType("application/json").content(mapper.writeValueAsString(body)).with(request->{request.setRemoteAddr("127.0.0.77");return request;}));
+    }
+
+    /** 私人事件真实持久化，跨员工不可读写；修订冲突与审计脱敏不能被页面改版绕过。 */
+    @Test void personalCalendarIsPersistentOwnerScopedAndRevisionProtected() throws Exception {
+        String root="/api/v1/workspace/calendar-events",title="私人模拟事件-"+UUID.randomUUID();
+        var input=new HashMap<String,Object>(Map.of("title",title,"startDate","2032-01-05","endDate","2032-01-06","color","primary","revision",0));
+        var saved=data(write(post(root),input,manager));UUID event=UUID.fromString(saved.path("id").asText());
+        getAs(root+"?from=2032-01-01&to=2032-01-31",manager).andExpect(content().string(org.hamcrest.Matchers.containsString(title)));
+        getAs(root+"?from=2032-01-01&to=2032-01-31",admin).andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(title))));
+        input.put("revision",1);input.put("title",title+"更新");write(put(root+"/"+event),input,admin).andExpect(status().isNotFound());
+        write(put(root+"/"+event),input,manager).andExpect(status().isOk());
+        write(put(root+"/"+event),input,manager).andExpect(status().isConflict());
+        getAs(root+"?from=2032-01-01&to=2033-01-31",manager).andExpect(status().isBadRequest());
+        write(delete(root+"/"+event+"?revision=2"),Map.of(),manager).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM employee_calendar_event WHERE id=?",Long.class,event)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND (coalesce(before_data::text,'') LIKE ? OR coalesce(after_data::text,'') LIKE ?)",Long.class,event.toString(),"%"+title+"%","%"+title+"%")).isZero();
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','iam_position','DELETE')",Boolean.class)).isFalse();
+    }
+
+    /** 文件元数据使用现有项目范围：未入组员工与回收项目不能进入列表或总数，不泄漏私有对象键。 */
+    @Test void fileCenterUsesRealProjectScopeAndDoesNotExposeObjectKeys() throws Exception {
+        UUID project=create(),material=UUID.randomUUID(),file=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_material(id,project_id,name) VALUES (?,?,?)",material,project,"模拟归档材料");
+        String objectKey="private-simulation/"+file;
+        jdbc.update("INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description) VALUES (?,?,?,1,?,?,?,?,?,?,?)",file,project,material,objectKey,"模拟验收.pdf","application/pdf",1024,"0".repeat(64),manager.id(),"隔离元数据");
+        var owner=data(getAs("/api/v1/files?source=PROJECT&search=模拟验收",manager));assertThat(owner.path("items").toString()).contains(file.toString()).doesNotContain(objectKey);assertThat(owner.path("total").asLong()).isEqualTo(1);
+        User outsider=user("PROJECT_MEMBER",department(null));
+        var denied=data(getAs("/api/v1/files?source=PROJECT&search=模拟验收",outsider));assertThat(denied.path("total").asLong()).isZero();
+        add(project,outsider);assertThat(data(getAs("/api/v1/files?source=PROJECT&search=模拟验收",outsider)).path("total").asLong()).isEqualTo(1);
+        jdbc.update("UPDATE project_record SET status='CANCELLED',deleted_at=now(),deleted_by=? WHERE id=?",manager.id(),project);
+        assertThat(data(getAs("/api/v1/files?source=PROJECT&search=模拟验收",manager)).path("total").asLong()).isZero();
+        getAs("/api/v1/files?pageSize=101",manager).andExpect(status().isBadRequest());
     }
 
     /** 以正式 API 构建立项和执行夹具，避免直接修改状态绕过核心流程。 */

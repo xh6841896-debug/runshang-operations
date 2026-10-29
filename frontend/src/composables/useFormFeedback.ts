@@ -1,3 +1,4 @@
+import { translateUi, uiLanguage } from "../locales";
 import { nextTick, ref, watch, type ObjectDirective, type Ref } from "vue";
 import { ApiError } from "../api/http";
 
@@ -51,9 +52,11 @@ export function useFormFeedback(): FormFeedback {
   return feedback;
 }
 
-/** 原生校验在具体字段显示中文提示；不把浏览器语言、内部编码或无关输入值带入提醒。 */
+/** 原生校验在具体字段显示本地化提示；不把浏览器语言、内部编码或无关输入值带入提醒。 */
 function validityMessage(field: Control): string {
   const validity = field.validity;
+  // 日期适配器保留原始文案键，切换语言后仍可重绘提示，其他自定义校验沿用原消息。
+  if (validity.customError) return field.dataset.validationKey || field.validationMessage;
   if (validity.valueMissing) return field.tagName === "SELECT" || ["checkbox", "radio", "file"].includes(field.type) ? "请选择此项" : "请填写此项";
   if (validity.typeMismatch) return field.type === "email" ? "请输入有效的邮箱地址" : "请输入有效的网址";
   if (validity.rangeUnderflow) return `不能小于 ${field.getAttribute("min")}`;
@@ -81,7 +84,7 @@ export const fieldErrorsDirective: ObjectDirective<HTMLFormElement, FormFeedback
       shown.delete(field);
     }
     function reset() { Array.from(shown.keys()).forEach(clear); }
-    const stop = watch(feedback.errors, async errors => {
+    const stop = watch([feedback.errors, uiLanguage], async ([errors], [previousErrors]) => {
       reset(); if (feedback.form !== form) return;
       let first: Control | undefined;
       // 一个文本框可以承载多个集合元素；合并提示，避免后一个错误覆盖清理记录而残留红框或文案。
@@ -94,15 +97,16 @@ export const fieldErrorsDirective: ObjectDirective<HTMLFormElement, FormFeedback
       for (const [field, texts] of messages) {
         const group = controls(form).filter(control => control.name === field.name);
         const host = group.length > 1 && ["checkbox", "radio"].includes(field.type) ? field.closest("fieldset") || field
-          : field.closest<HTMLElement>(".account-input,.region-picker") || field;
+          : field.closest<HTMLElement>(".account-input,.region-picker,.art-date-picker,.art-input-group,.el-input,.el-select,.el-textarea") || field;
         const hint = document.createElement("small"); hint.id = `field-error-${++messageId}`;
-        hint.className = "field-error-message"; hint.setAttribute("role", "alert"); hint.textContent = [...texts].join("；");
+        hint.className = "field-error-message"; hint.setAttribute("role", "alert"); hint.textContent = [...texts].map(text=>translateUi(text)).join(uiLanguage.value==='en'?'; ':'；');
         shown.set(field, { hint, described: field.getAttribute("aria-describedby"), invalid: field.getAttribute("aria-invalid"), host });
         field.setAttribute("aria-invalid", "true");
         field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"), hint.id].filter(Boolean).join(" "));
         host.classList.add("has-field-error"); host.after(hint); first ||= field;
       }
-      if (first && feedback.focus) {
+      // 切换语言仅更新提示；只有错误集合变化时才聚焦，避免打断正在编辑的字段。
+      if (first && feedback.focus && errors !== previousErrors) {
         for (let parent = first.parentElement; parent && parent !== form; parent = parent.parentElement) {
           if (parent instanceof HTMLDetailsElement) parent.open = true;
         }

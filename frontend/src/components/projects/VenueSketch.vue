@@ -1,3 +1,4 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 // 场地布局沿用原型示意，非真实照片；选择结果写入现有设施说明。
 import { useId } from "vue";
@@ -9,7 +10,7 @@ const gridId = useId();
     <svg
       viewBox="0 0 400 176"
       role="img"
-      :aria-label="layout + '场地布局示意，非实际照片'"
+      :aria-label="layout + $t('场地布局示意，非实际照片')"
     >
       <defs>
         <pattern
@@ -100,7 +101,7 @@ const gridId = useId();
       </text>
       <circle cx="82" cy="37" r="10" fill="#cadae3" />
       <circle cx="320" cy="142" r="9" fill="#cadae3" /></svg
-    ><span class="sketch-label">{{ layout }} · 布局示意</span>
+    ><span class="sketch-label">{{ layout }}{{ $t(" · 布局示意") }}</span>
   </div>
 </template>
 

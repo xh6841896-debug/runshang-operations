@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { chooseOption } from '../fixtures/select-option';
+import { expect, test, type Locator, type Page } from "../fixtures/isolated-test";
 
 // 所有接口均在浏览器网络边界隔离；长表单测试只使用虚构员工和角色，绝不写入本地真实账号。
 const department = { id:"interaction-dept", code:"QA", name:"项目运营部", parentId:null, managerEmployeeId:"interaction-admin", status:"ACTIVE", sortOrder:0, revision:1 };
@@ -23,7 +24,7 @@ async function prepare(page:Page) {
   await page.route("**/api/v1/auth/csrf", r=>r.fulfill({json:envelope({headerName:"X-XSRF-TOKEN",parameterName:"_csrf",token:"interaction-csrf"})}));
   await page.route("**/api/v1/admin/identity", r=>r.fulfill({json:envelope({departments:[department],employees,roles,permissions})}));
   await page.goto("/admin/identity");
-  await expect(page.getByRole("heading",{name:"组织与权限",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"用户管理",exact:true})).toBeVisible();
 }
 
 async function expectButtonInViewport(button:Locator, height:number) {
@@ -54,7 +55,7 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
     await expect(dialog.getByRole("checkbox")).toHaveCount(32);
     expect(await body.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(250);
     await expect(dialog).toHaveCSS("overflow-y","hidden");
-    // 账号菜单也持有未展开的设置弹窗；滚动断言只针对当前可见的员工弹窗遮罩。
+    // 滚动断言只针对当前可见的员工弹窗遮罩。
     await expect(page.locator(".el-overlay-dialog:visible")).toHaveCSS("overflow-y","hidden");
     // 外层壳没有可滚动高度，只有正文负责长内容，选项组也不能再套竖向滚动。
     expect(await dialog.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
@@ -78,7 +79,7 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
 
     await dialog.getByLabel("姓名",{exact:true}).fill("新测试员工");
     await dialog.getByLabel(/^内部账号/).fill("interaction-new");
-    await dialog.getByRole("combobox",{name:"所属部门",exact:true}).selectOption(department.id);
+    await chooseOption(dialog.getByRole("combobox",{name:"所属部门",exact:true}), department.id);
     await dialog.getByLabel(/^临时密码/).fill("Test-only-2026!");
     await dialog.getByLabel(roles[0]!.name,{exact:true}).check();
     await save.click();
@@ -111,7 +112,7 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
 
 // 捕捉浏览器真正发出的 transitionrun，而非仅检查 CSS 或组件名称，确保离场/入场在切换时执行。
 test("route and organization tabs animate by default and owners use first character",async({page},info)=>{
-  await page.emulateMedia({reducedMotion:"reduce"});await prepare(page);
+  await page.emulateMedia({reducedMotion:"no-preference"});await prepare(page);
   await expect(page.locator(".workspace-shell")).toHaveAttribute("data-motion","on");
   await page.evaluate(()=>{
     const state=window as typeof window & {interactionTransitions:{kind:string;phase:string;duration:string}[]};
@@ -119,24 +120,26 @@ test("route and organization tabs animate by default and owners use first charac
     document.addEventListener("transitionrun",event=>{
       if(!(event instanceof TransitionEvent) || event.propertyName!=="opacity" || !(event.target instanceof HTMLElement))return;
       const className=event.target.className;
-      const kind=className.includes("workspace-tab-") ? "tab" : className.includes("workspace-route-") ? "route" : "";
+      const kind=className.includes("workspace-tab-") ? "tab" : className.includes("art-slide-") ? "route" : "";
       if(kind)state.interactionTransitions.push({kind,phase:className.includes("-leave-")?"leave":"enter",duration:getComputedStyle(event.target).transitionDuration});
     },true);
   });
-  await page.getByRole("button",{name:/部门架构/}).click();
-  await expect(page.getByRole("heading",{name:"部门明细",exact:true})).toBeVisible();
+  if(info.project.name.includes("mobile"))await page.getByRole("button",{name:"打开导航",exact:true}).click();
+  const systemGroup=page.getByRole("button",{name:"系统管理子菜单",exact:true});if(await systemGroup.getAttribute("aria-expanded")!=="true")await systemGroup.click();
+  await page.getByRole("link",{name:"部门管理",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"部门管理",exact:true})).toBeVisible();
   const owner=page.locator(".org-roster tbody tr").filter({hasText:department.name}).locator(".owner-avatar");
   await expect(owner).toHaveText("本");
   await expect.poll(()=>page.evaluate(()=>{
     const events=(window as typeof window & {interactionTransitions:{kind:string;phase:string;duration:string}[]}).interactionTransitions;
-    return events.some(e=>e.kind==="tab"&&e.phase==="leave"&&parseFloat(e.duration)>0)
-      && events.some(e=>e.kind==="tab"&&e.phase==="enter"&&parseFloat(e.duration)>0);
+    return events.some(e=>e.kind==="route"&&e.phase==="enter"&&parseFloat(e.duration)>0);
   })).toBe(true);
   await page.screenshot({path:info.outputPath("organization-owner-first-character.png"),fullPage:false});
   await page.getByRole("button",{name:"账号菜单",exact:true}).click();
-  await page.getByRole("link",{name:"账号与密码",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"账号与密码",exact:true})).toBeVisible();
-  await expect(page).toHaveURL(/\/account\/security$/);
+  await page.getByRole("menuitem",{name:"个人中心",exact:true}).click();
+  await page.getByRole("navigation",{name:"个人中心分类"}).getByRole("link",{name:"安全设置",exact:true}).click();
+  await expect(page.getByLabel("当前密码",{exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/\/account\/profile\?tab=security$/);
   await expect.poll(()=>page.evaluate(()=>{
     const events=(window as typeof window & {interactionTransitions:{kind:string;phase:string;duration:string}[]}).interactionTransitions;
     return events.some(e=>e.kind==="route"&&e.phase==="leave"&&parseFloat(e.duration)>0)
@@ -168,7 +171,7 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
       submitted=r.request().postDataJSON() as Record<string,unknown>;csrfHeader=r.request().headers()["x-xsrf-token"];
       return r.fulfill({json:envelope("interaction-roster-person")});
     });
-    await page.goto("/projects/interaction-project?tab=roster");
+    await page.goto("/projects/interaction-project?tab=activities&activity=interaction-activity&activityTab=roster");
     await page.getByRole("button",{name:"录入人员",exact:true}).click();
     const dialog=page.getByRole("dialog"),body=dialog.locator(".el-dialog__body");
     const save=dialog.getByRole("button",{name:"保存为待核验名单",exact:true});
@@ -182,9 +185,8 @@ for (const viewport of [{width:1280,height:480},{width:390,height:600}]) {
     }
     await dialog.getByLabel("姓名",{exact:true}).fill("名单测试员工");
     await dialog.getByLabel("手机号",{exact:true}).fill("13800000001");
-    await dialog.getByLabel("搜索企业",{exact:true}).fill("回归企业");
-    await dialog.getByRole("button",{name:"搜索",exact:true}).click();
-    await dialog.getByRole("combobox",{name:"搜索结果",exact:true}).selectOption("interaction-enterprise");
+    await dialog.getByRole("combobox",{name:"关联企业库",exact:true}).fill("回归企业");
+    await page.getByRole("option",{name:"回归企业 · 测试地区",exact:true}).click();
     await dialog.getByLabel("职务",{exact:true}).fill("协调员");
     await dialog.getByLabel("来源",{exact:true}).fill("内部邀请");
     await expectButtonInViewport(save,viewport.height);

@@ -1,3 +1,4 @@
+/* 业务表面统一使用主题令牌，避免深色模式残留硬编码白底。 */
 /* 业务视觉覆盖层：沿用正式页面与接口，仅统一设计稿的蓝白层级、留白和操作反馈。 */
 /* 业务页使用可用宽度，大屏不再留下单侧空白；短表单继续遵守各自的宽度限制。 */
 .workspace-content .page-wrap { width:100%; }
@@ -25,13 +26,13 @@
 .workspace-content .identity-filters label { gap:6px; font-size:12px; }
 .workspace-content .identity-table-scroll { border-radius:7px; scrollbar-width:thin; }
 .workspace-content .identity-table { font-size:13px; }
-.workspace-content .identity-table th { padding:13px 18px; background:#f8fafc; font-size:12px; font-weight:500; color:var(--rs-text-secondary); }
+.workspace-content .identity-table th { padding:13px 18px; background:var(--rs-surface-subtle); font-size:12px; font-weight:500; color:var(--rs-text-secondary); }
 .workspace-content .identity-table td { padding:15px 18px; line-height:1.65; }
 .workspace-content .identity-table :is(th,td):first-child { padding-left:22px; }
 .workspace-content .identity-table td strong { font-weight:600; }
 .workspace-content .identity-table td small { margin-top:4px; font-size:11px; }
 .workspace-content .identity-table tbody tr { transition:background-color .16s ease; }
-.workspace-content .identity-table tbody tr:hover { background:#f8fbfe; }
+.workspace-content .identity-table tbody tr:hover { background:var(--rs-surface-subtle); }
 .workspace-content .identity-pagination { margin-top:18px; font-size:12px; gap:10px; }
 .workspace-content .identity-status,
 .workspace-content .status-tag { border-radius:4px; font-size:11px; font-weight:500; }
@@ -42,7 +43,7 @@
 :is(.workspace-shell,.el-dialog,.el-drawer) .identity-link { min-height:36px; border-radius:6px; padding:6px 8px; font-size:13px; }
 :is(.workspace-shell,.el-dialog,.el-drawer) :is(.primary-action,.secondary-action,.identity-link) { transition:background-color .16s,border-color .16s,transform .16s,box-shadow .16s; }
 :is(.workspace-shell,.el-dialog,.el-drawer) :is(.primary-action,.secondary-action):active:not(:disabled) { transform:translateY(1px); }
-:is(.workspace-shell,.el-dialog,.el-drawer) .secondary-action:hover:not(:disabled) { background:#f8fafc; border-color:#b4c7da; }
+:is(.workspace-shell,.el-dialog,.el-drawer) .secondary-action:hover:not(:disabled) { background:var(--rs-surface-subtle); border-color:#b4c7da; }
 :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form { gap:18px; }
 :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form label { font-size:13px; gap:7px; }
 :is(.workspace-shell,.el-dialog,.el-drawer) .identity-form :is(input:not([type='checkbox']):not([type='radio']),select:not([multiple]),textarea),
@@ -63,7 +64,7 @@
 /* 首页四项真实汇总合并为白色指标条；项目概览另由独立组件呈现实时进展。 */
 .workspace-content .report-section { margin:0 0 24px; }
 .workspace-content .report-section .project-section-heading { margin-bottom:14px; }
-.workspace-content .report-section .report-hero { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; padding:20px 0; margin-bottom:16px; background:white; border:1px solid var(--rs-border); border-radius:10px; }
+.workspace-content .report-section .report-hero { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; padding:20px 0; margin-bottom:16px; background:var(--rs-surface); border:1px solid var(--rs-border); border-radius:10px; }
 .workspace-content .report-section .report-hero article,
 .workspace-content .report-section .report-hero article:first-child { padding:0 22px; display:grid; gap:8px; border:0; border-right:1px solid var(--rs-border); border-radius:0; background:transparent; }
 .workspace-content .report-section .report-hero article:last-child { border-right:0; }
@@ -71,7 +72,7 @@
 .workspace-content .report-section .report-hero article:first-child span { font-size:12px; color:var(--rs-text-secondary); }
 .workspace-content .report-section .report-hero article strong,
 .workspace-content .report-section .report-hero article:first-child strong { margin:0; color:var(--rs-text); font-size:30px; font-weight:600; letter-spacing:-.6px; line-height:1.35; font-variant-numeric:tabular-nums; }
-.workspace-content .report-section .report-charts { gap:22px; padding:16px 20px; border:1px solid var(--rs-border); border-radius:10px; background:white; }
+.workspace-content .report-section .report-charts { gap:22px; padding:16px 20px; border:1px solid var(--rs-border); border-radius:10px; background:var(--rs-surface); }
 .workspace-content .report-section .report-chart { gap:13px; }
 .workspace-content .report-section .report-ring { width:52px; height:52px; background:conic-gradient(var(--rs-primary) var(--progress),#eaf0f5 0); }
 .workspace-content .report-section .report-ring span { width:40px; height:40px; font-size:11px; font-variant-numeric:tabular-nums; }
@@ -135,12 +136,12 @@
 .el-dialog .el-dialog__header { flex:0 0 auto; margin:0; padding:20px 56px 20px 24px; border-bottom:1px solid var(--rs-border); }
 .el-dialog .el-dialog__headerbtn { top:10px; right:12px; }
 .el-dialog .el-dialog__body { min-height:0; padding:22px 24px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scroll-padding-block:16px 90px; }
-.el-dialog .el-dialog__footer { flex:0 0 auto; padding:16px 24px; border-top:1px solid var(--rs-border); background:white; }
+.el-dialog .el-dialog__footer { flex:0 0 auto; padding:16px 24px; border-top:1px solid var(--rs-border); background:var(--rs-surface); }
 .el-dialog__body .identity-form-actions,
 .el-dialog__body .project-wizard-actions,
-.el-dialog__body .identity-form > .identity-actions:last-child { position:sticky; bottom:-22px; z-index:3; margin:0 -24px -22px; padding:16px 24px; border-top:1px solid var(--rs-border); background:white; justify-content:flex-end; gap:10px; box-shadow:0 -8px 20px #172b4205; }
+.el-dialog__body .identity-form > .identity-actions:last-child { position:sticky; bottom:-22px; z-index:3; margin:0 -24px -22px; padding:16px 24px; border-top:1px solid var(--rs-border); background:var(--rs-surface); justify-content:flex-end; gap:10px; box-shadow:0 -8px 20px #172b4205; }
 /* 少量业务表单只有一个提交按钮，也将该动作保持在正文底部，长名单录入无需额外寻找保存。 */
-.el-dialog__body .identity-form > button:last-child { position:sticky; bottom:0; z-index:3; margin-top:8px; box-shadow:0 -10px 0 white,0 10px 0 white; }
+.el-dialog__body .identity-form > button:last-child { position:sticky; bottom:0; z-index:3; margin-top:8px; box-shadow:0 -10px 0 var(--rs-surface),0 10px 0 var(--rs-surface); }
 /* 选项、表格等按正文自然展开；取消面板自身竖向限高，避免弹窗正文中再次套滚动。 */
 .el-dialog__body :is(.identity-table-scroll,.execution-collaborators,.identity-checks,.workspace-search-results) { max-height:none; overflow-y:visible; }
 @media(max-width:720px) {
@@ -159,8 +160,10 @@
 .workspace-route-leave-active,.project-tab-leave-active,.workspace-tab-leave-active { transition:opacity .12s ease,transform .12s ease; pointer-events:none; }
 .workspace-route-enter-from,.project-tab-enter-from,.workspace-tab-enter-from { opacity:0; transform:translateY(6px); }
 .workspace-route-leave-to,.project-tab-leave-to,.workspace-tab-leave-to { opacity:0; transform:translateY(-3px); }
+/* 信息密度只收紧表格的垂直间距，不缩小文字、隐藏列或改变操作权限。 */
+html[data-density="compact"] .identity-table th,html[data-density="compact"] .identity-table td { padding-top:9px; padding-bottom:9px; }
 
 /* 操作浮层只过渡透明度与位移，不参与正文排版；保持默认动画并支持手动关闭。 */
-.el-message.operation-toast{max-width:calc(100vw - 32px);padding:14px 18px;border:1px solid var(--rs-border);border-radius:12px;background:white;box-shadow:0 8px 28px #172b421a;transition:opacity .22s ease,transform .22s cubic-bezier(.2,.8,.2,1),top .22s ease;will-change:opacity,transform}
+.el-message.operation-toast{max-width:calc(100vw - 32px);padding:14px 18px;border:1px solid var(--rs-border);border-radius:12px;background:var(--rs-surface);box-shadow:0 8px 28px #172b421a;transition:opacity .22s ease,transform .22s cubic-bezier(.2,.8,.2,1),top .22s ease;will-change:opacity,transform}
 .operation-toast .el-message__content{color:var(--rs-text);font-size:14px;line-height:1.5;overflow-wrap:anywhere;padding-right:24px}
 .operation-toast.el-message-fade-enter-from,.operation-toast.el-message-fade-leave-to{opacity:0;transform:translate(-50%,-12px)}

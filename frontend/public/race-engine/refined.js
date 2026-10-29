@@ -50,7 +50,8 @@ const rowMarkup=team=>`<li class="runner" data-team="${team.no}"><span class="te
 for(const side of document.querySelectorAll('.side'))side.innerHTML=`<ol class="lanes">${base.map(rowMarkup).join('')}</ol>`
 const panels=[...document.querySelectorAll('.side')].map(side=>({side,rows:base.map(team=>{const row=side.querySelector(`[data-team="${team.no}"]`);return {no:team.no,row,name:row.querySelector('.team-name'),digits:row.querySelector('.odometer'),delta:row.querySelector('.delta'),digitKey:''}})}))
 for(const team of [...base].sort((a,b)=>a.no-b.no)){const option=document.createElement('option');option.value=team.no;option.textContent=`${String(team.no).padStart(2,'0')} · ${team.name}`;$('#team').append(option)}$('#team').value='5'
-function sort(teams){return [...teams].sort((a,b)=>b.score-a.score||a.no-b.no)}
+// 加赛同分顺序来自授权快照，原版追逐与晋级动画仍只展示服务端成绩。
+function sort(teams){const order=window.raceDisplayOrder||[];return [...teams].sort((a,b)=>b.score-a.score||order.indexOf(a.no)-order.indexOf(b.no)||a.no-b.no)}
 // Continuous position, velocity and acceleration; never quantize the bar to score digits.
 function flow(p){p=clamp(p);return p*p*p*(p*(p*6-15)+10)}
 let compiled=[]
@@ -268,16 +269,16 @@ playing=false;render();syncButtons();status('全部队伍从 0 分开始 · 使�
 window.refinedRace={setTime(t){playing=false;ambient=false;time=clamp(t,0,duration);render();syncButtons()},reset(){events=script.map(e=>({...e}));compile();time=0;playing=false;render();syncButtons()},state(){return {time,playing,ambient,teams:sample(time).teams,events,dimensions:[4608,1152],screens:[1280,2048,1280]}},sample,motionPlan(){return compiled.map(({at,no,delta,end,swaps})=>({at,no,delta,end,swaps}))}}
 
 // 仅消费服务端快照：新分数送入原 compile/render 动画管线，不产生本地比赛指令。
-window.refinedRace.syncScores=function(teams,animate=true){
+window.refinedRace.syncScores=function(teams,animate=true,still=false){
   const current=new Map(sample(time).teams.map(t=>[t.no,t.score]));
-  playing=false;resultPhase='live';revealTime=0;events=[];time=0;reduced=false;ambient=true;
+  playing=false;resultPhase='live';revealTime=0;events=[];time=0;reduced=!!still;ambient=!still;
   base.splice(0,base.length,...teams.map(t=>({no:t.no,name:t.name,score:animate?(current.get(t.no)??t.round2Score):t.round2Score})));
   customNames.clear();
   teams.forEach(t=>{customNames.set(t.no,t.name);const delta=t.round2Score-base.find(b=>b.no===t.no).score;if(delta)events.push({at:.04+events.length*flowDuration,no:t.no,delta,manual:true})});
   compile();duration=Math.max(60,compiled.at(-1)?.end||0);playing=events.length>0;last=performance.now();
   resultControls();syncMotion();syncButtons();render();
 };
-window.refinedRace.showQualification=function(animate=true){
-  playing=false;reduced=false;ambient=true;resultPhase=animate?'reveal':'done';revealTime=animate?0:resultRevealDuration;
+window.refinedRace.showQualification=function(animate=true,still=false){
+  playing=false;reduced=!!still;ambient=!still;resultPhase=animate?'reveal':'done';revealTime=animate?0:resultRevealDuration;
   resultControls();syncMotion();syncButtons();render();
 };

@@ -1,4 +1,6 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+// 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { computed, ref } from "vue";
 import { identityApi, type IdentityOverview } from "../../api/identity";
@@ -37,17 +39,17 @@ async function submit() {
 </script>
 
 <template>
-  <el-dialog :model-value="true" title="批量创建内部员工" width="min(640px, calc(100vw - 32px))" :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy" @close="emit('close')">
-    <form v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="submit">
-      <p>从表格粘贴三列：内部账号、姓名、临时密码。不含表头，每批最多 100 人；每人使用不同的临时密码，首次登录须修改。</p>
-      <p v-if="error" class="identity-error" role="alert">{{ error }}</p>
-      <div class="identity-fields"><label>统一所属部门<select name="departmentId" v-model="departmentId" required><option value="" disabled>请选择部门</option><option v-for="department in data.departments.filter(row => row.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></select></label><label>初始角色<select name="roleIds" v-model="roleId" required><option value="" disabled>请选择角色</option><option v-for="role in data.roles.filter(row => row.status === 'ACTIVE')" :key="role.id" :value="role.id">{{ role.name }}</option></select></label></div>
-      <label>员工数据<textarea name="rows" v-model="rows" required rows="6" autocomplete="off" spellcheck="false" aria-describedby="batchPrivacy"></textarea></label>
-      <small id="batchPrivacy">此处临时密码明文可见，请在可信环境操作；关闭弹窗后清除。当前 {{ parsed.length }} 行。</small>
-      <p v-if="parsed.length" class="batch-strength" role="status"><span class="weak">弱 {{ strengthCounts.weak }}</span><span class="medium">中 {{ strengthCounts.medium }}</span><span class="strong">强 {{ strengthCounts.strong }}</span></p>
-      <label class="identity-inline"><input name="confirmed" v-model="confirmed" type="checkbox" required />已核对名单均为内部员工、部门及初始角色正确</label>
-      <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="emit('close')">取消</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? '创建中…' : '确认批量创建' }}</button></div>
-    </form>
+  <el-dialog :model-value="true" :title="$t('批量创建内部员工')" width="min(640px, calc(100vw - 32px))" :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy" @close="emit('close')">
+    <ArtForm v-field-errors="formFeedback" class="identity-form" :aria-busy="busy" @submit.prevent="submit">
+      <p>{{ $t("从表格粘贴三列：内部账号、姓名、临时密码。不含表头，每批最多 100 人；每人使用不同的临时密码，首次登录须修改。") }}</p>
+      <p v-if="error" class="identity-error" role="alert">{{ $t(error) }}</p>
+      <div class="identity-fields"><label>{{ $t("统一所属部门") }}<ArtSelect name="departmentId" v-model="departmentId" required><option value="" disabled>{{ $t("请选择部门") }}</option><option v-for="department in data.departments.filter(row => row.status === 'ACTIVE')" :key="department.id" :value="department.id">{{ department.name }}</option></ArtSelect></label><label>{{ $t("初始角色") }}<ArtSelect name="roleIds" v-model="roleId" required><option value="" disabled>{{ $t("请选择角色") }}</option><option v-for="role in data.roles.filter(row => row.status === 'ACTIVE')" :key="role.id" :value="role.id">{{ role.name }}</option></ArtSelect></label></div>
+      <label>{{ $t("员工数据") }}<textarea name="rows" v-model="rows" required rows="6" autocomplete="off" spellcheck="false" aria-describedby="batchPrivacy"></textarea></label>
+      <small id="batchPrivacy">{{ $t("此处临时密码明文可见，请在可信环境操作；关闭弹窗后清除。当前 ") }}{{ parsed.length }}{{ $t(" 行。") }}</small>
+      <p v-if="parsed.length" class="batch-strength" role="status"><span class="weak">{{ $t("弱 ") }}{{ strengthCounts.weak }}</span><span class="medium">{{ $t("中 ") }}{{ strengthCounts.medium }}</span><span class="strong">{{ $t("强 ") }}{{ strengthCounts.strong }}</span></p>
+      <label class="identity-inline"><input name="confirmed" v-model="confirmed" type="checkbox" required />{{ $t("已核对名单均为内部员工、部门及初始角色正确") }}</label>
+      <div class="identity-form-actions"><button class="secondary-action" type="button" :disabled="busy" @click="emit('close')">{{ $t("取消") }}</button><button class="primary-action" :disabled="busy || !confirmed">{{ busy ? $t("创建中…") : $t("确认批量创建") }}</button></div>
+    </ArtForm>
   </el-dialog>
 </template>
 

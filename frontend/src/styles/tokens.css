@@ -1,3 +1,12 @@
+/* Geist 字体本地提供，内网及共享域名部署不依赖第三方字体服务。许可随字体一同保存。 */
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /*
  * 全局设计令牌：颜色、圆角、间距和字体在此定义语义基线。
  * --el-* 将相同品牌值同步给 Element Plus，避免组件库与自有界面风格分裂。
@@ -6,48 +15,58 @@
   /* 公司 Logo 的蓝橙品牌色由登录页局部使用；业务操作遵循蓝白设计稿。 */
   --rs-brand-blue: #0088c8;
   --rs-brand-orange: #f89808;
-  --rs-brand-action: #00749f;
-  --rs-brand-action-hover: #006186;
-  --rs-brand-action-pressed: #005572;
+  --rs-brand-action: #5d87ff;
+  --rs-brand-action-hover: #7d9fff;
+  --rs-brand-action-pressed: #4f73d9;
   --rs-brand-blue-soft: #e5f4fa;
   --rs-brand-orange-soft: #fff1d7;
-  --rs-primary: #1267a7;
-  --rs-primary-hover: #0d538a;
-  --rs-primary-pressed: #0a4574;
-  --rs-primary-soft: #eaf3fa;
-  --rs-secondary: #157565;
-  --rs-secondary-soft: #eaf6f3;
-  --rs-canvas: #f5f7fa;
+  --rs-primary: #5d87ff;
+  --rs-primary-hover: #7d9fff;
+  --rs-primary-pressed: #4f73d9;
+  --rs-primary-soft: #eff3ff;
+  --rs-secondary: #5d87ff;
+  --rs-secondary-soft: #eff3ff;
+  --rs-canvas: #fafbfc;
   --rs-surface: #ffffff;
-  --rs-surface-subtle: #f8fafc;
-  --rs-text: #172b42;
-  --rs-text-secondary: #56657a;
-  --rs-text-faint: #69788a;
-  --rs-border: #dfe5ed;
-  --rs-border-strong: #c9d3e0;
-  --rs-warning: #a65f14;
-  --rs-warning-soft: #fff3e2;
-  --rs-danger: #b14040;
-  --rs-danger-soft: #fff0f0;
-  --rs-success: #18745a;
-  --rs-success-soft: #eaf6f0;
-  --rs-radius-sm: 6px;
-  --rs-radius-md: 10px;
-  --rs-radius-lg: 14px;
+  --rs-surface-subtle: #f9fafb;
+  --rs-surface-soft: #f2f4f5;
+  --rs-text: #323251;
+  --rs-text-secondary: #7987a1;
+  --rs-text-faint: #949eb7;
+  --rs-border: #e2e8ee;
+  --rs-border-strong: #dbdfe1;
+  --rs-warning: #92520b;
+  --rs-warning-soft: #fff5e6;
+  --rs-danger: #b42318;
+  --rs-danger-soft: #fff1f0;
+  --rs-success: #187244;
+  --rs-success-soft: #edf7f0;
+  --rs-radius-sm: 8px;
+  --rs-radius-md: 12px;
+  --rs-radius-lg: 12px;
+  --rs-radius-pill: 9999px;
+  --rs-nav-background: #ffffff;
+  --rs-nav-text: #fafbfc;
+  --rs-link-on-dark: #2997ff;
+  --rs-focus: #7d9fff;
+  --rs-motion-fast: 140ms;
+  --rs-motion-normal: 180ms;
+  --rs-motion-ease: cubic-bezier(.2,.8,.2,1);
   --rs-space-1: 4px;
   --rs-space-2: 8px;
   --rs-space-3: 12px;
   --rs-space-4: 16px;
   --rs-space-6: 24px;
   --rs-space-8: 32px;
-  --rs-font: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  /* 系统字体在苹果设备上自然使用 SF，Windows 使用本机中文字体，不依赖外网。 */
+  --rs-font: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   /* 组件库的选中态和浮层同步业务主题，包含按需加载的地区级联选择器。 */
   --el-color-primary: var(--rs-primary);
   --el-color-primary-dark-2: var(--rs-primary-hover);
-  --el-color-primary-light-3: #5995c1;
-  --el-color-primary-light-5: #89b3d3;
-  --el-color-primary-light-7: #b8d1e5;
-  --el-color-primary-light-8: #d0e1ed;
+  --el-color-primary-light-3: #4d94db;
+  --el-color-primary-light-5: #80b3e6;
+  --el-color-primary-light-7: #b3d1f0;
+  --el-color-primary-light-8: #cce0f5;
   --el-color-primary-light-9: var(--rs-primary-soft);
   --el-color-success: var(--rs-success);
   --el-color-warning: var(--rs-warning);
@@ -66,10 +85,46 @@
   --el-font-size-base: 14px;
   --el-border-radius-base: var(--rs-radius-sm);
   --el-border-radius-small: var(--rs-radius-sm);
-  --el-box-shadow-light: 0 12px 32px #172b4214;
+  --el-box-shadow-light: none;
   color-scheme: light;
   color: var(--rs-text);
   font-family: var(--rs-font);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+/* 全站采用同一中性灰阶；原舞台路由不匹配，避免背景、比分及动效被后台令牌改变。 */
+:root[data-appearance="vercel"] {
+  --rs-font: "Geist", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --rs-primary: #171717;
+  --rs-primary-hover: #383838;
+  --rs-primary-pressed: #000;
+  --rs-primary-soft: #f2f2f2;
+  --rs-brand-action: #171717;
+  --rs-brand-action-hover: #383838;
+  --rs-brand-action-pressed: #000;
+  --rs-secondary: #404040;
+  --rs-secondary-soft: #f5f5f5;
+  --rs-canvas: #fafafa;
+  --rs-surface: #fff;
+  --rs-surface-subtle: #fafafa;
+  --rs-text: #171717;
+  --rs-text-secondary: #606060;
+  --rs-text-faint: #6b6b6b;
+  --rs-border: #eaeaea;
+  --rs-border-strong: #d4d4d4;
+  --rs-success: #067647;
+  --rs-success-soft: #ecfdf3;
+  --rs-warning: #946200;
+  --rs-warning-soft: #fffaeb;
+  --rs-danger: #c21d25;
+  --rs-danger-soft: #fff1f2;
+  --rs-radius-sm: 6px;
+  --rs-radius-md: 8px;
+  --rs-radius-lg: 12px;
+  --el-color-primary-light-3: #666;
+  --el-color-primary-light-5: #999;
+  --el-color-primary-light-7: #ccc;
+  --el-color-primary-light-8: #e5e5e5;
+  --el-box-shadow-light: 0 4px 16px #00000012;
 }

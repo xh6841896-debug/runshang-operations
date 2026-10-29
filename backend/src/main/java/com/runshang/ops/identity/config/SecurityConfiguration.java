@@ -27,6 +27,8 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.session.web.http.CookieSerializer;
+import org.springframework.session.web.http.DefaultCookieSerializer;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -38,6 +40,20 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * 默认要求员工认证；外部报名、绑定、签到只开放指定方法，分别由活动凭证及已验证微信再次授权。
  */
 public class SecurityConfiguration {
+
+    /** 显式保持会话 Cookie 安全契约，避免 Boot 4 在嵌入式与 Servlet 测试上下文中采用不同默认值。 */
+    @Bean
+    CookieSerializer sessionCookieSerializer(
+            @Value("${server.servlet.session.cookie.name:RUNSHANG_SESSION}") String name,
+            @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookie) {
+        DefaultCookieSerializer serializer = new DefaultCookieSerializer();
+        serializer.setCookieName(name);
+        serializer.setCookiePath("/");
+        serializer.setUseHttpOnlyCookie(true);
+        serializer.setUseSecureCookie(secureCookie);
+        serializer.setSameSite("Lax");
+        return serializer;
+    }
 
     /** 使用带算法前缀的委托编码器，当前密码可升级算法而无需一次性重置。 */
     @Bean

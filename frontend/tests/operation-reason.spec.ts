@@ -8,7 +8,7 @@ describe("optional exception reasons", () => {
     const wrapper = mount(OperationReason, { props: { modelValue: "", options: ["重复档案"] } });
     await wrapper.get("select").setValue("重复档案");
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual(["重复档案"]);
-    await wrapper.get("input").setValue("人工核对");
+    await wrapper.findAll("label").find(label=>label.text().startsWith("补充说明"))!.get("input").setValue("人工核对");
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual(["重复档案；人工核对"]);
     await wrapper.get("select").setValue("");
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([""]);

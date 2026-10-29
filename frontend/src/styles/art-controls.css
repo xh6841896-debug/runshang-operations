@@ -1,0 +1,28 @@
+/* 全站使用 Art 语义表面：浮层、列表边界和滚动反馈共享主题，减少运动偏好保持有效。 */
+:root{--rs-scroll-thumb:color-mix(in srgb,var(--rs-text-secondary) 34%,transparent);--rs-scroll-hover:color-mix(in srgb,var(--rs-text-secondary) 58%,transparent)}
+*{scrollbar-width:thin;scrollbar-color:var(--rs-scroll-thumb) transparent}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:12px;background:var(--rs-scroll-thumb);background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background-color:var(--rs-scroll-hover)}::-webkit-scrollbar-corner{background:transparent}
+.el-scrollbar__thumb{background:var(--rs-scroll-thumb);opacity:1}.el-scrollbar__thumb:hover{background:var(--rs-scroll-hover)}
+.el-popper.art-select-dropdown{--el-bg-color-overlay:var(--rs-surface);--el-fill-color-light:var(--rs-surface-subtle);--el-text-color-regular:var(--rs-text);--el-text-color-placeholder:var(--rs-text-secondary);--el-color-primary:var(--rs-primary);--el-border-color-light:var(--rs-border);border-radius:10px!important;box-shadow:0 8px 28px #15203c1a!important}
+.art-select-dropdown .el-select-dropdown__list{padding:6px}.art-select-dropdown .el-select-dropdown__item{border-radius:6px;padding-inline:12px;margin:2px 0}.art-select-dropdown .el-select-dropdown__item.is-selected{color:var(--rs-primary);background:var(--rs-primary-soft);font-weight:500}
+:root[data-appearance=art] .art-select .el-select__input{border:0!important;box-shadow:none!important;outline:0!important;padding:0!important;min-height:0!important;background:transparent!important;font:inherit}
+/* 选中文字是展示层，鼠标与辅助工具点击应落到真实组合框或其外壳。 */
+.art-select .el-select__placeholder{pointer-events:none}
+fieldset:disabled .art-select{pointer-events:none;opacity:.6}
+/* 内联设置与筛选保留控件宽度，不能让百分比宽度把字段名称或“每页”挤成竖排。 */
+.art-setting-row>.art-select{width:120px;flex:0 0 120px}.type-status>.art-select{width:120px;flex:0 0 120px}
+/* 折叠高度与透明度同时变化，手风琴切换时后续菜单跟随过渡，避免瞬间跳位。 */
+.art-submenu-collapse{display:grid;grid-template-rows:1fr;opacity:1;overflow:hidden}.art-submenu-collapse>.art-submenu{min-height:0;overflow:hidden}.art-submenu-enter-active,.art-submenu-leave-active{transition:grid-template-rows .24s ease,opacity .2s ease}.art-submenu-enter-from,.art-submenu-leave-to{grid-template-rows:0fr;opacity:0}
+/* 筛选不再单独嵌一层圆角框；主列表的筛选、工具、表格和分页只共享一个表面。 */
+:root[data-appearance=art] .art-search-form{border:0;box-shadow:none;background:transparent;border-radius:0;margin:0;padding:0}
+:root[data-appearance=art] .art-list-panel{padding:0;overflow:hidden}:root[data-appearance=art] .art-list-panel>.art-search-form{padding:20px;border-bottom:1px solid var(--rs-border)}
+:root[data-appearance=art] .workflow-center{gap:16px}:root[data-appearance=art] .art-list-panel>.workflow-results{border:0;border-radius:0;margin:0;box-shadow:none}
+/* 表格滚动容器不再与 caption/表头重复画顶框；边线严格限制在真实表格宽度内。 */
+:root[data-appearance=art] .identity-table-scroll:has(>.art-native-table){border:0;box-shadow:none;border-radius:0;isolation:isolate}
+:root[data-appearance=art] .art-native-table{table-layout:auto}:root[data-appearance=art] .art-native-table>caption{border:0;box-shadow:none}
+:root[data-appearance=art] .art-business-table .el-table__inner-wrapper:before{display:none}
+@media(prefers-reduced-motion:reduce){.art-submenu-enter-active,.art-submenu-leave-active{transition:none}}
+
+/* 其他既有附件入口也使用统一文件按钮，保持原文件策略与提交接口。 */
+input[type=file]{max-width:100%;font:inherit;font-size:12px;color:var(--rs-text-secondary)}input[type=file]::file-selector-button{margin-right:12px;padding:9px 14px;border:1px solid var(--rs-border-strong);border-radius:7px;background:var(--rs-surface);color:var(--rs-text);font:inherit;cursor:pointer}input[type=file]::file-selector-button:hover{border-color:var(--rs-primary);color:var(--rs-primary)}
+.art-submenu-enter-from,.art-submenu-leave-to{transform:none}

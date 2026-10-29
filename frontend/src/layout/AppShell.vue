@@ -1,137 +1,91 @@
+<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import AppIcon from "../components/AppIcon.vue";
-import PageState from "../components/PageState.vue";
-import AccountMenu from "../components/workspace/AccountMenu.vue";
-import WorkspaceSearch from "../components/workspace/WorkspaceSearch.vue";
-import WorkspaceNotifications from "../components/workspace/WorkspaceNotifications.vue";
-import brandLogo from "../assets/brand-logo-transparent.png";
-import { useAuthStore } from "../stores/auth";
-import { useInterfaceMotion } from "../composables/useInterfaceMotion";
+import ArtPageBoundary from "../components/art/ArtPageBoundary.vue";
+import { translateUi } from "../locales";
+// 语言只作用于日期和操作提示，不改变业务状态值、记录正文或提交数据。
 
-/** 工作空间保留真实路由和授权导航；页面过渡不缓存旧页面，登出和失效会话仍立即卸载业务内容。 */
-const route = useRoute(), router = useRouter(), auth = useAuthStore();
-const drawerOpen = ref(false), sidebarCollapsed = ref(false), searchOpen = ref(false);
-const signingOut = ref(false), logoutError = ref("");
-const searchTrigger = ref<HTMLButtonElement>();
-/** 搜索关闭后把焦点交还触发按钮，键盘用户可以继续导航。 */
-function closeSearch() { searchOpen.value=false; void nextTick(()=>searchTrigger.value?.focus()); }
-const { motionEnabled } = useInterfaceMotion();
-const primaryItems = [
-  {to:"/",label:"工作台",icon:"grid",permission:""},
-  {to:"/projects",label:"项目管理",icon:"folder",permission:"project:read"},
-  {to:"/resources",label:"共享资源",icon:"users",permission:"resource:read"},
-  {to:"/templates",label:"项目类型",icon:"layers",permission:"template:manage"},
-  // 赛事位于第五项；菜单显隐与服务端赛事权限保持一致。
-  {to:"/races",label:"赛事大屏",icon:"flag",permission:"race:read"},
-];
-const visiblePrimary = computed(()=>primaryItems.filter(item=>!item.permission || auth.can(item.permission)));
-const pageTitle = computed(()=>route.meta.title || "工作台");
-function isActive(path: string) { return path === "/" ? route.path === "/" : route.path.startsWith(path); }
-watch(()=>route.fullPath,()=>{drawerOpen.value=false;searchOpen.value=false;});
-/** 快捷键只在非输入区工作，不劫持密码输入、编辑器或已有弹窗。 */
-function shortcut(event: KeyboardEvent) {
-  const target=event.target as HTMLElement;
-  if(event.key!=="/" || event.ctrlKey || event.metaKey || event.altKey || target.closest("input,textarea,select,[contenteditable='true'],[role='dialog']") || !auth.can("project:read")) return;
-  event.preventDefault();searchOpen.value=true;
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import { provideWorkspaceTrail, workspaceSection } from '../composables/useWorkspaceNavigation';
+import WorkspaceBreadcrumbs from '../components/workspace/WorkspaceBreadcrumbs.vue';
+import PageState from '../components/PageState.vue';
+import AccountMenu from '../components/workspace/AccountMenu.vue';
+import WorkspaceSearch from '../components/workspace/WorkspaceSearch.vue';
+import WorkspaceNotifications from '../components/workspace/WorkspaceNotifications.vue';
+import ArtIcon from '../components/art/ArtIcon.vue';
+import ArtSidebar from '../components/art/ArtSidebar.vue';
+import ArtWorkTabs from '../components/art/ArtWorkTabs.vue';
+import ArtSettingsPanel from '../components/art/ArtSettingsPanel.vue';
+import ArtCommunications from '../components/art/ArtCommunications.vue';
+import { artGroups, artNavigation, visibleArtNavigation } from '../components/art/navigation';
+import { useAuthStore } from '../stores/auth';
+import { useArtPreferences } from '../composables/useArtPreferences';
+import { useArtLabels } from '../composables/useArtLabels';
+import { toggleArtTheme } from '../composables/useArtTheme';
+import BrandLogo from '../components/BrandLogo.vue';
+
+/** Art 外壳统一导航与外观，业务路由、员工会话和服务端权限仍由原系统管理。 */
+const route=useRoute(),router=useRouter(),auth=useAuthStore(),p=useArtPreferences(),t=useArtLabels();
+provideWorkspaceTrail();
+const drawerOpen=ref(false),settingsOpen=ref(false),searchOpen=ref(false),communicationOpen=ref(false),helpOpen=ref(false),quickOpen=ref(false),languageOpen=ref(false);
+const signingOut=ref(false),logoutError=ref(''),group=ref('workspace'),progress=ref(false),fullscreen=ref(false),searchTrigger=ref<HTMLButtonElement>();
+const mobileMedia=window.matchMedia('(max-width: 760px)'),mobile=ref(mobileMedia.matches);
+function mobileChanged(event:MediaQueryListEvent){mobile.value=event.matches;drawerOpen.value=false;}
+const visiblePrimary=computed(()=>visibleArtNavigation(auth.can,auth.user?.roles));
+const groups=computed(()=>artGroups.filter(g=>visiblePrimary.value.some(item=>item.group===g.id)));
+const transition=computed(()=>!p.value.motion?'art-none':'art-'+p.value.pageTransition);
+const darkMedia=window.matchMedia('(prefers-color-scheme: dark)'),systemDark=ref(darkMedia.matches);
+const dark=computed(()=>p.value.theme==='dark'||p.value.theme==='system'&&systemDark.value);
+function darkChanged(event:MediaQueryListEvent){systemDark.value=event.matches;}
+watch(()=>route.fullPath,()=>{drawerOpen.value=false;searchOpen.value=false;communicationOpen.value=false;quickOpen.value=false;group.value=route.path==='/templates'?'workspace':artNavigation.find(item=>item.to==='/'?route.path==='/':(route.path===item.to||route.path.startsWith(item.to+'/')))?.group||'system';},{immediate:true});
+// 消费旧设置链接的展示参数，关闭抽屉后不会因刷新再次自动打开。
+watch(()=>route.query.preferences,value=>{if(value==='workspace'){settingsOpen.value=true;const query={...route.query};delete query.preferences;void router.replace({query});}},{immediate:true});
+function closeSearch(){searchOpen.value=false;void nextTick(()=>searchTrigger.value?.focus());}
+function collapse(){if(window.matchMedia('(max-width: 760px)').matches)drawerOpen.value=true;else p.value.sidebarCollapsed=!p.value.sidebarCollapsed;}
+// 原有编辑器的 beforeunload 会拦截刷新；不用重建路由的方式跳过其草稿保护。
+function refresh(){window.location.reload();}
+function shortcut(event:KeyboardEvent){
+ const target=event.target as HTMLElement,command=(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k';
+ if(!auth.can('project:read')||target.closest('[role="dialog"],input[type="password"]'))return;
+ if(!command&&(event.key!=='/'||event.ctrlKey||event.metaKey||event.altKey||target.closest('input,textarea,select,[contenteditable="true"]')))return;
+ event.preventDefault();searchOpen.value=!searchOpen.value;
 }
-onMounted(()=>window.addEventListener("keydown",shortcut));
-onUnmounted(()=>window.removeEventListener("keydown",shortcut));
-async function signOut() {
-  signingOut.value=true;logoutError.value="";
-  try{await auth.logout();await router.push({name:"login"});}
-  catch{logoutError.value="退出尚未完成，请重试。";}
-  finally{signingOut.value=false;}
+async function enterFullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{ElMessage.error(translateUi("当前浏览器暂不支持全屏，请使用浏览器全屏菜单。"));}}
+function fullscreenChanged(){fullscreen.value=Boolean(document.fullscreenElement);}
+// 进度来自真实导航生命周期；错误和取消导航也会结束，不用计时器伪造加载完成。
+const removeBefore=router.beforeEach(()=>{progress.value=true;}),removeAfter=router.afterEach(()=>{progress.value=false;}),removeError=router.onError(()=>{progress.value=false;});
+onMounted(()=>{window.addEventListener('keydown',shortcut);document.addEventListener('fullscreenchange',fullscreenChanged);mobileMedia.addEventListener('change',mobileChanged);darkMedia.addEventListener('change',darkChanged);});
+onUnmounted(()=>{window.removeEventListener('keydown',shortcut);document.removeEventListener('fullscreenchange',fullscreenChanged);mobileMedia.removeEventListener('change',mobileChanged);darkMedia.removeEventListener('change',darkChanged);removeBefore();removeAfter();removeError();});
+async function signOut(locked=false){
+ signingOut.value=true;logoutError.value='';const redirect=route.fullPath;
+ // 锁屏复用服务端撤销会话，再要求重新认证；浏览器不保存密码或解锁凭证。
+ try{await auth.logout();await router.push(locked?{name:'login',query:{reason:'locked',redirect}}:{name:'login'});}catch{logoutError.value='退出尚未完成，请重试。';}finally{signingOut.value=false;}
 }
 </script>
 <template>
-  <!-- 退出时卸载业务页面，仅展示品牌与操作状态；失败后只允许重试，不恢复敏感内容。 -->
-  <main v-if="signingOut || logoutError" class="logout-page" aria-label="退出登录">
-    <section class="logout-card">
-      <div class="logout-brand"><img :src="brandLogo" alt="润商网络" width="40" height="40" /><span><strong>润商网络</strong><small>项目运营管理系统</small></span></div>
-      <PageState v-if="signingOut" kind="loading" title="正在退出登录" description="请稍候，即将返回登录页。" />
-      <PageState v-else kind="error" title="退出登录未完成" :description="logoutError"><button type="button" class="primary-action" @click="signOut">重试退出</button></PageState>
-    </section>
-  </main>
-  <div v-else class="workspace-shell" :class="{'sidebar-collapsed':sidebarCollapsed}" :data-motion="motionEnabled ? 'on' : 'off'">
-    <a class="skip-link" href="#mainContent">跳到主要内容</a>
-    <aside class="workspace-sidebar" aria-label="系统导航">
-      <div class="sidebar-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><span><strong>润商网络</strong><small>项目运营管理系统</small></span></div>
-      <nav class="sidebar-nav"><span class="nav-section">工作空间</span><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" :aria-label="item.label" :title="item.label" :aria-current="isActive(item.to) ? 'page' : undefined"><AppIcon :name="item.icon" :size="18" /><span>{{ item.label }}</span></RouterLink></nav>
-      <div class="sidebar-bottom"><button class="sidebar-collapse" :aria-label="sidebarCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed=!sidebarCollapsed"><AppIcon name="chevron" :size="16" /><span>{{ sidebarCollapsed ? '展开导航' : '收起导航' }}</span></button></div>
-    </aside>
-    <div class="workspace-main"><header class="workspace-header"><div class="header-leading"><button class="icon-control mobile-nav-trigger" aria-label="打开导航" @click="drawerOpen=true"><AppIcon name="menu" /></button><span class="header-workspace-name">润商工作空间</span><AppIcon class="breadcrumb-divider" name="chevron" :size="14" /><strong>{{ pageTitle }}</strong></div><div class="header-actions"><button v-if="auth.can('project:read')" ref="searchTrigger" class="workspace-search-trigger" aria-label="搜索工作空间" @click="searchOpen=true"><AppIcon name="search" :size="17" /><span>搜索项目、资源…</span></button><WorkspaceNotifications v-if="auth.can('project:read')" /><div class="header-account"><AccountMenu @logout="signOut" /></div></div></header>
-      <main id="mainContent" class="workspace-content" tabindex="-1"><RouterView v-slot="{ Component, route: pageRoute }"><Transition name="workspace-route" mode="out-in"><component :is="Component" :key="pageRoute.path" /></Transition></RouterView></main>
-    </div>
-    <el-drawer v-model="drawerOpen" direction="ltr" size="280px" :with-header="false" class="mobile-drawer"><div class="drawer-brand"><img class="workspace-brand-logo" :src="brandLogo" alt="润商网络" width="38" height="38" /><strong>润商网络</strong><button class="icon-control" aria-label="关闭导航" @click="drawerOpen=false"><AppIcon name="chevron" :size="18" /></button></div><nav class="drawer-nav" aria-label="移动端导航"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:isActive(item.to)}" @click="drawerOpen=false"><AppIcon :name="item.icon" :size="18" />{{ item.label }}</RouterLink></nav></el-drawer>
-    <WorkspaceSearch v-if="auth.can('project:read') && searchOpen" :open="searchOpen" @close="closeSearch" />
+ <main v-if="signingOut||logoutError" class="art-logout"><BrandLogo /><PageState v-if="signingOut" kind="loading" :title="$t('正在退出登录')" /><PageState v-else kind="error" :title="$t('退出登录未完成')" :description="$t(logoutError)"><button class="primary-action" @click="signOut()">{{ $t("重试退出") }}</button></PageState></main>
+ <div v-else class="workspace-shell art-workspace" :data-layout="p.menuLayout" :data-collapsed="p.sidebarCollapsed" :data-menu-style="p.menuStyle" :data-motion="p.motion?'on':'off'">
+  <a class="skip-link" href="#mainContent">{{ $t("跳到主要内容") }}</a><div v-if="p.showProgress&&progress" class="art-navigation-progress" role="progressbar" :aria-label="$t('页面加载中')"></div>
+  <aside v-if="p.menuLayout!=='horizontal'" class="art-sidebar" :aria-label="$t('系统导航')"><ArtSidebar :items="visiblePrimary" :group="group" @group="group=$event" /></aside>
+  <div class="art-main">
+   <header class="art-header"><div class="art-header-left"><RouterLink v-if="p.menuLayout==='horizontal'" to="/" class="art-header-brand"><BrandLogo /></RouterLink><button v-if="p.showMenuButton||mobile" class="art-icon-button art-menu-control" :aria-label="mobile?$t('打开导航'):t(p.sidebarCollapsed?'展开导航':'收起导航')" :aria-expanded="mobile?drawerOpen:!p.sidebarCollapsed" @click="collapse"><ArtIcon name="menu" /></button><button v-if="p.showRefreshButton" class="art-icon-button art-refresh-control" :aria-label="t('刷新页面')" @click="refresh"><ArtIcon name="refresh" /></button>
+    <el-popover v-if="p.showFastEnter" v-model:visible="quickOpen" trigger="click" placement="bottom-start" :width="340" :show-arrow="false"><template #reference><button class="art-icon-button art-quick-control" :aria-label="t('快捷入口')"><ArtIcon name="apps" /></button></template><div class="art-quick-grid"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" @click="quickOpen=false"><ArtIcon :name="item.icon" :size="24" /><span>{{t(item.label)}}</span></RouterLink></div></el-popover>
+    <WorkspaceBreadcrumbs v-if="p.showBreadcrumb&&!['horizontal','mixed'].includes(p.menuLayout)" />
+   </div>
+   <nav v-if="p.menuLayout==='horizontal'" class="art-header-menu" :aria-label="$t('水平导航')"><RouterLink v-for="item in visiblePrimary" :key="item.to" :to="item.to" :class="{active:item.to==='/'?route.path==='/':(route.path===item.to||route.path.startsWith(item.to+'/'))}"><ArtIcon :name="item.icon" :size="17" /><span>{{t(item.label)}}</span></RouterLink></nav>
+   <nav v-else-if="p.menuLayout==='mixed'" class="art-header-menu" :aria-label="$t('混合导航')"><button v-for="g in groups" :key="g.id" :class="{active:group===g.id}" @click="group=g.id">{{t(g.label)}}</button></nav>
+   <div class="art-header-right"><button v-if="p.showSearch&&auth.can('project:read')" ref="searchTrigger" class="art-search-button" :aria-label="t('搜索')+$t('工作空间')" aria-keyshortcuts="Control+k Meta+k /" @click="searchOpen=true"><ArtIcon name="search" :size="16" /><span>{{t('搜索')}}</span><kbd>Ctrl K</kbd></button><button v-if="p.showFullscreen" class="art-icon-button art-fullscreen-control" :aria-label="t('全屏')" :aria-pressed="fullscreen" @click="enterFullscreen"><ArtIcon name="fullscreen" /></button>
+    <el-popover v-if="p.showLanguage" v-model:visible="languageOpen" trigger="click" :width="120" placement="bottom-end" :show-arrow="false"><template #reference><button class="art-icon-button art-language-control" :aria-label="t('语言')"><ArtIcon name="translate" /></button></template><div class="art-popup-list"><button :class="{active:p.locale==='zh'}" @click="p.locale='zh';languageOpen=false">{{ $t("简体中文 ") }}<span v-if="p.locale==='zh'">✓</span></button><button :class="{active:p.locale==='en'}" @click="p.locale='en';languageOpen=false">English <span v-if="p.locale==='en'">✓</span></button></div></el-popover>
+    <WorkspaceNotifications v-if="p.showNotification&&auth.can('project:read')" /><button v-if="p.showCommunication&&auth.can('project:read')" class="art-icon-button art-chat-control" :aria-label="t('项目沟通')" @click="communicationOpen=true"><ArtIcon name="message" /></button><button class="art-icon-button art-settings-control" :aria-label="t('系统设置')" @click="settingsOpen=true"><ArtIcon name="settings" /></button><button v-if="p.showThemeToggle" class="art-icon-button" :aria-label="t('切换主题')" @click="toggleArtTheme($event)"><ArtIcon :name="dark?'sun':'moon'" /></button><AccountMenu @logout="signOut()" @lock="signOut(true)" @help="helpOpen=true" /></div>
+   </header>
+   <ArtWorkTabs v-if="p.showTabs" />
+   <main id="mainContent" class="workspace-content art-content" tabindex="-1"><RouterView v-slot="{Component,route:pageRoute}"><Transition :name="transition" mode="out-in"><ArtPageBoundary :key="pageRoute.path"><component :is="Component" :key="String(pageRoute.name).startsWith('settings')?'settings':pageRoute.path" /></ArtPageBoundary></Transition></RouterView></main>
+   <footer class="art-page-footer">{{ $t("培训及会展项目管理系统") }}</footer>
   </div>
+  <div v-if="p.watermark" class="art-watermark" aria-hidden="true"><span v-for="n in 12" :key="n">{{auth.user?.displayName||auth.user?.username}}</span></div>
+  <el-drawer v-model="drawerOpen" direction="ltr" size="260px" :with-header="false" class="art-mobile-drawer"><button class="art-icon-button art-mobile-close" :aria-label="$t('关闭导航')" @click="drawerOpen=false"><ArtIcon name="close" /></button><ArtSidebar :items="visiblePrimary" :group="group" mobile @navigate="drawerOpen=false" /></el-drawer>
+  <WorkspaceSearch v-if="auth.can('project:read')&&searchOpen" :open="searchOpen" @close="closeSearch" /><ArtSettingsPanel :open="settingsOpen" @close="settingsOpen=false" /><ArtCommunications v-if="auth.can('project:read')" :open="communicationOpen" @close="communicationOpen=false" />
+  <el-dialog v-model="helpOpen" :title="$t('工作空间使用帮助')" width="min(560px, calc(100vw - 32px))"><div class="art-help"><p>{{ $t("从侧栏进入项目、活动、任务或材料列表。菜单和可执行操作会按本人权限显示。") }}</p><p><kbd>Ctrl / ⌘ K</kbd>{{ $t(" 或 ") }}<kbd>/</kbd>{{ $t(" 打开搜索，") }}<kbd>Esc</kbd>{{ $t(" 关闭浮层。标签页可快速回到已访问的位置，右键可批量关闭。") }}</p><p>{{ $t("右上角齿轮调整主题、菜单、标签和动效；头像菜单进入个人资料、密码与登录设备。") }}</p><p>{{ $t("消息铃铛显示本人待处理事项，沟通入口进入有权查看的项目沟通记录。锁屏会结束当前登录，重新认证后回到原页面。") }}</p></div></el-dialog>
+ </div>
 </template>
-<style scoped>
-/* 独立退出页沿用系统品牌与通用状态样式，在桌面和窄屏都保持居中、可读。 */
-.logout-page { min-height:100dvh; display:grid; place-items:center; padding:24px; background:var(--rs-canvas); }
-.logout-card { width:min(100%,420px); padding:28px 28px 24px; border:1px solid var(--rs-border); border-radius:var(--rs-radius-lg); background:var(--rs-surface); box-shadow:0 8px 32px #172b4208; }
-.logout-brand { display:flex; align-items:center; justify-content:center; gap:10px; padding-bottom:24px; border-bottom:1px solid var(--rs-border); }
-.logout-brand img { width:40px; height:40px; object-fit:contain; }
-.logout-brand strong,.logout-brand small { display:block; }
-.logout-brand strong { font-size:16px; font-weight:600; }
-.logout-brand small { margin-top:2px; color:var(--rs-text-secondary); font-size:12px; }
-.logout-card :deep(.page-state) { min-height:0; padding:28px 0 4px; }
-.logout-card :deep(.page-state h2) { font-size:17px; }
-.logout-card :deep(.page-state p) { font-size:13px; }
-.logout-card :deep(.state-actions) { width:100%; margin-top:20px; }
-.logout-card .primary-action { width:100%; min-height:42px; }
-/* 侧栏只承载业务导航，账号与安全操作统一放在右上角；收起后仍保留链接名称和展开按钮。 */
-.workspace-shell { grid-template-columns:216px minmax(0,1fr); transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1); }
-.workspace-sidebar { width:auto; min-width:0; background:#f8fafc; border-right:1px solid var(--rs-border); padding:26px 16px 18px; display:flex; flex-direction:column; }
-.workspace-main { margin-left:0; min-width:0; }
-.sidebar-brand { padding:0 0 32px; gap:10px; }
-.sidebar-brand strong { font-size:15px; letter-spacing:1px; }
-.sidebar-brand small { font-size:10px; margin-top:4px; }
-.sidebar-nav { display:flex; flex-direction:column; flex:0 0 auto; gap:4px; margin-top:16px; }
-.sidebar-nav a { min-height:44px; border-radius:7px; margin-bottom:5px; font-size:13px; gap:12px; padding-inline:12px; }
-/* 文字淡出时仍占原位，图标必须固定尺寸，不能被窄侧栏的剩余宽度压缩。 */
-.sidebar-nav a > .app-icon,.sidebar-collapse > .app-icon { flex-shrink:0; }
-.sidebar-nav a.active { background:#e4eff8; color:var(--rs-primary); }
-.nav-section { font-size:10px; padding:6px 12px 12px; }
-.sidebar-bottom { margin-top:auto; padding-top:16px; }
-.sidebar-collapse { display:flex; margin:0; width:100%; justify-content:flex-start; padding-left:10px; }
-.workspace-header { height:64px; min-height:64px; padding:0 32px; background:white; border-bottom:1px solid var(--rs-border); }
-.header-leading { font-size:12px; gap:14px; min-width:0; }
-.header-leading strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.header-workspace-name { color:var(--rs-text-secondary); white-space:nowrap; }
-.breadcrumb-divider { color:var(--rs-text-secondary); flex-shrink:0; }
-.workspace-content { padding:30px 32px 36px; }
-.workspace-search-trigger { display:flex; gap:9px; align-items:center; background:#f8fafc; border:1px solid var(--rs-border); border-radius:7px; color:var(--rs-text-secondary); padding:8px 12px; cursor:pointer; font-size:12px; transition:border-color .18s,background .18s; }
-.workspace-search-trigger:hover { border-color:var(--rs-primary); background:#eef5fb; }
-.header-actions { flex-shrink:0; }
-.header-account :deep(.account-control) { padding:4px 8px; background:transparent; border-color:transparent; }
-.header-account :deep(.account-copy) { text-align:left; max-width:120px; }
-.header-account :deep(.account-copy strong) { font-size:12px; }
-.header-account :deep(.account-copy small) { display:block; color:var(--rs-text-secondary); font-size:10px; margin-top:2px; }
-.header-account :deep(.account-avatar) { border-radius:50%; }
-.workspace-shell.sidebar-collapsed { grid-template-columns:76px minmax(0,1fr); }
-
-
-@media (max-width:1100px) {
-  .header-workspace-name,.breadcrumb-divider { display:none; }
-  .workspace-search-trigger { padding:8px; }
-  .workspace-search-trigger span { display:none; }
-}
-@media (max-width:1000px) {
-  .workspace-content { padding:24px; }
-  .workspace-header { padding-inline:24px; }
-}
-@media (max-width:760px) {
-  .workspace-shell,.workspace-shell.sidebar-collapsed { display:block; }
-  .mobile-nav-trigger { display:inline-grid; }
-  .workspace-sidebar { display:none; }
-  .workspace-header { padding:0 16px; gap:8px; }
-  .workspace-content { padding:22px 16px 32px; }
-  .header-account :deep(.account-control) { padding:4px; background:none; border:0; }
-  .header-account :deep(.account-copy),.header-account :deep(.account-control > svg) { display:none; }
-  .header-actions { gap:8px; }
-  .header-leading { gap:8px; }
-}
-</style>

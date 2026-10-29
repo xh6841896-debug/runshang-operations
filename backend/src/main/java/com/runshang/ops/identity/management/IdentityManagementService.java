@@ -37,7 +37,7 @@ public class IdentityManagementService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> overview() {
-        return Map.of("departments", departments(), "employees", employees(), "roles", roles(),
+        return Map.of("departments", departments(), "employees", employees(), "roles", roles(), "positions", positions(),
                 "permissions", jdbc.queryForList("SELECT id, code, description FROM iam_permission ORDER BY code"));
     }
 
@@ -50,7 +50,10 @@ public class IdentityManagementService {
 
     private List<Map<String, Object>> employees() {
         var rows = jdbc.queryForList(EMPLOYEE_VIEW + " ORDER BY e.username");
-        rows.forEach(row -> row.put("roleIds", ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", row.get("id"))));
+        rows.forEach(row -> {
+            row.put("roleIds", ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", row.get("id")));
+            row.put("positionIds", ids("SELECT position_id FROM iam_employee_position WHERE employee_id=?", row.get("id")));
+        });
         return rows;
     }
 
@@ -61,6 +64,32 @@ public class IdentityManagementService {
                 """);
         rows.forEach(row -> row.put("permissionIds", ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", row.get("id"))));
         return rows;
+    }
+
+    private List<Map<String, Object>> positions() {
+        return jdbc.queryForList("""
+                SELECT p.id,p.code,p.name,p.description,p.status,p.sort_order AS "sortOrder",p.revision,
+                    (SELECT count(*) FROM iam_employee_position ep WHERE ep.position_id=p.id) AS "employeeCount"
+                FROM iam_position p ORDER BY p.sort_order,p.code
+                """);
+    }
+
+    /** 岗位在身份写锁内维护，修订号冲突不覆盖其他管理员的修改，分配关系不授予权限。 */
+    public UUID savePosition(UUID id, PositionInput input) {
+        lock();
+        var before = id == null ? null : position(id);
+        if (before != null) checkRevision(before, input.revision());
+        UUID target = id == null ? UUID.randomUUID() : id;
+        if (id == null) jdbc.update("INSERT INTO iam_position(id,code,name,description,status,sort_order) VALUES (?,?,?,?,?,?)",
+                target,input.code(),input.name().trim(),Objects.toString(input.description(),""),input.status(),input.sortOrder());
+        else jdbc.update("UPDATE iam_position SET code=?,name=?,description=?,status=?,sort_order=?,revision=revision+1 WHERE id=?",
+                input.code(),input.name().trim(),Objects.toString(input.description(),""),input.status(),input.sortOrder(),target);
+        audit.record(id == null ? "POSITION_CREATE" : "POSITION_UPDATE", "position",target,input.reason(),before,position(target));
+        return target;
+    }
+
+    private Map<String,Object> position(UUID id) {
+        return positions().stream().filter(row -> id.equals(row.get("id"))).findFirst().orElseThrow(() -> missing("岗位"));
     }
 
     /** 串行化身份写事务，防止并发移除最后一位管理员或同时创建部门环。 */
@@ -138,6 +167,16 @@ public class IdentityManagementService {
         for (UUID old : oldRoles) if (!input.roleIds().contains(old)) jdbc.update("DELETE FROM iam_employee_role WHERE employee_id=? AND role_id=?", target, old);
         for (UUID added : input.roleIds()) if (!oldRoles.contains(added)) jdbc.update(
                 "INSERT INTO iam_employee_role(employee_id,role_id,assigned_by) VALUES (?,?,?)", target, added, actor());
+        // 岗位只记录员工职责；停用岗位可保留或移除，但不可再分配给其他员工。
+        if (input.positionIds() != null) {
+            var oldPositions = ids("SELECT position_id FROM iam_employee_position WHERE employee_id=?", target);
+            for (UUID added : input.positionIds()) {
+                var selected = position(added);
+                if (!oldPositions.contains(added) && !"ACTIVE".equals(selected.get("status"))) fail("POSITION_DISABLED", "不能分配已停用岗位");
+            }
+            for (UUID old : oldPositions) if (!input.positionIds().contains(old)) jdbc.update("DELETE FROM iam_employee_position WHERE employee_id=? AND position_id=?",target,old);
+            for (UUID added : input.positionIds()) if (!oldPositions.contains(added)) jdbc.update("INSERT INTO iam_employee_position(employee_id,position_id,assigned_by) VALUES (?,?,?)",target,added,actor());
+        }
         ensureAdministrator();
         if (before != null) sessions.afterCommit(List.of((String) before.get("username"), input.username()));
         audit.record(id == null ? "EMPLOYEE_CREATE" : "EMPLOYEE_UPDATE", "employee", target, input.reason(), before, employee(target));
@@ -227,7 +266,8 @@ public class IdentityManagementService {
     private Map<String, Object> employee(UUID id) {
         var rows = jdbc.queryForList(EMPLOYEE_VIEW + " WHERE e.id=?", id);
         if (rows.isEmpty()) throw missing("员工");
-        var row = rows.getFirst(); row.put("roleIds", ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", id)); return row;
+        var row = rows.getFirst(); row.put("roleIds", ids("SELECT role_id FROM iam_employee_role WHERE employee_id=?", id));
+        row.put("positionIds", ids("SELECT position_id FROM iam_employee_position WHERE employee_id=?", id)); return row;
     }
     private Map<String, Object> role(UUID id) { return roles().stream().filter(r -> id.equals(r.get("id"))).findFirst().orElseThrow(() -> missing("角色")); }
     private void activeDepartment(UUID id) { if (!"ACTIVE".equals(department(id).get("status"))) fail("DEPARTMENT_DISABLED", "请选择启用部门"); }

@@ -34,7 +34,7 @@ it("签到显示20条跨服务端页后保留对应记录并清空上页勾选",
   const wrapper = mount(ProjectRosterPanel, { props: { project: { id: "p", canManage: true, status: "ACTIVE" } as ProjectDetail, attendanceMode: true } });
   try {
     await flushPromises();
-    await wrapper.get('[aria-label="每页显示条数"]').setValue("20"); await flushPromises();
+    await wrapper.get('.pagination-size .art-select-constraint').setValue("20"); await flushPromises();
     await wrapper.get('[aria-label="选择人员0"]').setValue(true);
     await wrapper.findAll("button").find(button => button.text() === "下一页")!.trigger("click"); await flushPromises();
     const rows = wrapper.findAll("tbody tr");

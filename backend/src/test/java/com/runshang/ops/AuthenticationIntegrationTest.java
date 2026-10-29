@@ -14,7 +14,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,12 +44,12 @@ import org.testcontainers.utility.DockerImageName;
 class AuthenticationIntegrationTest {
 
     @Container
-    // 复验实际部署的加固镜像；兼容声明保留 PostgreSQLContainer 的端口、凭据及就绪检查。
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse("runshang/postgres:17.11-hardened-20261002").asCompatibleSubstituteFor("postgres"));
+    // 默认复验加固镜像；显式本机覆盖仅证明功能兼容，保留数据库就绪检查和安全过滤器。
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse(System.getProperty("runshang.test.postgres-image","runshang/postgres:17.11-hardened-20261002")).asCompatibleSubstituteFor("postgres"));
 
     @Container
     // 实际部署底座必须保留密码认证、会话与滑动凭证的 Redis 行为。
-    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("runshang/redis:8.10.2-hardened-20261003"))
+    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse(System.getProperty("runshang.test.redis-image","runshang/redis:8.10.2-hardened-20261003")))
             .withExposedPorts(6379);
 
     /** 将 Testcontainers 的动态端口注入测试应用。 */
@@ -73,6 +74,10 @@ class AuthenticationIntegrationTest {
 
     @Autowired
     PasswordEncoder passwords;
+
+    // 会话必须遵守当前上下文的 HTTPS 配置；本机显式关闭 Secure 时不冒充正式配置验收。
+    @Value("${server.servlet.session.cookie.secure:true}")
+    boolean secureCookie;
 
     private String username;
 
@@ -129,17 +134,21 @@ class AuthenticationIntegrationTest {
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 
-    /** 登录建立服务端 Session，并返回角色汇总出的权限。 */
+    /** 登录建立受 HttpOnly、Secure 配置和 SameSite 保护的 Session，并返回角色汇总出的权限。 */
     @Test
     void loginCreatesAServerSessionAndReturnsCalculatedPermissions() throws Exception {
         var result = mvc.perform(SlideFixture.login(mvc, java.util.Map.of("username",username,"password","correct-test-password","rememberMe",false),redis))
                 .andExpect(status().isOk())
                 .andExpect(cookie().exists("RUNSHANG_SESSION"))
+                .andExpect(cookie().httpOnly("RUNSHANG_SESSION", true))
+                .andExpect(cookie().secure("RUNSHANG_SESSION", secureCookie))
+                .andExpect(cookie().path("RUNSHANG_SESSION", "/"))
                 .andExpect(jsonPath("$.data.roles", hasItem("PROJECT_MEMBER")))
                 .andExpect(jsonPath("$.data.permissions", hasItem("workspace:view")))
                 .andReturn();
 
         Cookie session = result.getResponse().getCookie("RUNSHANG_SESSION");
+        assertThat(session.getAttribute("SameSite")).isEqualTo("Lax");
         mvc.perform(get("/api/v1/auth/me").cookie(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.username").value(username));

@@ -25,7 +25,7 @@ export interface ProjectTemplate { id: string; typeId: string; code: string; nam
 export interface TemplateSnapshot { source?: "TYPE"; typeId: string; typeCode: string; typeName: string; templateId?: string; templateCode?: string; templateName?: string; description: string; version?: number; definition: TemplateDefinition }
 export interface TemplateVersion { id: string; typeId?: string; version: number; snapshot: TemplateSnapshot; publishedAt?: string }
 export interface TemplateOverview { types: ProjectType[]; templates: ProjectTemplate[] }
-export interface ProjectCatalog { types: Pick<ProjectType,"id"|"code"|"name"|"description">[]; versions: TemplateVersion[] }
+export interface ProjectCatalog { types: (Pick<ProjectType,"id"|"code"|"name"|"description"> & Partial<Pick<ProjectType,"modules"|"confirmationRole">>)[]; versions: TemplateVersion[] }
 export interface ProjectOptions {
   employees: { id: string; displayName: string; departmentId: string; canManage: boolean }[];
   departments: { id: string; name: string }[]; administrator: boolean; employeeId: string; departmentId: string;
