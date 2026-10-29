@@ -42,10 +42,6 @@ if __name__ == '__main__':
     parser.add_argument('--working-tree', action='store_true')
     args = parser.parse_args()
     scope=validate_scope(args.working_tree)
-    if args.mode=='unit' and scope.get('unitTests')==[]:
-        # 当前经摘要锁定的增量只改登录品牌文字，由真实浏览器核对文案与三个窗口尺寸。
-        print('No unit tests applicable to the reviewed login-text change; browser assertions remain required.')
-        raise SystemExit(0)
     if args.mode=='impacts':
         # 先通过路径及字节守卫，再按实际受影响模块调度 CI；仅前端修复不重复后端容器回归。
         names=subprocess.check_output(['git','diff','--name-only',scope['baseline'],'HEAD'],cwd=ROOT).decode().splitlines()
@@ -56,9 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/RaceOutput.spec.ts', 'tests/RaceElementLayout.spec.ts', 'tests/SmartArchiveDialog.spec.ts', '--maxWorkers=2']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/taste-flows.spec.ts', '--grep', 'taste login composition', '--config', 'playwright.release.config.ts', '--workers=2']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=Competition2026RulesTest,RaceIntegrationTest,WorkflowOptimizationIntegrationTest#historicalImportPreservesClosedStateAndIsIdempotent+historicalDuplicateDoesNotBypassRevocationAfterScan+historicalSharingUsesOneObjectAndKeepsAuthorizedSource+privateContentRechecksRevocationAndNeverExposesStorageKeys+historicalResourceResolutionIsIdempotentAndFlagsAmbiguousNames', 'verify']),
+        # 清单限定材料目录、上传和场地导出；真实组件浏览器用例同时覆盖桌面、窄屏和异常恢复。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts', 'tests/SmartArchive.spec.ts', 'tests/SmartArchiveDialog.spec.ts', 'tests/UploadQueue.spec.ts', 'tests/ResourceFilesDialog.spec.ts', 'tests/venue-export.spec.ts', '--maxWorkers=2']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/material-directory.spec.ts', 'tests/e2e/venue-export.spec.ts', '--config', 'playwright.release.config.ts', '--workers=2']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=LargeFileUploadFilterTest,FileSafetyTest#chineseNamesAndCompatibilityPunctuationRemainUploadable+pptxPolicyIs200MiBAndOversizeDoesNotReadStream+unsafeNamesTypesHeadersAndSizesFailBeforeScanning,WorkflowOptimizationIntegrationTest#materialAndFileDirectoriesGroupBeforePaginationAndKeepScope+fileDeletionIsRecoverableVersionedAndRequiresManagement+fileBatchDownloadKeepsDirectoriesAndRechecksRevocation+historicalSharingUsesOneObjectAndKeepsAuthorizedSource+privateContentRechecksRevocationAndNeverExposesStorageKeys+historicalDuplicateDoesNotBypassRevocationAfterScan', 'verify']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')
