@@ -16,6 +16,9 @@ for(const width of [1440,768,390]) {
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   // Art 双栏仅在宽屏显示插画，窄屏把空间交给真实认证表单。
   await expect(page.locator(".business-header .business-brand")).toBeVisible();
+  // 登录品牌文案与系统名称一致，窄屏隐藏副标题时仍保留完整的辅助阅读名称。
+  await expect(page.locator('.business-brand-product')).toHaveText('培训及会展项目管理系统');
+  await expect(page.locator('.business-brand')).toHaveAttribute('aria-label','润商网络 · 培训及会展项目管理系统');
   if(width>900)await expect(page.locator(".art-login-illustration")).toBeVisible();else await expect(page.locator(".business-visual-panel")).not.toBeVisible();
   await expect(page.locator(".business-portal form")).toHaveCount(1);
   await page.screenshot({path:info.outputPath(`taste-login-${width}.png`),fullPage:true});

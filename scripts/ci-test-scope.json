@@ -1,30 +1,11 @@
 {
-  "baseline": "32606351607af5e9d15860dd94ef39ce047af0d7",
-  "reason": "用户要求恢复原版赛事视觉及修复报名二维码、活动窗口标题和页脚；后端和数据库无改动，只验证前端真实受影响路径",
+  "baseline": "20ee2f03fc1f163be5b46534fa29e7165d2ed453",
+  "reason": "仅修改登录页品牌文案及辅助阅读名称；只执行三个窗口尺寸的登录页检查，认证逻辑及其他模块没有改动",
+  "unitTests": [],
   "files": {
-    ".github/workflows/ci.yml": "f0fa594a49b171ce178d64357f024e51d02c2c93e08e50dbf688afb8b12997cd",
-    "scripts/ci-test-scope.py": "fab2f112c275be9835e7d84707a57e4678cb1bf2467baca3115ccd71a3addcfc",
-    "CHANGELOG.md": "97b9cffee28ae3594c3a56e336f2eaf1ba69470afeed4e70d8edaed8aa063322",
-    "docs/赛事原版画面与报名页修复-20261029.md": "67b4a354293fd5c550df1ae64a56a35474672710f8ae8866be145ed04de95889",
-    "frontend/src/App.vue": "e0b7cdbd106640e00cc958e25a2fb75bc9e47b96b90f2fdb6d6601c7bec6ce78",
-    "frontend/src/router/index.ts": "a93160c72310987aedd096f1fa3b20a0017eed387a9df347a2261ae515e77d37",
-    "frontend/src/views/PublicRegistrationView.vue": "510490541106833661c328fdd4ad3e873f585a79721da6dc69fd336454c15abd",
-    "frontend/src/components/projects/ActivityRegistrationDialog.vue": "853217c7c66ee85a4c02b4d28d09fd8d5c549041b2037aee0d9d5e6fbf036e28",
-    "frontend/src/components/races/RaceWall.vue": "a348b9179cb2637bc8487d0562a5d2c093a7fda44e5874f6e3d1e8ae83a7be19",
-    "frontend/src/components/races/RaceStage.vue": "492692ed5b95586cbf5f9e98108973e508b2c6318885fe6760f20218f554bd71",
-    "frontend/src/components/races/RaceElementEditor.vue": "d260401e3ef95cdb43c2761bb85aa35e47d2fdbe674766640a591eb8c3a7c5eb",
-    "frontend/src/components/races/RaceSafeScreen.vue": "22da5d9d063dce59dae13f3de92e4d70a2eb4d3cf1db343d188102830ca20f5d",
-    "frontend/public/race-engine/README.md": "1b61f8e19e5d78787b8be58e474c05cf717278a5195a77a71eff2e117a3e268f",
-    "frontend/public/race-engine/bridge.js": "2eec2f8faacab186a907dd73bebe4d21cc268c0a991580d686e4cc6ecfe65f60",
-    "frontend/public/race-engine/bridge.css": "08243e088ac7efdd6e332da6c91208d03d49d353d473b1aa69606e9dbe485c24",
-    "frontend/public/race-engine/calibration.js": "917316c5a02b30e6874281fca01e8854d1455890494777dc56b7d8edb5d7b155",
-    "frontend/public/race-engine/refined.js": "a9e0449ba56624ecd99e27b476cea43d0738e0450450ed156e01d4f9270b3d27",
-    "frontend/public/race-engine/summit.js": "046083977d77ce818e0ae64a4c3e68d49e459525f1fdb288cfdd13227e6055c1",
-    "frontend/tests/RaceElementLayout.spec.ts": "e2de30dca018558b7864d0aa1ab7c3f21d2fa06026731a548039771596205929",
-    "frontend/tests/e2e/race-history-20261028.spec.ts": "7ab937ff0cc630592b932432e189d8c98178d502cfe601736c3dd19c6cfb9ce3",
-    "frontend/tests/e2e/registration-presentation.spec.ts": "90ba70145a4ff260e27cf8a72cf1a591930bbcd4dbfd696be18bf5a98461e2bf",
-    "frontend/src/components/projects/SmartArchiveDialog.vue": "5e471fa90a13a4c7eefc9235a8e57c90f6554f12f1bde21efdbb274597cb880e",
-    "frontend/tests/SmartArchiveDialog.spec.ts": "febf326062273cbe16478efcca4a5e26d74681c49190dc742596c18f836ac7fb",
-    "frontend/tests/e2e/archive-project-selection.spec.ts": "e27ae24fbb5f930d555a533312efb35cf367969de9e8e5fbccbfc2d325f777a2"
+    "frontend/src/views/LoginView.vue": "f8e3f5a5ec14538d27c35c47f745079692f2c54318b721eda966f8ca6c20a24e",
+    "frontend/tests/e2e/taste-flows.spec.ts": "cc345208c3075f5b6023c58c653ebab8626893bfa57d07d17380c6c2646dc603",
+    "scripts/ci-test-scope.py": "25a8bfc1e5951cac17da7346cfcf60013f13d87d627c5e1505f681d24e81c406",
+    "CHANGELOG.md": "8125838349397cf38747453656f2f6f1406e0eb5893fd5b13b4851852cf31a06"
   }
 }

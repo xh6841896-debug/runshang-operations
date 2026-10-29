@@ -42,6 +42,10 @@ if __name__ == '__main__':
     parser.add_argument('--working-tree', action='store_true')
     args = parser.parse_args()
     scope=validate_scope(args.working_tree)
+    if args.mode=='unit' and scope.get('unitTests')==[]:
+        # 当前经摘要锁定的增量只改登录品牌文字，由真实浏览器核对文案与三个窗口尺寸。
+        print('No unit tests applicable to the reviewed login-text change; browser assertions remain required.')
+        raise SystemExit(0)
     if args.mode=='impacts':
         # 先通过路径及字节守卫，再按实际受影响模块调度 CI；仅前端修复不重复后端容器回归。
         names=subprocess.check_output(['git','diff','--name-only',scope['baseline'],'HEAD'],cwd=ROOT).decode().splitlines()
@@ -53,7 +57,7 @@ if __name__ == '__main__':
         raise SystemExit(0)
     commands = {
         'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/RaceOutput.spec.ts', 'tests/RaceElementLayout.spec.ts', 'tests/SmartArchiveDialog.spec.ts', '--maxWorkers=2']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/race-history-20261028.spec.ts', 'tests/e2e/races.spec.ts', 'tests/e2e/registration-presentation.spec.ts', 'tests/e2e/archive-project-selection.spec.ts', '--grep', '2026 原版舞台|新赛制保留原版|报名|复制地址直接打开|颁奖页直达|历史归档父项目', '--config', 'playwright.release.config.ts', '--workers=2']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/taste-flows.spec.ts', '--grep', '^taste login composition', '--config', 'playwright.release.config.ts', '--workers=2']),
         'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=Competition2026RulesTest,RaceIntegrationTest,WorkflowOptimizationIntegrationTest#historicalImportPreservesClosedStateAndIsIdempotent+historicalDuplicateDoesNotBypassRevocationAfterScan+historicalSharingUsesOneObjectAndKeepsAuthorizedSource+privateContentRechecksRevocationAndNeverExposesStorageKeys+historicalResourceResolutionIsIdempotentAndFlagsAmbiguousNames', 'verify']),
     }
     if args.mode == 'validate':

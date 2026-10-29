@@ -121,11 +121,11 @@ onBeforeUnmount(() => { disposed = true; clearSuccessClose(); });
     </Transition>
 
     <header class="business-header">
-      <div class="business-brand" :aria-label="$t('润商网络项目管理系统')">
-        <!-- 完整原版 Logo 已包含公司名称与域名，不再拼接另一套文字；品牌由容器统一朗读。 -->
+      <div class="business-brand" :aria-label="$t('润商网络')+' · '+$t('培训及会展项目管理系统')">
+        <!-- 保留完整原版 Logo；产品文案与系统统一命名，品牌由容器统一朗读。 -->
         <img class="business-brand-mark" :src="companyLogo" width="5398" height="1506" alt="" aria-hidden="true" />
         <span class="business-brand-divider" aria-hidden="true"></span>
-        <span class="business-brand-product">{{ $t("项目管理系统") }}</span>
+        <span class="business-brand-product">{{ $t("培训及会展项目管理系统") }}</span>
       </div>
     </header>
 
