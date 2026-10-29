@@ -165,12 +165,14 @@ services:
       start_period: 60s
     cap_drop: [ALL]
     read_only: true
-    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]
+    # 临时文件在私有内存文件系统中处理，容量覆盖 200 MiB 课件及解析开销。
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=512m"]
     networks:
       data: {}
       edge: {ipv4_address: "${APP_BACKEND_IP:?set APP_BACKEND_IP}"}
       outbound: {}
-    mem_limit: 1536m
+    # 大课件同时需要扫描、存储字节和 multipart 临时空间，按单个 200 MiB 上传预留内存。
+    mem_limit: 2g
     logging: *logging
   web:
     image: ${WEB_IMAGE:?set WEB_IMAGE}

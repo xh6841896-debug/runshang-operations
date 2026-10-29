@@ -1,5 +1,13 @@
 /** 同一队列供资源、项目材料、课件及历史导入使用；文件字节只保留在内存，结果清单不包含凭据。 */
-export interface FilePolicy { available: boolean; maxBytes: number; extensions: string[]; previewExtensions?: string[] }
+export interface FilePolicy { available: boolean; maxBytes: number; extensionMaxBytes?:Record<string,number>; extensions: string[]; previewExtensions?: string[] }
+// 按服务端公开策略使用格式上限；未提供新版策略时保持旧服务端的容量限制，不能假报 200 MB 可用。
+export function uploadLimit(name:string,policy?:FilePolicy){return policy?.extensionMaxBytes?.[name.split('.').pop()?.toLowerCase()||'']??policy?.maxBytes??50*1024**2;}
+/** 来源路径单独留存，上传副本统一清理保留符号和不可见字符，不修改用户本机原文件。 */
+export function safeUploadFilename(name:string){
+ const clean=name.normalize('NFKC').replace(/[\\/:*?"<>|\p{Cc}\p{Cf}]/gu,'_').replace(/^\.+/,'').trim().replace(/[. ]+$/,'');
+ const dot=clean.lastIndexOf('.'),extension=dot>=0?clean.slice(dot):'',base=dot>=0?clean.slice(0,dot):clean;
+ return (base||'归档文件').slice(0,Math.max(1,160-extension.length))+extension;
+}
 export interface UploadEntry {
   id: string; file: File; path: string; name: string; category: string; projectId: string; activityId: string;
   sha256: string; status: "ready" | "uploading" | "saved" | "failed" | "cancelled" | "duplicate";

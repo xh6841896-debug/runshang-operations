@@ -21,9 +21,18 @@ public class FileCenterService {
     public FileCenterService(JdbcTemplate jdbc, ProjectService projects, ProjectDirectory directory) {
         this.jdbc=jdbc;this.projects=projects;this.directory=directory;
     }
+    private record Query(String sql,List<Object> args) {}
     public Map<String,Object> list(String search,String source,int page,int pageSize) {
+        validate(search,source,page,pageSize);
+        var query=query(search,source,false);
+        return page(query,"*","\"uploadedAt\" DESC,id",page,pageSize);
+    }
+    private void validate(String search,String source,int page,int pageSize) {
         if (search.length()>100 || page<0 || page>100000 || pageSize<1 || pageSize>100 || !Set.of("","PROJECT","RESOURCE").contains(source))
             throw new ApiException("INVALID_FILE_FILTER","文件筛选条件无效",HttpStatus.BAD_REQUEST);
+    }
+    private Query query(String search,String source,boolean recycled) { return query(search,source,recycled,false); }
+    private Query query(String search,String source,boolean recycled,boolean logicalFolders) {
         List<String> branches=new ArrayList<>();List<Object> args=new ArrayList<>();
         String pattern="%"+search.trim().toLowerCase(Locale.ROOT).replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
         var authorities=SecurityContextHolder.getContext().getAuthentication().getAuthorities();
@@ -34,16 +43,24 @@ public class FileCenterService {
                 SELECT f.id,'PROJECT'::text AS "source",f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",
                     f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",p.name AS "ownerName",p.id AS "projectId",
                     f.material_id AS "materialId",NULL::uuid AS "resourceId",NULL::text AS "resourceKind",
+                    m.activity_id AS "activityId",coalesce(a.name,'项目级材料') AS "activityName",m.category_id AS "categoryId",coalesce(c.name,'未分类') AS "categoryName",
+                    p.code AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",
+                    (? AND (? OR p.manager_id=? OR EXISTS(SELECT 1 FROM project_membership manager WHERE manager.project_id=p.id AND manager.employee_id=? AND manager.responsibility='MANAGER' AND manager.left_at IS NULL))) AS "canManage",
                     (m.supplementary AND m.archive_import_id IS NOT NULL AND m.final_version_id=f.id AND m.status='COMPLETED') AS historical
                 FROM material_file_version f JOIN project_record p ON p.id=f.project_id
                 JOIN project_material m ON m.id=f.material_id AND m.project_id=p.id
-                JOIN iam_employee e ON e.id=f.uploaded_by WHERE
+                JOIN iam_employee e ON e.id=f.uploaded_by
+                LEFT JOIN project_activity a ON a.id=m.activity_id AND a.project_id=p.id
+                LEFT JOIN material_category c ON c.id=m.category_id WHERE
                 """+ProjectService.SCOPE);
+            args.add(directory.canManage());args.add(directory.admin());args.add(directory.actor().employeeId());args.add(directory.actor().employeeId());
             args.addAll(projects.scopeArgs());
+            int projectBranch=branches.size()-1;
+            branches.set(projectBranch,branches.get(projectBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
             // 全部来源视图优先显示当前有权读取的共享课件引用；显式筛选项目时仍保留项目原始归档。
-            if(resource && source.isEmpty()) {
+            if(resource && source.isEmpty() && !recycled && !logicalFolders) {
                 int last=branches.size()-1;
-                String sharedFilter=" AND NOT EXISTS (SELECT 1 FROM resource_file_version shared JOIN business_resource r ON r.id=shared.resource_id WHERE shared.source_material_version_id=f.id AND r.deleted_at IS NULL AND (? OR r.status='ACTIVE')";
+                String sharedFilter=" AND NOT EXISTS (SELECT 1 FROM resource_file_version shared JOIN business_resource r ON r.id=shared.resource_id WHERE shared.source_material_version_id=f.id AND shared.deleted_at IS NULL AND r.deleted_at IS NULL AND (? OR r.status='ACTIVE')";
                 args.add(directory.canManageResources());
                 // 搜索项目名称时仍保留匹配的原归档；只有共享条目也满足本次关键词时才用它替代。
                 if(!search.isBlank()){sharedFilter+=" AND (lower(shared.filename) LIKE ? OR lower(r.name) LIKE ?)";args.add(pattern);args.add(pattern);}
@@ -54,21 +71,78 @@ public class FileCenterService {
             branches.add("""
                 SELECT f.id,'RESOURCE'::text AS "source",f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",
                     f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",r.name AS "ownerName",NULL::uuid AS "projectId",
-                    NULL::uuid AS "materialId",r.id AS "resourceId",r.kind AS "resourceKind",false AS historical
+                    NULL::uuid AS "materialId",r.id AS "resourceId",r.kind AS "resourceKind",
+                    NULL::uuid AS "activityId",''::text AS "activityName",NULL::uuid AS "categoryId",f.category AS "categoryName",
+                    ''::text AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",?::boolean AS "canManage",false AS historical
                 FROM resource_file_version f JOIN business_resource r ON r.id=f.resource_id
                 JOIN iam_employee e ON e.id=f.uploaded_by WHERE r.deleted_at IS NULL AND (? OR r.status='ACTIVE')
                 """);
-            args.add(directory.canManageResources());
+            args.add(directory.canManageResources());args.add(directory.canManageResources());
+            int resourceBranch=branches.size()-1;
+            branches.set(resourceBranch,branches.get(resourceBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
         }
-        if(branches.isEmpty())return Map.of("items",List.of(),"total",0,"page",page,"pageSize",pageSize);
+        if(branches.isEmpty())throw new ApiException("FILE_DIRECTORY_FORBIDDEN","无权访问文件目录",HttpStatus.FORBIDDEN);
         String query=" FROM ("+String.join(" UNION ALL ",branches)+") files";
         if(!search.isBlank()) {
             // 关键词按文字处理，不能利用通配符扩大搜索或拼接 SQL。
-            query+=" WHERE lower(filename) LIKE ? OR lower(\"ownerName\") LIKE ?";args.add(pattern);args.add(pattern);
+            query+=" WHERE (lower(filename) LIKE ? OR lower(\"ownerName\") LIKE ? OR lower(\"activityName\") LIKE ? OR lower(\"categoryName\") LIKE ?)";
+            args.add(pattern);args.add(pattern);args.add(pattern);args.add(pattern);
         }
-        Long total=jdbc.queryForObject("SELECT count(*)"+query,Long.class,args.toArray());
+        return new Query(query,args);
+    }
+    private Map<String,Object> page(Query query,String select,String order,int page,int pageSize) {
+        var args=new ArrayList<>(query.args());
+        Long total=jdbc.queryForObject("SELECT count(*)"+query.sql(),Long.class,args.toArray());
         args.add(pageSize);args.add((long)page*pageSize);
-        var items=jdbc.queryForList("SELECT *"+query+" ORDER BY \"uploadedAt\" DESC,id LIMIT ? OFFSET ?",args.toArray());
+        var items=jdbc.queryForList("SELECT "+select+query.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
         return Map.of("items",items,"total",Objects.requireNonNull(total),"page",page,"pageSize",pageSize);
+    }
+
+    /** 先在授权后的完整集合聚合再分页，不能把某一页文件误当成完整项目目录。 */
+    public Map<String,Object> browse(String path,String search,String source,int page,int pageSize,boolean recycled) {
+        validate(search,source,page,pageSize);var folder=FileFolder.parse(path);
+        var query=within(query(search,folder.source().isEmpty()?source:folder.source(),recycled,true),folder);
+        if(folder.leaf() || recycled) {
+            var result=new LinkedHashMap<>(page(query,"*","\"uploadedAt\" DESC,id",page,pageSize));
+            result.put("folders",false);result.put("breadcrumbs",breadcrumbs(folder,recycled));return result;
+        }
+        String id,label,group;
+        if(folder.owner()==null){id="source||'/'||coalesce(\"projectId\",\"resourceId\")";label="\"ownerName\"";group="source,\"projectId\",\"resourceId\",\"ownerName\"";}
+        else if(folder.activity().isEmpty()){id="?||'/'||coalesce(\"activityId\"::text,'project')";label="\"activityName\"";group="\"activityId\",\"activityName\"";}
+        else{id="?||'/'||coalesce(\"categoryId\"::text,'uncategorized')";label="\"categoryName\"";group="\"categoryId\",\"categoryName\"";}
+        var args=new ArrayList<Object>();if(folder.owner()!=null)args.add(folder.path());args.addAll(query.args());
+        String sql=" FROM (SELECT "+id+" AS id,"+label+" AS name,count(*) AS count,sum(\"sizeBytes\") AS \"sizeBytes\",max(\"uploadedAt\") AS \"uploadedAt\""+query.sql()+" GROUP BY "+group+") folders";
+        var result=new LinkedHashMap<>(page(new Query(sql,args),"*","name,id",page,pageSize));
+        result.put("folders",true);result.put("breadcrumbs",breadcrumbs(folder,recycled));return result;
+    }
+    private Query within(Query query,FileFolder folder) {
+        var args=new ArrayList<>(query.args());String sql=query.sql();
+        String join=sql.endsWith(") files")?" WHERE ":" AND ";
+        if(folder.owner()!=null){sql+=join+(folder.source().equals("PROJECT")?"\"projectId\"":"\"resourceId\"")+"=?";args.add(folder.owner());join=" AND ";}
+        if(!folder.activity().isEmpty()){sql+=join+(folder.activity().equals("project")?"\"activityId\" IS NULL":"\"activityId\"=?");if(!folder.activity().equals("project"))args.add(UUID.fromString(folder.activity()));join=" AND ";}
+        if(!folder.category().isEmpty()){sql+=join+(folder.category().equals("uncategorized")?"\"categoryId\" IS NULL":"\"categoryId\"=?");if(!folder.category().equals("uncategorized"))args.add(UUID.fromString(folder.category()));}
+        return new Query(sql,args);
+    }
+    private List<Map<String,String>> breadcrumbs(FileFolder folder,boolean recycled) {
+        var trail=new ArrayList<Map<String,String>>();trail.add(Map.of("id","","name",recycled?"文件回收站":"全部文件"));
+        if(folder.owner()==null)return trail;
+        var query=within(query("",folder.source(),recycled,true),folder);
+        var labels=jdbc.queryForMap("SELECT min(\"ownerName\") AS owner,min(\"activityName\") AS activity,min(\"categoryName\") AS category"+query.sql(),query.args().toArray());
+        // 空目录或已撤权目录不返回旧名称，也不阻碍用户返回上级。
+        if(labels.get("owner")==null)return trail;
+        String owner=folder.source()+"/"+folder.owner();trail.add(Map.of("id",owner,"name",labels.get("owner").toString()));
+        if(!folder.activity().isEmpty())trail.add(Map.of("id",owner+"/"+folder.activity(),"name",labels.get("activity").toString()));
+        if(!folder.category().isEmpty())trail.add(Map.of("id",folder.path(),"name",labels.get("category").toString()));return trail;
+    }
+    /** 批量导出显式限制文件数；每个标识仍须命中当前员工的授权目录。 */
+    public List<Map<String,Object>> exportEntries(String path,List<UUID> ids,String source) {
+        if(ids.size()>2000 || new HashSet<>(ids).size()!=ids.size())throw new ApiException("FILE_SELECTION_LIMIT","单次最多选择 2000 个不同文件",HttpStatus.BAD_REQUEST);
+        var folder=FileFolder.parse(path);var query=within(query("",folder.source().isEmpty()?source:folder.source(),false,true),folder);
+        String sql=query.sql();var args=new ArrayList<>(query.args());
+        if(!ids.isEmpty()){sql+=(sql.endsWith(") files")?" WHERE ":" AND ")+"id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")";args.addAll(ids);}
+        var files=jdbc.queryForList("SELECT *"+sql+" ORDER BY id LIMIT 2001",args.toArray());
+        if(files.isEmpty() || !ids.isEmpty() && files.size()!=ids.size())throw new ApiException("FILE_SELECTION_CHANGED","文件已变化或无权访问，请刷新后重试",HttpStatus.CONFLICT);
+        if(files.size()>2000)throw new ApiException("FILE_SELECTION_LIMIT","单次最多下载 2000 个文件，请按活动或分类分批下载",HttpStatus.BAD_REQUEST);
+        return files;
     }
 }

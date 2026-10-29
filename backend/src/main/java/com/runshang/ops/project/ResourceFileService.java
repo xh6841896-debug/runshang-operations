@@ -66,12 +66,15 @@ public class ResourceFileService {
             throw new ApiException("ARCHIVE_RESOURCE","请选择启用的讲师或场地资源",HttpStatus.CONFLICT);
         var sources=jdbc.queryForList("""
             SELECT f.* FROM project_material m JOIN material_file_version f ON f.id=m.final_version_id AND f.project_id=m.project_id
-            WHERE m.project_id=? AND m.id=? AND m.supplementary AND m.archive_import_id IS NOT NULL AND m.status='COMPLETED'
+            WHERE m.project_id=? AND m.id=? AND m.supplementary AND m.archive_import_id IS NOT NULL AND m.status='COMPLETED' AND f.deleted_at IS NULL
             """,project,material);
         if(sources.isEmpty()) throw new ApiException("ARCHIVE_SOURCE","请选择本项目已定稿的历史归档材料",HttpStatus.CONFLICT);
         var source=sources.getFirst();String category="LECTURER".equals(resource.get("kind"))?"课件":"文字资料";
-        var existing=jdbc.queryForList("SELECT id FROM resource_file_version WHERE resource_id=? AND category=? AND (source_material_version_id=? OR sha256=?)",input.resourceId(),category,source.get("id"),source.get("sha256"));
-        if(!existing.isEmpty())return Map.of("fileId",existing.getFirst().get("id"),"duplicate",true);
+        var existing=jdbc.queryForList("SELECT id,deleted_at FROM resource_file_version WHERE resource_id=? AND category=? AND (source_material_version_id=? OR sha256=?)",input.resourceId(),category,source.get("id"),source.get("sha256"));
+        if(!existing.isEmpty()){
+            if(existing.getFirst().get("deleted_at")!=null)throw new ApiException("FILE_IN_RECYCLE_BIN","相同课件已在文件回收站，请先恢复后再关联",HttpStatus.CONFLICT);
+            return Map.of("fileId",existing.getFirst().get("id"),"duplicate",true);
+        }
         UUID id=UUID.randomUUID();
         jdbc.update("""
             INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by,source_material_version_id)
@@ -85,12 +88,12 @@ public class ResourceFileService {
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public PreviewContent content(UUID resource,UUID file) {
         var metadata=transactions.execute(tx->{directory.lockForProjectWrite();requireResource(resource);return previewFile(resource,file);});
-        byte[] bytes=store.read((String)metadata.get("object_key"),50L*1024*1024);
+        byte[] bytes=store.read((String)metadata.get("object_key"),FileSafety.readLimit((String)metadata.get("filename")));
         transactions.executeWithoutResult(tx->{directory.lockForProjectWrite();requireResource(resource);previewFile(resource,file);audit.record("RESOURCE_FILE_CONTENT_PREVIEW","resource_file_version",file,null,"授权内容预览",null,Map.of("resourceId",resource));});
         return new PreviewContent((String)metadata.get("filename"),bytes);
     }
     private Map<String,Object> previewFile(UUID resource,UUID file) {
-        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=?",resource,file);
+        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=? AND deleted_at IS NULL",resource,file);
         if(rows.isEmpty())missing();return rows.getFirst();
     }
     @PreAuthorize("hasAuthority('resource:read')")
@@ -103,20 +106,20 @@ public class ResourceFileService {
     }
     /** 预览复用下载授权与快照时间边界，签名短时有效且不写入审计或业务主档。 */
     private Map<String,Object> image(UUID resource,UUID file,UUID project,Object cutoff) {
-        var rows=jdbc.queryForList("SELECT filename,object_key,content_type FROM resource_file_version WHERE resource_id=? AND id=? AND (?::timestamptz IS NULL OR uploaded_at<=?)",resource,file,cutoff,cutoff);
+        var rows=jdbc.queryForList("SELECT filename,object_key,content_type FROM resource_file_version WHERE resource_id=? AND id=? AND (deleted_at IS NULL OR ?::timestamptz IS NOT NULL) AND (?::timestamptz IS NULL OR uploaded_at<=?)",resource,file,cutoff,cutoff,cutoff);
         if(rows.isEmpty()) missing(); var row=rows.getFirst();
         String url=store.preview((String)row.get("object_key"),(String)row.get("filename"),(String)row.get("content_type"));
         audit.record("RESOURCE_FILE_PREVIEW","resource_file_version",file,project,"授权图片短时预览",null,Map.of("resourceId",resource));
         return Map.of("url",url);
     }
     private Map<String,Object> sign(UUID resource,UUID file,UUID project) {
-        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=?",resource,file); if (rows.isEmpty()) missing();
+        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=? AND (deleted_at IS NULL OR ?::uuid IS NOT NULL)",resource,file,project); if (rows.isEmpty()) missing();
         var row=rows.getFirst(); String url=store.sign((String)row.get("object_key"),(String)row.get("filename"));
         audit.record("RESOURCE_FILE_DOWNLOAD","resource_file_version",file,project,"授权资源文件短时下载",null,Map.of("resourceId",resource)); return Map.of("url",url);
     }
     private List<Map<String,Object>> files(UUID resource,Object cutoff) {
         // 同名同分类资料按上传顺序展示版本号；文件 ID 始终是不可变的关联依据。
-        return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description,(SELECT count(*) FROM resource_file_version v WHERE v.resource_id=f.resource_id AND v.name=f.name AND v.category=f.category AND (v.uploaded_at,v.id)<=(f.uploaded_at,f.id)) AS version FROM resource_file_version f WHERE resource_id=? AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff);
+        return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description,(SELECT count(*) FROM resource_file_version v WHERE v.resource_id=f.resource_id AND v.name=f.name AND v.category=f.category AND (v.uploaded_at,v.id)<=(f.uploaded_at,f.id)) AS version FROM resource_file_version f WHERE resource_id=? AND (f.deleted_at IS NULL OR ?::timestamptz IS NOT NULL) AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff,cutoff);
     }
     private Map<String,Object> usage(UUID project,UUID usage) { var rows=jdbc.queryForList("SELECT * FROM project_resource_usage WHERE project_id=? AND id=?",project,usage); if (rows.isEmpty()) missing(); return rows.getFirst(); }
     private void requireResource(UUID resource) { var r=resources.require(resource); if (!directory.canManageResources() && !"ACTIVE".equals(r.get("status"))) missing(); }

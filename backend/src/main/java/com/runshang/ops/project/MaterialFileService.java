@@ -108,7 +108,7 @@ public class MaterialFileService {
                         f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description,
                         f.source_resource_file_id AS "sourceResourceFileId",f.source_material_version_id AS "sourceMaterialVersionId"
                     FROM material_file_version f JOIN iam_employee e ON e.id=f.uploaded_by
-                    WHERE f.project_id=? AND f.material_id=? ORDER BY f.version DESC
+                    WHERE f.project_id=? AND f.material_id=? AND f.deleted_at IS NULL ORDER BY f.version DESC
                     """,project,material),"reviews",jdbc.queryForList("""
                     SELECT r.id,r.version_id AS "versionId",r.action,r.recipient,r.feedback,r.resolution,r.occurred_on::text AS "occurredOn",e.display_name AS "actorName"
                     FROM material_review_event r JOIN iam_employee e ON e.id=r.actor_id WHERE r.project_id=? AND r.material_id=? ORDER BY r.occurred_at DESC,r.id
@@ -209,9 +209,11 @@ public class MaterialFileService {
     }
     private UUID historicalDuplicate(UUID project,UUID activity,String sha,UUID importId) {
         var rows=jdbc.queryForList("""
-            SELECT m.id FROM project_material m WHERE m.project_id=? AND (m.archive_import_id=? OR
+            SELECT m.id,EXISTS(SELECT 1 FROM material_file_version removed WHERE removed.id=m.final_version_id AND removed.deleted_at IS NOT NULL) AS recycled
+            FROM project_material m WHERE m.project_id=? AND (m.archive_import_id=? OR
                 (m.activity_id IS NOT DISTINCT FROM CAST(? AS uuid) AND EXISTS(SELECT 1 FROM material_file_version f WHERE f.material_id=m.id AND f.sha256=?))) LIMIT 1
             """,project,importId,activity,sha);
+        if(!rows.isEmpty() && Boolean.TRUE.equals(rows.getFirst().get("recycled")))throw new ApiException("FILE_IN_RECYCLE_BIN","相同归档文件已在回收站，请先恢复，避免重复上传",HttpStatus.CONFLICT);
         return rows.isEmpty()?null:(UUID)rows.getFirst().get("id");
     }
     private static void validateOriginalPath(String path) {
@@ -241,7 +243,7 @@ public class MaterialFileService {
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public ResourceFileService.PreviewContent content(UUID project,UUID material,UUID file) {
         var source=transactions.execute(tx->{directory.lockForProjectWrite();projects.require(project);return version(project,material,file);});
-        byte[] bytes=store.read((String)source.get("object_key"),50L*1024*1024);
+        byte[] bytes=store.read((String)source.get("object_key"),FileSafety.readLimit((String)source.get("filename")));
         transactions.executeWithoutResult(tx->{directory.lockForProjectWrite();projects.require(project);version(project,material,file);audit.record("MATERIAL_CONTENT_PREVIEW","material_file_version",file,project,"授权内容预览",null,Map.of("materialId",material));});
         return new ResourceFileService.PreviewContent((String)source.get("filename"),bytes);
     }
@@ -282,7 +284,7 @@ public class MaterialFileService {
         if (rows.isEmpty()) missing(); return rows.getFirst();
     }
     private Map<String,Object> version(UUID project,UUID material,UUID version) {
-        var rows=jdbc.queryForList("SELECT * FROM material_file_version WHERE project_id=? AND material_id=? AND id=?",project,material,version);
+        var rows=jdbc.queryForList("SELECT * FROM material_file_version WHERE project_id=? AND material_id=? AND id=? AND deleted_at IS NULL",project,material,version);
         if (rows.isEmpty()) missing(); return rows.getFirst();
     }
     static String hash(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); } }

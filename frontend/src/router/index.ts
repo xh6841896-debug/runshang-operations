@@ -51,7 +51,7 @@ export const routes: RouteRecordRaw[] = [
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
       // 列表和详情分别拥有模块地址，组件继续复用原项目接口及授权，刷新也不会切换到项目管理。
       ...(["activities", "tasks", "materials"] as const).map(kind => ({
-        path: kind, name: kind, component: () => import("../views/WorkflowCenterView.vue"), props: { kind },
+        path: kind, name: kind, component: kind==='materials'?() => import("../views/MaterialCenterView.vue"):() => import("../views/WorkflowCenterView.vue"), props: { kind },
         meta: { title: { activities: "活动管理", tasks: "任务中心", materials: "材料中心" }[kind], permission: "project:read" },
       })),
       ...(["activities", "tasks", "materials"] as const).flatMap(kind => [

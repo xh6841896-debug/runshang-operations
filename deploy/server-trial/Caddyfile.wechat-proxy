@@ -18,7 +18,8 @@
     @notApi not path /api/*
     log_skip @notApi
     request_body {
-        max_size 51MB
+        # 为 200 MiB PPTX 预留多部分请求头；格式额度仍由后端执行。
+        max_size 211MB
     }
     # H5 页面直接使用含 /hwpx/ 业务路径的专用包；静态模块从自有 HTTPS 域名加载。
     # API 继续交给原网关授权，运维与私有文件路径不能落入页面回退。

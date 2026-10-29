@@ -6,6 +6,15 @@ import { zipSync } from "fflate";
 
 /** 验证队列真实提交边界、部分失败重试和解包限制，不以进度100%代替服务端保存结果。 */
 describe("统一上传与历史解包", () => {
+  it('按格式使用 200 MB PPTX 策略，说明直接显示且无需展开三角形',async()=>{
+    const upload=vi.fn().mockResolvedValue({id:'saved'}),pptx=new File([new Uint8Array(2048)],'课件.pptx'),tooLarge=new File(['small-fixture'],'超限.pptx');
+    // 超限元数据应在读取字节前拒绝，避免测试分配超大数组；不代替真实扫描与网络验收。
+    Object.defineProperty(tooLarge,'size',{value:200*1024**2+1});
+    const wrapper=mount(UploadQueue,{props:{policy:{available:true,maxBytes:1024,extensionMaxBytes:{pptx:200*1024**2},extensions:['pptx','pdf']},upload}});
+    await choose(wrapper,[pptx,new File([new Uint8Array(2048)],'普通.pdf'),tooLarge]);
+    expect(wrapper.find('details').exists()).toBe(false);expect(wrapper.get('[role="note"]').text()).toContain('200 MB');
+    await wrapper.get('.upload-queue > button.primary-action').trigger('click');await flushPromises();expect(upload).toHaveBeenCalledOnce();expect(upload.mock.calls[0]?.[0].file.name).toBe('课件.pptx');wrapper.unmount();
+  });
   const policy={available:true,maxBytes:1024,extensions:["pdf","zip","rar"]};
   async function choose(wrapper:any,files:File[]) {const input=wrapper.get('input[aria-label="选择上传文件"]');Object.defineProperty(input.element,"files",{configurable:true,value:files});await input.trigger("change");await vi.waitFor(()=>expect(wrapper.text()).not.toContain("正在读取文件与检查重复"));}
   it("服务未启用时可预览选择但禁止保存",async()=>{const upload=vi.fn();const wrapper=mount(UploadQueue,{props:{policy:{...policy,available:false},upload}});await choose(wrapper,[new File(["%PDF-x"],"a.pdf")]);expect(wrapper.text()).toContain("当前不能保存");expect(wrapper.get('.upload-queue > button.primary-action').attributes('disabled')).toBeDefined();await wrapper.get('.upload-queue > button.primary-action').trigger('click');expect(upload).not.toHaveBeenCalled();wrapper.unmount();});

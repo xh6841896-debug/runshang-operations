@@ -1,10 +1,12 @@
 import { Reader, BlobWriter, ZipReader, type FileEntry } from '@zip.js/zip.js/index-native.js';
-import { safeRelativePath } from './upload';
+import { safeRelativePath, safeUploadFilename } from './upload';
 
 /** 源文件只保留惰性读取句柄；GB 级 ZIP 使用 Blob 随机访问，不把原包整体转为内存数组。 */
 export interface ArchiveSource {path:string;name:string;size:number;extension:string;problem?:string;open:(signal?:AbortSignal)=>Promise<File>}
 export interface ArchiveSources {items:ArchiveSource[];dispose:()=>Promise<void>}
 export const MAX_ARCHIVE_ITEMS=20_000,MAX_SOURCE_BYTES=64*1024**3,MAX_ITEM_BYTES=50*1024**2;
+// 整理器与 ZIP 条目读取都接受 200 MiB PPTX，普通文档仍限 50 MiB。
+export const archiveItemLimit=(name:string)=>archiveExtension(name)==='pptx'?200*1024**2:MAX_ITEM_BYTES;
 export const archiveExtension=(name:string)=>name.split('.').pop()?.toLowerCase() || '';
 export function abortArchive(signal?:AbortSignal){if(signal?.aborted)throw new DOMException('已取消整理','AbortError');}
 export const archiveTick=()=>new Promise<void>(resolve=>setTimeout(resolve,0));
@@ -18,9 +20,7 @@ export class ArchiveRangeReader extends Reader<Blob> {
   }
 }
 export function safeArchiveFilename(name:string){
-  const clean=name.normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\ufeff]/g,'_').replace(/^\.+/,'').trim().replace(/[. ]+$/,'');
-  const dot=clean.lastIndexOf('.'),extension=dot>=0?clean.slice(dot):'',base=dot>=0?clean.slice(0,dot):clean;
-  return (base || '归档文件').slice(0,Math.max(1,160-extension.length))+extension;
+  return safeUploadFilename(name);
 }
 function relative(path:string){
   const normalized=path.replaceAll('\\','/');
@@ -47,7 +47,7 @@ export async function readArchiveSources(files:File[],signal?:AbortSignal,onprog
         const part=relative(entry.filename),entryPath=relative(`${path}/${part}`);
         if(seen.has(part))throw Error('ZIP 包含重复路径，请核对原包后导入。');seen.add(part);
         const data=entry as FileEntry,ext=archiveExtension(part),name=part.split('/').pop()!;
-        const maximum=/^(jpg|jpeg|png|webp|bmp)$/.test(ext)?128*1024**2:MAX_ITEM_BYTES;
+        const maximum=/^(jpg|jpeg|png|webp|bmp)$/.test(ext)?128*1024**2:archiveItemLimit(name);
         const problem=entry.encrypted?'加密条目请先在本机解密。':entry.uncompressedSize>maximum?'单文件超过当前安全处理上限，请单独处理。':entry.uncompressedSize>Math.max(1,entry.compressedSize)*100?'条目解压比例超过安全范围。':undefined;
         append({path:entryPath,name,size:entry.uncompressedSize,extension:ext,problem,open:async next=>{
           abortArchive(next);if(problem)throw Error(problem);

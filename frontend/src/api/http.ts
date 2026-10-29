@@ -138,6 +138,10 @@ export async function readPrivateContent(path:string,signal?:AbortSignal):Promis
 
 /** 上传沿用会话和 CSRF；百分比仅表示字节传输，扫描及数据库提交成功前不能显示已保存。 */
 export async function uploadFile<T>(path: string, body: FormData, progress: (percent: number) => void, signal: AbortSignal): Promise<T> {
+  // Chrome 文件夹输入的原始 File 会默认把 webkitRelativePath 写进 multipart filename。
+  // 显式指定本名，目录仅由业务字段 originalPath 留存，不能为修复上传而放宽服务端路径校验。
+  const file=body.get('file');
+  if(file instanceof File)body.set('file',file,file.name);
   if (!csrf) await refreshCsrf();
   if (signal.aborted) throw new DOMException("已取消", "AbortError");
   return new Promise<T>((resolve, reject) => {
@@ -162,11 +166,13 @@ export async function uploadFile<T>(path: string, body: FormData, progress: (per
 }
 
 /** 二进制导出沿用会话和 CSRF，失败仍解析统一错误，不把错误 JSON 保存成压缩包。 */
-export async function downloadArchive(path: string, filename: string): Promise<void> {
+export async function downloadArchive(path: string, filename: string, body?:unknown): Promise<void> {
   if (!csrf) await refreshCsrf();
   const headers = new Headers();
   if (csrf) headers.set(csrf.headerName, csrf.token);
-  const response = await fetch(appPath(`api/v1${path}`), { method: "POST", credentials: "include", headers });
+  // 文件目录的批量选择以 JSON 提交，旧有项目材料包仍保持无请求体的原契约。
+  if(body!==undefined)headers.set('Content-Type','application/json');
+  const response = await fetch(appPath(`api/v1${path}`), { method: "POST", credentials: "include", headers, ...(body!==undefined?{body:JSON.stringify(body)}:{}) });
   if (!response.ok) { await parseEnvelope(response); return; }
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();

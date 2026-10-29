@@ -1,5 +1,5 @@
 import { fingerprint, fileExtensions } from './upload';
-import { abortArchive, archiveTick, readArchiveSources, safeArchiveFilename, type ArchiveSource, type ArchiveSources } from './archive-sources';
+import { abortArchive, archiveTick, archiveItemLimit, readArchiveSources, safeArchiveFilename, type ArchiveSource, type ArchiveSources } from './archive-sources';
 import { extractArchiveText } from './archive-documents';
 import { analyzeArchivePhoto, compressArchivePhoto, similarArchivePhotos, type PhotoMetric } from './archive-photos';
 
@@ -41,7 +41,7 @@ function initialDecision(source:ArchiveSource){
   if(source.problem)return {decision:'review' as const,reason:source.problem};
   if(!fileExtensions.includes(source.extension) || ['zip','rar','7z'].includes(source.extension))return {decision:'review' as const,reason:'暂不自动展开此格式，请解压或转换后继续。'};
   if(!source.size)return {decision:'review' as const,reason:'文件为空。'};
-  const maximum=archiveRole(source.path)==='PHOTO'?128*1024**2:50*1024**2;
+  const maximum=archiveRole(source.path)==='PHOTO'?128*1024**2:archiveItemLimit(source.name);
   if(source.size>maximum)return {decision:'review' as const,reason:'该单文件超过处理上限，请单独处理；同批其他材料可继续。'};
   return {decision:'keep' as const,reason:''};
 }

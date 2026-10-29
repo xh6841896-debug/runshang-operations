@@ -47,10 +47,10 @@ public class MaterialArchiveService {
         var files=jdbc.queryForList("""
             SELECT m.id,m.name,m.directory_name,m.supplementary,f.filename,f.object_key,f.size_bytes,f.sha256
             FROM project_material m JOIN material_file_version f ON f.id=m.final_version_id AND f.material_id=m.id AND f.project_id=m.project_id
-            WHERE m.project_id=? ORDER BY m.directory_name,m.id
+            WHERE m.project_id=? AND f.deleted_at IS NULL ORDER BY m.directory_name,m.id
             """,project);
         long size=files.stream().mapToLong(f -> ((Number)f.get("size_bytes")).longValue()).sum();
-        if (size>100*1024*1024L || files.size()>2000) throw new ApiException("ARCHIVE_LIMIT","材料包超过 100MB 或 2000 个文件，请按材料项分别下载",HttpStatus.BAD_REQUEST);
+        if (size>250*1024*1024L || files.size()>2000) throw new ApiException("ARCHIVE_LIMIT","材料包超过 250MB 或 2000 个文件，请按材料项分别下载",HttpStatus.BAD_REQUEST);
         Map<String,Object> manifest=new LinkedHashMap<>();
         manifest.put("generatedAt",Instant.now().toString()); manifest.put("project",p);
         manifest.put("scope","当前项目全部清单及当前定稿版本；未定稿版本不计入验收文件，关闭后补充材料单独归档");

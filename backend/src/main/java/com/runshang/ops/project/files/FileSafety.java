@@ -23,6 +23,9 @@ public class FileSafety {
     private final FileProperties config;
     // 重绘会同时持有原图和清理图；保留像素边界以控制小内存服务器的单次解码开销。
     private static final long MAX_IMAGE_PIXELS=20_000_000;
+    // PPTX 课件单独允许 200 MiB，普通文件仍由已审批的部署上限约束。
+    public static final long PPTX_MAX_BYTES=200L*1024*1024;
+    public static long readLimit(String filename){return filename.toLowerCase(Locale.ROOT).endsWith(".pptx")?PPTX_MAX_BYTES:50L*1024*1024;}
     private static final Map<String,String> MIME=FileContentChecks.MIME;
     public FileSafety(FileProperties config) { this.config=config; }
     public boolean available() {
@@ -35,7 +38,7 @@ public class FileSafety {
     }
     /** 只向界面公开可用性与上传限制，不返回存储地址、扫描地址或凭据。 */
     public Map<String,Object> publicPolicy() {
-        return Map.of("available",available(),"maxBytes",config.maxBytes(),"maxImagePixels",MAX_IMAGE_PIXELS,"extensions",config.allowedExtensions(),"supportedExtensions",MIME.keySet(),"previewExtensions",List.of("png","jpg","jpeg"));
+        return Map.of("available",available(),"maxBytes",config.maxBytes(),"extensionMaxBytes",Map.of("pptx",PPTX_MAX_BYTES),"maxImagePixels",MAX_IMAGE_PIXELS,"extensions",config.allowedExtensions(),"supportedExtensions",MIME.keySet(),"previewExtensions",List.of("png","jpg","jpeg"));
     }
     /** 对象存储地址只接受 HTTPS 服务根地址，拒绝内嵌凭据、查询串和片段。 */
     private boolean secureEndpoint(String endpoint) {
@@ -49,27 +52,33 @@ public class FileSafety {
     public void requireAvailable() { if (!available()) throw new ApiException("FILES_UNAVAILABLE","文件服务尚未完成正式安全配置，暂不可上传或下载",HttpStatus.SERVICE_UNAVAILABLE); }
     public CleanFile prepare(MultipartFile file) {
         requireAvailable(); String name=Normalizer.normalize(Objects.toString(file.getOriginalFilename(),""),Normalizer.Form.NFKC);
-        if (name.isBlank() || name.length()>160 || name.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}].*") || name.startsWith(".") || name.endsWith(".") || !name.equals(name.trim())) reject("文件名无效，请使用不含路径或控制字符的名称");
+        if(name.isBlank() || name.startsWith(".") || name.endsWith(".") || !name.equals(name.trim()))reject("文件名为空或首尾含不支持的空格、句点，请重新命名后重试");
+        if(name.length()>160)reject("文件名超过 160 个字符，请缩短名称后重试");
+        if(name.contains("/") || name.contains("\\") || name.matches("(?is)^[a-z]:.*"))reject("上传名称包含目录路径，请选择文件本身或重新导入文件夹");
+        if(name.codePoints().anyMatch(value->Character.isISOControl(value)||Character.getType(value)==Character.FORMAT))reject("上传名称含不可见控制字符，请重新命名后重试");
+        // 中文全角冒号等兼容字符可能在 NFKC 后变成保留符号；只清理名称，不放行路径或隐藏控制字符。
+        name=name.replaceAll("[:*?\"<>|]","_");
         int dot=name.lastIndexOf('.'); String ext=dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);
+        long maxBytes=ext.equals("pptx")?PPTX_MAX_BYTES:config.maxBytes();
         if (!config.allowedExtensions().contains(ext)) reject("不支持此文件格式，请选择 "+String.join("、",new TreeSet<>(config.allowedExtensions()))+" 文件");
         // 文件夹与 ZIP 解包条目可能没有浏览器 MIME；空类型和通用二进制必须通过实际内容验证，已声明具体类型则核对。
         String declared=Objects.toString(file.getContentType(),"").toLowerCase(Locale.ROOT);
         if (!declared.isBlank() && !declared.equals("application/octet-stream") && !Objects.equals(MIME.get(ext),declared)
                 && !Set.of("application/x-zip-compressed","application/x-rar-compressed","audio/x-wav","audio/x-m4a","text/plain").contains(declared)) reject("文件声明类型与扩展名不匹配，请重新导出为正确格式后上传");
         if (file.isEmpty()) reject("文件为空，请重新选择有内容的文件");
-        if (file.getSize()>config.maxBytes()) reject("文件超过单文件 "+megabytes(config.maxBytes())+" MB 限制，请缩小文件后重试");
+        if (file.getSize()>maxBytes) reject("文件超过单文件 "+megabytes(maxBytes)+" MB 限制，请缩小文件后重试");
         try (InputStream input=file.getInputStream()) {
-            byte[] bytes=input.readNBytes((int)config.maxBytes()+1);
+            byte[] bytes=input.readNBytes((int)maxBytes+1);
             if (bytes.length==0) reject("文件为空，请重新选择有内容的文件");
-            if (bytes.length>config.maxBytes()) reject("单文件最多 "+megabytes(config.maxBytes())+" MB，请缩小文件后重试");
+            if (bytes.length>maxBytes) reject("单文件最多 "+megabytes(maxBytes)+" MB，请缩小文件后重试");
             boolean signature=FileContentChecks.signature(bytes,ext);
             if (!signature) reject("文件内容与扩展名不一致");
             scan(bytes);
-            FileContentChecks.inspect(bytes,ext,config.allowedExtensions(),config.maxBytes());
+            FileContentChecks.inspect(bytes,ext,config.allowedExtensions(),maxBytes);
             if (Set.of("png","jpg","jpeg","gif","bmp","tif","tiff").contains(ext)) bytes=image(bytes,ext);
             if (ext.equals("webp")) bytes=webp(bytes);
             if (Set.of("docx","xlsx","pptx").contains(ext)) office(bytes,ext);
-            if (bytes.length>config.maxBytes()) reject("图片清理后的文件超过单文件 "+megabytes(config.maxBytes())+" MB 限制，请缩小图片尺寸后重试");
+            if (bytes.length>maxBytes) reject("处理后的文件超过单文件 "+megabytes(maxBytes)+" MB 限制，请缩小文件后重试");
             // 只有重编码图片改变了字节，需要复扫；PDF 和 Office 保留原字节，不重复扫描。
             if (MIME.get(ext).startsWith("image/")) scan(bytes);
             return new CleanFile(name,MIME.get(ext),bytes);
@@ -133,7 +142,7 @@ public class FileSafety {
                 if (++entries>2000 || !seen.add(name) || name.contains("..") || name.contains("\\") || name.startsWith("/") || lower.contains("vbaproject") || lower.contains("embeddings/")) reject("Office 文件含不允许的嵌入内容或目录结构");
                 types|=name.equals("[Content_Types].xml"); document|=name.equals(ext.equals("docx")?"word/document.xml":ext.equals("pptx")?"ppt/presentation.xml":"xl/workbook.xml");
                 byte[] buffer=new byte[8192]; int size;
-                while ((size=zip.read(buffer))!=-1) { expanded+=size; if (expanded>100*1024*1024L || expanded>bytes.length*100L) reject("Office 文件解压比例或大小超过限制"); }
+                while ((size=zip.read(buffer))!=-1) { expanded+=size; if (expanded>(ext.equals("pptx")?400:100)*1024*1024L || expanded>bytes.length*100L) reject("Office 文件解压比例或大小超过限制"); }
             }
         }
         if (!types || !document) reject("Office 文件结构与类型不一致");

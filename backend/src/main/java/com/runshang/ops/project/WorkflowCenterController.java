@@ -17,7 +17,7 @@ public class WorkflowCenterController {
     public ApiResponse<Object> list(@PathVariable String kind,@RequestParam(defaultValue="") String search,
             @RequestParam(defaultValue="") String status,@RequestParam(defaultValue="") String period,
             @RequestParam(defaultValue="false") boolean mine,@RequestParam(required=false) UUID projectId,
-            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int pageSize) {
-        return ApiResponse.success(service.list(kind,search,status,period,mine,projectId,page,pageSize),RequestIdFilter.current(request));
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int pageSize,@RequestParam(required=false) String folder) {
+        return ApiResponse.success(service.list(kind,search,status,period,mine,projectId,page,pageSize,folder),RequestIdFilter.current(request));
     }
 }

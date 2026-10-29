@@ -17,6 +17,25 @@ import org.springframework.mock.web.MockMultipartFile;
 
 /** 本机协议替身只验证客户端拒绝策略及图像清理，不把它当作真实病毒库或存储验收。 */
 class FileSafetyTest {
+    /** 使用真实名称规范化和扫描协议替身；中文引号无需改名，兼容冒号不会再触发笼统路径错误。 */
+    @Test void chineseNamesAndCompatibilityPunctuationRemainUploadable() throws Exception {
+        for(String name:new String[]{"【会议议程】“离境即退税”政策解读与实操辅导会(1).pdf","活动方案：政策解读.pdf"})
+            try(var scanner=new Scanner("stream: OK\0",1)){
+                var clean=new FileSafety(config(scanner.port())).prepare(file(name,"application/pdf",PDF));
+                assertThat(clean.name()).isEqualTo(name.replace('：','_'));assertThat(clean.bytes()).isEqualTo(PDF);assertThat(scanner.completed()).isEqualTo(1);
+            }
+    }
+    /** 超限在读取和扫描前拒绝，使用声明尺寸避免在测试中分配超大数组；真实 200 MiB 扫描另行联调。 */
+    @Test void pptxPolicyIs200MiBAndOversizeDoesNotReadStream(){
+        var c=config(3310);var pptx=new FileProperties(c.enabled(),c.storageApproved(),c.maxBytes(),Set.of("pptx","pdf"),c.endpoint(),c.region(),c.bucket(),c.accessKey(),c.secretKey(),c.pathStyleAccess(),c.scanHost(),c.scanPort(),c.scanTimeoutMillis(),c.downloadSeconds());
+        var safety=new FileSafety(pptx);
+        assertThat(safety.publicPolicy().get("extensionMaxBytes")).isEqualTo(java.util.Map.of("pptx",200L*1024*1024));
+        var oversized=new MockMultipartFile("file","课件.pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation",new byte[]{1}){
+            @Override public long getSize(){return 200L*1024*1024+1;}
+            @Override public InputStream getInputStream(){throw new AssertionError("超限文件不得读取");}
+        };
+        assertThatThrownBy(()->safety.prepare(oversized)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getMessage()).contains("200 MB"));
+    }
     private static final byte[] PDF="%PDF-1.4\nsynthetic".getBytes(StandardCharsets.US_ASCII);
     FileProperties config(int port) { return new FileProperties(true,true,1024*1024,Set.of("pdf","png","jpg","xlsx"),"https://storage.example.com","test","test","synthetic-key","synthetic-secret",false,"127.0.0.1",port,1000,60); }
     MockMultipartFile file(String name,String type,byte[] bytes) { return new MockMultipartFile("file",name,type,bytes); }

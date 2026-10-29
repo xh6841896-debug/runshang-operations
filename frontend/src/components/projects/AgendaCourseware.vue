@@ -48,8 +48,8 @@ async function download(version: any) {
 </script>
 
 <template>
-  <details class="agenda-courseware" :open="opened" @toggle="opened = ($event.target as HTMLDetailsElement).open">
-    <summary>{{ $t("课件资料") }}<span v-if="result">{{ result.versions.length }}{{ $t(" 个版本") }}</span></summary>
+  <section class="agenda-courseware" :open="opened" @toggle="opened = ($event.target as HTMLDetailsElement).open">
+    <h3>{{ $t("课件资料") }}<span v-if="result">{{ result.versions.length }}{{ $t(" 个版本") }}</span></h3>
     <div class="courseware-body" :aria-busy="busy">
       <p v-if="error" role="alert" class="courseware-error">{{ $t(error) }} <button type="button" class="identity-link" :disabled="busy" @click="load">{{ $t("重试") }}</button></p>
       <p v-if="message" role="status">{{ $t(message) }}</p>
@@ -71,7 +71,7 @@ async function download(version: any) {
         </div>
       </template>
     </div>
-  </details>
+  </section>
 </template>
 
 <style scoped>

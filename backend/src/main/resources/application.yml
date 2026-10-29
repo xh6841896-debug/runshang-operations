@@ -18,8 +18,9 @@ spring:
   # 容器先限制请求大小，文件服务再按已批准的更小上限校验；不允许无限制上传占用磁盘。
   servlet:
     multipart:
-      max-file-size: 50MB
-      max-request-size: 51MB
+      # PPTX 课件支持 200 MiB；各格式更小的额度仍由 FileSafety 严格执行。
+      max-file-size: 200MB
+      max-request-size: 201MB
   application:
     name: runshang-project-operations
   datasource:

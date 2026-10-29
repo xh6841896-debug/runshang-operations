@@ -211,6 +211,57 @@ class WorkflowOptimizationIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT profile->>'organization' FROM business_resource WHERE id=?",String.class,id)).isEqualTo("示例甲公司");
         write(post(root),Map.of("confirmed",false,"candidates",List.of(candidate)),owner).andExpect(status().isBadRequest());
     }
+    /** 在完整授权集合上汇总和分页，项目、活动、分类逐层定位，不泄露其他部门材料。 */
+    @Test void materialAndFileDirectoriesGroupBeforePaginationAndKeepScope() throws Exception {
+        UUID[] ids=projectActivity(),first=historicalFile(ids[0]),second=historicalFile(ids[0]),third=historicalFile(ids[0]);
+        UUID category=jdbc.queryForObject("SELECT id FROM material_category WHERE status='ACTIVE' LIMIT 1",UUID.class);
+        String name="目录验证-"+ids[0];jdbc.update("UPDATE project_record SET name=? WHERE id=?",name,ids[0]);
+        for(UUID material:List.of(first[0],second[0]))jdbc.update("UPDATE project_material SET activity_id=?,category_id=? WHERE id=?",ids[1],category,material);
+        String folder="PROJECT/"+ids[0],leaf=folder+"/"+ids[1]+"/"+category;
+        getAs("/api/v1/files/browse?source=PROJECT&search="+name+"&pageSize=1",owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].count").value(3));
+        getAs("/api/v1/files/browse?folder="+folder+"&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(1));
+        getAs("/api/v1/files/browse?folder="+leaf+"&pageSize=1",owner).andExpect(jsonPath("$.data.folders").value(false)).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(1)).andExpect(jsonPath("$.data.items[0].object_key").doesNotExist());
+        getAs("/api/v1/workflow/materials?folder=&search="+name,owner).andExpect(jsonPath("$.data.folders").value(true)).andExpect(jsonPath("$.data.items[0].count").value(3));
+        getAs("/api/v1/workflow/materials?folder="+folder+"&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2));
+        getAs("/api/v1/workflow/materials?folder="+leaf+"&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.folders").value(false));
+        User outside=user("PROJECT_MEMBER",department());
+        getAs("/api/v1/files/browse?folder="+leaf,outside).andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.breadcrumbs.length()").value(1));
+        getAs("/api/v1/workflow/materials?folder="+folder,outside).andExpect(status().isNotFound());
+        getAs("/api/v1/files/browse?folder=PROJECT/../escape",owner).andExpect(status().isBadRequest());
+    }
+    /** 回收及恢复核对管理权限与修订号，普通下载失效，原件和历史业务字段不被删除。 */
+    @Test void fileDeletionIsRecoverableVersionedAndRequiresManagement() throws Exception {
+        UUID[] ids=projectActivity(),file=historicalFile(ids[0]);String root="/api/v1/files/PROJECT/"+file[1];
+        write(post(root+"/trash"),Map.of("revision",0),user("PROJECT_MEMBER",department())).andExpect(status().is4xxClientError());
+        write(post(root+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs("/api/v1/files/browse?folder=PROJECT/"+ids[0]+"/project/uncategorized",owner).andExpect(jsonPath("$.data.total").value(0));
+        getAs("/api/v1/files/browse?recycled=true&source=PROJECT&search=归档课件-"+file[1],owner).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].recycleRevision").value(1));
+        write(post("/api/v1/projects/"+ids[0]+"/materials/"+file[0]+"/files/"+file[1]+"/download"),Map.of(),owner).andExpect(status().isNotFound());
+        write(post(root+"/restore"),Map.of("revision",0),owner).andExpect(status().isConflict());
+        write(post(root+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM material_file_version WHERE id=?",Boolean.class,file[1])).isTrue();
+        assertThat(jdbc.queryForObject("SELECT final_version_id FROM project_material WHERE id=?",UUID.class,file[0])).isEqualTo(file[1]);
+        assertThatThrownBy(()->jdbc.update("UPDATE material_file_version SET filename='改写.pdf' WHERE id=?",file[1])).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThatThrownBy(()->jdbc.update("DELETE FROM material_file_version WHERE id=?",file[1])).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE resource_id=? AND action IN ('FILE_TRASH','FILE_RESTORE')",Long.class,file[1].toString())).isEqualTo(2);
+        UUID lecturer=lecturer(),resource=resourceFile(lecturer,"回收课件.pdf");
+        write(post("/api/v1/files/RESOURCE/"+resource+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs("/api/v1/resources/"+lecturer+"/files",owner).andExpect(jsonPath("$.data.length()").value(0));
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong());
+    }
+    /** 下载整目录和勾选文件使用同一授权，ZIP 有真实目录与原字节，读取期间撤权则丢弃结果。 */
+    @Test void fileBatchDownloadKeepsDirectoriesAndRechecksRevocation() throws Exception {
+        UUID[] ids=projectActivity(),file=historicalFile(ids[0]);byte[] bytes={1,2,3};String key="test/historical/"+file[1];
+        var selection=Map.of("folder","PROJECT/"+ids[0],"ids",List.of(file[1]),"source","PROJECT");
+        org.mockito.Mockito.when(objects.read(key,50L*1024*1024)).thenReturn(bytes);
+        write(post("/api/v1/files/archive"),selection,user("PROJECT_MEMBER",department())).andExpect(status().is4xxClientError());
+        var zip=write(post("/api/v1/files/archive"),selection,owner).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andReturn().getResponse().getContentAsByteArray();
+        try(var input=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip),java.nio.charset.StandardCharsets.UTF_8)){
+            var entry=input.getNextEntry();assertThat(entry.getName()).contains("项目级材料/未分类/").endsWith(".pdf");assertThat(input.readAllBytes()).isEqualTo(bytes);assertThat(input.getNextEntry()).isNull();
+        }
+        org.mockito.Mockito.when(objects.read(key,50L*1024*1024)).thenAnswer(call->{jdbc.update("UPDATE iam_employee SET security_version=security_version+1 WHERE id=?",owner.id());return bytes;});
+        write(post("/api/v1/files/archive"),selection,owner).andExpect(status().isUnauthorized());
+    }
     /** 本夹具只建立隔离数据库引用，存储仍由替身控制，不读取用户历史材料。 */
     UUID[] historicalFile(UUID project) {
         UUID material=UUID.randomUUID(),version=UUID.randomUUID();

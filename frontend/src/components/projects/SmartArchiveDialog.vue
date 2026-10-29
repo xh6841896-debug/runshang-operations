@@ -7,7 +7,7 @@ import { materialApi, type MaterialCategory } from '../../api/materials';
 import { useAuthStore } from '../../stores/auth';
 import type { FilePolicy } from '../../files/upload';
 import { analyzeSmartArchive, archiveImportId, archiveRoleNames, loadArchiveUpload, prepareArchivePhotos, recommendArchivePhotos, type SmartArchiveEntry, type SmartArchivePlan } from '../../files/smart-archive';
-import { safeRelativePath } from '../../files/upload';
+import { safeRelativePath, uploadLimit } from '../../files/upload';
 import AppIcon from '../AppIcon.vue';
 import PaginationControl from '../PaginationControl.vue';
 
@@ -118,7 +118,7 @@ async function save(){
       if(signal.aborted)break;row.status='uploading';row.error='';row.progress=0;stage.value='归档材料';
       try{
         if(!row.materialId){
-          const file=await loadArchiveUpload(row,signal);if(file.size>(policy.value?.maxBytes || 50*1024**2))throw Error('保留文件超过当前单文件上传限制，请单独处理。');
+          const file=await loadArchiveUpload(row,signal);if(file.size>uploadLimit(file.name,policy.value))throw Error('保留文件超过当前单文件上传限制，请单独处理。');
           const body=new FormData();body.append('file',file);body.append('name',file.name);body.append('categoryId',row.categoryId);body.append('materialDate',date.value || row.date);body.append('originalPath',row.source.path);body.append('importId',await archiveImportId(row));if(row.activityId)body.append('activityId',row.activityId);
           const result=await uploadFile<{materialId:string;duplicate:boolean}>(`/projects/${row.projectId}/historical-materials`,body,value=>{row.progress=value;},signal);row.materialId=result.materialId;
         }
@@ -158,6 +158,7 @@ onBeforeUnmount(()=>{disposed=true;generation++;controller?.abort();void plan.va
   <el-dialog class="history-archive-dialog smart-archive-dialog" :model-value="true" :title="$t('历史材料智能归档')" width="min(1120px, calc(100vw - 24px))" :close-on-click-modal="false" :show-close="!busy" :close-on-press-escape="!busy" @close="emit('close')">
     <p class="smart-intro">{{ $t('选择整个文件夹或 ZIP，系统自动去重、排除视频、精选照片并分类。原文件不会被删除或覆盖。') }}</p>
     <p v-if="error" class="identity-error" role="alert">{{ $t(error) }}</p><p v-if="notice" class="smart-notice" role="status">{{ $t(notice) }}</p><p v-if="resourceWarning" role="status" class="smart-notice">{{ $t(resourceWarning) }}</p>
+    <p class="smart-notice" role="note">支持常用文档、课件和图片。PPTX 课件单文件上限 {{ Math.floor(uploadLimit("课件.pptx",policy)/1024**2) }} MB；其他文件按当前策略最多 {{ Math.floor((policy?.maxBytes||50*1024**2)/1024**2) }} MB。视频默认排除；ZIP 按文件整理，RAR/7Z 请先解压。</p>
     <section class="smart-source" @dragover.prevent @drop.prevent="choose(Array.from($event.dataTransfer?.files || []))"><AppIcon name="folder" :size="32" /><strong>{{ $t('整包交给系统整理') }}</strong><p>{{ $t('大 ZIP 按条目读取，视频在本机排除；RAR/7Z 请先解压后选择文件夹。') }}</p><div class="smart-actions"><button type="button" class="primary-action" :disabled="busy" @click="folderInput?.click()">{{ $t('选择整个文件夹') }}</button><button type="button" class="secondary-action" :disabled="busy" @click="filesInput?.click()">{{ $t('选择 ZIP 或多个文件') }}</button><button type="button" class="identity-link" :disabled="busy" @click="restoreInput?.click()">{{ $t('恢复上次归档') }}</button></div><input ref="folderInput" class="smart-hidden" type="file" webkitdirectory multiple :disabled="busy" :aria-label="$t('选择上传文件夹')" @change="selected" /><input ref="filesInput" class="smart-hidden" type="file" multiple :disabled="busy" :aria-label="$t('选择上传文件')" @change="selected" /><input ref="restoreInput" class="smart-hidden" type="file" accept=".json" :disabled="busy" @change="restore" /></section>
     <div v-if="busy" class="smart-progress" role="status"><strong>{{ $t(stage) }}</strong><span>{{ current }}<template v-if="total"> / {{ total }}</template></span><progress v-if="total" :value="current" :max="total"></progress><button type="button" class="secondary-action" @click="controller?.abort()">{{ $t('取消后续处理') }}</button></div>
     <template v-if="plan">

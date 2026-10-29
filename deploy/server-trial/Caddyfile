@@ -38,7 +38,8 @@ https://{$APP_HOST} {
         -Server
     }
     request_body {
-        max_size 51MB
+        # 为 200 MiB PPTX 预留多部分请求头；格式额度仍由后端执行。
+        max_size 211MB
     }
     # route保留显式顺序，让拒绝规则先于API和SPA，避免Caddy默认排序绕过拒绝响应。
     route {

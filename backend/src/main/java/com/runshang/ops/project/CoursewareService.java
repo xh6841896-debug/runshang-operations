@@ -46,7 +46,7 @@ public class CoursewareService {
             SELECT f.id,f.name,f.filename,f.uploaded_at AS "uploadedAt",f.size_bytes AS "sizeBytes",
                 (SELECT count(*) FROM resource_file_version v WHERE v.resource_id=f.resource_id AND v.name=f.name AND v.category=f.category
                     AND (v.uploaded_at,v.id)<=(f.uploaded_at,f.id)) AS version
-            FROM resource_file_version f WHERE f.resource_id=? AND f.category='课件' AND (? OR EXISTS (
+            FROM resource_file_version f WHERE f.resource_id=? AND f.category='课件' AND f.deleted_at IS NULL AND (? OR EXISTS (
                 SELECT 1 FROM project_resource_usage u WHERE u.project_id=? AND u.subject_id=? AND u.subject_kind='AGENDA_LECTURER'
                     AND u.source_resource_id=f.resource_id AND f.uploaded_at<=u.created_at))
             ORDER BY f.uploaded_at DESC,f.id LIMIT 500
@@ -58,7 +58,7 @@ public class CoursewareService {
         Map<String,Object> source; UUID resourceSource=input.resourceFileId(), materialSource=null;
         if (resourceSource!=null) {
             if (sharedFiles(project,agenda,lecturer).stream().noneMatch(f -> input.resourceFileId().equals(f.get("id")))) missing();
-            source=jdbc.queryForMap("SELECT * FROM resource_file_version WHERE id=?",resourceSource);
+            source=jdbc.queryForMap("SELECT * FROM resource_file_version WHERE id=? AND deleted_at IS NULL",resourceSource);
         } else {
             source=sourceMaterial(input.materialVersionId(),lecturer);
             resourceSource=(UUID)source.get("source_resource_file_id");

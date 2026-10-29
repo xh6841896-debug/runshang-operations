@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zipSync } from 'fflate';
-import { analyzeSmartArchive, archiveGroup, archiveImportId, archiveRole } from '../src/files/smart-archive';
+import { analyzeSmartArchive, archiveGroup, archiveImportId, archiveRole, loadArchiveUpload } from '../src/files/smart-archive';
 import { readArchiveSources, safeArchiveFilename } from '../src/files/archive-sources';
 import { analyzeArchivePhoto } from '../src/files/archive-photos';
 import { extractArchiveText, officeText } from '../src/files/archive-documents';
@@ -9,6 +9,20 @@ import { extractArchiveText, officeText } from '../src/files/archive-documents';
 vi.mock('../src/files/archive-documents',async original=>({...await original<typeof import('../src/files/archive-documents')>(),extractArchiveText:vi.fn()}));
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 describe('历史材料自动整理',()=>{
+  it('文件夹中的中文引号保留，冒号与不可见字符只清理上传副本，200 MB 内 PPTX 不被旧额度排除',async()=>{
+    vi.mocked(extractArchiveText).mockResolvedValue('');
+    const name='【会议议程】“离境即退税”政策解读与实操辅导会(1).txt',original=new File(['原始内容'],name);
+    Object.defineProperty(original,'webkitRelativePath',{value:'2025/第一场/'+name});
+    const special=new File(['课件'],'讲师：\u2066课件.pptx');
+    // 只构造文件元数据边界，不分配 200 MiB，也不把本用例称为真实大文件上传验收。
+    Object.defineProperty(special,'size',{value:150*1024**2});
+    const plan=await analyzeSmartArchive([original,special],{signal:new AbortController().signal,progress:()=>{}});
+    try{
+      expect(plan.entries[1]?.decision).toBe('keep');
+      const upload=await loadArchiveUpload(plan.entries[0]!,new AbortController().signal);expect(upload.name).toBe(name);expect(plan.entries[0]?.source.path).toBe('2025/第一场/'+name);
+      const cleaned=await loadArchiveUpload(plan.entries[1]!,new AbortController().signal);expect(cleaned.name).toBe('讲师__课件.pptx');expect(await cleaned.text()).toBe('课件');expect(special.name).toBe('讲师：\u2066课件.pptx');
+    }finally{await plan.dispose();}
+  });
   it('视频不读取字节；相同方案合并，签到扫描和内部凭证保留原分类',async()=>{
     const video=new File(['not-read'],'现场录像.mp4'),read=vi.spyOn(video,'arrayBuffer').mockRejectedValue(Error('视频不得读取'));
     vi.mocked(extractArchiveText).mockResolvedValue('活动时间：2025年2月21日\n赵甲 示例信息科技有限公司\n活动地点：示例园三楼大会议室');

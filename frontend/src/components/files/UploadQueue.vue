@@ -3,7 +3,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, ref } from "vue";
 const ArtImageCropDialog=defineAsyncComponent(()=>import("../art/ArtImageCropDialog.vue"));
 import AppIcon from "../AppIcon.vue";
-import { fileExtensions, fileKind, fingerprint, safeRelativePath, type FilePolicy, type UploadAction, type UploadEntry } from "../../files/upload";
+import { fileExtensions, fileKind, fingerprint, safeRelativePath, safeUploadFilename, uploadLimit, type FilePolicy, type UploadAction, type UploadEntry } from "../../files/upload";
 
 /** 传输、扫描等待和已保存分别展示；队列逐个执行，失败保留文件，关闭时中止仍在传输的请求。 */
 const props = withDefaults(defineProps<{ policy?: FilePolicy; upload: UploadAction; category?: string; folders?: boolean; prepare?: (files: File[]) => Promise<{file: File; path: string}[]>; blocked?: boolean }>(), { category: "资料" });
@@ -19,9 +19,11 @@ async function choose(files: File[]) {
   try {
     const entries = props.prepare ? await props.prepare(files) : files.map(file => ({ file, path: file.webkitRelativePath || file.name }));
     if (rows.value.length + entries.length > 500) throw new Error("每批最多 500 个文件，请分批导入。");
-    for (const {file, path} of entries) {
+    for (const {file:sourceFile, path} of entries) {
+      // 统一上传副本的名称，原路径和本机文件保持不变。
+      const name=safeUploadFilename(sourceFile.name),file=name===sourceFile.name?sourceFile:new File([sourceFile],name,{type:sourceFile.type,lastModified:sourceFile.lastModified});
       const ext = file.name.split(".").pop()?.toLowerCase() || "";
-      const invalid = !safeRelativePath(path) ? "原路径无效" : !(props.policy?.extensions.length ? props.policy.extensions : fileExtensions).includes(ext) ? "此格式不在允许范围" : file.size === 0 ? "文件为空" : file.size > (props.policy?.maxBytes || 50*1024*1024) ? "文件超过容量限制" : "";
+      const invalid = !safeRelativePath(path) ? "原路径无效" : !(props.policy?.extensions.length ? props.policy.extensions : fileExtensions).includes(ext) ? "此格式不在允许范围" : file.size === 0 ? "文件为空" : file.size > uploadLimit(file.name,props.policy) ? "文件超过容量限制" : "";
       const sha256 = invalid ? "" : await fingerprint(file);
       const duplicate = !!sha256 && rows.value.some(row => row.sha256 === sha256 && row.path === path);
       rows.value.push({id: crypto.randomUUID(), file, path, name: file.name, category: props.category, projectId: "", activityId: "", sha256, status: invalid ? "failed" : duplicate ? "duplicate" : "ready", percent: 0, error: invalid || (duplicate ? "本队列已有相同路径和内容" : "")});
@@ -49,7 +51,7 @@ async function replaceCropped(file:File){
  const row=cropEntry.value;if(!row||working.value)return;preparing.value=true;error.value='';
  try{
   const ext=file.name.split('.').pop()?.toLowerCase()||'';
-  if(!(props.policy?.extensions.length?props.policy.extensions:fileExtensions).includes(ext)||file.size>(props.policy?.maxBytes||50*1024*1024))throw new Error('裁剪结果超出当前文件策略，请调整后重试。');
+  if(!(props.policy?.extensions.length?props.policy.extensions:fileExtensions).includes(ext)||file.size>uploadLimit(file.name,props.policy))throw new Error('裁剪结果超出当前文件策略，请调整后重试。');
   const sha=await fingerprint(file),path=row.path.slice(0,row.path.lastIndexOf('/')+1)+file.name;
   const duplicate=rows.value.some(item=>item.id!==row.id&&item.sha256===sha&&item.path===path);
   if(row.name===row.file.name)row.name=file.name;row.file=file;row.path=path;row.sha256=sha;row.status=duplicate?'duplicate':'ready';row.percent=0;row.error=duplicate?'本队列已有相同路径和内容':'';cropEntry.value=undefined;emit('changed',rows.value);
@@ -66,7 +68,7 @@ onBeforeUnmount(() => controller?.abort());
       <div class="upload-pick-actions"><button type="button" class="primary-action" :disabled="working||preparing" @click="input?.click()"><AppIcon name="plus" :size="16" />{{$t('选择文件')}}</button><button v-if="folders" type="button" class="secondary-action" :disabled="working||preparing" @click="folderInput?.click()">{{$t('选择文件夹')}}</button></div>
       <input ref="input" class="upload-file-input" tabindex="-1" aria-hidden="true" :aria-label="$t('选择上传文件')" name="file" type="file" multiple :accept="accept" :disabled="working || preparing" @change="selected" />
       <input v-if="folders" ref="folderInput" class="upload-file-input" tabindex="-1" aria-hidden="true" :aria-label="$t('选择上传文件夹')" type="file" webkitdirectory multiple :disabled="working || preparing" @change="selected" />
-      <details class="upload-format-hint"><summary>{{$t('文件格式与大小要求')}}</summary><small>{{ $t("支持 ") }}{{ (policy?.extensions.length ? policy.extensions : fileExtensions).join('、') }}{{ $t("；单文件最多 ") }}{{ ((policy?.maxBytes || 50*1024*1024)/1024/1024).toFixed(0) }}{{ $t(" MB。支持保存下载不代表支持在线预览。") }}</small></details>
+      <div class="upload-format-hint" role="note"><strong>{{$t('文件格式与大小要求')}}</strong><small>{{ $t("支持 ") }}{{ (policy?.extensions.length ? policy.extensions : fileExtensions).join('、') }}{{ policy?.extensionMaxBytes?.pptx?$t("；其他格式单文件最多 "):$t("；单文件最多 ") }}{{ ((policy?.maxBytes || 50*1024*1024)/1024/1024).toFixed(0) }}{{ $t(" MB。支持保存下载不代表支持在线预览。") }}</small><small v-if="policy?.extensionMaxBytes?.pptx">PPTX 课件单文件最多 {{ Math.floor(policy.extensionMaxBytes.pptx/1024**2) }} MB；其他文件按上方限制。</small></div>
     </div>
     <p v-if="!policy?.available" role="status">{{ $t("上传服务未启用或不可用：可选择文件查看，当前不能保存。") }}</p>
     <p v-if="preparing" role="status">{{ $t("正在读取文件与检查重复…") }}</p><p v-if="error" role="alert">{{ $t(error) }}</p>
@@ -81,6 +83,6 @@ onBeforeUnmount(() => controller?.abort());
 .upload-drop{display:grid;gap:12px;justify-items:start;padding:20px;border:1px dashed var(--rs-border-strong);border-radius:10px;background:var(--rs-surface-subtle)}.upload-queue small{display:block;color:var(--rs-text-secondary);font-size:12px;line-height:1.7;overflow-wrap:anywhere}.upload-queue ul{list-style:none;padding:0}.upload-queue li{display:flex;gap:12px;padding:16px 0;border-bottom:1px solid var(--rs-border)}.upload-file-info{flex:1;min-width:0}.upload-file-info strong{overflow-wrap:anywhere}.upload-file-info label{display:inline-grid;gap:5px;margin:8px 12px 8px 0;font-size:12px;max-width:100%}.upload-file-info input{min-width:0;max-width:100%;padding:7px;border:1px solid var(--rs-border);border-radius:5px}.upload-file-info progress{display:block;width:100%;margin:8px 0}.upload-file-info span,.upload-queue p{font-size:12px;line-height:1.7}.upload-queue [role=alert]{color:var(--rs-danger)}.upload-row-actions{display:flex;align-items:start;gap:8px;flex-wrap:wrap}
 
 
-/* 拾取按钮与原生文件输入分离，保留可测试的文件入口；长格式说明折叠后不挤占归属核对空间。 */
-.upload-drop{position:relative;justify-items:center;text-align:center;gap:14px;padding:28px 24px;border-radius:12px;transition:border-color .18s,background .18s}.upload-drop.is-dragging{border-color:var(--rs-primary);background:var(--rs-primary-soft)}.upload-drop-icon{display:grid;place-items:center;width:54px;height:54px;border-radius:14px;background:var(--rs-primary-soft);color:var(--rs-primary)}.upload-pick-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}.upload-file-input{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;overflow:hidden;clip-path:inset(50%)}.upload-format-hint{max-width:650px;font-size:12px;color:var(--rs-text-secondary);line-height:1.7}.upload-format-hint summary{cursor:pointer}.upload-format-hint small{padding-top:10px}.upload-drop strong{font-size:14px;font-weight:500}.upload-queue>ul:empty{display:none}@media(prefers-reduced-motion:reduce){.upload-drop{transition:none}}
+/* 拾取按钮与原生文件输入分离，保留可测试的文件入口；格式和容量说明直接显示，不依赖折叠三角形。 */
+.upload-drop{position:relative;justify-items:center;text-align:center;gap:14px;padding:28px 24px;border-radius:12px;transition:border-color .18s,background .18s}.upload-drop.is-dragging{border-color:var(--rs-primary);background:var(--rs-primary-soft)}.upload-drop-icon{display:grid;place-items:center;width:54px;height:54px;border-radius:14px;background:var(--rs-primary-soft);color:var(--rs-primary)}.upload-pick-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}.upload-file-input{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;overflow:hidden;clip-path:inset(50%)}.upload-format-hint{max-width:650px;font-size:12px;color:var(--rs-text-secondary);line-height:1.7}.upload-format-hint small{padding-top:10px}.upload-drop strong{font-size:14px;font-weight:500}.upload-queue>ul:empty{display:none}@media(prefers-reduced-motion:reduce){.upload-drop{transition:none}}
 </style>

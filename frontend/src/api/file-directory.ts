@@ -1,0 +1,14 @@
+import { apiRequest, downloadArchive } from './http';
+import type { DirectoryFolder } from '../components/files/DirectoryFolders.vue';
+
+/** 目录仅携带业务标识；下载和回收继续走带会话与 CSRF 的同源接口。 */
+export interface DirectoryTrail {id:string;name:string}
+export interface DirectoryPage<T> {items:T[];total:number;page:number;pageSize:number;folders:boolean;breadcrumbs:DirectoryTrail[]}
+export interface DirectoryFile {id:string;filename:string;source:'PROJECT'|'RESOURCE';historical:boolean;contentType:string;sizeBytes:number;uploadedAt:string;uploadedBy:string;ownerName:string;projectId:string|null;materialId:string|null;resourceId:string|null;resourceKind:string|null;recycleRevision:number;deletedAt:string|null;canManage?:boolean}
+export type FileDirectoryPage=DirectoryPage<DirectoryFile|DirectoryFolder>;
+export const fileDirectoryApi={
+ list:(filters:Record<string,string|number|boolean>)=>apiRequest<FileDirectoryPage>('/files/browse?'+new URLSearchParams(Object.entries(filters).map(([key,value])=>[key,String(value)]))),
+ archive:(folder:string,ids:string[],source='')=>downloadArchive('/files/archive','归档材料.zip',{folder,ids,source}),
+ recycle:(row:DirectoryFile,restore=false)=>apiRequest(`/files/${row.source}/${row.id}/${restore?'restore':'trash'}`,{method:'POST',body:JSON.stringify({revision:row.recycleRevision})}),
+};
+export function fileEndpoint(row:DirectoryFile){return row.source==='PROJECT'?`/projects/${row.projectId}/materials/${row.materialId}/files/${row.id}/download`:`/resources/${row.resourceId}/files/${row.id}/download`;}
