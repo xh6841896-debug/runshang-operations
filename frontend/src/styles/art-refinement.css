@@ -52,7 +52,7 @@
 :root[data-appearance="art"] .art-content :is(.identity-filters,.workflow-filters){column-gap:16px;row-gap:16px}
 :root[data-appearance="art"] .art-content :is(.identity-filters,.workflow-filters)>label:not(.workflow-mine){min-width:160px}
 :root[data-appearance="art"] .art-content :is(.identity-filters,.workflow-filters) :is(input:not([type=checkbox]),select){height:38px}
-:root[data-appearance="art"] .art-content :is(.identity-table,.project-table,.workflow-table) th{height:46px;background:var(--rs-surface-subtle);font-size:13px;font-weight:500;color:var(--rs-text-secondary)}
+:root[data-appearance="art"] .art-content :is(.identity-table,.project-table,.workflow-table) th{height:46px;background:var(--rs-surface-subtle);font-size:var(--rs-font-size-body);font-weight:500;color:var(--rs-text-secondary)}
 :root[data-appearance="art"] .art-content :is(.identity-table,.project-table,.workflow-table) td{padding-block:16px;font-size:14px}
 :root[data-appearance="art"] .art-content :is(.project-preview-card,.project-summary-card,.project-overview-card){background:var(--rs-surface);border-color:var(--art-card-border);border-radius:var(--rs-radius-md)}
 :root[data-appearance="art"] .art-content :is(.project-detail-tabs,.project-section-nav){margin-bottom:20px}

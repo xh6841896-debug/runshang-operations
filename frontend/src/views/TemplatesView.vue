@@ -77,15 +77,15 @@ onMounted(load);
 .type-directory .identity-panel-body{padding:0;background:transparent}
 .type-directory-toolbar{display:flex;gap:16px;align-items:center;padding:8px 0 20px;border-bottom:1px solid var(--rs-border)}
 .type-search{display:flex;gap:8px;align-items:center;flex:1;max-width:360px;color:var(--rs-text-secondary)}
-.type-search input{border:0;outline:0;background:transparent;width:100%;min-width:0;font:inherit;font-size:13px;color:var(--rs-text);padding:10px 0}
+.type-search input{border:0;outline:0;background:transparent;width:100%;min-width:0;font:inherit;font-size:var(--rs-font-size-body);color:var(--rs-text);padding:10px 0}
 .type-search:focus-within{outline:2px solid var(--rs-primary);outline-offset:3px;border-radius:4px}
-.type-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--rs-text-secondary)}
+.type-status{display:flex;align-items:center;gap:8px;font-size:var(--rs-font-size-body);color:var(--rs-text-secondary)}
 .type-status select{min-height:36px;border:1px solid var(--rs-border);background:var(--rs-surface);border-radius:5px;color:var(--rs-text);padding:6px 8px;font:inherit}
-.type-result-count{margin-left:auto;font-size:12px;color:var(--rs-text-secondary);white-space:nowrap}
+.type-result-count{margin-left:auto;font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);white-space:nowrap}
 .type-records{list-style:none;margin:0;padding:0}.type-records>li{display:grid;grid-template-columns:36px minmax(0,1fr) 140px auto;gap:20px;align-items:center;padding:24px 0;border-bottom:1px solid var(--rs-border)}
 .type-record-icon{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--rs-border);border-radius:6px;color:var(--rs-text-secondary)}
-.type-record-main{min-width:0}.type-record-title{display:flex;align-items:center;gap:12px}.type-record-title>button{padding:0;border:0;background:transparent;text-align:left;font:inherit;font-size:14px;font-weight:600;color:var(--rs-text)}.type-record-title>button:hover{text-decoration:underline;text-underline-offset:4px}.type-record-main p{margin:8px 0;font-size:12px;color:var(--rs-text-secondary);line-height:1.8;overflow-wrap:anywhere}
-.type-modules{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.type-modules>span{font-size:10px;padding:3px 6px;background:var(--rs-surface-subtle);color:var(--rs-text-secondary);border-radius:3px}
-.type-confirmation{display:grid;gap:8px;font-size:12px}.type-confirmation small{font-size:10px;color:var(--rs-text-secondary)}.type-record-actions{display:flex;gap:6px;align-items:center}.type-more{width:32px;padding:4px;border-color:transparent;background:transparent}
+.type-record-main{min-width:0}.type-record-title{display:flex;align-items:center;gap:12px}.type-record-title>button{padding:0;border:0;background:transparent;text-align:left;font:inherit;font-size:14px;font-weight:600;color:var(--rs-text)}.type-record-title>button:hover{text-decoration:underline;text-underline-offset:4px}.type-record-main p{margin:8px 0;font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);line-height:1.8;overflow-wrap:anywhere}
+.type-modules{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.type-modules>span{font-size:var(--rs-font-size-body);padding:3px 6px;background:var(--rs-surface-subtle);color:var(--rs-text-secondary);border-radius:3px}
+.type-confirmation{display:grid;gap:8px;font-size:var(--rs-font-size-body)}.type-confirmation small{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary)}.type-record-actions{display:flex;gap:6px;align-items:center}.type-more{width:32px;padding:4px;border-color:transparent;background:transparent}
 @media(max-width:700px){.type-directory-toolbar{flex-wrap:wrap;gap:12px}.type-search{flex-basis:100%;max-width:none}.type-result-count{margin-left:auto}.type-records>li{grid-template-columns:32px minmax(0,1fr) auto;gap:12px;padding:20px 0}.type-record-icon{width:32px;height:32px}.type-confirmation{grid-column:2;grid-row:2;display:flex;gap:8px}.type-record-actions{grid-column:3;grid-row:1}.type-record-title{flex-wrap:wrap;gap:8px}}
 </style>

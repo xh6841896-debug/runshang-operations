@@ -30,7 +30,7 @@ const time = computed(() => props.draft.savedAt.value
 
 <style scoped>
 /* 尚未产生草稿时不占空行，避免新建弹窗首个字段被空状态和网格间距推到底部。 */
-.form-draft-notice { min-height: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: var(--rs-text-secondary); }
+.form-draft-notice { min-height: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 .draft-error { color: var(--rs-danger, #b42318); }
 .form-draft-notice button { font-size: inherit; }
 </style>

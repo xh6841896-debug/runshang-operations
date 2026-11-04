@@ -11,7 +11,7 @@ html:has(.business-login), body:has(.business-login), #app:has(.business-login) 
 /* 原版横向 Logo 按高度等比展示；正片叠底让素材白底自然融入现有浅色背景，不改动品牌图片。 */
 .business-brand-mark { display:block; width:auto; height:44px; flex-shrink:0; object-fit:contain; mix-blend-mode:multiply; }
 .business-brand-divider { width:1px; height:28px; margin:0 4px; background:#b7cdc5; }
-.business-brand-product { color:#67847b; font-size:12px; letter-spacing:.6px; }
+.business-brand-product { color:#67847b; font-size:var(--rs-font-size-body); letter-spacing:.6px; }
 .business-stage { display:grid; width:100%; min-height:100dvh; padding:96px 32px; place-items:center; }
 .business-portal { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); position:relative; width:min(1040px,100%); min-height:586px; overflow:hidden; border:1px solid var(--rs-border); border-radius:var(--rs-radius-lg); background:var(--rs-surface); }
 @keyframes business-portal-in { from { opacity:0; transform:translateY(18px); } to { opacity:1; transform:none; } }
@@ -22,7 +22,7 @@ html:has(.business-login), body:has(.business-login), #app:has(.business-login) 
 .business-form-heading h1 { margin:0; color:#24413b; font-size:28px; line-height:1.4; font-weight:650; letter-spacing:-.7px; }
 .business-form { margin-top:0; }
 .business-field { margin-bottom: 22px; }
-.business-field label, .business-field-label { display: block; margin-bottom: 9px; font-size: 12px; font-weight: 500; }
+.business-field label, .business-field-label { display: block; margin-bottom: 9px; font-size: var(--rs-font-size-body); font-weight: 500; }
 .business-input { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border: 1px solid var(--rs-border-strong); border-radius: 7px; background: var(--login-field-surface); transition: border-color 180ms, box-shadow 180ms; }
 .business-input:focus-within { border-color: var(--rs-primary); box-shadow: 0 0 0 3px #1267a710; }
 .business-input input { min-width: 0; width: 100%; height: 48px; padding: 0; border: 0; outline: none; color: var(--rs-text); background: transparent; font-size: 14px; }
@@ -36,19 +36,19 @@ html:has(.business-login), body:has(.business-login), #app:has(.business-login) 
 .business-icon-button { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border: 0; border-radius: 5px; color: var(--rs-text-secondary); background: transparent; }
 .business-password-toggle { margin-right: -5px; }
 .business-login .business-password-toggle svg { width: 18px; height: 18px; }
-.business-verification-trigger { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid var(--rs-border-strong); border-radius: 7px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 12px; text-align: left; }
+.business-verification-trigger { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 50px; padding: 10px 14px; border: 1px solid var(--rs-border-strong); border-radius: 7px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: var(--rs-font-size-body); text-align: left; }
 .business-verification-icon { flex-shrink: 0; color: var(--rs-primary); }
 .business-login .business-verification-arrow { flex-shrink: 0; width: 14px; height: 14px; margin-left: auto; }
 .business-verification-trigger.verified { border-color: #93c2af; color: var(--rs-success); background: var(--rs-success-soft); }
 .business-verification-trigger.verified .business-verification-icon { color: var(--rs-success); }
 .business-form-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 13px 0 18px; }
-.business-remember { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--rs-text-secondary); font-size: 12px; cursor: pointer; }
+.business-remember { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); cursor: pointer; }
 .business-remember input { width: 15px; height: 15px; margin: 0; accent-color: var(--rs-primary); }
-.business-text-button { min-height: 44px; padding: 4px 0; border: 0; color: var(--rs-text-secondary); background: transparent; font-size: 12px; }
+.business-text-button { min-height: 44px; padding: 4px 0; border: 0; color: var(--rs-text-secondary); background: transparent; font-size: var(--rs-font-size-body); }
 .business-submit { scroll-margin-block:16px; display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 50px; padding: 0 18px; border: 0; border-radius: 7px; color: #fff; background: var(--rs-primary); font-size: 14px; font-weight: 500; }
 .business-submit:disabled { opacity: .55; box-shadow: none; }
 .business-login .business-submit svg { width: 17px; height: 17px; }
-.business-notice, .business-error { margin: 0 0 18px; padding: 10px 12px; border-left: 2px solid var(--rs-primary); color: var(--rs-text); background: var(--rs-primary-soft); font-size: 12px; line-height: 1.7; }
+.business-notice, .business-error { margin: 0 0 18px; padding: 10px 12px; border-left: 2px solid var(--rs-primary); color: var(--rs-text); background: var(--rs-primary-soft); font-size: var(--rs-font-size-body); line-height: 1.7; }
 .business-error { border-color: var(--rs-danger); color: var(--rs-danger); background: var(--rs-danger-soft); }
 /* 拼图缩放比例与提交坐标保持一致；原生模态语义、方向键与焦点恢复独立于装饰动效。 */
 .business-puzzle-dialog { width: min(410px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 25px; border: 1px solid var(--rs-border); border-radius: 14px; color: var(--rs-text); background: var(--rs-surface); box-shadow: 0 24px 80px #0003; }
@@ -64,7 +64,7 @@ html:has(.business-login), body:has(.business-login), #app:has(.business-login) 
 .business-puzzle-image { position: relative; overflow: hidden; aspect-ratio: 320/140; margin-top: 20px; margin-bottom: 17px; border-radius: 6px; background: var(--rs-brand-blue-soft); }
 .business-puzzle-background { display: block; width: 100%; height: 100%; }
 .business-puzzle-piece { position: absolute; width: 14.375%; height: 32.857%; filter: drop-shadow(0 1px 2px #10203070); }
-.business-puzzle-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: var(--rs-text-secondary); background: #f4f6fae8; font-size: 12px; text-align: center; }
+.business-puzzle-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: var(--rs-text-secondary); background: #f4f6fae8; font-size: var(--rs-font-size-body); text-align: center; }
 /* 成功动效仅用于可感知反馈；停留、票据立即可用、取消及卸载清理由原有脚本负责。 */
 .business-puzzle-success { flex-direction: column; gap: 10px; color: var(--rs-success); background: #f0faf4f5; font-weight: 600; }
 .business-puzzle-success strong { font-size: 14px; }
@@ -73,14 +73,14 @@ html:has(.business-login), body:has(.business-login), #app:has(.business-login) 
 .business-success-mark path { stroke-dasharray: 1; animation: business-success-stroke 280ms 200ms ease-out both !important; }
 @keyframes business-success-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
 @keyframes business-success-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-.business-puzzle-control > label { font-size: 12px; }
+.business-puzzle-control > label { font-size: var(--rs-font-size-body); }
 .business-puzzle-control input[type="range"] { width: 100%; height: 40px; margin: 12px 0 0; appearance: none; border-radius: 6px; background: var(--rs-brand-blue-soft); cursor: ew-resize; touch-action: pan-y; }
 .business-puzzle-control input[type="range"]:disabled { cursor: default; opacity: .6; }
 .business-puzzle-control input::-webkit-slider-thumb { width: 42px; height: 40px; appearance: none; border: 2px solid white; border-radius: 6px; background: var(--rs-primary); box-shadow: 0 1px 3px #1f2b3d30; }
 .business-puzzle-control input::-moz-range-thumb { width: 40px; height: 38px; border: 2px solid white; border-radius: 6px; background: var(--rs-primary); }
-.business-puzzle-help { margin: 8px 0 17px; color: var(--rs-text-secondary); font-size: 11px; line-height: 1.7; }
+.business-puzzle-help { margin: 8px 0 17px; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); line-height: 1.7; }
 .business-puzzle-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 17px; }
-.business-puzzle-confirm { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 7px; color: white; background: var(--rs-primary); font-size: 13px; }
+.business-puzzle-confirm { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 7px; color: white; background: var(--rs-primary); font-size: var(--rs-font-size-body); }
 .business-puzzle-confirm:disabled { opacity: .6; }
 .business-text-button:disabled { color: var(--rs-text-faint); }
 
@@ -110,7 +110,7 @@ html:has(.business-login), body:has(.business-login), #app:has(.business-login) 
 @media (max-width:900px) {
   .business-form-panel { padding:38px 30px; }
   .business-portal { min-height:560px; grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); }
-  .business-brand-product { font-size:11px; }
+  .business-brand-product { font-size:var(--rs-font-size-body); }
 }
 @media (max-width:700px) {
   .business-header { top:22px; left:22px; max-width:calc(100% - 44px); }

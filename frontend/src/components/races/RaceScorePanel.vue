@@ -43,5 +43,5 @@ function score(team:RaceTeam,delta:number) {
 </section></template>
 <style scoped>
 /* 题型选择留在现场计分区，不改变固定队号；加赛分与常规分明确分开。 */
-.race-scoring-context{padding:0 0 12px}.race-scoring-context label{display:flex;align-items:center;gap:12px;font-size:13px}.race-scoring-context :deep(.art-select){width:120px}
+.race-scoring-context{padding:0 0 12px}.race-scoring-context label{display:flex;align-items:center;gap:12px;font-size:var(--rs-font-size-body)}.race-scoring-context :deep(.art-select){width:120px}
 </style>

@@ -91,7 +91,7 @@ function clearInputs() {
 <style scoped>
 /* 账号资料与改密表单对应同一会话；只保留真实资料、密码规则和操作反馈。 */
 .account-page { max-width: 1150px; }
-.account-back { display: inline-flex; margin-bottom: 12px; font-size: 12px; color: var(--rs-text-secondary); }
+.account-back { display: inline-flex; margin-bottom: 12px; font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 .account-back:hover { color: var(--rs-primary); }
 /* 内嵌时沿用设置正文的边界和标题，只保留账号资料及一份密码表单。 */
 .account-embedded { width: 100%; }
@@ -106,12 +106,12 @@ function clearInputs() {
 .account-person { display: flex; align-items: center; gap: 14px; min-width: 230px; }
 .account-avatar { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: 12px; background: var(--rs-primary-soft); color: var(--rs-primary); font-size: 17px; font-weight: 600; }
 .account-person h2 { margin: 0 0 3px; font-size: 18px; font-weight: 600; }
-.account-person p { margin: 0; color: var(--rs-text-secondary); font-size: 12px; }
+.account-person p { margin: 0; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 .account-profile dl { display: flex; align-items: center; gap: 40px; margin: 0; flex-wrap: wrap; }
-.account-profile dt { margin-bottom: 7px; color: var(--rs-text-secondary); font-size: 11px; }
-.account-profile dd { margin: 0; font-size: 12px; }
+.account-profile dt { margin-bottom: 7px; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
+.account-profile dd { margin: 0; font-size: var(--rs-font-size-body); }
 .account-roles { display: flex; gap: 6px; flex-wrap: wrap; }
-.account-roles span { display: inline-flex; padding: 3px 8px; border-radius: 4px; background: var(--rs-primary-soft); color: var(--rs-primary); font-size: 11px; }
+.account-roles span { display: inline-flex; padding: 3px 8px; border-radius: 4px; background: var(--rs-primary-soft); color: var(--rs-primary); font-size: var(--rs-font-size-body); }
 .account-status { display: inline-flex; align-items: center; gap: 6px; color: var(--rs-success); }
 .account-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .account-status.pending { color: var(--rs-warning); }
@@ -123,28 +123,28 @@ function clearInputs() {
 .account-panel-head svg { color: var(--rs-primary); }
 .account-form { padding: 24px; }
 .account-field { margin-bottom: 23px; }
-.account-field label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 500; }
+.account-field label { display: block; margin-bottom: 8px; font-size: var(--rs-font-size-body); font-weight: 500; }
 .account-input { display: flex; align-items: center; min-height: 44px; border: 1px solid var(--rs-border-strong); border-radius: 6px; transition: border-color 180ms, box-shadow 180ms; }
 .account-input:focus-within { border-color: var(--rs-primary); box-shadow: 0 0 0 3px #1267a710; }
 .account-input:has([aria-invalid="true"]) { border-color: var(--rs-danger); }
-.account-input input { min-width: 0; width: 100%; min-height: 42px; padding: 10px 12px; border: 0; outline: none; border-radius: 6px; color: var(--rs-text); background: transparent; font-size: 13px; }
+.account-input input { min-width: 0; width: 100%; min-height: 42px; padding: 10px 12px; border: 0; outline: none; border-radius: 6px; color: var(--rs-text); background: transparent; font-size: var(--rs-font-size-body); }
 .account-input input:focus-visible { outline: none; }
 .account-input button { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; margin-right: 2px; border: 0; border-radius: 4px; color: var(--rs-text-secondary); background: transparent; transition: background-color 160ms, color 160ms; }
 .account-input button:hover { color: var(--rs-primary); background: var(--rs-primary-soft); }
 .account-field-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 7px; }
-.account-field small { font-size: 11px; color: var(--rs-text-secondary); }
+.account-field small { font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 .account-match { display: block; min-height: 17px; margin-top: 7px; }
 .account-field .account-invalid { color: var(--rs-danger); }
 .account-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .account-form-actions button { min-height: 42px; }
-.account-error, .account-warning { padding: 10px 12px; margin: 0 0 22px; border-radius: 5px; color: var(--rs-danger); background: var(--rs-danger-soft); font-size: 12px; }
+.account-error, .account-warning { padding: 10px 12px; margin: 0 0 22px; border-radius: 5px; color: var(--rs-danger); background: var(--rs-danger-soft); font-size: var(--rs-font-size-body); }
 .account-warning { color: var(--rs-warning); background: var(--rs-warning-soft); }
 /* 窄屏将资料顺序展开，密码字段保持完整宽度和触摸可用字号。 */
 @media (max-width: 980px) { .account-layout { grid-template-columns: 1fr; } .account-profile { gap: 24px; flex-wrap: wrap; } .account-profile dl { gap: 24px; } }
 @media (max-width: 600px) { .account-profile { padding: 20px; } .account-person { min-width: 0; width: 100%; } .account-form { padding: 20px 16px; } .account-panel-head { padding-inline: 16px; } .account-input input { font-size: 16px; } .account-field-meta { flex-wrap: wrap; gap: 4px; } }
 
 /* 账号页去除重复卡片边界，以只读身份摘要和字段区域形成清晰的阅读次序。 */
-.account-document:not(.account-embedded){display:grid;grid-template-columns:224px minmax(0,1fr);gap:32px 48px;max-width:1080px}.account-document-heading{grid-column:1 / -1}.account-document-heading .account-back{margin-bottom:12px}.account-document .account-profile{align-self:start;display:block;border:0;border-radius:0;background:transparent;padding:0 28px 24px 0;margin:0;border-right:1px solid var(--rs-border)}.account-document .account-person{min-width:0;gap:12px}.account-document .account-person h2{font-size:15px;font-weight:500}.account-document .account-avatar{width:36px;height:36px;border-radius:6px;background:var(--rs-surface-subtle);color:var(--rs-text);font-size:13px}.account-document .account-profile dl{display:grid;gap:24px;margin-top:28px}.account-document .account-roles span{color:var(--rs-text-secondary);background:var(--rs-surface-subtle);font-size:10px}.account-document .account-panel{background:transparent;border:0;border-radius:0;overflow:visible}.account-document .account-panel-head{min-height:0;padding:0;border:0}.account-document .account-panel-head h2{font-size:18px;font-weight:500}.account-document .account-panel-head>svg{display:none}.account-password-intro{font-size:12px;color:var(--rs-text-secondary);margin:10px 0 28px;line-height:1.8}.account-document .account-form{padding:0;max-width:440px}.account-document .account-input{min-height:40px;border-radius:5px}.account-document .account-input:focus-within{box-shadow:0 0 0 2px var(--rs-primary-soft)}.account-document .account-input input{min-height:38px;font-size:13px;padding:8px 10px}.account-document .account-input button{height:36px;width:36px}.account-document .account-field{margin-bottom:24px}.account-document .account-form-actions{border-top:1px solid var(--rs-border);padding-top:24px;margin-top:28px;gap:16px}.account-document .account-form-actions .secondary-action{border:0;background:transparent;color:var(--rs-text-secondary)}
+.account-document:not(.account-embedded){display:grid;grid-template-columns:224px minmax(0,1fr);gap:32px 48px;max-width:1080px}.account-document-heading{grid-column:1 / -1}.account-document-heading .account-back{margin-bottom:12px}.account-document .account-profile{align-self:start;display:block;border:0;border-radius:0;background:transparent;padding:0 28px 24px 0;margin:0;border-right:1px solid var(--rs-border)}.account-document .account-person{min-width:0;gap:12px}.account-document .account-person h2{font-size:15px;font-weight:500}.account-document .account-avatar{width:36px;height:36px;border-radius:6px;background:var(--rs-surface-subtle);color:var(--rs-text);font-size:var(--rs-font-size-body)}.account-document .account-profile dl{display:grid;gap:24px;margin-top:28px}.account-document .account-roles span{color:var(--rs-text-secondary);background:var(--rs-surface-subtle);font-size:var(--rs-font-size-body)}.account-document .account-panel{background:transparent;border:0;border-radius:0;overflow:visible}.account-document .account-panel-head{min-height:0;padding:0;border:0}.account-document .account-panel-head h2{font-size:18px;font-weight:500}.account-document .account-panel-head>svg{display:none}.account-password-intro{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);margin:10px 0 28px;line-height:1.8}.account-document .account-form{padding:0;max-width:440px}.account-document .account-input{min-height:40px;border-radius:5px}.account-document .account-input:focus-within{box-shadow:0 0 0 2px var(--rs-primary-soft)}.account-document .account-input input{min-height:38px;font-size:var(--rs-font-size-body);padding:8px 10px}.account-document .account-input button{height:36px;width:36px}.account-document .account-field{margin-bottom:24px}.account-document .account-form-actions{border-top:1px solid var(--rs-border);padding-top:24px;margin-top:28px;gap:16px}.account-document .account-form-actions .secondary-action{border:0;background:transparent;color:var(--rs-text-secondary)}
 .account-document.account-embedded .account-profile{display:flex;align-items:center;padding:0 0 24px;border-right:0;border-bottom:1px solid var(--rs-border);margin-bottom:28px;gap:24px}.account-document.account-embedded .account-profile dl{display:flex;gap:24px;margin:0}.account-document.account-embedded .account-person{min-width:180px}
 @media(max-width:780px){.account-document:not(.account-embedded){grid-template-columns:minmax(0,1fr);gap:24px}.account-document .account-profile{border-right:0;border-bottom:1px solid var(--rs-border);padding:0 0 24px;display:flex;flex-wrap:wrap;gap:24px}.account-document .account-profile dl{display:flex;gap:24px;margin:0}.account-document .account-form{max-width:none}.account-document.account-embedded .account-person{min-width:0}.account-document.account-embedded .account-profile dl{gap:20px}.account-document .account-input input{font-size:16px}.account-document .account-person{width:auto}}
 </style>

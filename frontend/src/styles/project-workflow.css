@@ -1,9 +1,9 @@
 /* 项目只保留四个主分区；协作与分区内容就近直达，兼容恢复源码中的原作用域。 */
 .project-collaboration-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin: 16px 0; }
-.project-collaboration-links a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 0; color: var(--rs-text-secondary); font-size: 13px; text-decoration: none; }
+.project-collaboration-links a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 0; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); text-decoration: none; }
 .project-collaboration-links a:hover,.project-collaboration-links a.selected { color: var(--rs-primary); }
 .project-section-links { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--rs-border); }
-.project-section-links a { color: var(--rs-text-secondary); border-radius: 6px; text-decoration: none; padding: 7px 12px; font-size: 13px; transition: color 140ms ease, background-color 140ms ease; }
+.project-section-links a { color: var(--rs-text-secondary); border-radius: 6px; text-decoration: none; padding: 7px 12px; font-size: var(--rs-font-size-body); transition: color 140ms ease, background-color 140ms ease; }
 .project-section-links a.selected { color: var(--rs-primary); background: var(--rs-primary-soft); font-weight: 600; }
 .project-section-links a:focus-visible,.project-collaboration-links a:focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 3px; }
 .activity-quick-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

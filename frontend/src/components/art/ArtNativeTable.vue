@@ -12,9 +12,9 @@ const preferences=useTablePreferences('native:'+props.scope,[]);
  </table>
 </template>
 <style scoped>
-/* caption 保持原生表格语义，设置不混入数据行；外框只由一个表面负责绘制。 */
+/* caption 保持原生表格语义，设置不混入数据行；工具栏透明以沿用页面表面，不额外铺白底。 */
 .art-native-table{border-collapse:separate!important;border-spacing:0!important;border:0!important;box-shadow:none!important;width:100%}
-.art-native-caption{text-align:right;caption-side:top;padding:0 0 14px;background:var(--rs-surface)}.art-native-options{display:inline-flex}
+.art-native-caption{text-align:right;caption-side:top;padding:0 0 14px;background:transparent}.art-native-options{display:inline-flex}
 .art-native-table :deep(th),.art-native-table :deep(td){border-top:0!important;border-inline:0;background:var(--rs-surface);border-bottom:1px solid var(--rs-border)}
 .art-native-table :deep(thead th){background:var(--rs-surface-subtle)}
 .art-native-table[data-art-stripe=true] :deep(tbody tr:nth-child(even)>:is(td,th)){background:var(--rs-surface-subtle)}

@@ -27,5 +27,5 @@ onUnmounted(()=>URL.revokeObjectURL(source));
 <template><el-dialog :model-value="true" :title="$t('裁剪上传图片')" width="min(760px,calc(100vw - 24px))" :close-on-click-modal="false" append-to-body class="art-image-crop" @close="emit('close')"><p v-if="error" role="alert" class="identity-error">{{$t(error)}}</p><p>{{ $t("拖动选择区域，可缩放和旋转。确认后替换队列中的待上传文件。") }}</p><ImgCutter ref="cutter" :is-modal="false" :show-choose-btn="false" :box-width="cropWidth" :box-height="cropHeight" :cut-width="Math.min(220,cropWidth-40)" :cut-height="180" :tool="true" :file-type="type" :quality=".95" :lock-scroll="false" tool-bgc="var(--rs-surface)" @cut-down="done" @error="error='裁剪失败，请调整区域后重试。'"><template #cancel>{{$t('取消')}}</template><template #confirm>{{$t('确认裁剪')}}</template><template #ratio>{{$t('比例')}}</template><template #scaleReset>{{$t('缩放')}}</template></ImgCutter></el-dialog></template>
 <style scoped>
 /* 裁剪区随窗口缩小，工具条使用系统表面色；源图和导出像素不随深色主题反转。 */
-.art-image-crop p{font-size:13px;line-height:1.7;color:var(--rs-text-secondary)}.art-image-crop :deep(.img-cutter){max-width:100%}
+.art-image-crop p{font-size:var(--rs-font-size-body);line-height:1.7;color:var(--rs-text-secondary)}.art-image-crop :deep(.img-cutter){max-width:100%}
 </style>

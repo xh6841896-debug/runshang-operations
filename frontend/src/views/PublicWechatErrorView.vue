@@ -23,7 +23,7 @@ const returnTo = typeof previousPath === "string" && /^\/(registration|participa
 .wechat-error { gap:16px; color:#c62828; }
 .wechat-error h1 { font-size:26px; letter-spacing:-.025em; }
 .wechat-error p { font-size:14px; line-height:1.8; }
-.wechat-error .wechat-error-help { padding:16px; border:1px solid var(--rs-border); border-radius:6px; background:#fafafa; font-size:13px; }
+.wechat-error .wechat-error-help { padding:16px; border:1px solid var(--rs-border); border-radius:6px; background:#fafafa; font-size:var(--rs-font-size-body); }
 .wechat-error a { background:#171717; border-radius:6px; }
 .wechat-error a:hover { background:#333; }
 .wechat-error a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }

@@ -19,5 +19,5 @@ const scores = { weak: 1, medium: 2, strong: 3 };
 
 <style scoped>
 /* 同时提供文字与分段条；低饱和底色不抢占表单主要操作。 */
-.password-strength{display:flex;align-items:center;gap:8px;font-size:12px;margin-top:6px}.strength-bars{display:flex;gap:4px;width:80px}.strength-bars i{height:4px;flex:1;border-radius:2px;background:var(--rs-surface-subtle)}.weak{color:#b42318}.medium{color:#b54708}.strong{color:#067647}.strength-bars i.filled{background:currentColor}
+.password-strength{display:flex;align-items:center;gap:8px;font-size:var(--rs-font-size-body);margin-top:6px}.strength-bars{display:flex;gap:4px;width:80px}.strength-bars i{height:4px;flex:1;border-radius:2px;background:var(--rs-surface-subtle)}.weak{color:#b42318}.medium{color:#b54708}.strong{color:#067647}.strength-bars i.filled{background:currentColor}
 </style>

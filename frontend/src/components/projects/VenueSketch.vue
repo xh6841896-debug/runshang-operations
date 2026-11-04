@@ -107,5 +107,5 @@ const gridId = useId();
 
 <style scoped>
 /* 示意图跟随卡片宽度缩放，避免原型全局样式缺失时出现默认 SVG 尺寸。 */
-.venue-sketch{background:#f4f7fa;border-radius:10px;overflow:hidden}.venue-sketch svg{display:block;width:100%;height:auto}.sketch-label{display:block;padding:6px 12px;font-size:12px;color:#5b6980;text-align:center}
+.venue-sketch{background:#f4f7fa;border-radius:10px;overflow:hidden}.venue-sketch svg{display:block;width:100%;height:auto}.sketch-label{display:block;padding:6px 12px;font-size:var(--rs-font-size-body);color:#5b6980;text-align:center}
 </style>

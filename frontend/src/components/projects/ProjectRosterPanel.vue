@@ -175,7 +175,7 @@ onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refresh
 
 <style scoped>
 /* 资料仅在已授权名单中展示，长文本换行，避免覆盖其他字段或误当作页面内容执行。 */
-.registration-answer-list { display:grid; gap:8px; }.registration-answer-list dt { color:var(--rs-text-secondary); font-size:12px; margin-top:12px; }.registration-answer-list dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; }
+.registration-answer-list { display:grid; gap:8px; }.registration-answer-list dt { color:var(--rs-text-secondary); font-size:var(--rs-font-size-body); margin-top:12px; }.registration-answer-list dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; }
 /* 批量工具保持原活动与节点授权，仅调整菜单中的呈现顺序。 */
-.roster-tool-menu{display:grid;gap:2px}.roster-tool-menu button{background:transparent;border:0;color:var(--rs-text);font-size:12px;text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.roster-tool-menu button:hover{background:var(--rs-surface-subtle)}.roster-tool-menu button:disabled{opacity:.45;cursor:not-allowed}
+.roster-tool-menu{display:grid;gap:2px}.roster-tool-menu button{background:transparent;border:0;color:var(--rs-text);font-size:var(--rs-font-size-body);text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.roster-tool-menu button:hover{background:var(--rs-surface-subtle)}.roster-tool-menu button:disabled{opacity:.45;cursor:not-allowed}
 </style>

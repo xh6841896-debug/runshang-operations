@@ -8,6 +8,8 @@ import "element-plus/es/components/popover/style/css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 // 搜索选择和未保存提醒共用组件库样式，统一在应用入口加载。
 import "element-plus/es/components/select/style/css";
+// 可输入预设框需要完整候选列表样式，避免建议项退化为浏览器项目符号列表。
+import "element-plus/es/components/autocomplete/style/css";
 import "element-plus/es/components/message-box/style/css";
 // 操作反馈独立挂载到页面上层，路由和表单卸载后仍能完成过渡及自动收起。
 import "element-plus/es/components/message/style/css";

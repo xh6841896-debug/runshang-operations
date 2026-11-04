@@ -33,5 +33,5 @@ onMounted(load);
 </template>
 <style scoped>
 /* 异常摘要独立成轻量横条，窄屏按照事项自然换行。 */
-.workspace-alerts{padding:18px 22px;margin-bottom:20px}.workspace-alerts header{display:flex;justify-content:space-between;align-items:center}.workspace-alerts h2{font-size:15px;margin:0}.workspace-alerts ul{display:flex;gap:16px 28px;flex-wrap:wrap;padding:0;list-style:none}.workspace-alerts li{display:grid;gap:6px;max-width:100%}.workspace-alerts a{color:var(--rs-primary);font-size:13px;overflow-wrap:anywhere}.workspace-alerts p,.workspace-alerts small{font-size:12px;color:var(--rs-text-secondary)}
+.workspace-alerts{padding:18px 22px;margin-bottom:20px}.workspace-alerts header{display:flex;justify-content:space-between;align-items:center}.workspace-alerts h2{font-size:15px;margin:0}.workspace-alerts ul{display:flex;gap:16px 28px;flex-wrap:wrap;padding:0;list-style:none}.workspace-alerts li{display:grid;gap:6px;max-width:100%}.workspace-alerts a{color:var(--rs-primary);font-size:var(--rs-font-size-body);overflow-wrap:anywhere}.workspace-alerts p,.workspace-alerts small{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary)}
 </style>

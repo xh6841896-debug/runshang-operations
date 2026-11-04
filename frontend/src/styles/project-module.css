@@ -9,11 +9,11 @@
 .project-module-filters > label { flex: 1 1 160px; min-width: 0; max-width: 280px; }
 .project-module-filters > .module-search { flex-basis: 220px; }
 .project-module .project-module-filters > .identity-actions { width: auto; gap: 8px; }
-.project-module > .identity-pagination, .project-module > .execution-pagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; padding-top: 18px; border-top: 1px solid var(--rs-border); font-size: 12px; color: var(--rs-text-secondary); }
+.project-module > .identity-pagination, .project-module > .execution-pagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; padding-top: 18px; border-top: 1px solid var(--rs-border); font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 .project-module .module-node-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; }
-.project-module .module-node-toolbar label { display: grid; gap: 6px; flex: 1 1 240px; max-width: 320px; font-size: 12px; }
+.project-module .module-node-toolbar label { display: grid; gap: 6px; flex: 1 1 240px; max-width: 320px; font-size: var(--rs-font-size-body); }
 .project-module .module-node-toolbar select { width: 100%; height: 40px; padding: 8px 12px; border: 1px solid var(--rs-border-strong); border-radius: 6px; background: var(--rs-surface); color: var(--rs-text); }
-.project-module .module-attendance-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; margin-bottom: 16px; border-radius: 8px; background: var(--rs-surface-subtle); font-size: 12px; }
+.project-module .module-attendance-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; margin-bottom: 16px; border-radius: 8px; background: var(--rs-surface-subtle); font-size: var(--rs-font-size-body); }
 .project-module .module-attendance-summary > strong { font-weight: 500; color: var(--rs-text-secondary); margin-right: 4px; }
 .project-module .module-attendance-summary > span { display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; border-radius: 5px; background: var(--rs-surface); color: var(--rs-text-secondary); }
 .project-module .module-attendance-summary b { color: var(--rs-text); font-variant-numeric: tabular-nums; }
@@ -22,15 +22,15 @@
 .project-module > .page-state, .activity-center > .page-state { margin: 16px 0; padding: 38px 16px; min-height: 200px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface-subtle); }
 .project-module > .project-preset-row { margin: 0 0 14px; padding: 18px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface); }
 .project-module > .project-preset-row h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
-.project-module > .project-preset-row p { font-size: 12px; color: var(--rs-text-secondary); margin: 6px 0; overflow-wrap: anywhere; }
+.project-module > .project-preset-row p { font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); margin: 6px 0; overflow-wrap: anywhere; }
 .project-module > .project-preset-row > .identity-actions { padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--rs-border); gap: 4px 8px; }
-.project-module .module-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 5px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: 11px; line-height: 1.6; font-weight: 500; white-space: nowrap; }
+.project-module .module-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 5px; color: var(--rs-text-secondary); background: var(--rs-surface-subtle); font-size: var(--rs-font-size-body); line-height: 1.6; font-weight: 500; white-space: nowrap; }
 .project-module .module-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .project-module .module-status:is([data-state="PLANNED"],[data-state="ACTIVE"],[data-state="IN_PROGRESS"],[data-state="FORMAL"],[data-state="FOLLOWING"],[data-state="RECEIVED"]) { color: var(--rs-primary); background: var(--rs-primary-soft); }
 .project-module .module-status:is([data-state="COMPLETED"],[data-state="CLOSED"],[data-state="PRESENT"],[data-state="EXECUTED"]) { color: #21815c; background:var(--rs-surface-subtle); }
 .project-module .module-status:is([data-state="PENDING"],[data-state="BLOCKED"],[data-state="LATE"],[data-state="MISSING"]) { color: #ae751a; background: #fff6e8; }
 .project-module .module-status:is([data-state="CANCELLED"],[data-state="ABSENT"]) { color: #b44b4b; background:var(--rs-surface-subtle); }
-.project-module .identity-table td > p { margin: 5px 0 0; font-size: 12px; color: var(--rs-text-secondary); }
+.project-module .identity-table td > p { margin: 5px 0 0; font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 /* 执行列表的负责人附属信息跟姓名对齐，图标占位不改变同一资料组的文字起点。 */
 .project-module .identity-table td:has(> .owner-badge) > small { margin-left: 33px; }
 .project-module .identity-table td > .project-progress { margin-top: 6px; }
@@ -56,9 +56,9 @@
 .project-module-subsection:first-child { margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 24px; }
 .project-module > .page-state.compact { min-height: 120px; padding: 24px 16px; }
 .project-module .module-record-list { list-style: none; padding: 0; margin: 0; }
-.project-module .module-record-list > li { padding: 16px 0; border-bottom: 1px solid var(--rs-border); font-size: 13px; overflow-wrap: anywhere; }
+.project-module .module-record-list > li { padding: 16px 0; border-bottom: 1px solid var(--rs-border); font-size: var(--rs-font-size-body); overflow-wrap: anywhere; }
 .project-module .module-record-list > li:first-child { padding-top: 0; }
-.project-module .module-record-list > li p { margin: 7px 0; font-size: 12px; color: var(--rs-text-secondary); }
+.project-module .module-record-list > li p { margin: 7px 0; font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 .project-module .module-record-list > li strong { font-weight: 600; }
 
 /* 手机端操作按内容宽度换行，避免通用等分按钮把中文标题挤成竖排。 */

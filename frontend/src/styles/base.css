@@ -123,7 +123,7 @@ button:disabled {
 .eyebrow {
   color: var(--rs-primary);
   font-family: Inter, "Segoe UI", sans-serif;
-  font-size: 10px;
+  font-size: var(--rs-font-size-body);
   font-weight: 700;
   letter-spacing: 1.7px;
 }
@@ -136,7 +136,7 @@ button:disabled {
   gap: 7px;
   padding: 0 10px;
   border-radius: var(--rs-radius-sm);
-  font-size: 11px;
+  font-size: var(--rs-font-size-body);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -199,7 +199,7 @@ button:disabled {
 .content-panel > header p {
   margin: 3px 0 0;
   color: var(--rs-text-secondary);
-  font-size: 12px;
+  font-size: var(--rs-font-size-body);
 }
 
 /* 加载、空内容、错误和无权限四类通用状态。 */
@@ -253,7 +253,7 @@ button:disabled {
   max-width: 380px;
   margin: 0;
   color: var(--rs-text-secondary);
-  font-size: 12px;
+  font-size: var(--rs-font-size-body);
 }
 
 .state-actions {
@@ -271,7 +271,7 @@ button:disabled {
   border-radius: var(--rs-radius-sm);
   color: #34445b;
   background: white;
-  font-size: 12px;
+  font-size: var(--rs-font-size-body);
   font-weight: 600;
 }
 
@@ -304,3 +304,6 @@ button:disabled {
     display: none;
   }
 }
+
+/* small 保留说明语义，不再由浏览器默认比例缩小业务文字。 */
+small { font-size:var(--rs-font-size-body); }

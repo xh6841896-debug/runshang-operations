@@ -23,5 +23,5 @@ onMounted(async () => {
 </template>
 <style scoped>
 /* 版本作为低频核对信息，不抢占设置操作区域。 */
-.build-version { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--rs-border); color: var(--rs-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.build-version { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--rs-border); color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); overflow-wrap: anywhere; }
 </style>

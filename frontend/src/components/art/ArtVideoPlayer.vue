@@ -20,5 +20,5 @@ onBeforeUnmount(()=>{player?.destroy();player=undefined;});
 <template><section class="art-video-player" :aria-label="name+$t('视频播放器')"><div ref="host" class="art-video-host" /><p v-if="error" role="alert">{{$t(error)}}</p></section></template>
 <style scoped>
 /* 视频舞台保留黑底；播放器随弹窗大小缩放，控件与业务表单互不影响。 */
-.art-video-player{min-width:0}.art-video-host{width:100%;min-height:240px;background:#070707;border-radius:10px;overflow:hidden}.art-video-player p{color:var(--rs-danger);font-size:13px;line-height:1.7}
+.art-video-player{min-width:0}.art-video-host{width:100%;min-height:240px;background:#070707;border-radius:10px;overflow:hidden}.art-video-player p{color:var(--rs-danger);font-size:var(--rs-font-size-body);line-height:1.7}
 </style>

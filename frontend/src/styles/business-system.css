@@ -35,20 +35,20 @@ body:has(.workspace-shell) .el-dialog :is(label,legend) { color: var(--rs-text);
 .workspace-shell .project-detail-summary { background: var(--rs-surface); border: 1px solid var(--rs-border); border-radius: 10px; padding: 24px; box-shadow: none; }
 .workspace-shell .detail-title-row { align-items: flex-start; gap: 18px; }
 .workspace-shell .detail-title-row h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.45; }
-.workspace-shell .detail-code { color: var(--rs-text-secondary); font-size: 12px; }
+.workspace-shell .detail-code { color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 .workspace-shell .detail-summary-top { margin-bottom: 20px; }
 .workspace-shell .project-summary-actions { gap: 8px; }
 .workspace-shell .page-state { min-height: 190px; padding: 32px 20px; background: transparent; border: 0; }
 .workspace-shell .page-state h2 { font-size: 16px; font-weight: 500; }
-.workspace-shell .page-state p { max-width: 40ch; color: var(--rs-text-secondary); font-size: 13px; }
+.workspace-shell .page-state p { max-width: 40ch; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 .business-data-view { background: var(--rs-surface); min-width: 0; }
 .business-table-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--rs-border); }
 .business-selection,.business-table-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.business-selection,.business-page-count { color: var(--rs-text-secondary); font-size: 13px; }
+.business-selection,.business-page-count { color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 .business-selection input,.business-check-cell input,.table-display-menu input { width: 16px; height: 16px; margin: 0; accent-color: var(--rs-primary); cursor: pointer; }
 .business-table-scroll { width: 100%; overflow-x: auto; }
-.business-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
-.business-table th { padding: 13px 16px; color: var(--rs-text-secondary); font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--rs-surface-subtle); }
+.business-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--rs-font-size-body); font-variant-numeric: tabular-nums; }
+.business-table th { padding: 13px 16px; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); font-weight: 500; white-space: nowrap; background: var(--rs-surface-subtle); }
 .business-table td { padding: 18px 16px; border-top: 1px solid var(--rs-border); color: var(--rs-text); vertical-align: middle; line-height: 1.55; }
 .business-table td.business-column-name { min-width: 180px; max-width: 330px; overflow-wrap: anywhere; }
 .business-table td.business-column-project { min-width: 140px; max-width: 250px; overflow-wrap: anywhere; }
@@ -59,23 +59,23 @@ body:has(.workspace-shell) .el-dialog :is(label,legend) { color: var(--rs-text);
 .business-table .business-action-cell { white-space: nowrap; min-width: 100px; }
 .business-record-name { color: var(--rs-text); font-weight: 600; text-decoration: none; }
 .business-record-name:hover { color: var(--rs-primary); text-decoration: underline; text-underline-offset: 4px; }
-.business-record-code { display: block; color: var(--rs-text-secondary); font-size: 12px; margin-top: 5px; }
+.business-record-code { display: block; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); margin-top: 5px; }
 .business-row-actions { display: flex; align-items: center; gap: 14px; }
 .business-row-actions a,.business-row-actions button { font: inherit; color: var(--rs-primary); text-decoration: none; }
 .business-row-actions a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.business-status { display: inline-flex; align-items: center; white-space: nowrap; font-size: 12px; line-height: 1.5; padding: 3px 7px; border-radius: 4px; background: var(--rs-surface-soft); color:var(--rs-text); }
+.business-status { display: inline-flex; align-items: center; white-space: nowrap; font-size: var(--rs-font-size-body); line-height: 1.5; padding: 3px 7px; border-radius: 4px; background: var(--rs-surface-soft); color:var(--rs-text); }
 .business-status[data-status=COMPLETED] { background: var(--rs-success-soft); color: var(--rs-success); }
 .business-status:is([data-status=BLOCKED],[data-status=MISSING]) { background: #fff6e9; color: #874b0d; }
 .business-status:is([data-status=PLANNED],[data-status=IN_PROGRESS]) { background: var(--rs-primary-soft); color: var(--rs-primary-hover); }
 [data-table-density=compact] .business-table td { padding-top: 10px; padding-bottom: 10px; }
-.table-display-menu { display: grid; gap: 12px; padding: 5px; color: var(--rs-text); font-size: 13px; }
+.table-display-menu { display: grid; gap: 12px; padding: 5px; color: var(--rs-text); font-size: var(--rs-font-size-body); }
 .table-display-menu > label { display: flex; align-items: center; gap: 9px; }
 .table-display-menu input:disabled { opacity: .55; }
 .table-display-menu .table-density-label { justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--rs-border); }
 .table-density-label select { padding: 5px; border: 1px solid var(--rs-border-strong); border-radius: 4px; background: var(--rs-surface); color: var(--rs-text); }
 .business-batch-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 18px; background: var(--rs-primary-soft); border-bottom: 1px solid var(--rs-border); }
-.business-batch-confirm p { flex: 1; margin: 0; font-size: 13px; }
-.business-batch-progress,.business-batch-outcomes { margin: 0; padding: 12px 18px; border-bottom: 1px solid var(--rs-border); font-size: 13px; }
+.business-batch-confirm p { flex: 1; margin: 0; font-size: var(--rs-font-size-body); }
+.business-batch-progress,.business-batch-outcomes { margin: 0; padding: 12px 18px; border-bottom: 1px solid var(--rs-border); font-size: var(--rs-font-size-body); }
 .business-batch-outcomes p { display: flex; align-items: center; gap: 10px; margin: 0; }
 .business-batch-outcomes ul { margin-bottom: 0; padding-left: 18px; color: var(--rs-danger); }
 .workspace-shell .project-main-grid { gap: 24px; }
@@ -95,7 +95,7 @@ body:has(.workspace-shell) .el-dialog :is(label,legend) { color: var(--rs-text);
   .business-table td,.business-table td.business-column-name,.business-table td.business-column-project { padding: 0; border: 0; min-width: 0; max-width: none; background: transparent; }
   .business-table .business-column-name,.business-table .business-column-project,.business-table .business-action-cell { grid-column: 1 / -1; }
   .business-table .business-column-name { padding-right: 24px; font-size: 15px; }
-  .business-table td:not(.business-column-name):not(.business-action-cell):not(.business-check-cell)::before { content: attr(data-label); display: block; font-size: 11px; color: var(--rs-text-secondary); margin-bottom: 3px; }
+  .business-table td:not(.business-column-name):not(.business-action-cell):not(.business-check-cell)::before { content: attr(data-label); display: block; font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); margin-bottom: 3px; }
   .business-table .business-column-date { white-space: normal; }
   .business-table .business-check-cell { position: absolute; top: 21px; right: 16px; width: auto; }
   .business-table .business-row-actions { gap: 18px; }

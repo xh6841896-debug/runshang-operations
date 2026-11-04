@@ -76,26 +76,26 @@ onBeforeUnmount(() => { version++; });
 </template>
 <style scoped>
 /* 单列参会办理按活动、身份、结果排列，明确确认动作；GET 和微信回跳都不会自动登记。 */
-.participant-progress { display:flex; flex-wrap:wrap; gap:20px; margin:0 0 30px; color:var(--rs-text-secondary); font-size:13px; }.participant-progress a { color:inherit; text-decoration:none; }.participant-progress [aria-current] { color:var(--rs-text); font-weight:600; }
+.participant-progress { display:flex; flex-wrap:wrap; gap:20px; margin:0 0 30px; color:var(--rs-text-secondary); font-size:var(--rs-font-size-body); }.participant-progress a { color:inherit; text-decoration:none; }.participant-progress [aria-current] { color:var(--rs-text); font-weight:600; }
 .participant-event { margin-bottom:32px; scroll-margin-top:24px; }.participant-event>span { display:block; margin-bottom:8px; color:var(--rs-text-secondary); font-size:14px; }.participant-event h1 { margin:0; font-size:28px; font-weight:650; line-height:1.35; letter-spacing:-.035em; overflow-wrap:anywhere; }.participant-event>p { margin:14px 0 0; color:var(--rs-text-secondary); font-size:14px; line-height:1.8; font-variant-numeric:tabular-nums; }
 .participant-details { padding:24px; background:#f7f8f5; border-radius:5px; }.participant-details h2 { margin:24px 0 6px; font-size:24px; font-weight:600; }.participant-details p { color:var(--rs-text-secondary); font-size:14px; line-height:1.7; margin:0; }.participant-details .participant-instruction { color:var(--rs-text); }
 .participant-button { display:block; width:100%; min-height:48px; margin-top:28px; padding:12px 16px; border:0; border-radius:5px; background:var(--rs-primary); color:#fff; font:inherit; font-size:15px; font-weight:500; cursor:pointer; transition:background 180ms,transform 180ms; }.participant-button:hover:not(:disabled) { background:var(--rs-primary-hover); }.participant-button:active:not(:disabled) { transform:scale(.99); }.participant-button:disabled { opacity:.45; cursor:default; }.participant-button:focus-visible,.participant-back:focus-visible,.participant-progress a:focus-visible { outline:3px solid var(--rs-primary); outline-offset:3px; }
 .participant-state { display:grid; justify-items:start; gap:16px; padding:28px 0; line-height:1.7; }.participant-state h2,.participant-state p { margin:0; }.participant-state h2 { color:var(--rs-text); font-size:26px; font-weight:600; letter-spacing:-.02em; }.participant-success { color:var(--rs-secondary); }.participant-check { display:block; margin-bottom:8px; }.participant-state small { color:var(--rs-text-secondary); font-size:14px; font-variant-numeric:tabular-nums; }.participant-back { display:inline-flex; align-items:center; min-height:44px; margin-top:8px; color:var(--rs-text); font-size:14px; text-underline-offset:4px; }.participant-error { margin:20px 0 0; padding:12px; color:var(--rs-danger); background:#fdebec; border-radius:5px; font-size:14px; line-height:1.7; }.participant-unavailable { margin:28px 0; font-size:25px; line-height:1.4; letter-spacing:-.02em; }
-@media(max-width:420px) { .participant-progress { gap:16px; margin-bottom:24px; font-size:12px; }.participant-event h1 { font-size:23px; }.participant-details { padding:20px 16px; }.participant-state h2 { font-size:23px; } }
+@media(max-width:420px) { .participant-progress { gap:16px; margin-bottom:24px; font-size:var(--rs-font-size-body); }.participant-event h1 { font-size:23px; }.participant-details { padding:20px 16px; }.participant-state h2 { font-size:23px; } }
 @media(prefers-reduced-motion:reduce) { .participant-button { transition:none; } }
 /* 微信身份确认与签到沿用原判断和确认后提交；黑白层级只区分活动、本人资料及最终回执。 */
 .participant-progress { margin-bottom:24px; gap:16px; }
 .participant-progress a,.participant-back { color:#0070f3; }
 .participant-event { margin-bottom:24px; padding-bottom:24px; border-bottom:1px solid var(--rs-border); }
 .participant-event h1 { font-size:26px; letter-spacing:-.025em; }
-.participant-event>span,.participant-event>p { font-size:13px; }
+.participant-event>span,.participant-event>p { font-size:var(--rs-font-size-body); }
 .participant-details { padding:24px; border:1px solid var(--rs-border); border-radius:6px; background:#fafafa; }
 .participant-details h2 { margin-top:22px; font-size:22px; }
 .participant-button { border-radius:6px; font-size:14px; }
 .participant-success { color:var(--rs-text); }
 .participant-state { gap:14px; padding:20px 0; }
 .participant-state h2 { font-size:24px; }
-.participant-state small { font-size:13px; }
+.participant-state small { font-size:var(--rs-font-size-body); }
 .participant-error { border:1px solid #fecaca; background:#fff5f5; border-radius:6px; }
 .participant-button:focus-visible,.participant-back:focus-visible,.participant-progress a:focus-visible { outline:2px solid #0070f3; outline-offset:3px; }
 @media(max-width:420px) { .participant-event h1,.participant-state h2 { font-size:23px; }.participant-details { padding:20px 16px; } }

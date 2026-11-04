@@ -10,7 +10,7 @@ export const fileDirectoryApi={
  list:(filters:Record<string,string|number|boolean>)=>apiRequest<FileDirectoryPage>('/files/browse?'+new URLSearchParams(Object.entries(filters).map(([key,value])=>[key,String(value)]))),
  favorites:()=>apiRequest<{folder:string;label:string;canOpen?:boolean}[]>('/files/favorites'),
  favorite:(folder:string,remove=false)=>apiRequest('/files/favorites',{method:remove?'DELETE':'POST',body:JSON.stringify({folder})}),
- archive:(folder:string,ids:string[],source='',options:DownloadOptions={},filter?:{search:string;extension:string;uploadedAfter:string;uploadedBefore:string})=>downloadArchive('/files/archive','归档材料.zip',{folder,ids,source,...filter?{search:filter.search,filters:{extension:filter.extension,uploadedAfter:filter.uploadedAfter||null,uploadedBefore:filter.uploadedBefore||null}}:{}},options),
+ archive:(folder:string,ids:string[],source='',options:DownloadOptions={},filter?:{search:string})=>downloadArchive('/files/archive','归档材料.zip',{folder,ids,source,...filter?{search:filter.search}:{}},options),
  recycle:(row:DirectoryFile,restore=false)=>apiRequest(`/files/${row.source}/${row.id}/${restore?'restore':'trash'}`,{method:'POST',body:JSON.stringify({revision:row.recycleRevision})}),
 };
 export function fileEndpoint(row:DirectoryFile){return row.source==='PROJECT'?`/projects/${row.projectId}/materials/${row.materialId}/files/${row.id}/download`:`/resources/${row.resourceId}/files/${row.id}/download`;}

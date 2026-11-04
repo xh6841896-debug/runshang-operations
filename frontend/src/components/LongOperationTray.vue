@@ -14,5 +14,5 @@ import { longOperations,dismissOperation } from '../composables/useLongOperation
 </template>
 <style scoped>
 /* 使用既有语义颜色，浮层避开手机底部导航，并允许长文件名换行。 */
-.operation-tray{position:fixed;right:20px;bottom:24px;z-index:2100;width:min(340px,calc(100vw - 32px));max-height:45vh;overflow:auto;display:grid;gap:8px}.operation-tray article{padding:14px;background:var(--rs-surface);border:1px solid var(--rs-border);border-radius:8px;box-shadow:0 4px 16px #0001;overflow-wrap:anywhere}.operation-tray p{font-size:13px;margin:8px 0}.operation-tray progress{width:100%;height:5px;display:block;margin:8px 0}@media(max-width:600px){.operation-tray{right:16px;bottom:80px}}
+.operation-tray{position:fixed;right:20px;bottom:24px;z-index:2100;width:min(340px,calc(100vw - 32px));max-height:45vh;overflow:auto;display:grid;gap:8px}.operation-tray article{padding:14px;background:var(--rs-surface);border:1px solid var(--rs-border);border-radius:8px;box-shadow:0 4px 16px #0001;overflow-wrap:anywhere}.operation-tray p{font-size:var(--rs-font-size-body);margin:8px 0}.operation-tray progress{width:100%;height:5px;display:block;margin:8px 0}@media(max-width:600px){.operation-tray{right:16px;bottom:80px}}
 </style>

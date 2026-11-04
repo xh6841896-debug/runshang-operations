@@ -55,5 +55,5 @@ async function submit() {
 
 <style scoped>
 /* 批量输入仅以颜色和数量显示强度，避免公开重复员工凭据。 */
-.batch-strength{display:flex;gap:16px;font-size:12px}.weak{color:#b42318}.medium{color:#b54708}.strong{color:#067647}
+.batch-strength{display:flex;gap:16px;font-size:var(--rs-font-size-body)}.weak{color:#b42318}.medium{color:#b54708}.strong{color:#067647}
 </style>

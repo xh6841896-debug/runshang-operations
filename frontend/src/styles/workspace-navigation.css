@@ -10,10 +10,10 @@
 .workspace-breadcrumbs a:focus-visible,.module-back-link:focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 3px; }
 .header-leading { min-width: 0; }
 .module-record-workspace { min-width: 0; }
-.module-back-link { display: inline-flex; align-items: center; min-height: 36px; color: var(--rs-text-secondary); font-size: 13px; text-decoration: none; }
+.module-back-link { display: inline-flex; align-items: center; min-height: 36px; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); text-decoration: none; }
 .module-back-link:hover { color: var(--rs-primary); }
 .module-context-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid var(--rs-border); }
-.module-project-context { display: flex; gap: 10px; margin: 0; font-size: 13px; color: var(--rs-text-secondary); }
+.module-project-context { display: flex; gap: 10px; margin: 0; font-size: var(--rs-font-size-body); color: var(--rs-text-secondary); }
 .module-project-context span { color: var(--rs-text); overflow-wrap: anywhere; }
 .module-record-heading h1 { font-size: 26px; line-height: 1.4; margin: 0 0 24px; font-weight: 600; }
 .workspace-content .module-record-workspace .activity-back { display: none; }
@@ -29,9 +29,9 @@
 .workflow-project-options { list-style: none; padding: 0; margin: 0; max-height: 45vh; overflow-y: auto; }
 .workflow-project-options button { width: 100%; text-align: left; display: grid; gap: 6px; background: transparent; color: var(--rs-text); border: 0; border-bottom: 1px solid var(--rs-border); padding: 14px 10px; cursor: pointer; font: inherit; }
 .workflow-project-options button:hover { background: var(--rs-surface-soft, var(--rs-surface)); }
-.workflow-project-options span { color: var(--rs-text-secondary); font-size: 13px; }
+.workflow-project-options span { color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 @media (max-width: 760px) {
-  .workspace-breadcrumbs { font-size: 12px; }
+  .workspace-breadcrumbs { font-size: var(--rs-font-size-body); }
   /* 手机页头保留模块与当前功能，活动名称在正文标题显示，避免多行层级挤出固定页头。 */
   .workspace-breadcrumbs ol { flex-wrap: nowrap; }
   .workspace-breadcrumbs li:not(:first-child):not(:last-child) { display: none; }

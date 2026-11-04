@@ -12,6 +12,10 @@
  * --el-* 将相同品牌值同步给 Element Plus，避免组件库与自有界面风格分裂。
  */
 :root {
+  /* 正文、辅助说明与表单控件统一可读字号；标题继续使用各自的层级尺寸。 */
+  --rs-font-size-body: 14px;
+  --el-font-size-small: var(--rs-font-size-body);
+  --el-font-size-extra-small: var(--rs-font-size-body);
   /* 公司 Logo 的蓝橙品牌色由登录页局部使用；业务操作遵循蓝白设计稿。 */
   --rs-brand-blue: #0088c8;
   --rs-brand-orange: #f89808;

@@ -8,5 +8,5 @@ const initial=computed(()=>Array.from(props.name?.trim() || "")[0] || "");
 </script>
 <template><span class="owner-badge"><span class="owner-avatar" aria-hidden="true"><template v-if="initial">{{ initial }}</template><AppIcon v-else name="user" :size="13" /></span><span>{{ name || $t("未指定") }}</span></span></template>
 <style scoped>
-.owner-badge{display:inline-flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}.owner-avatar{display:inline-flex;align-items:center;justify-content:center;flex:0 0 25px;width:25px;height:25px;border-radius:50%;background:var(--rs-primary-soft);color:var(--rs-primary);font-size:11px;font-weight:600}
+.owner-badge{display:inline-flex;align-items:center;gap:8px;font-size:var(--rs-font-size-body);white-space:nowrap}.owner-avatar{display:inline-flex;align-items:center;justify-content:center;flex:0 0 25px;width:25px;height:25px;border-radius:50%;background:var(--rs-primary-soft);color:var(--rs-primary);font-size:var(--rs-font-size-body);font-weight:600}
 </style>

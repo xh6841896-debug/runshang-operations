@@ -52,16 +52,15 @@ test('自定义输入可保存为常用项并在下次打开时选择',async({pa
  await dialog.getByRole('button',{name:'存为部门常用',exact:true}).click();await expect.poll(()=>choices.length).toBe(2);expect(choices[1]!.department).toBe(true);
 });
 
-test('文件格式日期筛选随目录下载提交，收藏可恢复，统一反馈支持失败和取消后重试',async({page})=>{
+test('目录收藏可恢复，统一反馈支持失败和取消后重试',async({page})=>{
  await prepareArtPage(page);let favorite=false;const owner='PROJECT/11111111-1111-4111-8111-111111111111';
  await page.route('**/api/v1/files/favorites',route=>{
   if(route.request().method()==='POST')favorite=true;if(route.request().method()==='DELETE')favorite=false;
   return route.fulfill({json:envelope(route.request().method()==='GET'&&favorite?[{folder:owner,label:'test1',canOpen:true}]:[])});
  });
- const queries:URL[]=[];
- await page.route('**/api/v1/files/browse?**',route=>{const url=new URL(route.request().url());queries.push(url);return route.fulfill({json:envelope({items:[{id:!!url.searchParams.get('folder')?owner+'/project':owner,name:'test1',canDownload:true,count:1,sizeBytes:3}],total:1,page:0,pageSize:10,folders:true,breadcrumbs:[{id:'',name:'全部文件'},...!!url.searchParams.get('folder')?[{id:owner,name:'test1'}]:[]]})});});
- await page.goto('/files?uploadedAfter=2026-11-04&uploadedBefore=2026-11-04');await page.getByLabel('文件格式',{exact:true}).fill('pdf');await page.getByRole('button',{name:'应用筛选',exact:true}).click();
- await expect.poll(()=>queries.at(-1)?.searchParams.get('extension')).toBe('pdf');
+
+ await page.route('**/api/v1/files/browse?**',route=>{const url=new URL(route.request().url());return route.fulfill({json:envelope({items:[{id:!!url.searchParams.get('folder')?owner+'/project':owner,name:'test1',canDownload:true,count:1,sizeBytes:3}],total:1,page:0,pageSize:10,folders:true,breadcrumbs:[{id:'',name:'全部文件'},...!!url.searchParams.get('folder')?[{id:owner,name:'test1'}]:[]]})});});
+ await page.goto('/files');
  await page.getByRole('button',{name:'打开test1',exact:true}).click();await page.getByRole('button',{name:'收藏本目录',exact:true}).click();
  await expect(page.getByRole('navigation',{name:'常用目录',exact:true})).toContainText('test1');await page.reload();await expect(page.getByRole('button',{name:'取消收藏',exact:true})).toBeVisible();
  let attempt=0,unblock:()=>void=()=>{},requestBody:Record<string,unknown>|undefined;
@@ -70,7 +69,7 @@ test('文件格式日期筛选随目录下载提交，收藏可恢复，统一�
  const download=page.getByRole('button',{name:'下载test1',exact:true});await download.click();await expect(page.getByRole('alert')).toContainText('临时打包失败');
  await download.click();await page.getByRole('button',{name:'取消操作',exact:true}).click();unblock();await expect(download).toBeEnabled();
  const event=page.waitForEvent('download');await download.click();expect((await event).suggestedFilename()).toBe('归档材料.zip');
- expect(requestBody?.filters).toEqual({extension:'pdf',uploadedAfter:'2026-11-04',uploadedBefore:'2026-11-04'});
+ expect(requestBody?.filters).toBeUndefined();
  await expect(page.getByRole('complementary',{name:'操作进度',exact:true})).toContainText('已交给浏览器');
 });
 

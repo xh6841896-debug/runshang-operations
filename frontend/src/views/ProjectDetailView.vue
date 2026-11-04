@@ -157,7 +157,7 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 <style scoped>
 /* 业务表面随主题变化，媒体和业务自定义颜色保持原有语义。 */
 /* 白色项目摘要沿用现有布局；导航固定在工作空间页头下方，长内容使用页面自身滚动。 */
-.project-detail-summary{padding:24px;background:var(--rs-surface);border:1px solid var(--rs-border);border-radius:10px}.detail-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.project-detail-summary h1{font-size:26px;line-height:1.5;margin:18px 0 7px;letter-spacing:-.5px}.detail-code{font-size:12px;color:var(--rs-text-secondary);margin:0 0 20px}.detail-summary-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.detail-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:var(--rs-text-secondary);font-size:12px}.detail-meta>span{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}.detail-meta svg{color:var(--rs-primary);flex-shrink:0}
+.project-detail-summary{padding:24px;background:var(--rs-surface);border:1px solid var(--rs-border);border-radius:10px}.detail-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.project-detail-summary h1{font-size:26px;line-height:1.5;margin:18px 0 7px;letter-spacing:-.5px}.detail-code{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);margin:0 0 20px}.detail-summary-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}.detail-meta{display:flex;flex-wrap:wrap;gap:12px 22px;color:var(--rs-text-secondary);font-size:var(--rs-font-size-body)}.detail-meta>span{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}.detail-meta svg{color:var(--rs-primary);flex-shrink:0}
 .project-detail-layout{display:block;min-width:0}
 /* 常用入口最多四个；手机仅按需换行，不把所有功能铺成需要横向寻找的长导航。 */
 .project-feature-nav{position:sticky;top:64px;z-index:3;display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-width:0;margin:0 0 24px;border-bottom:1px solid var(--rs-border);background:var(--rs-surface)}
@@ -170,7 +170,7 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 /* 更多菜单保持分组和当前位置；Teleported 内容使用自身类名，不依赖页面后代选择器。 */
 .project-feature-menu{display:grid;gap:12px;max-height:min(460px,calc(100dvh - 160px));overflow-y:auto;overscroll-behavior:contain;color:var(--rs-text)}
 .project-feature-menu section{display:grid;gap:2px}
-.project-feature-menu h2{margin:0;padding:4px 10px;font-size:12px;font-weight:400;color:var(--rs-text-secondary)}
+.project-feature-menu h2{margin:0;padding:4px 10px;font-size:var(--rs-font-size-body);font-weight:400;color:var(--rs-text-secondary)}
 .project-feature-menu a{display:flex;align-items:center;gap:9px;min-height:36px;padding:8px 10px;border-radius:5px;font-size:14px}
 .project-feature-menu a>span{flex:1}
 .project-feature-menu a:hover,.project-feature-menu a.selected{background:var(--rs-surface-subtle);color:var(--rs-text)}
@@ -183,18 +183,18 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
 @media(max-width:700px){
   .project-detail-summary{padding:18px 16px}.project-detail-summary h1{font-size:23px}.detail-meta{gap:12px 16px}
   .project-feature-nav{gap:0 2px;margin-bottom:18px}
-  .project-feature-nav>a,.project-feature-more{min-height:44px;padding:10px 9px;font-size:13px}
+  .project-feature-nav>a,.project-feature-more{min-height:44px;padding:10px 9px;font-size:var(--rs-font-size-body)}
   .project-detail-module{padding:16px}.detail-summary-bottom .identity-actions{gap:8px}
 }
 /* 状态与资料操作共享摘要操作栏，不再生成两条独立的生命周期面板。 */
 .detail-title-row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.detail-title-row>div:first-child{min-width:0;flex:1}.detail-title-row h1{margin-top:12px}.detail-title-row .detail-code{margin-bottom:12px}.project-summary-actions{gap:8px;justify-content:flex-end;flex-wrap:wrap;max-width:100%}
 .project-summary-actions :deep(.execution-lifecycle){display:contents}
 .project-summary-actions :deep(.execution-lifecycle>.identity-actions){display:contents}
-.project-summary-actions :deep(.identity-muted),.project-summary-actions :deep(.identity-error){flex-basis:100%;margin:0;font-size:12px}
-.project-summary-actions :deep(.closure-review){flex-basis:100%;font-size:12px}
+.project-summary-actions :deep(.identity-muted),.project-summary-actions :deep(.identity-error){flex-basis:100%;margin:0;font-size:var(--rs-font-size-body)}
+.project-summary-actions :deep(.closure-review){flex-basis:100%;font-size:var(--rs-font-size-body)}
 
 /* 外观只影响摘要表面和操作密度，常用导航及更多功能始终保持相同位置与操作。 */
-.project-linear .project-detail-summary{background:transparent;border:0;border-radius:0;padding:0 0 22px;border-bottom:1px solid var(--rs-border)}.project-linear .project-detail-summary h1{font-size:23px;line-height:1.5;margin:12px 0 4px;letter-spacing:-.6px}.project-linear .detail-code{font-size:11px;margin-bottom:12px}.project-linear .detail-meta{gap:10px 20px;font-size:11px}.project-linear .detail-meta svg{color:var(--rs-text-secondary)}.project-linear .project-detail-layout{display:block}.project-linear .project-detail-module{padding:0;border:0;background:transparent;border-radius:0}.project-overflow{display:grid;place-items:center;width:31px;padding:0}.project-action-menu{display:grid;gap:2px}.project-action-menu button{background:transparent;border:0;color:var(--rs-text);font-size:12px;text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.project-action-menu button:hover{background:var(--rs-surface-subtle)}.project-action-menu .project-danger-action{color:var(--rs-danger,#c43838)}.activity-material-back{display:flex;align-items:center;gap:4px;font-size:12px;margin-bottom:18px}.project-linear .project-summary-actions{gap:7px}
+.project-linear .project-detail-summary{background:transparent;border:0;border-radius:0;padding:0 0 22px;border-bottom:1px solid var(--rs-border)}.project-linear .project-detail-summary h1{font-size:23px;line-height:1.5;margin:12px 0 4px;letter-spacing:-.6px}.project-linear .detail-code{font-size:var(--rs-font-size-body);margin-bottom:12px}.project-linear .detail-meta{gap:10px 20px;font-size:var(--rs-font-size-body)}.project-linear .detail-meta svg{color:var(--rs-text-secondary)}.project-linear .project-detail-layout{display:block}.project-linear .project-detail-module{padding:0;border:0;background:transparent;border-radius:0}.project-overflow{display:grid;place-items:center;width:31px;padding:0}.project-action-menu{display:grid;gap:2px}.project-action-menu button{background:transparent;border:0;color:var(--rs-text);font-size:var(--rs-font-size-body);text-align:left;padding:9px 10px;border-radius:5px;cursor:pointer}.project-action-menu button:hover{background:var(--rs-surface-subtle)}.project-action-menu .project-danger-action{color:var(--rs-danger,#c43838)}.activity-material-back{display:flex;align-items:center;gap:4px;font-size:var(--rs-font-size-body);margin-bottom:18px}.project-linear .project-summary-actions{gap:7px}
 @media(max-width:700px){.project-linear .project-detail-summary{padding-bottom:18px}.project-linear .project-detail-summary h1{font-size:20px}.project-linear .project-summary-actions{justify-content:flex-start}.project-linear .detail-title-row{gap:10px}}
 
 </style>

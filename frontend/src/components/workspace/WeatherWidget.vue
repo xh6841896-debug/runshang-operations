@@ -69,5 +69,5 @@ onUnmounted(() => { requestNumber++; controller?.abort(); });
 </template>
 <style scoped>
 /* 定位和服务失败显示真实状态；天气以小体量显示，不插入默认城市或模拟温度。 */
-.weather-widget{display:flex;align-items:center;gap:10px}.weather-sun{color:var(--rs-warning)}.weather-value{display:flex;align-items:center;gap:5px;font-size:12px;min-height:22px}.weather-value strong{font-size:17px;font-weight:500}.weather-location{display:flex;gap:8px;align-items:center;font-size:10px;color:var(--rs-text-secondary)}.weather-value button{padding:2px;min-height:28px;min-width:28px}
+.weather-widget{display:flex;align-items:center;gap:10px}.weather-sun{color:var(--rs-warning)}.weather-value{display:flex;align-items:center;gap:5px;font-size:var(--rs-font-size-body);min-height:22px}.weather-value strong{font-size:17px;font-weight:500}.weather-location{display:flex;gap:8px;align-items:center;font-size:var(--rs-font-size-body);color:var(--rs-text-secondary)}.weather-value button{padding:2px;min-height:28px;min-width:28px}
 </style>

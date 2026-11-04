@@ -54,7 +54,7 @@ if __name__ == '__main__':
     commands = {
         # 目录单元用例及本轮真实组件交互分工验证，不启动全站或无关场地、赛事用例。
         'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/custom-materials-and-download.spec.ts', 'tests/e2e/five-optimizations.spec.ts', 'tests/e2e/public-survey.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=2']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/ui-feedback-20261104.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
         'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=FileOperationsServiceTest,EvaluationValidationTest,ActivityUsabilityIntegrationTest#customMaterialModulesAndAgendaKindsRemainProjectScoped+viewAllScopeDoesNotWidenOwnedWriteOrFileActions+materialAndFileQueriesFilterBeforePaging+commonChoicesAndFavoritesRemainAccountAndDepartmentScoped+publicSurveySupportsAnonymousCollectionResultsAndExport', 'verify']),
     }
     if args.mode == 'validate':

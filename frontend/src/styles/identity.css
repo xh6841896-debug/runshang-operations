@@ -8,7 +8,7 @@
 .identity-tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--rs-border); padding: 0 20px; gap: 24px; }
 .identity-tabs button { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 4px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--rs-text-secondary); white-space: nowrap; }
 .identity-tabs button.selected { border-bottom-color: var(--rs-primary); color: var(--rs-primary); font-weight: 600; }
-.identity-tabs button span { background: var(--rs-surface-subtle); border-radius: 4px; padding: 0 6px; font-size: 12px; }
+.identity-tabs button span { background: var(--rs-surface-subtle); border-radius: 4px; padding: 0 6px; font-size: var(--rs-font-size-body); }
 .identity-panel-body { padding: 24px; }
 .identity-toolbar, .identity-actions, .identity-filters, .identity-pagination { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 /* 带标签的筛选按控件底边对齐，纯标题工具栏按中线对齐，避免标题被按钮高度挤偏。 */
@@ -16,8 +16,8 @@
 .identity-toolbar { justify-content: space-between; margin-bottom: 24px; }
 .identity-toolbar > div:first-child:has(> h2),.identity-toolbar > h2 { flex:1; min-width:0; }
 .identity-toolbar > div > h2,.identity-toolbar > h2 { margin:0; }
-.identity-filters label { display: grid; gap: 4px; font-size: 13px; }
-.identity-pagination { justify-content: flex-end; margin-top: 20px; font-size: 13px; }
+.identity-filters label { display: grid; gap: 4px; font-size: var(--rs-font-size-body); }
+.identity-pagination { justify-content: flex-end; margin-top: 20px; font-size: var(--rs-font-size-body); }
 .identity-pagination .secondary-action { min-height: 44px; }
 .identity-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--rs-border); border-radius: var(--rs-radius-sm); }
 .identity-table { width: 100%; border-collapse: collapse; min-width: 700px; font-size: 14px; text-align: left; }
@@ -37,7 +37,7 @@
 .identity-status { display: inline-flex; border-radius: 4px; padding: 2px 8px; background: var(--rs-success-soft); color: var(--rs-success); }
 .identity-status.disabled { color: var(--rs-text-secondary); background: var(--rs-surface-subtle); }
 .identity-tree-prefix { color: var(--rs-text-secondary); }
-.identity-muted { color: var(--rs-text-secondary); font-size: 13px; }
+.identity-muted { color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 .identity-notice { padding: 12px 16px; border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); background: var(--rs-primary-soft); color: var(--rs-text); overflow-wrap: anywhere; }
 .identity-notice p { margin: 4px 0 0; }
 .identity-error { padding: 12px 16px; background: var(--rs-danger-soft); color: var(--rs-danger); border-radius: var(--rs-radius-sm); }
@@ -46,13 +46,13 @@
 .identity-form { display: grid; gap: 16px; color: var(--rs-text); }
 .identity-form > p { margin: 0; }
 .identity-form fieldset { border: 0; min-width: 0; padding: 0; margin: 0; }
-.identity-form label { display: grid; align-content: start; min-width: 0; gap: 6px; font-size: 13px; }
+.identity-form label { display: grid; align-content: start; min-width: 0; gap: 6px; font-size: var(--rs-font-size-body); }
 .identity-form input:not([type='checkbox']):not([type='radio']), .identity-form select, .identity-form textarea, .identity-filters input, .identity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; color: var(--rs-text); border: 1px solid var(--rs-border-strong); border-radius: var(--rs-radius-sm); background: var(--rs-surface); }
 /* 单行控件固定相同高度；提示文字只增加所属字段高度，不拉伸相邻输入框或下拉框。 */
 .identity-form input:not([type='checkbox']):not([type='radio']), .identity-form select:not([multiple]), .identity-filters input, .identity-filters select:not([multiple]) { height: 44px; }
 .identity-form textarea { resize: vertical; }
 .identity-form input:disabled, .identity-form select:disabled, .identity-form textarea:disabled { background: var(--rs-surface-subtle); opacity: 1; color: var(--rs-text-secondary); }
-.identity-form small { color: var(--rs-text-secondary); font-size: 12px; }
+.identity-form small { color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 /* 顶端对齐覆盖 fieldset 内的所有表单行，避免只匹配 form 直接子元素而遗漏员工等弹窗。 */
 .identity-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; margin-bottom: 16px; }
 .identity-fields:last-child { margin-bottom: 0; }
@@ -60,7 +60,7 @@
 .identity-fields .full-width { grid-column: 1 / -1; }
 /* 角色与权限选项按两列紧凑排列，长名称仍可换行；手机端回到单列并保留完整点击区域。 */
 .identity-form .identity-checks { padding: 12px; border: 1px solid var(--rs-border); border-radius: var(--rs-radius-sm); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
-.identity-checks legend { font-size: 13px; padding: 0 4px; }
+.identity-checks legend { font-size: var(--rs-font-size-body); padding: 0 4px; }
 .identity-form .identity-inline, .identity-checks label { display: flex; align-items: flex-start; gap: 8px; }
 .identity-form input[type='checkbox'] { width: 16px; height: 16px; margin: 3px 0; flex-shrink: 0; accent-color: var(--rs-primary); }
 /* 讲师类型和文件分类的单选按钮保持原生尺寸，点击区域由外层标签提供。 */
@@ -73,14 +73,14 @@
 .identity-audit-snapshots dt { font-weight: 600; margin-top: 12px; }
 .identity-audit-snapshots dd { margin-left: 0; overflow-wrap: anywhere; }
 .identity-recovery-codes { margin: 0; padding: 16px 16px 16px 32px; background: var(--rs-surface-subtle); border: 1px solid var(--rs-border); }
-.identity-recovery-codes li { padding: 4px 0; overflow-wrap: anywhere; font-family: Consolas, monospace; font-size: 13px; }
+.identity-recovery-codes li { padding: 4px 0; overflow-wrap: anywhere; font-family: Consolas, monospace; font-size: var(--rs-font-size-body); }
 .identity-secret { font-family: Consolas, monospace; letter-spacing: 1px; overflow-wrap: anywhere; user-select: all; }
 .personal-security-form { margin-top: 24px; }
 .personal-enrollment { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--rs-border); }
 .personal-enrollment h2 { font-size: 16px; }
 .mfa-fields { margin: 16px 0; }
 .mfa-fields h3 { margin: 0; font-size: 16px; }
-.login-enroll { display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; color: var(--rs-text-secondary); font-size: 12px; }
+.login-enroll { display: flex; align-items: center; gap: 8px; margin: 8px 0 16px; color: var(--rs-text-secondary); font-size: var(--rs-font-size-body); }
 
 /* 320 像素设备保持表单完整，数据表的横向滚动限定在有名称的可聚焦区域内。 */
 @media (max-width: 720px) {
@@ -104,7 +104,7 @@
 .identity-tabs button:hover:not(.selected) { color:var(--rs-primary); background:var(--rs-surface-subtle); }
 .identity-tabs button.selected span { background:var(--rs-primary-soft); color:var(--rs-primary); }
 .identity-toolbar-end { justify-content:flex-end; }
-.identity-table th { padding-block:14px; font-size:13px; }
+.identity-table th { padding-block:14px; font-size:var(--rs-font-size-body); }
 .identity-form :is(input,select,textarea):hover:not(:disabled),.identity-filters :is(input,select):hover:not(:disabled) { border-color:#99b2de; }
 .identity-form :is(input:not([type='checkbox']):not([type='radio']),select,textarea):focus-visible,.identity-filters :is(input,select):focus-visible { outline:none; border-color:var(--rs-primary); box-shadow:0 0 0 3px var(--rs-primary-soft); }
 .identity-form label:has(input[type='checkbox']),.identity-form label:has(input[type='radio']),.identity-checks label { min-height:44px; align-items:center; }
@@ -123,5 +123,5 @@ body:has(.workspace-shell[data-motion='on']) :is(.account-popover a,.account-pop
 @media (max-width:720px) { .el-dialog { padding:20px; } .identity-form-actions > button { flex:1; } }
 
 /* 搜索选择器由外框统一承载边框与焦点，内部搜索输入不重复套用原生表单外观。 */
-.identity-form .el-select__wrapper{min-height:40px;font-size:13px}
+.identity-form .el-select__wrapper{min-height:40px;font-size:var(--rs-font-size-body)}
 .identity-form .el-select__input,.identity-form .el-select__input:focus{min-height:0;height:24px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:none;font:inherit}

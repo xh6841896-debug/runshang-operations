@@ -18,5 +18,5 @@ const labels:Record<string,string>={CONFIRMATION:'立项确认',CLOSURE:'结项�
 </template>
 <style scoped>
 /* 通知选项在手机回落单列，原生控件保留键盘及屏幕阅读器语义。 */
-.personal-preferences h2{margin:0 0 16px;font-size:18px}.personal-notice-kinds{display:grid;grid-template-columns:1fr 1fr;gap:16px;border:1px solid var(--rs-border);border-radius:8px;padding:20px;margin-top:24px}.personal-notice-kinds legend{padding:0 8px}.settings-checkbox{display:flex;align-items:center;gap:10px;font-size:14px}.personal-save-status{font-size:13px;color:var(--rs-text-secondary);margin-top:28px}.art-profile-fields small{font-size:12px;line-height:1.7;color:var(--rs-text-secondary)}@media(max-width:500px){.personal-notice-kinds{grid-template-columns:1fr}}
+.personal-preferences h2{margin:0 0 16px;font-size:18px}.personal-notice-kinds{display:grid;grid-template-columns:1fr 1fr;gap:16px;border:1px solid var(--rs-border);border-radius:8px;padding:20px;margin-top:24px}.personal-notice-kinds legend{padding:0 8px}.settings-checkbox{display:flex;align-items:center;gap:10px;font-size:14px}.personal-save-status{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);margin-top:28px}.art-profile-fields small{font-size:var(--rs-font-size-body);line-height:1.7;color:var(--rs-text-secondary)}@media(max-width:500px){.personal-notice-kinds{grid-template-columns:1fr}}
 </style>
