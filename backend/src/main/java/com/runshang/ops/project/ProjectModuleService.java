@@ -2,6 +2,7 @@ package com.runshang.ops.project;
 
 import static com.runshang.ops.project.TemplateCatalogService.*;
 import jakarta.validation.constraints.*;
+import jakarta.validation.Valid;
 import com.runshang.ops.identity.management.ProjectDirectory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,7 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
 public class ProjectModuleService {
-    public record Input(@NotNull @Size(max=6) Set<@NotNull Module> modules,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
+    public record Input(@NotNull @Size(max=6) Set<@NotNull Module> modules,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason,
+            @Size(max=20) List<@NotNull @Valid CustomMaterialModule> customModules) {}
     private final JdbcTemplate jdbc; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper;
     public ProjectModuleService(JdbcTemplate jdbc,ProjectService projects,ProjectDirectory directory,ProjectAudit audit,ObjectMapper mapper) { this.jdbc=jdbc; this.projects=projects; this.directory=directory; this.audit=audit; this.mapper=mapper; }
     public void save(UUID project,Input input) {
@@ -38,8 +40,19 @@ public class ProjectModuleService {
             };
             if (Objects.requireNonNull(jdbc.queryForObject(query,Long.class,project))>0) fail("MODULE_HAS_DATA","模块已有业务数据，不能关闭或隐藏，请保留历史记录");
         }
+        // 移除已有材料的模块会隐藏入口，因此必须先保留；改名按稳定编号关联材料。
+        if(input.customModules()!=null) {
+            CustomMaterialModule.validate(input.customModules());
+            var retained=input.customModules().stream().map(CustomMaterialModule::id).collect(java.util.stream.Collectors.toSet());
+            for(JsonNode old:(JsonNode)p.get("customModules")) if(!retained.contains(UUID.fromString(old.path("id").asText()))
+                    && jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=? AND custom_module_id=?",Long.class,project,UUID.fromString(old.path("id").asText()))>0)
+                fail("MODULE_HAS_DATA","资料模块已有材料，不能移除，请保留历史记录");
+            try { jdbc.update("UPDATE project_record SET custom_modules=?::jsonb WHERE id=?",mapper.writeValueAsString(input.customModules()),project); }
+            catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}
+        }
         String json; try { json=mapper.writeValueAsString(modules); } catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
         jdbc.update("UPDATE project_record SET enabled_modules=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",json,project);
-        audit.record("PROJECT_MODULES_CHANGE","project",project,project,input.reason(),p.get("enabledModules"),modules);
+        audit.record("PROJECT_MODULES_CHANGE","project",project,project,input.reason(),Map.of("modules",p.get("enabledModules"),"customModules",p.get("customModules")),
+                Map.of("modules",modules,"customModules",input.customModules()==null?p.get("customModules"):input.customModules()));
     }
 }

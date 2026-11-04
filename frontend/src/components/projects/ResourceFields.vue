@@ -1,5 +1,6 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+import ArtInputSelect from "../art/ArtInputSelect.vue";
 import { computed } from "vue";
 import type { ResourceProfile, ResourceKind } from "../../api/resources";
 import RegionPicker from "../RegionPicker.vue";
@@ -17,8 +18,8 @@ const enterpriseCategory = computed({ get: () => form.value.profile.industry || 
       <legend>{{ $t("讲师类型 *") }}</legend>
       <div class="resource-type-options"><label v-for="type in ['个人','机构']" :key="type"><input name="profile.resourceType" v-model="form.profile.resourceType" type="radio" :value="type" required />{{ $t(type) }}</label></div>
     </fieldset>
-    <label v-else-if="kind === 'ENTERPRISE'">{{ $t("行业 / 资源类型") }}<input name="profile.industry" v-model="enterpriseCategory" maxlength="100" /></label>
-    <label v-else>{{ $t("资源类型") }}<input name="profile.resourceType" v-model="form.profile.resourceType" :required="kind === 'VENUE'" maxlength="30" :placeholder="kind === 'VENUE' ? $t('例如：培训教室、会议室') : ''" /></label>
+    <label v-else-if="kind === 'ENTERPRISE'">{{ $t("行业 / 资源类型") }}<ArtInputSelect preference-key="industry" name="profile.industry" v-model="enterpriseCategory" :options="['制造业','商贸流通','物流运输','信息技术','专业服务']" maxlength="100" /></label>
+    <label v-else>{{ $t("资源类型") }}<ArtInputSelect preference-key="resourceType" name="profile.resourceType" v-model="form.profile.resourceType" :options="kind==='VENUE'?['培训教室','会议室','报告厅','活动场地']:['协办单位','服务机构','行业协会']" :required="kind === 'VENUE'" maxlength="30" /></label>
     <!-- 名称与分类成组，联系方式并排，地区独占一行时不挤占联系人与电话的对应关系。 -->
     <label :class="{'full-width':kind !== 'VENUE'}">{{ $t("地区") }}<RegionPicker name="region" v-model="form.region" /></label>
     <label v-if="kind === 'VENUE'">{{ $t("场地地址") }}<input name="profile.address" v-model="form.profile.address" required maxlength="500" /></label>

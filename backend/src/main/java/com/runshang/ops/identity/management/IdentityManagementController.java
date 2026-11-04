@@ -29,5 +29,7 @@ public class IdentityManagementController {
     @PutMapping("/positions/{id}") public ApiResponse<Object> updatePosition(@PathVariable UUID id, @Valid @RequestBody PositionInput body) { return result(service.savePosition(id, body)); }
     @PostMapping("/employees/{id}/password") public ApiResponse<Object> password(@PathVariable UUID id, @Valid @RequestBody PasswordInput body) { service.resetPassword(id, body); return result(null); }
     @PostMapping("/employees/{id}/sessions/revoke") public ApiResponse<Object> sessions(@PathVariable UUID id, @Valid @RequestBody ActionInput body) { service.revokeSessions(id, body); return result(null); }
+    @PostMapping("/permission-preview") public ApiResponse<Object> preview(@Valid @RequestBody PermissionPreview body){return result(service.preview(body));}
+    @GetMapping("/project-options") public ApiResponse<Object> projectOptions(@RequestParam(defaultValue="") String search,@RequestParam(required=false) java.util.Set<UUID> ids){return result(service.projectOptions(search,ids==null?java.util.Set.of():ids));}
     @GetMapping("/audit") public ApiResponse<Object> audit(@RequestParam(defaultValue = "0") int page) { return result(service.logs(page)); }
 }

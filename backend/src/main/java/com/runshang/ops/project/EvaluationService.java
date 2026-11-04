@@ -22,7 +22,7 @@ public class EvaluationService {
     @Transactional(readOnly=true)
     public Map<String,Object> list(UUID project,UUID activity) {
         var p=access.read(project,"evaluation"); access.activity(project,activity);
-        var rows=jdbc.queryForList("SELECT *,questions::text AS question_text FROM activity_survey WHERE project_id=? AND activity_id=? ORDER BY name,id",project,activity);
+        var rows=jdbc.queryForList("SELECT s.*,s.questions::text AS question_text,(SELECT count(*) FROM evaluation_response r WHERE r.survey_id=s.id) AS response_count FROM activity_survey s WHERE s.project_id=? AND s.activity_id=? ORDER BY s.name,s.id",project,activity);
         rows.forEach(row -> { row.put("questions",read((String)row.remove("question_text"))); });
         return Map.of("items",rows,"templateQuestions",((JsonNode)p.get("snapshot")).path("definition").path("evaluationQuestions"));
     }
@@ -70,22 +70,7 @@ public class EvaluationService {
     }
     /** 不执行客户端公式，逐题验证答案类型与选项；未知题号拒绝，防止偷偷增加不可见数据。 */
     void validateAnswers(JsonNode questions,Map<String,JsonNode> answers) {
-        Set<String> known=new HashSet<>();
-        for (JsonNode question:questions) {
-            String code=question.path("code").asText(),type=question.path("type").asText(); known.add(code); JsonNode answer=answers.get(code);
-            boolean empty=answer==null || answer.isNull() || (answer.isTextual() && answer.asText().isBlank()) || (answer.isArray() && answer.isEmpty());
-            if (empty) { if (question.path("required").asBoolean()) throw new ApiException("EVALUATION_REQUIRED","必答题未填写："+question.path("title").asText(),HttpStatus.BAD_REQUEST,Map.of("answers["+code+"]","请填写此题")); continue; }
-            boolean valid=switch(type) {
-                // 先确认不会发生整数截断，再校验评分；持久化的原值必须也在 1 至 5 内。
-                case "SCORE" -> answer.isIntegralNumber() && answer.canConvertToInt() && answer.intValue()>=1 && answer.intValue()<=5;
-                case "TEXT" -> answer.isTextual() && answer.asText().length()<=2000;
-                case "SINGLE" -> answer.isTextual() && contains(question.path("options"),answer.asText());
-                case "MULTI" -> answer.isArray() && answer.size()<=20 && java.util.stream.StreamSupport.stream(answer.spliterator(),false).allMatch(a -> a.isTextual() && contains(question.path("options"),a.asText())) && new HashSet<>(mapper.convertValue(answer,List.class)).size()==answer.size();
-                default -> false;
-            };
-            if (!valid) throw new ApiException("EVALUATION_ANSWER","答案格式或取值无效："+question.path("title").asText(),HttpStatus.BAD_REQUEST,Map.of("answers["+code+"]","答案格式或取值无效，请检查此题"));
-        }
-        if (!known.containsAll(answers.keySet())) fail("EVALUATION_UNKNOWN_QUESTION","答卷包含未知题目");
+        EvaluationAnswerValidator.validate(questions,answers);
     }
     @Transactional(readOnly=true)
     public Map<String,Object> results(UUID project,UUID activity,UUID survey,int page) {
@@ -119,7 +104,7 @@ public class EvaluationService {
         jdbc.update("INSERT INTO evaluation_feedback(id,project_id,activity_id,survey_id,feedback_date,channel,notes,actor_id) VALUES (?,?,?,?,?,?,?,?)",id,project,activity,survey,input.feedbackDate(),input.channel().trim(),input.notes().trim(),directory.actor().employeeId());
         audit.record("EVALUATION_FEEDBACK","evaluation_feedback",id,project,input.reason(),null,input);
     }
-    private boolean contains(JsonNode options,String value) { for (JsonNode option:options) if (value.equals(option.asText())) return true; return false; }
+
     private Map<String,Object> require(UUID project,UUID activity,UUID survey) { var rows=jdbc.queryForList("SELECT id,name,target_kind,agenda_id,questions::text,enabled,revision FROM activity_survey WHERE project_id=? AND activity_id=? AND id=?",project,activity,survey); if (rows.isEmpty()) throw new ApiException("SURVEY_NOT_FOUND","问卷不存在或无权访问",HttpStatus.NOT_FOUND); return rows.getFirst(); }
     private long count(String sql,Object... args) { return Objects.requireNonNull(jdbc.queryForObject(sql,Long.class,args)); }
     private JsonNode read(String text) { try { return mapper.readTree(text); } catch (JsonProcessingException e) { throw new IllegalStateException(e); } }

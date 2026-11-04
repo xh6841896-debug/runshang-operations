@@ -22,7 +22,7 @@ public class ProjectExportService {
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ProjectService projects; private final ProjectDirectory directory; private final ProjectAudit audit; private final ObjectMapper mapper; private final SpreadsheetLayoutService layouts;
     public ProjectExportService(JdbcTemplate jdbc,ModuleAccess access,ProjectService projects,ProjectDirectory directory,ProjectAudit audit,ObjectMapper mapper,SpreadsheetLayoutService layouts) { this.jdbc=jdbc; this.access=access; this.projects=projects; this.directory=directory; this.audit=audit; this.mapper=mapper; this.layouts=layouts; }
     public byte[] export(UUID project,UUID activity,String kind,UUID subject,boolean template,String search,String status) {
-        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);
+        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);projects.requireAction(project,"project:export",false);
         if (search.length()>100 || !Set.of("","PENDING","FORMAL","WAITLIST","REJECTED","CANCELLED").contains(status)) fail("EXPORT_FILTER","导出筛选无效");
         JsonNode questions=mapper.createArrayNode(); Iterable<Map<String,Object>> rows; List<String> headers;
         if (Set.of("ROSTER","ATTENDANCE","ONLINE","EVALUATION").contains(kind)) {
@@ -73,6 +73,11 @@ public class ProjectExportService {
                 var info=workbook.createSheet("导出说明");var notes=SpreadsheetStyle.columns("项目","内容");style.header(info,notes,34);
                 var lines=List.of(Map.<String,Object>of("项目","生成时间","内容",Instant.now().toString()),Map.<String,Object>of("项目","项目范围","内容",project.toString()),Map.<String,Object>of("项目","导出类型","内容",kind),Map.<String,Object>of("项目","筛选关键词","内容",search),Map.<String,Object>of("项目","名单状态","内容",status),Map.<String,Object>of("项目","统计口径","内容","当前授权范围内的业务明细；签到仅正式名单，未匹配线上记录不计出勤"));
                 for(int i=0;i<lines.size();i++)style.row(info,i+1,notes,lines.get(i));info.setColumnWidth(0,22*256);info.setColumnWidth(1,80*256);style.finish(info,notes);
+            }
+            if(kind.equals("EVALUATION")){
+                var description=workbook.createSheet("问卷题目");var descriptionColumns=SpreadsheetStyle.columns("题号","题目","题型","必答","选项");style.header(description,descriptionColumns,34);int line=1;
+                for(JsonNode question:questions){var options=new ArrayList<String>();question.path("options").forEach(option->options.add(option.asText()));style.row(description,line++,descriptionColumns,Map.of("题号",question.path("code").asText(),"题目",question.path("title").asText(),"题型",switch(question.path("type").asText()){case "SCORE"->"评分";case "SINGLE"->"单选";case "MULTI"->"多选";default->"文本";},"必答",question.path("required").asBoolean()?"是":"否","选项",String.join("；",options)));}
+                style.finish(description,descriptionColumns);
             }
             workbook.write(bytes); audit.record("PROJECT_EXPORT","project",project,project,template?"下载导入模板":"导出业务明细",null,Map.of("kind",kind,"rows",count)); return bytes.toByteArray();
         } catch (IOException e) { throw new ApiException("EXPORT_FAILED","导出失败，请稍后重试",HttpStatus.SERVICE_UNAVAILABLE); }

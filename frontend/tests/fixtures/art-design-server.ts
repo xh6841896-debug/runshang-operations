@@ -13,6 +13,8 @@ export async function prepareArtPage(page: Page) {
     // 草稿由公共隔离夹具持久化，编辑行为可保存草稿，但不得产生正式业务写入。
     if(path.startsWith('/api/v1/form-drafts/'))return route.fallback();
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) { writes.push(request.method() + " " + path); return route.fulfill({ status: 405, json: { code: "TEST_READ_ONLY", message: "设计验收仅允许只读操作" } }); }
+    if(path.startsWith("/api/v1/common-text/"))return reply({items:[],canShare:false});
+    if(path.endsWith("/files/favorites"))return reply([]);
     if (path.endsWith("/auth/me")) return reply(user);
     if (path.endsWith("/auth/sessions")) return reply([{id:'test-current',device:'Chromium 测试设备',createdAt:stamp,lastAccessedAt:stamp,expiresAt:stamp,current:true}]);
     if (path.endsWith("/auth/csrf")) return reply({ headerName: "X-XSRF-TOKEN", token: "taste-test-csrf" });

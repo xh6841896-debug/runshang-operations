@@ -22,6 +22,7 @@ export const routes: RouteRecordRaw[] = [
   // 500 页静态加载，懒加载业务分包失败时仍有可用恢复入口。
   {path:'/500',name:'server-error',component:ServerErrorView,meta:{public:true,title:'服务异常'}},
   {path:'/404',name:'explicit-not-found',component:()=>import('../views/NotFoundView.vue'),meta:{public:true,title:'页面不存在'}},
+  {path:"/survey/:token",name:"public-survey",component:()=>import("../views/PublicSurveyView.vue"),meta:{public:true,title:"活动评价问卷"}},
   { path: "/participant/:token", name: "public-binding", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "确认报名身份" } },
   { path: "/check-in/:token", name: "public-checkin", component: () => import("../views/PublicParticipantView.vue"), meta: { public: true, title: "活动签到" } },
   { path: "/wechat-error", name: "public-wechat-error", component: () => import("../views/PublicWechatErrorView.vue"), meta: { public: true, title: "微信识别" } },
@@ -129,7 +130,7 @@ const router = createRouter({
  */
 router.beforeEach(async (to) => {
   // 外部参会流程只使用自己的活动凭证及微信身份，不恢复员工账号或进入后台导航。
-  if (["public-registration", "public-binding", "public-checkin", "public-wechat-error"].includes(String(to.name))) return true;
+  if (["public-survey", "public-registration", "public-binding", "public-checkin", "public-wechat-error"].includes(String(to.name))) return true;
   const auth = useAuthStore(pinia);
   await auth.bootstrap();
   if (to.meta.public) {
@@ -151,7 +152,7 @@ router.beforeEach(async (to) => {
 
 // 报名加载期间先显示通用活动入口，成功后由页面使用真实活动名称；后台沿用产品名称。
 router.afterEach(to => {
-  document.title = translateUi(to.name==='public-registration'?"活动报名":"培训及会展项目管理系统");
+  document.title = translateUi(to.name==='public-registration'?"活动报名":to.name==='public-survey'?"活动评价问卷":"培训及会展项目管理系统");
 });
 
 // 只处理实际路由加载失败，保留目标用于手动恢复；不自动重试可能具有写副作用的业务动作。

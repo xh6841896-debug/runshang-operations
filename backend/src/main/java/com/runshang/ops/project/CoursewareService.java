@@ -57,10 +57,13 @@ public class CoursewareService {
         if ((input.resourceFileId()==null)==(input.materialVersionId()==null)) fail("COURSEWARE_SOURCE","请选择一个课件版本");
         Map<String,Object> source; UUID resourceSource=input.resourceFileId(), materialSource=null;
         if (resourceSource!=null) {
+            if(!canReadResources())projects.requireAction(project,"project:file:read",false);
             if (sharedFiles(project,agenda,lecturer).stream().noneMatch(f -> input.resourceFileId().equals(f.get("id")))) missing();
             source=jdbc.queryForMap("SELECT * FROM resource_file_version WHERE id=? AND deleted_at IS NULL",resourceSource);
         } else {
             source=sourceMaterial(input.materialVersionId(),lecturer);
+            // 复制原件引用同样属于读取来源资料，不能用目标项目权限绕过来源授权。
+            projects.requireAction((UUID)source.get("project_id"),"project:file:read",false);
             resourceSource=(UUID)source.get("source_resource_file_id");
             materialSource=resourceSource==null?(UUID)source.getOrDefault("source_material_version_id",source.get("id")):null;
             if (materialSource==null && resourceSource==null) materialSource=(UUID)source.get("id");
@@ -163,6 +166,6 @@ public class CoursewareService {
         if (rows.isEmpty()) missing(); return rows.getFirst();
     }
     static String modules() { return "coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules') @> '[\"activities\",\"lecturers\"]'::jsonb"; }
-    private boolean canReadResources() { return directory.actor().getAuthorities().stream().anyMatch(a -> "resource:read".equals(a.getAuthority())); }
+    private boolean canReadResources() { return directory.actor().getAuthorities().stream().anyMatch(a -> "resource:read".equals(a.getAuthority())) && directory.actor().getAuthorities().stream().anyMatch(a -> "resource:file:read".equals(a.getAuthority())); }
     private static void missing() { throw new ApiException("COURSEWARE_NOT_FOUND","课件或议程不存在，或当前账号无权访问",HttpStatus.NOT_FOUND); }
 }

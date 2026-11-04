@@ -32,7 +32,7 @@ import { useAuthStore } from "../../stores/auth";
 const formFeedback = useFormFeedback();
 
 /** 清单由管理者维护；被指派成员依服务端能力上传本人材料，冻结和修订冲突继续由服务端拦截。 */
-const props = defineProps<{ project: ProjectDetail; recordId?: string; activityId?: string }>();
+const props = defineProps<{ project: ProjectDetail; recordId?: string; activityId?: string; customModuleId?:string; moduleName?:string }>();
 const emit = defineEmits<{ context: [row: MaterialItem | undefined] }>();
 const route = useRoute();
 let createPending = route.query.create === "1";
@@ -52,21 +52,14 @@ const canEdit = computed(() => props.project.canManage && ["DRAFT", "ACTIVE"].in
 const affiliation = computed({get:()=>form.value.workId ? `work:${form.value.workId}` : form.value.activityId ? `activity:${form.value.activityId}` : form.value.serviceId ? `service:${form.value.serviceId}` : "",set:(value:string)=>{const [kind,id]=value.split(":");form.value.workId=kind==="work"?id!:null;form.value.activityId=kind==="activity"?id!:null;form.value.serviceId=kind==="service"?id!:null;}});
 const missingAffiliation=computed(()=>!!affiliation.value && ![...works.value.map(item=>`work:${item.id}`),...activities.value.map(item=>`activity:${item.id}`),...services.value.map(item=>`service:${item.id}`)].includes(affiliation.value));
 const {requestClose,reset:resetDraft}=useFormExit(()=>form.value,()=>{editing.value=false;});
-function empty(): MaterialInput { return { name: "", description: "", required: false, categoryId: null, workId: null, activityId: activities.value.some(a=>a.id===currentActivity.value) ? currentActivity.value : null, serviceId: null, ownerId: null, dueDate: null, directoryName: "项目材料", revision: 0, reason: "" }; }
+function empty(): MaterialInput { return { name: "", description: "", required: false, categoryId: null, workId: null, activityId: activities.value.some(a=>a.id===currentActivity.value) ? currentActivity.value : null, serviceId: null, ownerId: null, dueDate: null, customModuleId:props.customModuleId || null, directoryName: props.moduleName?.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/\.+$/,'').trim() || "项目材料", revision: 0, reason: "" }; }
 async function load() {
   busy.value = true; error.value = "";
   try {
-    const [list, cats, options] = await Promise.all([focusedPage(index=>materialApi.list(props.project.id,index,pageSize.value),props.activityId?0:page.value,pageSize.value,props.recordId || (focusPending?focusId():undefined)), materialApi.categories(), executionApi.options(props.project.id)]);
-    // 活动过滤遍历完整分页，避免当前活动材料恰好落在其他页时遗漏。
-    let items = list.data.items;
-    if (props.activityId) {
-      for (let index=0;index<Math.ceil(list.data.total/pageSize.value);index++) if(index!==list.page) items.push(...(await materialApi.list(props.project.id,index,pageSize.value)).items);
-      items=items.filter(item=>item.activityId===props.activityId);
-    }
-    if(props.recordId) items=items.filter(item=>item.id===props.recordId);
-    total.value=props.recordId || props.activityId ? items.length : list.data.total;
-    page.value=props.recordId?0:props.activityId?Math.min(page.value,Math.max(0,Math.ceil(items.length/pageSize.value)-1)):list.page;
-    rows.value=props.activityId?items.slice(page.value*pageSize.value,(page.value+1)*pageSize.value):items; focusPending=false; categories.value = cats; works.value = [...options.stages, ...options.executions];
+    const [list, cats, options] = await Promise.all([focusedPage(index=>materialApi.list(props.project.id,index,pageSize.value,props.customModuleId,props.activityId),page.value,pageSize.value,props.recordId || (focusPending?focusId():undefined)), materialApi.categories(), executionApi.options(props.project.id)]);
+    const items=props.recordId?list.data.items.filter(item=>item.id===props.recordId):list.data.items;
+    total.value=props.recordId?items.length:list.data.total;page.value=props.recordId?0:list.page;
+    rows.value=items;focusPending=false;categories.value=cats;works.value=[...options.stages,...options.executions];
     if (props.project.enabledModules.includes("activities")) activities.value = await apiRequest(`/projects/${props.project.id}/activities`);
     if (props.project.enabledModules.includes("enterpriseService")) services.value = await apiRequest(`/projects/${props.project.id}/enterprise-services`);
     emit("context",props.recordId?rows.value[0]:undefined);
@@ -75,13 +68,13 @@ async function load() {
   finally { busy.value = false; }
 }
 function edit(item?: MaterialItem) {
-  target.value = item?.id; form.value = item ? { name: item.name, description: item.description, required: item.required, categoryId: item.categoryId, workId: item.workId, activityId: item.activityId, serviceId: item.serviceId, ownerId: item.ownerId, dueDate: item.dueDate, directoryName: item.directoryName, revision: item.revision, reason: "" } : { ...empty(), categoryId: categories.value.find(cat => cat.status === "ACTIVE" && cat.name === "过程记录")?.id || categories.value.find(cat => cat.status === "ACTIVE")?.id || null };
+  target.value = item?.id; form.value = item ? { customModuleId:item.customModuleId, name: item.name, description: item.description, required: item.required, categoryId: item.categoryId, workId: item.workId, activityId: item.activityId, serviceId: item.serviceId, ownerId: item.ownerId, dueDate: item.dueDate, directoryName: item.directoryName, revision: item.revision, reason: "" } : { ...empty(), categoryId: categories.value.find(cat => cat.status === "ACTIVE" && cat.name === "过程记录")?.id || categories.value.find(cat => cat.status === "ACTIVE")?.id || null };
   continueToFiles.value=false; resetDraft(); editing.value = true; error.value = "";
 }
 async function save() {
   if (busy.value) return; busy.value = true; error.value = "";
   try { const id=await materialApi.save(props.project.id,target.value,{...form.value,dueDate:form.value.dueDate||null}); editing.value=false; notice.value="材料清单已保存。";
-    if(continueToFiles.value){const result=await focusedPage(index=>materialApi.list(props.project.id,index,pageSize.value),0,pageSize.value,id);files.value=result.data.items.find(item=>item.id===id);}
+    if(continueToFiles.value){const result=await focusedPage(index=>materialApi.list(props.project.id,index,pageSize.value,props.customModuleId,props.activityId),0,pageSize.value,id);files.value=result.data.items.find(item=>item.id===id);}
     await load(); }
   catch (cause) { error.value = formFeedback.message(cause, "材料保存失败。"); }
   finally { busy.value = false; }
@@ -101,7 +94,7 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
 
 <template>
   <section class="project-module" :aria-busy="busy">
-    <header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="file" :size="20" />{{ $t("材料清单") }}</h2><ActionMenu :label="$t('材料清单更多操作')"><template #primary><button v-if="project.canManage && project.status === 'CLOSED'" class="primary-action" @click="supplementOpen = true">{{ $t("补充归档") }}</button><button v-if="canEdit && !recordId" class="primary-action" @click="edit()">{{ $t("新增材料项") }}</button></template><button class="identity-link" :disabled="busy" @click="archive">{{ $t("导出材料包") }}</button><button v-if="auth.user?.roles.includes('SYSTEM_ADMIN')" class="identity-link" @click="categoryOpen = true">{{ $t("管理类别") }}</button><button :disabled="busy" class="identity-link" @click="load">{{ $t("刷新") }}</button></ActionMenu></header>
+    <header class="project-module-heading"><h2 class="project-module-title"><AppIcon name="file" :size="20" />{{ $t("材料清单") }}</h2><ActionMenu :label="$t('材料清单更多操作')"><template #primary><button v-if="project.canManage && project.status === 'CLOSED' && !customModuleId" class="primary-action" @click="supplementOpen = true">{{ $t("补充归档") }}</button><button v-if="canEdit && !recordId" class="primary-action" @click="edit()">{{ $t("新增材料项") }}</button></template><button class="identity-link" :disabled="busy" @click="archive">{{ $t("导出材料包") }}</button><button v-if="auth.user?.roles.includes('SYSTEM_ADMIN')" class="identity-link" @click="categoryOpen = true">{{ $t("管理类别") }}</button><button :disabled="busy" class="identity-link" @click="load">{{ $t("刷新") }}</button></ActionMenu></header>
 
     <p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p>
     <PageState v-if="busy" kind="loading" :title="$t('正在读取材料清单')" />

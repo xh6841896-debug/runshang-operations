@@ -24,7 +24,7 @@ public class ProjectMaterialService {
             c.name AS "categoryName",m.work_id AS "workId",w.name AS "workName",m.owner_id AS "ownerId",
             e.display_name AS "ownerName",m.due_date::text AS "dueDate",m.directory_name AS "directoryName",
             m.exemption_reason AS "exemptionReason",m.exempted_at AS "exemptedAt",a.display_name AS "exemptedByName",
-            m.activity_id AS "activityId",m.service_id AS "serviceId",m.supplementary
+            m.custom_module_id AS "customModuleId",m.activity_id AS "activityId",m.service_id AS "serviceId",m.supplementary
         FROM project_material m LEFT JOIN material_category c ON c.id=m.category_id
             LEFT JOIN project_work w ON w.id=m.work_id AND w.project_id=m.project_id
             LEFT JOIN iam_employee e ON e.id=m.owner_id LEFT JOIN iam_employee a ON a.id=m.exempted_by
@@ -52,14 +52,25 @@ public class ProjectMaterialService {
         return id;
     }
     @Transactional(readOnly=true)
-    public Map<String,Object> list(UUID project,int page) {
+    public Map<String,Object> list(UUID project,int page) { return list(project,page,null); }
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(UUID project,int page,UUID customModuleId) {return list(project,page,customModuleId,null);}
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(UUID project,int page,UUID customModuleId,UUID activityId) {
         var current=projects.require(project);
         if (page<0 || page>100000) fail("INVALID_PAGE","页码超出范围");
-        var items=jdbc.queryForList(VIEW+" WHERE m.project_id=? ORDER BY m.created_at,m.id LIMIT 25 OFFSET ?",project,page*25);
+        String filter=customModuleId==null?"":" AND m.custom_module_id=CAST(? AS uuid)";
+        var args=new ArrayList<Object>();args.add(project);if(customModuleId!=null)args.add(customModuleId);
+        // 在同一授权项目内先按场次筛选再分页，避免客户端拉取整个项目清单。
+        if(activityId!=null){filter+=" AND m.activity_id=?";args.add(activityId);}
+        Long total=jdbc.queryForObject("SELECT count(*) FROM project_material m WHERE m.project_id=?"+filter,Long.class,args.toArray());
+        args.add(page*25);
+        var items=jdbc.queryForList(VIEW+" WHERE m.project_id=?"+filter+" ORDER BY m.created_at,m.id LIMIT 25 OFFSET ?",args.toArray());
+        var uploadAllowed=projects.materialUploadAccess(current);
         items.forEach(item -> item.put("canUpload",!Boolean.TRUE.equals(item.get("supplementary"))
-                && !Set.of("EXEMPT","COMPLETED").contains(item.get("status")) && projects.canUploadMaterial(current,item.get("ownerId"))));
+                && !Set.of("EXEMPT","COMPLETED").contains(item.get("status")) && uploadAllowed.test(item.get("ownerId"))));
         return Map.of("items",items,
-                "total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project)),"page",page);
+                "total",Objects.requireNonNull(total),"page",page);
     }
     public UUID save(UUID project,UUID id,MaterialRequests.Item input) {
         lock(project);
@@ -69,6 +80,10 @@ public class ProjectMaterialService {
             if (Set.of("EXEMPT","COMPLETED").contains(before.get("status"))) fail("MATERIAL_EXEMPT","请先撤销豁免或取消定稿再修改清单");
             if (count("SELECT count(*) FROM project_material WHERE id=? AND supplementary=true",id)>0) fail("SUPPLEMENT_IMMUTABLE","补充归档只允许追加，不得修改原材料");
         }
+        // 模块编号只允许属于当前项目；未显式提交的旧客户端更新保留既有模块归属。
+        UUID customModule=input.customModuleId()!=null?input.customModuleId():before==null?null:(UUID)before.get("customModuleId");
+        if(customModule!=null && count("SELECT count(*) FROM project_record p CROSS JOIN LATERAL jsonb_array_elements(p.custom_modules) m WHERE p.id=? AND m->>'id'=?",project,customModule.toString())!=1)
+            fail("CUSTOM_MODULE_SCOPE","资料模块不属于当前项目");
         String folder=input.directoryName().trim();
         if (Set.of(".","..").contains(folder) || folder.endsWith(".")) fail("INVALID_MATERIAL_DIRECTORY","材料目录不能使用相对路径或以点结尾");
         if (input.categoryId()!=null) {
@@ -98,6 +113,7 @@ public class ProjectMaterialService {
             UPDATE project_material SET name=?,description=?,required=?,category_id=?,work_id=?,owner_id=?,due_date=?,directory_name=?,
                 activity_id=?,service_id=?,revision=revision+1,updated_at=now() WHERE project_id=? AND id=?
             """,input.name().trim(),input.description().trim(),input.required(),input.categoryId(),input.workId(),input.ownerId(),input.dueDate(),folder,input.activityId(),input.serviceId(),project,id);
+        jdbc.update("UPDATE project_material SET custom_module_id=? WHERE project_id=? AND id=?",customModule,project,id);
         audit.record("MATERIAL_SAVE","project_material",id,project,input.reason(),before,require(project,id));
         return id;
     }

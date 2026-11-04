@@ -41,7 +41,8 @@ const project = ref<ProjectDetail>(), busy = ref(true), error = ref(""), denied 
 const common = [{ id: "overview", name: "概览" }, { id: "stages", name: "阶段" }, { id: "tasks", name: "任务" }, { id: "indicators", name: "指标" }, { id: "executions", name: "执行记录" }, { id: "issues", name: "问题" }, { id: "materials", name: "材料" }, { id: "resources", name: "资源快照" }, { id: "communications", name: "沟通" }, { id: "members", name: "成员" }, { id: "audit", name: "日志" }];
 // 活动子模块属于选定场次；项目导航只提供一个活动入口，原模块授权仍决定单场分区。
 const activityModules = ["activities", "lecturers", "roster", "attendance", "evaluation"];
-const tabs = computed(() => [...common, ...(project.value?.enabledModules || []).filter(module => !activityModules.includes(module)).map(module => ({ id: module, name: moduleLabels[module] })), ...(project.value?.enabledModules.some(module => activityModules.includes(module)) ? [{ id: "activities", name: "活动" }] : [])]);
+const customModule = computed(()=>project.value?.customModules?.find(module=>`custom:${module.id}`===tab.value));
+const tabs = computed(() => [...common, ...(project.value?.customModules || []).map(module=>({id:`custom:${module.id}`,name:module.name})), ...(project.value?.enabledModules || []).filter(module => !activityModules.includes(module)).map(module => ({ id: module, name: moduleLabels[module] })), ...(project.value?.enabledModules.some(module => activityModules.includes(module)) ? [{ id: "activities", name: "活动" }] : [])]);
 // 页面间共享活动范围，前进后退与复制链接仍能恢复同一场活动。
 const activityContext = computed({get: () => typeof route.query.activity === "string" ? route.query.activity : "", set: value => { if (value !== route.query.activity) void router.replace({query:{...route.query,activity:value || undefined}}); }});
 provide(projectActivityKey, activityContext);
@@ -60,7 +61,7 @@ useWorkspaceTrail(() => {
   return tab.value === "activities" && activityRecord.value ? [root, parent, { label: "活动安排", to: { path: route.path, query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined } } }, { label: activityRecord.value.name }] : [root, parent, { label }];
 });
 const primaryIds = ["overview", "tasks", "activities", "materials"];
-const primaryTabs = computed(() => primaryIds.flatMap(id => tabs.value.filter(item => item.id === id)));
+const primaryTabs = computed(() => [...primaryIds.flatMap(id => tabs.value.filter(item => item.id === id)),...tabs.value.filter(item=>item.id.startsWith("custom:"))]);
 // 分区与子内容分别导航，协作入口直接可见，旧页签地址继续有效。
 const overviewTabs = ["overview", "stages", "indicators"], workTabs = ["tasks", "executions", "issues", "enterpriseService"];
 const primaryTab = computed(() => overviewTabs.includes(tab.value) ? "overview" : workTabs.includes(tab.value) ? "tasks" : tab.value);
@@ -133,6 +134,7 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
           <ProjectCommunicationsPanel v-else-if="tab === 'communications'" :key="project.id" :project="project" />
           <ProjectMembersPanel v-else-if="tab === 'members'" :project="project" @changed="changed" />
           <ProjectAuditPanel v-else-if="tab === 'audit'" :key="project.id" :project-id="project.id" />
+          <section v-else-if="customModule"><h2>{{ customModule.name }}</h2><p>{{ customModule.description }}</p><ProjectMaterialsPanel :key="customModule.id" :project="project" :custom-module-id="customModule.id" :module-name="customModule.name" /></section>
           <ProjectMaterialsPanel v-else-if="tab === 'materials'" :key="project.id" :project="project" />
           <ProjectActivitiesPanel @context="activityRecord=$event" v-else-if="tab === 'activities'" :key="project.id" :project="project" />
           <ProjectEnterprisePanel v-else-if="tab === 'enterpriseService'" :key="project.id" :project="project" />

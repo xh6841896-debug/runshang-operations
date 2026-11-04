@@ -43,7 +43,7 @@ public class MaterialArchiveService {
     }
     private Snapshot snapshot(UUID project) {
         directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
-        var p=projects.require(project);
+        var p=projects.require(project);projects.requireAction(project,"project:export",false);projects.requireAction(project,"project:file:read",false);
         var files=jdbc.queryForList("""
             SELECT m.id,m.name,m.directory_name,m.supplementary,f.filename,f.object_key,f.size_bytes,f.sha256
             FROM project_material m JOIN material_file_version f ON f.id=m.final_version_id AND f.material_id=m.id AND f.project_id=m.project_id
@@ -61,6 +61,8 @@ public class MaterialArchiveService {
     }
     private byte[] build(UUID project,List<Map<String,Object>> files,Map<String,Object> manifest,long size) {
         try (var bytes=new ByteArrayOutputStream(); var zip=new ZipOutputStream(bytes,StandardCharsets.UTF_8)) {
+            // Office、照片等已有压缩，直接封装以缩短等待时间。
+            zip.setLevel(Deflater.NO_COMPRESSION);
             zip.putNextEntry(new ZipEntry("材料清单与统计.json")); zip.write(mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest)); zip.closeEntry();
             // 提供可直接阅读的清单；原始定稿文件保持原样，JSON继续供完整性核对与系统处理。
             zip.putNextEntry(new ZipEntry("材料清单.xlsx"));zip.write(readableManifest(manifest));zip.closeEntry();
@@ -75,7 +77,7 @@ public class MaterialArchiveService {
             }
             zip.finish();
             transactions.executeWithoutResult(tx -> {
-            directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);
+            directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);projects.requireAction(project,"project:export",false);projects.requireAction(project,"project:file:read",false);
             audit.record("MATERIAL_ARCHIVE_EXPORT","project",project,project,"导出结构化验收材料包",null,Map.of("files",files.size(),"bytes",size));
             });
             return bytes.toByteArray();

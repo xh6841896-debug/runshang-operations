@@ -37,7 +37,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /** 简化表单仍通过真实登录、CSRF 和 PostgreSQL 验证；仅隔离外部扫描与对象存储传输。 */
-@SpringBootTest(properties={"app.bootstrap-admin.enabled=false"})
+@SpringBootTest(properties={"app.bootstrap-admin.enabled=false","app.registration.public-base-url=https://survey.example.test/hwpx"})
 @AutoConfigureMockMvc
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker=true)
@@ -68,6 +68,138 @@ class ActivityUsabilityIntegrationTest {
         send(post(root()+"/transition"),Map.of("revision",revision(),"action","CONFIRM")).andExpect(status().isOk());
         when(safety.available()).thenReturn(true);
         when(safety.prepare(any())).thenAnswer(call -> { MultipartFile file=call.getArgument(0); return new FileSafety.CleanFile(file.getOriginalFilename(),file.getContentType(),file.getBytes()); });
+    }
+    /** 活动完成后可扫码匿名作答；重试不重复入库，内部统计和 Excel 能读取同一结果，停收与结项即时生效。 */
+    @Test void publicSurveySupportsAnonymousCollectionResultsAndExport() throws Exception {
+        send(put(root()+"/modules"),Map.of("modules",List.of("activities","roster","attendance","evaluation"),"revision",revision())).andExpect(status().isOk());
+        UUID activity=activity(Map.of());jdbc.update("UPDATE project_activity SET status='COMPLETED' WHERE id=?",activity);
+        var questions=List.of(Map.of("code","S1","title","总体满意度","type","SCORE","required",true,"options",List.of()),Map.of("code","O1","title","内容是否实用","type","SINGLE","required",true,"options",List.of("实用","一般")),Map.of("code","M1","title","关注的内容","type","MULTI","required",true,"options",List.of("政策","实操")),Map.of("code","T1","title","建议","type","TEXT","required",false,"options",List.of()));
+        String surveys=root()+"/activities/"+activity+"/surveys";var surveyBody=new HashMap<String,Object>(Map.of("name","活动满意度调查","targetKind","ACTIVITY","questions",questions,"enabled",true,"revision",0));UUID survey=id(send(post(surveys),surveyBody));String publication=surveys+"/"+survey+"/publication";
+        var published=data(send(post(publication),Map.of("enabled",true,"revision",0)));String url=published.path("url").asText(),token=url.substring(url.lastIndexOf('/')+1),path="/api/v1/public/surveys/"+token;
+        assertThat(url).startsWith("https://survey.example.test/hwpx/survey/");assertThat(published.path("qr").asText()).startsWith("data:image/svg+xml;base64,");assertThat(published.path("accepting").asBoolean()).isTrue();
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.data.questions.length()").value(4)).andExpect(jsonPath("$.data.projectId").doesNotExist()).andExpect(jsonPath("$.data.results").doesNotExist());
+        UUID submission=UUID.randomUUID();var body=Map.of("submissionId",submission,"revision",1,"answers",Map.of("S1",5,"O1","实用","M1",List.of("政策","实操"),"T1","安排清晰"));
+        mvc.perform(post(path).contentType("application/json").content(mapper.writeValueAsString(body))).andExpect(status().isForbidden());
+        anonymous(post(path),body).andExpect(status().isOk()).andExpect(jsonPath("$.data.submitted").value(true));anonymous(post(path),body).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM evaluation_response WHERE survey_id=?",Long.class,survey)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT actor_id FROM evaluation_response WHERE survey_id=?",UUID.class,survey)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action='PUBLIC_EVALUATION'",Long.class,project)).isEqualTo(1);
+        send(get(surveys+"/"+survey+"/responses"),Map.of()).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.scores[0].average").value(5));
+        mvc.perform(get(surveys+"/"+survey+"/responses")).andExpect(status().isUnauthorized());mvc.perform(get(path+"/responses")).andExpect(status().isUnauthorized());
+        anonymous(post(path),Map.of("submissionId",UUID.randomUUID(),"revision",1,"answers",Map.of("S1",6,"O1","实用","M1",List.of("政策")))).andExpect(status().isBadRequest());
+        anonymous(post(path),Map.of("submissionId",UUID.randomUUID(),"revision",1,"answers",Map.of("S1",5,"O1","实用","M1",List.of()))).andExpect(status().isBadRequest());
+        var changed=new HashMap<String,Object>(questions.getFirst());changed.put("title","不应改写历史题目");surveyBody.put("revision",1);surveyBody.put("questions",List.of(changed));send(put(surveys+"/"+survey),surveyBody).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SURVEY_HAS_RESPONSES"));
+        byte[] workbook=send(post(root()+"/export?kind=EVALUATION&activityId="+activity+"&subjectId="+survey),Map.of()).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();try(var excel=new XSSFWorkbook(new ByteArrayInputStream(workbook))){assertThat(excel.getSheetAt(0).getLastRowNum()).isEqualTo(1);assertThat(excel.getSheet("问卷题目").getRow(1).getCell(1).getStringCellValue()).isEqualTo("总体满意度");}
+        send(post(publication),Map.of("enabled",false,"revision",1)).andExpect(status().isOk());mvc.perform(get(path)).andExpect(status().isNotFound());
+        send(post(publication),Map.of("enabled",true,"revision",2)).andExpect(status().isOk()).andExpect(jsonPath("$.data.url").value(url));
+        anonymous(post(path),Map.of("submissionId",UUID.randomUUID(),"revision",1,"answers",body.get("answers"))).andExpect(status().isConflict());
+        anonymous(post(path),Map.of("large","x".repeat(530000))).andExpect(status().isPayloadTooLarge());
+        jdbc.update("UPDATE project_record SET status='CLOSED' WHERE id=?",project);mvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+    /** 多角色的查看范围不能扩大另一角色的维护、原件读取和批量导出范围。 */
+    @Test void viewAllScopeDoesNotWidenOwnedWriteOrFileActions() throws Exception {
+        UUID department=jdbc.queryForObject("SELECT department_id FROM iam_employee WHERE id=?",UUID.class,employee);
+        UUID type=jdbc.queryForObject("SELECT type_id FROM project_record WHERE id=?",UUID.class,project);
+        UUID other=id(send(post("/api/v1/projects"),Map.of("typeId",type,"details",Map.of("name","只读对照项目"))));
+        Set<UUID> readIds=new HashSet<>(jdbc.queryForList("SELECT id FROM iam_permission WHERE code='project:read'",UUID.class));
+        Set<UUID> writeIds=new HashSet<>(jdbc.queryForList("SELECT id FROM iam_permission WHERE code IN ('project:read','project:manage','project:execute','project:file:read','project:export','project:file:trash')",UUID.class));
+        var readRole=new HashMap<String,Object>(Map.of("code","VIEW_"+UUID.randomUUID().toString().replace("-","").toUpperCase(Locale.ROOT),"name","公司只读","description","","importantRole",false,"status","ACTIVE","permissionIds",readIds,"revision",0,"readScope","COMPANY","writeScope","NONE"));
+        var writeRole=new HashMap<>(readRole);writeRole.put("code","OWN_"+UUID.randomUUID().toString().replace("-","").toUpperCase(Locale.ROOT));writeRole.put("name","项目负责人");writeRole.put("permissionIds",writeIds);writeRole.put("readScope","PARTICIPATING");writeRole.put("writeScope","RESPONSIBLE");
+        UUID read=id(send(post("/api/v1/admin/identity/roles"),readRole)),write=id(send(post("/api/v1/admin/identity/roles"),writeRole));
+        String username="scope-"+UUID.randomUUID();UUID user=id(send(post("/api/v1/admin/identity/employees"),Map.of("username",username,"displayName","范围测试员工","departmentId",department,"roleIds",List.of(read,write),"status","ACTIVE","initialPassword","Scope-test-2026","revision",0)));
+        jdbc.update("UPDATE iam_employee SET password_change_required=false WHERE id=?",user);
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,'MANAGER','范围测试')",project,user);
+        send(post("/api/v1/admin/identity/permission-preview"),Map.of("employeeId",user,"departmentId",department,"roleIds",List.of(read,write))).andExpect(status().isOk()).andExpect(jsonPath("$.data.manageableProjects").value(1));
+        UUID material=UUID.randomUUID(),file=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_material(id,project_id,name) VALUES (?,?,?)",material,other,"只读材料");
+        jdbc.update("INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by) VALUES (?,?,?,1,?,'只读.pdf','application/pdf',3,?,'定向夹具',?)",file,other,material,file.toString(),"0".repeat(64),employee);
+        loginAs(username,"Scope-test-2026");
+        send(get("/api/v1/projects/"+other),Map.of()).andExpect(jsonPath("$.data.canManage").value(false));
+        send(get(root()),Map.of()).andExpect(jsonPath("$.data.canManage").value(true));
+        send(put("/api/v1/projects/"+other),Map.of("details",Map.of("name","不应修改"),"revision",0)).andExpect(status().isForbidden());
+        send(post("/api/v1/projects/"+other+"/materials/"+material+"/files/"+file+"/download"),Map.of()).andExpect(status().isForbidden());
+        send(get("/api/v1/files/browse?folder=PROJECT/"+other+"/project/uncategorized"),Map.of()).andExpect(jsonPath("$.data.items[0].canDownload").value(false)).andExpect(jsonPath("$.data.items[0].canManage").value(false));
+        send(post("/api/v1/files/archive"),Map.of("folder","PROJECT/"+other,"ids",List.of(),"source","PROJECT")).andExpect(status().isForbidden());
+        send(post("/api/v1/files/PROJECT/"+file+"/trash"),Map.of("revision",0)).andExpect(status().isForbidden());
+        // 明确指定项目可独立授予管理职责，保存范围只推进一个修订号，并撤销旧会话。
+        Cookie oldSession=session;loginAs(jdbc.queryForObject("SELECT username FROM iam_employee WHERE id=?",String.class,employee),"Activity-test-2026");
+        long before=jdbc.queryForObject("SELECT revision FROM iam_role WHERE id=?",Long.class,write);
+        writeRole.put("revision",before);writeRole.put("readScope","SELECTED");writeRole.put("writeScope","SELECTED");writeRole.put("readProjectIds",List.of(project,other));writeRole.put("writeProjectIds",List.of(other));
+        send(post("/api/v1/admin/identity/permission-preview"),Map.of("roleId",write,"role",writeRole)).andExpect(status().isOk()).andExpect(jsonPath("$.data.writeProjects[0].id").value(other.toString()));
+        send(put("/api/v1/admin/identity/roles/"+write),writeRole).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT revision FROM iam_role WHERE id=?",Long.class,write)).isEqualTo(before+1);
+        mvc.perform(get(root()).cookie(oldSession)).andExpect(status().isUnauthorized());
+        loginAs(username,"Scope-test-2026");send(get(root()),Map.of()).andExpect(jsonPath("$.data.canManage").value(false));
+        send(get("/api/v1/projects/"+other),Map.of()).andExpect(jsonPath("$.data.canManage").value(true));
+
+    }
+    /** 场次清单先筛选再分页；日期与格式筛选的目录包只包含命中文件。 */
+    @Test void materialAndFileQueriesFilterBeforePaging() throws Exception {
+        UUID first=activity(Map.of()),second=activity(Map.of());
+        jdbc.update("INSERT INTO project_material(project_id,activity_id,name) SELECT ?,?,'目标材料'||n FROM generate_series(1,30) n",project,first);
+        jdbc.update("INSERT INTO project_material(project_id,activity_id,name) SELECT ?,?,'其他材料'||n FROM generate_series(1,10) n",project,second);
+        send(get(root()+"/materials?activityId="+first),Map.of()).andExpect(jsonPath("$.data.total").value(30)).andExpect(jsonPath("$.data.items.length()").value(25));
+        send(get(root()+"/materials?activityId="+first+"&page=1"),Map.of()).andExpect(jsonPath("$.data.total").value(30)).andExpect(jsonPath("$.data.items.length()").value(5));
+        UUID material=UUID.randomUUID();jdbc.update("INSERT INTO project_material(id,project_id,name) VALUES (?,?,?)",material,project,"文件筛选");
+        for(int index=0;index<3;index++){
+            UUID file=UUID.randomUUID();String filename=index==1?"表格.xlsx":index==0?"当天.pdf":"前一天.pdf";
+            jdbc.update("INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by,uploaded_at) VALUES (?,?,?,?,?,?,'application/octet-stream',3,?,'定向夹具',?,?::timestamptz)",file,project,material,index+1,file.toString(),filename,"0".repeat(64),employee,index==2?"2026-11-03T15:59:59Z":"2026-11-04T02:00:00Z");
+        }
+        send(get("/api/v1/files/browse?folder=PROJECT/"+project+"&extension=pdf&uploadedAfter=2026-11-04&uploadedBefore=2026-11-04"),Map.of()).andExpect(jsonPath("$.data.items[0].count").value(1));
+        when(store.read(anyString(),anyLong())).thenReturn(new byte[]{1,2,3});
+        byte[] archive=send(post("/api/v1/files/archive"),Map.of("folder","PROJECT/"+project,"ids",List.of(),"source","PROJECT","filters",Map.of("extension","pdf","uploadedAfter","2026-11-04","uploadedBefore","2026-11-04"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try(var zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(archive))){assertThat(zip.getNextEntry().getName()).endsWith("/当天.pdf");assertThat(zip.readAllBytes()).containsExactly(1,2,3);assertThat(zip.getNextEntry()).isNull();}
+        send(get("/api/v1/files/browse?uploadedAfter=2026-11-05&uploadedBefore=2026-11-04"),Map.of()).andExpect(status().isBadRequest());
+    }
+    /** 个人常用项和收藏不跨账号返回；部门常用项可共享，但普通成员不能修改。 */
+    @Test void commonChoicesAndFavoritesRemainAccountAndDepartmentScoped() throws Exception {
+        UUID department=jdbc.queryForObject("SELECT department_id FROM iam_employee WHERE id=?",UUID.class,employee);
+        send(post("/api/v1/common-text/agendaKind"),Map.of("value","个人圆桌","department",false)).andExpect(status().isOk());
+        send(post("/api/v1/common-text/agendaKind"),Map.of("value","部门圆桌","department",true)).andExpect(status().isOk());
+        UUID material=UUID.randomUUID(),file=UUID.randomUUID();jdbc.update("INSERT INTO project_material(id,project_id,name) VALUES (?,?,?)",material,project,"收藏文件");
+        jdbc.update("INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by) VALUES (?,?,?,1,?,'收藏.pdf','application/pdf',3,?,'定向夹具',?)",file,project,material,file.toString(),"0".repeat(64),employee);
+        send(post("/api/v1/files/favorites"),Map.of("folder","PROJECT/"+project)).andExpect(status().isOk());
+        send(get("/api/v1/files/favorites"),Map.of()).andExpect(jsonPath("$.data.length()").value(1));
+        UUID member=UUID.randomUUID();String username="preference-"+member;
+        jdbc.update("INSERT INTO iam_employee(id,department_id,username,display_name,password_hash) VALUES (?,?,?,'常用项测试成员',?)",member,department,username,passwords.encode("Preference-test-2026"));
+        jdbc.update("INSERT INTO iam_employee_role(employee_id,role_id) SELECT ?,id FROM iam_role WHERE code='PROJECT_MEMBER'",member);
+        loginAs(username,"Preference-test-2026");
+        var choices=data(send(get("/api/v1/common-text/agendaKind"),Map.of()));assertThat(choices.path("items").size()).isEqualTo(1);assertThat(choices.path("items").get(0).path("value").asText()).isEqualTo("部门圆桌");assertThat(choices.path("items").get(0).path("canDelete").asBoolean()).isFalse();
+        send(post("/api/v1/common-text/agendaKind"),Map.of("value","不应共享","department",true)).andExpect(status().isBadRequest());
+        send(delete("/api/v1/common-text/"+choices.path("items").get(0).path("id").asText()),Map.of()).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM common_text_option WHERE department_id=?",Long.class,department)).isEqualTo(1);
+        send(get("/api/v1/files/favorites"),Map.of()).andExpect(jsonPath("$.data.length()").value(0));
+        send(post("/api/v1/files/favorites"),Map.of("folder","PROJECT/"+project)).andExpect(status().isNotFound());
+        // 拆分管理范围后，已指派成员仍能上传本人材料，不能上传他人材料。
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,'MEMBER','本人材料')",project,member);
+        UUID own=UUID.randomUUID();jdbc.update("INSERT INTO project_material(id,project_id,name,owner_id) VALUES (?,?,?,?)",own,project,"本人负责材料",member);
+        send(get(root()+"/materials"),Map.of()).andExpect(jsonPath("$.data.items[?(@.id=='"+own+"')].canUpload").value(org.hamcrest.Matchers.contains(true)))
+            .andExpect(jsonPath("$.data.items[?(@.id=='"+material+"')].canUpload").value(org.hamcrest.Matchers.contains(false)));
+
+    }
+    /** 自定义模块按项目冻结、按编号关联；议程自定义文字和旧课程预设都可往返。 */
+    @Test void customMaterialModulesAndAgendaKindsRemainProjectScoped() throws Exception {
+        UUID module=UUID.randomUUID();var custom=Map.of("id",module,"name","宣传资料","description","活动海报和新闻稿");
+        UUID type=id(send(post("/api/v1/admin/project-templates/types"),Map.of("name","自定义资料测试","description","","status","ACTIVE","sortOrder",0,"modules",List.of(),"customModules",List.of(custom))));
+        UUID target=id(send(post("/api/v1/projects"),Map.of("typeId",type,"details",Map.of("name","自定义资料项目"))));
+        String path="/api/v1/projects/"+target;
+        send(get(path),Map.of()).andExpect(jsonPath("$.data.customModules[0].name").value("宣传资料"));
+        var item=new HashMap<String,Object>(Map.of("name","宣传海报","description","首版","required",false,"directoryName","宣传资料","revision",0,"customModuleId",module));
+        UUID material=id(send(post(path+"/materials"),item));
+        send(get(path+"/materials?customModuleId="+module),Map.of()).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(material.toString()));
+        item.put("customModuleId",UUID.randomUUID());
+        send(post(path+"/materials"),item).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CUSTOM_MODULE_SCOPE"));
+        send(put(path+"/modules"),Map.of("modules",List.of(),"revision",0,"customModules",List.of())).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MODULE_HAS_DATA"));
+        send(put(path+"/modules"),Map.of("modules",List.of(),"revision",0,"customModules",List.of(Map.of("id",module,"name","成果宣传","description","改名保留资料")))).andExpect(status().isOk());
+        send(get(path+"/materials?customModuleId="+module),Map.of()).andExpect(jsonPath("$.data.total").value(1));
+        mvc.perform(get(path+"/materials?customModuleId="+module)).andExpect(status().isUnauthorized());
+        var activityInput=activityBody();UUID activity=id(send(post(root()+"/activities"),activityInput));
+        var agenda=new HashMap<String,Object>(Map.of("name","圆桌讨论","kind","圆桌论坛","sortOrder",1,"startsAt",activityInput.get("startsAt"),"endsAt",activityInput.get("endsAt"),"revision",0));
+        send(post(root()+"/activities/"+activity+"/agenda"),agenda).andExpect(status().isOk());
+        send(get(root()+"/activities/"+activity),Map.of()).andExpect(jsonPath("$.data.agenda[0].kind").value("圆桌论坛"));
+        agenda.put("kind","COURSE");agenda.put("sortOrder",2);
+        send(post(root()+"/activities/"+activity+"/agenda"),agenda).andExpect(status().isOk());
+        send(get(root()+"/activities/"+activity),Map.of()).andExpect(jsonPath("$.data.agenda[1].kind").value("COURSE"));
     }
     /** 自定义列名和省略非必填列仍写入正确业务字段，模板及材料包带可阅读排版。 */
     @Test void configuredSpreadsheetRoundTripsAndArchiveIsReadable() throws Exception {
@@ -267,6 +399,11 @@ class ActivityUsabilityIntegrationTest {
     }
     /** 外部请求只携带双提交 CSRF 凭证，不携带内部员工登录会话。 */
     ResultActions anonymous(MockHttpServletRequestBuilder request,Object body) throws Exception { return mvc.perform(request.cookie(csrf).header("X-XSRF-TOKEN",token).contentType("application/json").content(mapper.writeValueAsString(body))); }
+    // 复用既有滑块登录夹具，只切换真实会话，不伪造安全主体。
+    void loginAs(String username,String password) throws Exception {
+        var login=mvc.perform(SlideFixture.login(mvc,Map.of("username",username,"password",password),redis)).andExpect(status().isOk()).andReturn();session=login.getResponse().getCookie("RUNSHANG_SESSION");
+        var result=mvc.perform(get("/api/v1/auth/csrf").cookie(session)).andExpect(status().isOk()).andReturn();csrf=result.getResponse().getCookie("XSRF-TOKEN");token=mapper.readTree(result.getResponse().getContentAsString()).path("data").path("token").asText();
+    }
     String root() { return "/api/v1/projects/"+project; }
     long revision() { return jdbc.queryForObject("SELECT revision FROM project_record WHERE id=?",Long.class,project); }
     Map<String,Object> activityBody() { return new HashMap<>(Map.of("name","活动简化测试","startsAt",Instant.now().plusSeconds(3600).toString(),"endsAt",Instant.now().plusSeconds(7200).toString(),"revision",0)); }

@@ -235,6 +235,7 @@ public class MaterialFileService {
     }
     public Map<String,Object> download(UUID project,UUID material,UUID version) {
         directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project); var file=version(project,material,version);
+        projects.requireAction(project,"project:file:read",false);
         String url=store.sign((String)file.get("object_key"),(String)file.get("filename"));
         audit.record("MATERIAL_DOWNLOAD","material_file_version",version,project,"授权短时下载",null,Map.of("materialId",material,"filename",file.get("filename")));
         return Map.of("url",url);
@@ -242,9 +243,9 @@ public class MaterialFileService {
     /** 内容预览沿用原版本范围；读取私有对象后再次复核会话和项目权限，不缓存可越权复用的地址。 */
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public ResourceFileService.PreviewContent content(UUID project,UUID material,UUID file) {
-        var source=transactions.execute(tx->{directory.lockForProjectWrite();projects.require(project);return version(project,material,file);});
+        var source=transactions.execute(tx->{directory.lockForProjectWrite();projects.require(project);projects.requireAction(project,"project:file:read",false);return version(project,material,file);});
         byte[] bytes=store.read((String)source.get("object_key"),FileSafety.readLimit((String)source.get("filename")));
-        transactions.executeWithoutResult(tx->{directory.lockForProjectWrite();projects.require(project);version(project,material,file);audit.record("MATERIAL_CONTENT_PREVIEW","material_file_version",file,project,"授权内容预览",null,Map.of("materialId",material));});
+        transactions.executeWithoutResult(tx->{directory.lockForProjectWrite();projects.require(project);projects.requireAction(project,"project:file:read",false);version(project,material,file);audit.record("MATERIAL_CONTENT_PREVIEW","material_file_version",file,project,"授权内容预览",null,Map.of("materialId",material));});
         return new ResourceFileService.PreviewContent((String)source.get("filename"),bytes);
     }
     public void finalizeVersion(UUID project,UUID material,FinalInput input) {

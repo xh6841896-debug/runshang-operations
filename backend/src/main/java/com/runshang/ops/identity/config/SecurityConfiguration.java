@@ -127,8 +127,8 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.migrateSession()))
                 .authorizeHttpRequests(authorize -> authorize
                         // 微信回调使用一次性 state 绑定发起浏览器；报名、绑定和签到 POST 均不豁免 CSRF。
-                        .requestMatchers(HttpMethod.GET, "/api/v1/public/registrations/*", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*", "/api/v1/public/wechat/start", "/api/v1/public/wechat/callback").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/public/registrations/*", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/surveys/*", "/api/v1/public/registrations/*", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*", "/api/v1/public/wechat/start", "/api/v1/public/wechat/callback").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/surveys/*", "/api/v1/public/registrations/*", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*").permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/csrf",

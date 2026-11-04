@@ -60,9 +60,11 @@ public class IdentityManagementService {
     private List<Map<String, Object>> roles() {
         var rows = jdbc.queryForList("""
                 SELECT id, code, name, description, system_role AS "systemRole", important_role AS "importantRole",
-                    status, revision FROM iam_role ORDER BY system_role DESC, code
+                    status, revision,read_scope AS "readScope",write_scope AS "writeScope" FROM iam_role ORDER BY system_role DESC, code
                 """);
-        rows.forEach(row -> row.put("permissionIds", ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", row.get("id"))));
+        rows.forEach(row -> {row.put("permissionIds", ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", row.get("id")));
+            row.put("readProjectIds",ids("SELECT unnest(read_projects) FROM iam_role WHERE id=?",row.get("id")));
+            row.put("writeProjectIds",ids("SELECT unnest(write_projects) FROM iam_role WHERE id=?",row.get("id")));});
         return rows;
     }
 
@@ -207,11 +209,20 @@ public class IdentityManagementService {
         }
         UUID target = id == null ? UUID.randomUUID() : id;
         var affected = jdbc.queryForList("SELECT e.username FROM iam_employee e JOIN iam_employee_role er ON er.employee_id=e.id WHERE er.role_id=?", String.class, target);
+        // 范围属于角色的具体动作，旧客户端省略时保持现有配置；新角色默认仅限参与/负责的项目。
+        String read=input.readScope()==null?(before==null?"PARTICIPATING":(String)before.get("readScope")):input.readScope();
+        String write=input.writeScope()==null?(before==null?"RESPONSIBLE":(String)before.get("writeScope")):input.writeScope();
+        var readIds=scopeProjects(input.readProjectIds(),before,"readProjectIds");
+        var writeIds=scopeProjects(input.writeProjectIds(),before,"writeProjectIds");
+        if(!read.equals("SELECTED"))readIds=Set.of();
+        if(!write.equals("SELECTED"))writeIds=Set.of();
+        for(var selected:List.of(readIds,writeIds)) for(UUID project:selected) if(count("SELECT count(*) FROM project_record WHERE id=? AND deleted_at IS NULL",project)!=1)
+            fail("PROJECT_SCOPE_CHANGED","指定项目不存在或已变化，请重新选择");
         if (id == null) jdbc.update("""
-                INSERT INTO iam_role(id,code,name,description,important_role,status) VALUES (?,?,?,?,?,?)
-                """, target, input.code(), input.name().trim(), input.description(), input.importantRole(), input.status());
-        else jdbc.update("UPDATE iam_role SET code=?,name=?,description=?,important_role=?,status=? WHERE id=?",
-                input.code(), input.name().trim(), input.description(), input.importantRole(), input.status(), target);
+                INSERT INTO iam_role(id,code,name,description,important_role,status,read_scope,write_scope,read_projects,write_projects) VALUES (?,?,?,?,?,?,?,?,?::uuid[],?::uuid[])
+                """, target, input.code(), input.name().trim(), input.description(), input.importantRole(), input.status(),read,write,array(readIds),array(writeIds));
+        else jdbc.update("UPDATE iam_role SET code=?,name=?,description=?,important_role=?,status=?,read_scope=?,write_scope=?,read_projects=?::uuid[],write_projects=?::uuid[] WHERE id=?",
+                input.code(), input.name().trim(), input.description(), input.importantRole(), input.status(),read,write,array(readIds),array(writeIds), target);
         var old = ids("SELECT permission_id FROM iam_role_permission WHERE role_id=?", target);
         for (UUID permission : old) if (!input.permissionIds().contains(permission)) jdbc.update("DELETE FROM iam_role_permission WHERE role_id=? AND permission_id=?", target, permission);
         for (UUID permission : input.permissionIds()) if (!old.contains(permission)) jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) VALUES (?,?)", target, permission);
@@ -223,6 +234,64 @@ public class IdentityManagementService {
         audit.record(id == null ? "ROLE_CREATE" : "ROLE_UPDATE", "role", target, input.reason(), before, role(target));
         return target;
     }
+
+    /** 授权界面只搜索项目标识和名称，不经由此入口返回业务内容。 */
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> projectOptions(String search,Set<UUID> selected) {
+        if(search.length()>100 || selected.size()>200)fail("PROJECT_SCOPE_FILTER","项目筛选超出范围");
+        if(!selected.isEmpty())return jdbc.queryForList("SELECT id,name FROM project_record WHERE deleted_at IS NULL AND id=ANY(?::uuid[]) ORDER BY name,id",array(selected));
+        String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        return jdbc.queryForList("SELECT id,name FROM project_record WHERE deleted_at IS NULL AND name ILIKE ? ESCAPE '!' ORDER BY name,id LIMIT 25",pattern);
+    }
+    /** 预览从真实角色配置生成，项目范围表达式与正式授权共用；这里没有实际写入或撤销会话。 */
+    @Transactional(readOnly=true)
+    public Map<String,Object> preview(PermissionPreview input) {
+        var permissions=jdbc.queryForList("SELECT id,code,description FROM iam_permission");
+        if(input.role()!=null){
+            var role=input.role();Map<String,Object> before=input.roleId()==null?Map.of():role(input.roleId());
+            var wanted=role.permissionIds();
+            var added=permissions.stream().filter(p->wanted.contains(p.get("id"))&&!((Collection<?>)before.getOrDefault("permissionIds",List.of())).contains(p.get("id"))).map(p->p.get("description")).toList();
+            var removed=permissions.stream().filter(p->!wanted.contains(p.get("id"))&&((Collection<?>)before.getOrDefault("permissionIds",List.of())).contains(p.get("id"))).map(p->p.get("description")).toList();
+            String readScope=role.readScope()==null?(String)before.getOrDefault("readScope","PARTICIPATING"):role.readScope(),writeScope=role.writeScope()==null?(String)before.getOrDefault("writeScope","RESPONSIBLE"):role.writeScope();
+            var readProjects=scopeProjects(role.readProjectIds(),before,"readProjectIds");
+            var writeProjects=scopeProjects(role.writeProjectIds(),before,"writeProjectIds");
+            return Map.of("inactiveRole",!"ACTIVE".equals(role.status()),"affectedEmployees",input.roleId()==null?0:count("SELECT count(*) FROM iam_employee_role WHERE role_id=?",input.roleId()),"added",added,"removed",removed,
+                "readScope",readScope,"writeScope",writeScope,"readProjects",readScope.equals("SELECTED")&&!readProjects.isEmpty()?projectOptions("",readProjects):List.of(),"writeProjects",writeScope.equals("SELECTED")&&!writeProjects.isEmpty()?projectOptions("",writeProjects):List.of());
+        }
+        if("DISABLED".equals(input.status()))return Map.of("disabled",true,"readableProjects",0,"manageableProjects",0,"projects",List.of(),"roles",List.of(),"operations",List.of());
+        var selected=input.roleIds()==null?Set.<UUID>of():input.roleIds();
+        var grants=roles().stream().filter(r->selected.contains(r.get("id"))&&"ACTIVE".equals(r.get("status"))).toList();
+        var values=new ArrayList<String>();var args=new ArrayList<Object>();
+        for(var role:grants){
+            values.add("SELECT ?::text AS read_scope,?::text AS write_scope,?::uuid[] AS read_projects,?::uuid[] AS write_projects,?::text[] AS permissions");
+            args.add(role.get("readScope"));args.add(role.get("writeScope"));
+            args.add(array(new HashSet<>(ids("SELECT unnest(read_projects) FROM iam_role WHERE id=?",role.get("id")))));
+            args.add(array(new HashSet<>(ids("SELECT unnest(write_projects) FROM iam_role WHERE id=?",role.get("id")))));
+            @SuppressWarnings("unchecked") var ids=(List<UUID>)role.get("permissionIds");
+            args.add("{"+permissions.stream().filter(p->ids.contains(p.get("id"))).map(p->(String)p.get("code")).collect(java.util.stream.Collectors.joining(","))+"}");
+        }
+        if(values.isEmpty())values.add("SELECT 'NONE'::text read_scope,'NONE'::text write_scope,ARRAY[]::uuid[] read_projects,ARRAY[]::uuid[] write_projects,ARRAY[]::text[] permissions");
+        UUID employee=input.employeeId()==null?new UUID(0,0):input.employeeId(),department=input.departmentId()==null?((UserPrincipal)SecurityContextHolder.getContext().getAuthentication().getPrincipal()).departmentId():input.departmentId();
+        args.add(employee);args.add(department);
+        String roleSql=" FROM permission_roles r WHERE ";
+        String read="EXISTS(SELECT 1"+roleSql+com.runshang.ops.project.ProjectScopePolicy.permission("project:read",false,true)+")";
+        String manage="EXISTS(SELECT 1"+roleSql+com.runshang.ops.project.ProjectScopePolicy.permission("MANAGE",true,true)+")";
+        String download="EXISTS(SELECT 1"+roleSql+com.runshang.ops.project.ProjectScopePolicy.permission("project:file:read",false,true)+")";
+        String trash="EXISTS(SELECT 1"+roleSql+com.runshang.ops.project.ProjectScopePolicy.permission("project:file:trash",true,true)+")";
+        String prefix="WITH permission_roles AS ("+String.join(" UNION ALL ",values)+"), e AS (SELECT ?::uuid id,?::uuid department_id), access AS (SELECT p.id,p.name,p.status,"+manage+" AS \"canManage\","+download+" AS \"canDownload\",("+manage+" AND "+trash+") AS \"canDelete\" FROM project_record p CROSS JOIN e WHERE p.deleted_at IS NULL AND "+read+") ";
+        var counts=jdbc.queryForMap(prefix+"SELECT count(*) AS \"readableProjects\",count(*) FILTER(WHERE \"canManage\") AS \"manageableProjects\" FROM access",args.toArray());
+        var result=new LinkedHashMap<String,Object>(counts);
+        result.put("projects",jdbc.queryForList(prefix+"SELECT * FROM access ORDER BY name,id LIMIT 20",args.toArray()));
+        var grantedIds=new HashSet<Object>();grants.forEach(r->grantedIds.addAll((Collection<?>)r.get("permissionIds")));
+        result.put("operations",permissions.stream().filter(p->grantedIds.contains(p.get("id"))).map(p->p.get("description")).toList());
+        result.put("roles",grants.stream().map(r->Map.of("name",r.get("name"),"readScope",r.get("readScope"),"writeScope",r.get("writeScope"))).toList());
+        return result;
+    }
+
+    /** 写入与预览共用已保存的项目集合，省略字段保持原设置，空集合明确表示清空。 */
+    @SuppressWarnings("unchecked")
+    private static Set<UUID> scopeProjects(Set<UUID> input,Map<String,Object> before,String key){return input!=null?input:before==null?Set.of():new HashSet<>((List<UUID>)before.getOrDefault(key,List.of()));}
+    private static String array(Set<UUID> ids){return "{"+ids.stream().map(UUID::toString).sorted().collect(java.util.stream.Collectors.joining(","))+"}";}
 
     public void resetPassword(UUID id, PasswordInput input) {
         lock(); var before = employee(id); checkRevision(before, input.revision()); validatePassword(input.password());

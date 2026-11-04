@@ -44,7 +44,12 @@ public final class IdentityRequests {
             boolean importantRole,
             @NotBlank @Pattern(regexp = "ACTIVE|DISABLED") String status,
             @NotNull @Size(max = 100) Set<@NotNull UUID> permissionIds,
-            @Min(0) long revision, @Size(max = 1024) String reason) {}
+            @Min(0) long revision, @Size(max = 1024) String reason,
+            @Pattern(regexp="NONE|PARTICIPATING|DEPARTMENT|COMPANY|SELECTED") String readScope,
+            @Pattern(regexp="NONE|RESPONSIBLE|DEPARTMENT|COMPANY|SELECTED") String writeScope,
+            @Size(max=200) Set<@NotNull UUID> readProjectIds,@Size(max=200) Set<@NotNull UUID> writeProjectIds) {}
+    public record PermissionPreview(@Size(max=30) Set<@NotNull UUID> roleIds,UUID employeeId,UUID departmentId,
+            UUID roleId,@Valid RoleInput role,@Pattern(regexp="ACTIVE|DISABLED") String status) {}
 
     public record ActionInput(@Min(1) long revision, @Size(max = 1024) String reason) {}
     public record PasswordInput(@Min(1) long revision, @NotBlank @Size(max = 72) String password,

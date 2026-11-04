@@ -15,6 +15,9 @@ public class FileCenterController {
     private final FileCenterService service;
     private final FileOperationsService operations;
     public FileCenterController(FileCenterService service,FileOperationsService operations){this.service=service;this.operations=operations;}
+    @GetMapping("/favorites") public ApiResponse<Object> favorites(HttpServletRequest request){return ApiResponse.success(service.favorites(),RequestIdFilter.current(request));}
+    @PostMapping("/favorites") public ApiResponse<Object> favorite(@Valid @RequestBody FileCenterService.Favorite input,HttpServletRequest request){service.favorite(input,false);return ApiResponse.success(null,RequestIdFilter.current(request));}
+    @DeleteMapping("/favorites") public ApiResponse<Object> unfavorite(@Valid @RequestBody FileCenterService.Favorite input,HttpServletRequest request){service.favorite(input,true);return ApiResponse.success(null,RequestIdFilter.current(request));}
     @GetMapping public ApiResponse<Object> list(@RequestParam(defaultValue="") String search,
             @RequestParam(defaultValue="") String source,@RequestParam(defaultValue="0") int page,
             @RequestParam(defaultValue="20") int pageSize,HttpServletRequest request){
@@ -22,12 +25,13 @@ public class FileCenterController {
     }
     @GetMapping("/browse") public ApiResponse<Object> browse(@RequestParam(defaultValue="") String folder,@RequestParam(defaultValue="") String search,
             @RequestParam(defaultValue="") String source,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="25") int pageSize,
-            @RequestParam(defaultValue="false") boolean recycled,HttpServletRequest request){
-        return ApiResponse.success(service.browse(folder,search,source,page,pageSize,recycled),RequestIdFilter.current(request));
+            @RequestParam(defaultValue="false") boolean recycled,@Valid @ModelAttribute FileCenterService.Filters filters,HttpServletRequest request){
+        return ApiResponse.success(service.browse(folder,search,source,page,pageSize,recycled,filters),RequestIdFilter.current(request));
     }
-    @PostMapping("/archive") public ResponseEntity<byte[]> archive(@Valid @RequestBody FileOperationsService.Selection selection){
+    @PostMapping("/archive") public ResponseEntity<org.springframework.core.io.Resource> archive(@Valid @RequestBody FileOperationsService.Selection selection){
+        var archive=operations.archive(selection);
         return ResponseEntity.ok().header("Cache-Control","no-store").header("Content-Type","application/zip")
-            .header("Content-Disposition","attachment; filename=files.zip").body(operations.archive(selection));
+            .header("Content-Disposition","attachment; filename=files.zip").body(archive);
     }
     @PostMapping("/{source}/{id}/trash") public ApiResponse<Object> trash(@PathVariable String source,@PathVariable UUID id,@Valid @RequestBody FileOperationsService.Change input,HttpServletRequest request){
         operations.recycle(source,id,input,false);return ApiResponse.success(null,RequestIdFilter.current(request));

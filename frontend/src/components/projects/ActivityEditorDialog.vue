@@ -1,5 +1,6 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+import ArtInputSelect from "../art/ArtInputSelect.vue";
 // 表单容器直接换为 ArtForm，原字段校验、提交事件和服务端权限保持在本业务组件。
 import { useFormExit } from "../../composables/useFormExit";
 import { useFormFeedback } from "../../composables/useFormFeedback";
@@ -62,7 +63,7 @@ async function save() {
       <p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p>
       <label>{{ $t("活动名称") }}<input name="name" v-model="form.name" required maxlength="160" /></label>
       <div class="identity-fields">
-        <label>{{ $t("活动类型") }}<input name="kind" v-model="form.kind" list="activity-kind-options" maxlength="100" /><datalist id="activity-kind-options"><option value="集中培训" /><option value="上门辅导" /><option value="交流研讨" /><option value="项目会议" /></datalist></label>
+        <label>{{ $t("活动类型") }}<ArtInputSelect preference-key="activityKind" name="kind" v-model="form.kind" :options="['集中培训','上门辅导','交流研讨','项目会议']" maxlength="100" /></label>
         <label>{{ $t("举办方式") }}<ArtSelect name="deliveryMode" v-model="form.deliveryMode"><option v-for="(label, value) in deliveryModes" :key="value" :value="value">{{ $t(label) }}</option></ArtSelect></label>
         <label>{{ $t("开始时间") }}<ArtDatePicker name="startsAt" v-model="form.startsAt" type="datetime-local" step="60" required /></label>
         <label>{{ $t("结束时间") }}<ArtDatePicker name="endsAt" v-model="form.endsAt" :min="form.startsAt || undefined" type="datetime-local" step="60" required /></label>

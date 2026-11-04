@@ -52,10 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 清单限定材料目录、上传和场地导出；真实组件浏览器用例同时覆盖桌面、窄屏和异常恢复。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts', 'tests/SmartArchive.spec.ts', 'tests/SmartArchiveDialog.spec.ts', 'tests/UploadQueue.spec.ts', 'tests/ResourceFilesDialog.spec.ts', 'tests/venue-export.spec.ts', '--maxWorkers=2']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/material-directory.spec.ts', 'tests/e2e/venue-export.spec.ts', '--config', 'playwright.release.config.ts', '--workers=2']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=LargeFileUploadFilterTest,FileSafetyTest#chineseNamesAndCompatibilityPunctuationRemainUploadable+pptxPolicyIs200MiBAndOversizeDoesNotReadStream+unsafeNamesTypesHeadersAndSizesFailBeforeScanning,WorkflowOptimizationIntegrationTest#materialAndFileDirectoriesGroupBeforePaginationAndKeepScope+fileDeletionIsRecoverableVersionedAndRequiresManagement+fileBatchDownloadKeepsDirectoriesAndRechecksRevocation+historicalSharingUsesOneObjectAndKeepsAuthorizedSource+privateContentRechecksRevocationAndNeverExposesStorageKeys+historicalDuplicateDoesNotBypassRevocationAfterScan', 'verify']),
+        # 目录单元用例及本轮真实组件交互分工验证，不启动全站或无关场地、赛事用例。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/custom-materials-and-download.spec.ts', 'tests/e2e/five-optimizations.spec.ts', 'tests/e2e/public-survey.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=2']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=FileOperationsServiceTest,EvaluationValidationTest,ActivityUsabilityIntegrationTest#customMaterialModulesAndAgendaKindsRemainProjectScoped+viewAllScopeDoesNotWidenOwnedWriteOrFileActions+materialAndFileQueriesFilterBeforePaging+commonChoicesAndFavoritesRemainAccountAndDepartmentScoped+publicSurveySupportsAnonymousCollectionResultsAndExport', 'verify']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

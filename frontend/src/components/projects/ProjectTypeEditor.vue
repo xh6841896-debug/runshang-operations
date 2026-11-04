@@ -1,6 +1,8 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
 // 表单容器直接换为 ArtForm，原字段校验、提交事件和服务端权限保持在本业务组件。
+import CustomMaterialModulesEditor from "./CustomMaterialModulesEditor.vue";
+import type { CustomMaterialModule } from "../../api/projects";
 import { useFormFeedback } from "../../composables/useFormFeedback";
 import { ElDialog } from "element-plus";
 import { useFormExit } from "../../composables/useFormExit";
@@ -13,8 +15,8 @@ const formFeedback = useFormFeedback();
 /** 类型保存即可用于建项目；编码由服务端生成，默认模块变更只影响后续新项目。 */
 const props = defineProps<{ record?: ProjectType; embedded?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [id: string] }>();
-const form = reactive({ code: "", name: "", description: "", status: "ACTIVE" as Status, sortOrder: 0, revision: undefined as number | undefined, modules: [] as ProjectModule[], confirmationRole: "SYSTEM_ADMIN" as keyof typeof confirmationLabels });
-if (props.record) Object.assign(form, props.record, { modules: [...(props.record.modules || [])] });
+const form = reactive({ code: "", name: "", description: "", status: "ACTIVE" as Status, sortOrder: 0, revision: undefined as number | undefined, customModules: [] as CustomMaterialModule[], modules: [] as ProjectModule[], confirmationRole: "SYSTEM_ADMIN" as keyof typeof confirmationLabels });
+if (props.record) Object.assign(form, props.record, { modules: [...(props.record.modules || [])], customModules: (props.record.customModules || []).map(module=>({...module})) });
 const { requestClose } = useFormExit(() => form, () => emit("close"));
 const busy = ref(false), error = ref("");
 const errorBox = ref<HTMLElement>();
@@ -45,6 +47,7 @@ async function save() {
       <p v-if="error" ref="errorBox" role="alert" tabindex="-1" class="identity-error">{{ $t(error) }}</p>
       <label>{{ $t("类型名称") }}<input name="name" v-model="form.name" required maxlength="100" /></label>
       <fieldset class="execution-collaborators"><legend>{{ $t("默认模块") }}</legend><label v-for="(label, key) in moduleLabels" :key="key" class="project-check"><input name="modules" v-model="form.modules" type="checkbox" :value="key" />{{ $t(label) }}</label></fieldset>
+      <CustomMaterialModulesEditor v-model="form.customModules" :disabled="busy" />
       <label>{{ $t("默认确认角色") }}<ArtSelect name="confirmationRole" v-model="form.confirmationRole"><option v-for="(name, key) in confirmationLabels" :key="key" :value="key">{{ $t(name) }}</option></ArtSelect></label>
       <div><div class="identity-fields"><label>{{ $t("使用状态") }}<ArtSelect name="status" v-model="form.status"><option value="ACTIVE">{{ $t("启用") }}</option><option value="DISABLED">{{ $t("停用") }}</option></ArtSelect></label></div></div>
       <p v-if="record && form.status === 'DISABLED'" class="identity-notice">{{ $t("停用后不能用于新建项目，已有项目保持不变。") }}</p>

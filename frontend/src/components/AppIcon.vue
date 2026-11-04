@@ -42,9 +42,12 @@ import icon38 from '@iconify-icons/ri/home-5-line';
 import icon39 from '@iconify-icons/ri/message-3-line';
 import icon40 from '@iconify-icons/ri/sparkling-line';
 import icon41 from '@iconify-icons/ri/graduation-cap-line';
+import downloadIcon from '@iconify-icons/ri/download-line';
 // 业务页面直接统一为 Art 的 Remix 图标；沿用原名称契约，静态打包不调用远端服务。
 withDefaults(defineProps<{name:string;size?:number}>(),{size:20});
+// 下载入口必须显式映射，避免未知名称回退成告警图标。
 const icons={
+ 'download':downloadIcon,
  'grid':icon0,
  'trash':icon1,
  'folder':icon2,

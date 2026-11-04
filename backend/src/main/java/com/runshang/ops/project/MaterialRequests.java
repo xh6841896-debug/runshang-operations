@@ -15,5 +15,5 @@ public final class MaterialRequests {
             @NotNull @Size(max=1000) String description,boolean required,UUID categoryId,
             UUID workId,UUID ownerId,LocalDate dueDate,UUID activityId,UUID serviceId,
             @NotBlank @Size(max=100) @Pattern(regexp="[^\\\\/:*?\"<>|\\p{Cntrl}]+") String directoryName,
-            @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
+            @PositiveOrZero Long revision,@Size(max=1000) String reason,UUID customModuleId) {}
 }

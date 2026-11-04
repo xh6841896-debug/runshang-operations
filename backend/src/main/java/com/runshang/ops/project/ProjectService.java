@@ -31,17 +31,14 @@ public class ProjectService {
                 task_counts.total AS "taskTotal",task_counts.completed AS "taskCompleted",
                 round(100.0 * task_counts.completed / nullif(task_counts.total,0))::integer AS progress,
                 p.status,p.revision,p.confirmer_id AS "confirmerId",c.display_name AS "confirmerName",p.confirmed_by AS "confirmedBy",p.confirmed_at AS "confirmedAt",
-                p.execution_initialized AS "executionInitialized",p.template_snapshot::text AS snapshot,p.created_at AS "createdAt",p.updated_at AS "updatedAt",
+                p.custom_modules::text AS "customModules",p.execution_initialized AS "executionInitialized",p.template_snapshot::text AS snapshot,p.created_at AS "createdAt",p.updated_at AS "updatedAt",
                 coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules')::text AS "enabledModules"
             FROM project_record p JOIN iam_department d ON d.id=p.department_id JOIN iam_employee e ON e.id=p.manager_id
                 LEFT JOIN iam_employee c ON c.id=p.confirmer_id
                 LEFT JOIN LATERAL (SELECT count(*) AS total,count(*) FILTER (WHERE w.status='COMPLETED') AS completed
                     FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK') task_counts ON true
             """;
-    static final String ACCESS_SCOPE = """
-            (? OR p.manager_id=? OR (? AND p.department_id=?) OR EXISTS
-              (SELECT 1 FROM project_membership m WHERE m.project_id=p.id AND m.employee_id=? AND m.left_at IS NULL))
-            """;
+    static final String ACCESS_SCOPE = ProjectScopePolicy.sql("project:read",false);
     // 回收项目在统一范围入口隐藏，工作台、报表和模块直达共用此过滤。
     static final String SCOPE = "p.deleted_at IS NULL AND "+ACCESS_SCOPE;
     public ProjectService(JdbcTemplate jdbc, ProjectDirectory directory, ProjectAudit audit, ObjectMapper mapper) {
@@ -102,6 +99,8 @@ public class ProjectService {
         var d=normalize(input.details(),directory.actor().departmentId(),directory.actor().employeeId());
         validateDetails(d);
         String code=creationCode(input.code());
+        if(jdbc.queryForObject("SELECT count(*) FROM (VALUES (CAST(NULL AS uuid),CAST(? AS uuid),CAST(? AS uuid))) p(id,department_id,manager_id) WHERE "+ProjectScopePolicy.sql("MANAGE",true),Long.class,d.departmentId(),d.managerId(),directory.actor().employeeId())==0)
+            throw new ApiException("PROJECT_CREATE_SCOPE","当前角色的维护范围不允许创建此项目",HttpStatus.FORBIDDEN);
         if (!directory.admin() && (!directory.actor().employeeId().equals(d.managerId()) || !directory.actor().departmentId().equals(d.departmentId())))
             throw new ApiException("PROJECT_CREATE_SCOPE","项目主管和部门总监只能以本人为负责人、在本人部门创建项目",HttpStatus.FORBIDDEN);
         String snapshot;
@@ -132,6 +131,8 @@ public class ProjectService {
         } catch (DuplicateKeyException conflict) {
             throw new ApiException("PROJECT_CODE_EXISTS","项目编号已存在，请修改编号或留空自动生成",HttpStatus.CONFLICT);
         }
+        // 复制类型默认资料模块，后续修改类型不会影响已创建项目的独立配置。
+        jdbc.update("UPDATE project_record SET custom_modules=(SELECT custom_modules FROM project_type WHERE id=?) WHERE id=?",input.typeId(),id);
         jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties) VALUES (?,?,'MANAGER','项目负责人')",id,d.managerId());
         // 创建即生成独立清单，旧快照未配置分类时保留待分类，不猜测正式材料规则。
         jdbc.update("""
@@ -222,7 +223,7 @@ public class ProjectService {
 
     List<Object> scopeArgs() {
         var actor=directory.actor();
-        return new ArrayList<>(List.of(directory.admin(),actor.employeeId(),actor.roles().contains("DEPARTMENT_MANAGER"),actor.departmentId(),actor.employeeId()));
+        return new ArrayList<>(List.of(actor.employeeId()));
     }
     Map<String,Object> require(UUID id) {
         var args=scopeArgs(); args.add(id);
@@ -231,17 +232,23 @@ public class ProjectService {
         var row=rows.getFirst(); decode(row); return row;
     }
     boolean canManage(Map<String,Object> project) {
-        if (!directory.canManage()) return false;
-        if (directory.admin() || project.get("managerId").equals(directory.actor().employeeId())) return true;
-        return Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND responsibility='MANAGER' AND left_at IS NULL",Long.class,project.get("id"),directory.actor().employeeId()))>0;
+        return canAction((UUID)project.get("id"),"MANAGE",true);
     }
+    public boolean canAction(UUID project,String action,boolean write) {
+        return jdbc.queryForObject("SELECT count(*) FROM project_record p WHERE p.id=? AND p.deleted_at IS NULL AND "+ProjectScopePolicy.sql(action,write),Long.class,project,directory.actor().employeeId())>0;
+    }
+    public void requireAction(UUID project,String action,boolean write) {
+        if(!canAction(project,action,write))throw new ApiException("PROJECT_ACTION_FORBIDDEN","当前角色未获准在此项目执行该操作",HttpStatus.FORBIDDEN);
+    }
+
     /** 材料负责人只可给本人负责的材料追加文件；实时成员授权失效后立即失去上传能力。 */
-    boolean canUploadMaterial(Map<String,Object> project,Object ownerId) {
-        if (!Set.of("DRAFT","ACTIVE").contains(project.get("status"))) return false;
-        if (canManage(project)) return true;
-        return directory.actor().employeeId().equals(ownerId) && Objects.requireNonNull(jdbc.queryForObject(
-                "SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",
-                Long.class,project.get("id"),directory.actor().employeeId()))>0;
+    boolean canUploadMaterial(Map<String,Object> project,Object ownerId) {return materialUploadAccess(project).test(ownerId);}
+    /** 供同一次材料列表批量计算能力，避免每一行重复查角色及成员关系；写入和慢操作后重新计算。 */
+    java.util.function.Predicate<Object> materialUploadAccess(Map<String,Object> project) {
+        if(!Set.of("DRAFT","ACTIVE").contains(project.get("status")))return owner->false;
+        if(canManage(project))return owner->true;
+        UUID employee=directory.actor().employeeId();boolean member=jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Long.class,project.get("id"),employee)>0;
+        return owner->member&&employee.equals(owner);
     }
     void requireManage(Map<String,Object> project) {
         if (!canManage(project)) throw new ApiException("PROJECT_READ_ONLY","当前账号只有项目查看权限",HttpStatus.FORBIDDEN);
@@ -294,6 +301,6 @@ public class ProjectService {
         jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility,duties,confirmation_allowed) VALUES (?,?,?,?,?)",id,employee,role,duties,confirmation);
     }
     private void touch(UUID id) { jdbc.update("UPDATE project_record SET revision=revision+1,updated_at=now() WHERE id=?",id); }
-    private void decode(Map<String,Object> row) { row.put("snapshot",read((String)row.get("snapshot"))); if (row.containsKey("enabledModules")) row.put("enabledModules",read((String)row.get("enabledModules"))); }
+    private void decode(Map<String,Object> row) { if(row.containsKey("customModules")) row.put("customModules",read((String)row.get("customModules"))); row.put("snapshot",read((String)row.get("snapshot"))); if (row.containsKey("enabledModules")) row.put("enabledModules",read((String)row.get("enabledModules"))); }
     private Object read(String json) { try { return json==null?null:mapper.readTree(json); } catch(JsonProcessingException e) { throw new IllegalStateException("项目快照格式异常",e); } }
 }

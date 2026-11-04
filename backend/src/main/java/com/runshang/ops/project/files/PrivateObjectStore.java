@@ -23,21 +23,32 @@ public class PrivateObjectStore {
     private final FileSafety safety;
     public PrivateObjectStore(FileProperties config,FileSafety safety) { this.config=config; this.safety=safety; }
     private StaticCredentialsProvider credentials() { return StaticCredentialsProvider.create(AwsBasicCredentials.create(config.accessKey(),config.secretKey())); }
-    private S3Client client() {
+    private S3Client sharedClient;
+    private S3Presigner sharedSigner;
+    // 复用连接池和签名器，避免逐文件重建 HTTP/TLS 连接；容器关闭时统一释放。
+    private synchronized S3Client client() {
         safety.requireAvailable();
-        return S3Client.builder().endpointOverride(URI.create(config.endpoint())).region(Region.of(config.region())).credentialsProvider(credentials())
+        if(sharedClient==null) sharedClient=S3Client.builder().endpointOverride(URI.create(config.endpoint())).region(Region.of(config.region())).credentialsProvider(credentials())
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(config.pathStyleAccess()).build())
                 .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(30)).apiCallAttemptTimeout(Duration.ofSeconds(15))).build();
+        return sharedClient;
     }
+    private synchronized S3Presigner signer() {
+        if(sharedSigner==null) sharedSigner=S3Presigner.builder().endpointOverride(URI.create(config.endpoint())).region(Region.of(config.region())).credentialsProvider(credentials())
+            .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(config.pathStyleAccess()).build()).build();
+        return sharedSigner;
+    }
+    @jakarta.annotation.PreDestroy
+    synchronized void close(){if(sharedClient!=null)sharedClient.close();if(sharedSigner!=null)sharedSigner.close();}
     public void put(String key,byte[] bytes,String type) {
-        try (var client=client()) {
-            client.putObject(PutObjectRequest.builder().bucket(config.bucket()).key(key).contentType(type)
+        try {
+            client().putObject(PutObjectRequest.builder().bucket(config.bucket()).key(key).contentType(type)
                     // 桶策略承担私有边界；不发送对象 ACL，兼容已禁用 ACL 的托管桶，同时要求加密且禁止覆盖随机键。
                     .serverSideEncryption(ServerSideEncryption.AES256).ifNoneMatch("*").build(),RequestBody.fromBytes(bytes));
         } catch (software.amazon.awssdk.core.exception.SdkException e) { unavailable(); }
     }
     public byte[] read(String key,long maximum) {
-        try (var client=client(); var input=client.getObject(GetObjectRequest.builder().bucket(config.bucket()).key(key).build())) {
+        try (var input=client().getObject(GetObjectRequest.builder().bucket(config.bucket()).key(key).build())) {
             byte[] bytes=input.readNBytes((int)maximum+1);
             if (bytes.length>maximum) throw new ApiException("ARCHIVE_SIZE_LIMIT","材料包超过允许大小，请拆分导出",HttpStatus.BAD_REQUEST);
             return bytes;
@@ -52,9 +63,8 @@ public class PrivateObjectStore {
     }
     private String signed(String key,String filename,String type,boolean inline) {
         safety.requireAvailable();
-        try (var signer=S3Presigner.builder().endpointOverride(URI.create(config.endpoint())).region(Region.of(config.region())).credentialsProvider(credentials())
-                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(config.pathStyleAccess()).build()).build()) {
-            return signer.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(Duration.ofSeconds(config.downloadSeconds()))
+        try {
+            return signer().presignGetObject(GetObjectPresignRequest.builder().signatureDuration(Duration.ofSeconds(config.downloadSeconds()))
                     .getObjectRequest(GetObjectRequest.builder().bucket(config.bucket()).key(key).responseContentType(type)
                         .responseContentDisposition((inline ? ContentDisposition.inline() : ContentDisposition.attachment()).filename(filename,java.nio.charset.StandardCharsets.UTF_8).build().toString()).build()).build()).url().toString();
         } catch (software.amazon.awssdk.core.exception.SdkException e) { unavailable(); return ""; }

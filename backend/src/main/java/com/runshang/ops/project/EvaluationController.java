@@ -7,13 +7,15 @@ import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
 
-/** 评价仅内部员工录入，不提供外部填写链接。 */
+/** 内部员工管理题目、发布入口及查看结果；公开填写使用独立且不返回答卷的接口。 */
 @RestController
 @RequestMapping("/api/v1/projects/{project}/activities/{activity}/surveys")
 public class EvaluationController {
-    private final EvaluationService service; private final HttpServletRequest request;
-    public EvaluationController(EvaluationService service,HttpServletRequest request) { this.service=service; this.request=request; }
+    private final EvaluationService service; private final PublicSurveyService publicSurveys; private final HttpServletRequest request;
+    public EvaluationController(EvaluationService service,PublicSurveyService publicSurveys,HttpServletRequest request) { this.service=service;this.publicSurveys=publicSurveys; this.request=request; }
     private ApiResponse<Object> result(Object value) { return ApiResponse.success(value,RequestIdFilter.current(request)); }
+    @GetMapping("/{id}/publication") public ApiResponse<Object> publication(@PathVariable UUID project,@PathVariable UUID activity,@PathVariable UUID id){return result(publicSurveys.publication(project,activity,id));}
+    @PostMapping("/{id}/publication") public ApiResponse<Object> publish(@PathVariable UUID project,@PathVariable UUID activity,@PathVariable UUID id,@Valid @RequestBody PublicSurveyService.Publication input){return result(publicSurveys.publish(project,activity,id,input));}
     @GetMapping public ApiResponse<Object> list(@PathVariable UUID project,@PathVariable UUID activity) { return result(service.list(project,activity)); }
     @PostMapping public ApiResponse<Object> create(@PathVariable UUID project,@PathVariable UUID activity,@Valid @RequestBody EvaluationRequests.Survey input) { return result(service.survey(project,activity,null,input)); }
     @PutMapping("/{id}") public ApiResponse<Object> save(@PathVariable UUID project,@PathVariable UUID activity,@PathVariable UUID id,@Valid @RequestBody EvaluationRequests.Survey input) { return result(service.survey(project,activity,id,input)); }

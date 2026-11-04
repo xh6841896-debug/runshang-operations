@@ -15,7 +15,8 @@ public final class ProjectRequests {
             @NotNull @Pattern(regexp="ACTIVE|DISABLED") String status, @Min(0) @Max(99999) int sortOrder,
             @PositiveOrZero Long revision, @Size(max=1000) String reason,
             @Size(max=6) java.util.Set<@NotNull Module> modules,
-            TemplateDefinition.ConfirmationRole confirmationRole) {}
+            TemplateDefinition.ConfirmationRole confirmationRole,
+            @Size(max=20) java.util.List<@NotNull @Valid CustomMaterialModule> customModules) {}
     public record TemplateInput(@NotNull UUID typeId,
             @NotBlank @Pattern(regexp="[A-Z][A-Z0-9_-]{0,63}") String code,
             @NotBlank @Size(max=100) String name, @NotNull @Size(max=1000) String description,

@@ -79,8 +79,8 @@ async function parseEnvelope<T>(response: Response): Promise<ApiEnvelope<T>> {
 }
 
 /** 从服务端刷新当前登录会话的 CSRF 令牌。 */
-export async function refreshCsrf(): Promise<void> {
-  const response = await fetch(appPath("api/v1/auth/csrf"), { credentials: "include" });
+export async function refreshCsrf(signal?:AbortSignal): Promise<void> {
+  const response = await fetch(appPath("api/v1/auth/csrf"), { credentials: "include",signal });
   const envelope = await parseEnvelope<CsrfView>(response);
   csrf = envelope.data;
 }
@@ -166,15 +166,29 @@ export async function uploadFile<T>(path: string, body: FormData, progress: (per
 }
 
 /** 二进制导出沿用会话和 CSRF，失败仍解析统一错误，不把错误 JSON 保存成压缩包。 */
-export async function downloadArchive(path: string, filename: string, body?:unknown): Promise<void> {
-  if (!csrf) await refreshCsrf();
+export interface DownloadOptions { signal?:AbortSignal; progress?:(received:number,total:number|null)=>void }
+export async function downloadArchive(path: string, filename: string, body?:unknown, options:DownloadOptions={}): Promise<void> {
+  const {beginOperation}=await import("../composables/useLongOperations");
+  const controller=new AbortController(),signal=options.signal?AbortSignal.any([options.signal,controller.signal]):controller.signal;
+  const operation=beginOperation(filename,()=>controller.abort());
+  try {
+  if (!csrf) await refreshCsrf(signal);
   const headers = new Headers();
   if (csrf) headers.set(csrf.headerName, csrf.token);
   // 文件目录的批量选择以 JSON 提交，旧有项目材料包仍保持无请求体的原契约。
   if(body!==undefined)headers.set('Content-Type','application/json');
-  const response = await fetch(appPath(`api/v1${path}`), { method: "POST", credentials: "include", headers, ...(body!==undefined?{body:JSON.stringify(body)}:{}) });
+  const response = await fetch(appPath(`api/v1${path}`), { method: "POST", credentials: "include", headers, signal, ...(body!==undefined?{body:JSON.stringify(body)}:{}) });
   if (!response.ok) { await parseEnvelope(response); return; }
-  const url = URL.createObjectURL(await response.blob());
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename; anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // 分块读取提供真实接收进度；取消会中止 fetch，不再让页面无限锁住。
+  const total=Number(response.headers.get('Content-Length')) || null;
+  const reader=response.body?.getReader(),parts:BlobPart[]=[];let received=0;
+  if(reader)try{while(true){const {done,value}=await reader.read();if(done)break;parts.push(value);received+=value.byteLength;options.progress?.(received,total);operation.update(total?`正在接收 ${Math.min(100,Math.round(received/total*100))}%`:`正在接收 ${(received/1024**2).toFixed(1)} MB`);}}finally{reader.releaseLock();}
+  else parts.push(await response.blob());
+  const url = URL.createObjectURL(new Blob(parts,{type:response.headers.get('Content-Type') || 'application/zip'}));
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename;
+  document.body.append(anchor);anchor.click();anchor.remove();
+  // 让浏览器有足够时间接管大包，避免过早释放地址造成间歇性下载失败。
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  operation.finish("已交给浏览器，请查看下载列表。");
+  } catch(cause) {operation.finish(signal.aborted?"已取消，可重新发起下载。":cause instanceof Error?cause.message:"下载失败，请重试。",!signal.aborted);throw cause;}
 }

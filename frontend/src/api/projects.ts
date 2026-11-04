@@ -20,7 +20,9 @@ export interface TemplateDefinition {
   evaluationQuestions?: EvaluationQuestion[];
 }
 export const emptyDefinition = (): TemplateDefinition => ({ modules: [], stages: [], milestones: [], tasks: [], indicators: [], materials: [], executionTypes: [], confirmationRole: "DEPARTMENT_MANAGER" });
-export interface ProjectType { id: string; code: string; name: string; description: string; status: Status; sortOrder: number; revision: number; modules?: ProjectModule[]; confirmationRole?: keyof typeof confirmationLabels }
+/** 自定义模块仅承载说明与资料，使用稳定编号关联材料。 */
+export interface CustomMaterialModule { id:string; name:string; description:string }
+export interface ProjectType { customModules?:CustomMaterialModule[]; id: string; code: string; name: string; description: string; status: Status; sortOrder: number; revision: number; modules?: ProjectModule[]; confirmationRole?: keyof typeof confirmationLabels }
 export interface ProjectTemplate { id: string; typeId: string; code: string; name: string; description: string; status: Status; definition: TemplateDefinition; publishedVersion: number; revision: number }
 export interface TemplateSnapshot { source?: "TYPE"; typeId: string; typeCode: string; typeName: string; templateId?: string; templateCode?: string; templateName?: string; description: string; version?: number; definition: TemplateDefinition }
 export interface TemplateVersion { id: string; typeId?: string; version: number; snapshot: TemplateSnapshot; publishedAt?: string }
@@ -35,7 +37,7 @@ export interface ProjectDetails { name: string; departmentId: string; managerId:
 /** 进度由后端按任务完成数统一计算；无任务为 null，兼容旧响应时保持空态。 */
 export interface Project extends ProjectDetails { taskTotal?: number; taskCompleted?: number; progress?: number | null; id: string; code: string; typeId: string; departmentName: string; managerName: string; status: string; revision: number; snapshot: TemplateSnapshot; createdAt: string; updatedAt: string }
 export interface ProjectMember { id: string; employeeId: string; displayName: string; departmentName: string; employeeStatus: Status; responsibility: "MANAGER"|"MEMBER"; duties: string; joinedAt: string; leftAt: string | null }
-export interface ProjectDetail extends Project { enabledModules: ProjectModule[]; canManage: boolean; members: ProjectMember[]; executionInitialized: boolean; confirmerId: string | null; confirmerName: string | null; confirmedBy: string | null; confirmedAt: string | null }
+export interface ProjectDetail extends Project { customModules?:CustomMaterialModule[]; enabledModules: ProjectModule[]; canManage: boolean; members: ProjectMember[]; executionInitialized: boolean; confirmerId: string | null; confirmerName: string | null; confirmedBy: string | null; confirmedAt: string | null }
 export interface ProjectLog { id: string; action: string; reason: string; occurredAt: string; actorName: string; beforeData: unknown; afterData: unknown; requestId: string }
 export interface PageResult<T> { items: T[]; page: number; total: number }
 const body = (value: unknown): RequestInit => ({ body: JSON.stringify(value) });

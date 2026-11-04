@@ -41,14 +41,14 @@ public class ResourceFileService {
         audit.record("RESOURCE_FILE_UPLOAD","resource_file_version",id,null,reason,null,Map.of("resourceId",resource,"filename",clean.name(),"category",category)); return id;
         });
     }
-    @PreAuthorize("hasAuthority('resource:read')")
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:file:read')")
     public Map<String,Object> download(UUID resource,UUID file) {
         directory.lockForProjectWrite(); requireResource(resource); return sign(resource,file,null);
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> projectFiles(UUID project,UUID usage) { projects.require(project); var link=usage(project,usage); return files((UUID)link.get("source_resource_id"),link.get("created_at")); }
     public Map<String,Object> projectDownload(UUID project,UUID usage,UUID file) {
-        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project); var link=usage(project,usage);
+        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);projects.requireAction(project,"project:file:read",false); var link=usage(project,usage);
         if (jdbc.queryForList("SELECT id FROM resource_file_version WHERE id=? AND resource_id=? AND uploaded_at<=?",file,link.get("source_resource_id"),link.get("created_at")).isEmpty()) missing();
         return sign((UUID)link.get("source_resource_id"),file,project);
     }
@@ -57,6 +57,7 @@ public class ResourceFileService {
     /** 分享已定稿历史材料须同时具备项目管理和资源维护权限；只追加同一私有对象的引用，不确认授课。 */
     @PreAuthorize("hasAuthority('project:read') and hasAuthority('resource:read') and hasAuthority('resource:manage')")
     public Map<String,Object> shareHistorical(UUID project,UUID material,SharedArchiveInput input) {
+        projects.requireAction(project,"project:file:read",false);
         if(!input.confirmed()) throw new ApiException("ARCHIVE_SHARE_CONFIRM","请确认将该历史资料加入共享资源",HttpStatus.BAD_REQUEST);
         directory.lockForProjectWrite();jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
         projects.requireManage(projects.require(project));
@@ -84,7 +85,7 @@ public class ResourceFileService {
         return Map.of("fileId",id,"duplicate",false);
     }
     /** 内容预览读取慢存储前后重验资源授权；返回原件字节给本机渲染器，不生成公开地址或执行文档代码。 */
-    @PreAuthorize("hasAuthority('resource:read')")
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:file:read')")
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public PreviewContent content(UUID resource,UUID file) {
         var metadata=transactions.execute(tx->{directory.lockForProjectWrite();requireResource(resource);return previewFile(resource,file);});
@@ -96,12 +97,12 @@ public class ResourceFileService {
         var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=? AND deleted_at IS NULL",resource,file);
         if(rows.isEmpty())missing();return rows.getFirst();
     }
-    @PreAuthorize("hasAuthority('resource:read')")
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:file:read')")
     public Map<String,Object> preview(UUID resource,UUID file) {
         directory.lockForProjectWrite(); requireResource(resource); return image(resource,file,null,null);
     }
     public Map<String,Object> projectPreview(UUID project,UUID usage,UUID file) {
-        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project); var link=usage(project,usage);
+        directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);projects.requireAction(project,"project:file:read",false); var link=usage(project,usage);
         return image((UUID)link.get("source_resource_id"),file,project,link.get("created_at"));
     }
     /** 预览复用下载授权与快照时间边界，签名短时有效且不写入审计或业务主档。 */

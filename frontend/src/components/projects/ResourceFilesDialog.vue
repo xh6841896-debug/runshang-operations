@@ -1,5 +1,6 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+import ArtInputSelect from "../art/ArtInputSelect.vue";
 import { defineAsyncComponent } from "vue";
 const PrivateDocumentPreview=defineAsyncComponent(()=>import("../files/PrivateDocumentPreview.vue"));
 const preview=ref<{endpoint:string;name:string}>();
@@ -41,7 +42,7 @@ onMounted(load);
     <p v-if="error" role="alert" class="identity-error">{{ $t(error) }} <button class="identity-link" @click="load">{{ $t("重试读取") }}</button></p><p v-if="busy" role="status">{{ $t("正在读取资料…") }}</p>
     <section v-if="images.length"><h3>{{ $t("图片") }}</h3><div class="resource-gallery"><figure v-for="item in images" :key="item.id"><PrivateResourceImage :root="root" :file-id="item.id" :alt="item.name" /><figcaption>{{ item.name }}<button class="identity-link" @click="download(item.id)">{{ $t("下载") }}</button></figcaption></figure></div></section>
     <section v-if="documents.length"><h3>{{ $t("文件资料") }}</h3><ul class="resource-documents"><li v-for="item in documents" :key="item.id"><div><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ (item.size_bytes/1024).toFixed(0) }} KB</small></div><div class="identity-actions"><button v-if="resourceId && canPreviewDocument(item.filename)" class="secondary-action" @click="preview={endpoint:`${root}/${item.id}/content`,name:item.filename}">{{ $t("预览") }}</button><button v-if="item.content_type.startsWith('video/')" class="secondary-action" @click="playVideo(item.id,item.name)">{{ $t("播放视频") }}</button><button class="secondary-action" @click="download(item.id)">{{ $t("下载") }}</button></div></li></ul></section>
-    <UploadQueue v-if="canEdit" :policy="policy" :upload="upload" :category="resourceKind==='LECTURER'?$t('课件'):$t('文字资料')" @busy="uploading=$event"><template #metadata="{entry}"><label>{{ $t("资料名称") }}<input v-model="entry.name" required maxlength="160" :disabled="uploading || entry.status==='saved'" /></label><label>{{ $t("分类") }}<ArtSelect v-model="entry.category" :disabled="uploading || entry.status==='saved'"><option v-for="category in categories" :key="category">{{ category }}</option></ArtSelect></label></template></UploadQueue>
+    <UploadQueue v-if="canEdit" :policy="policy" :upload="upload" :category="resourceKind==='LECTURER'?$t('课件'):$t('文字资料')" @busy="uploading=$event"><template #metadata="{entry}"><label>{{ $t("资料名称") }}<input v-model="entry.name" required maxlength="160" :disabled="uploading || entry.status==='saved'" /></label><label>{{ $t("分类") }}<ArtInputSelect preference-key="resourceFileCategory" v-model="entry.category" :options="[...categories,...rows.map(row=>row.category)]" required maxlength="100" :disabled="uploading || entry.status==='saved'" /></label></template></UploadQueue>
     <PrivateDocumentPreview v-if="preview" :key="preview.endpoint" :endpoint="preview.endpoint" :name="preview.name" @close="preview=undefined" />
     <el-dialog v-if="video" :model-value="true" :title="video.name" width="min(960px,calc(100vw - 32px))" append-to-body @close="video=undefined"><ArtVideoPlayer :key="video.url" :url="video.url" :name="video.name" /></el-dialog>
   </el-dialog>

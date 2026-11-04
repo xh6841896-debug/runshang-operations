@@ -21,7 +21,51 @@ public class FileCenterService {
     public FileCenterService(JdbcTemplate jdbc, ProjectService projects, ProjectDirectory directory) {
         this.jdbc=jdbc;this.projects=projects;this.directory=directory;
     }
+    public record Filters(@jakarta.validation.constraints.Pattern(regexp="[a-zA-Z0-9]{0,12}") String extension,
+            @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate uploadedAfter,
+            @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate uploadedBefore) {
+        public Filters {extension=extension==null?"":extension.toLowerCase(Locale.ROOT);}
+    }
+    /** 收藏只保存当前员工可见目录；读取重新套用当前授权，不返回已撤权项目的名称。 */
+    public List<Map<String,Object>> favorites() {
+        var branches=new ArrayList<String>();var args=new ArrayList<Object>();
+        if(directory.actor().getAuthorities().stream().anyMatch(a->a.getAuthority().equals("project:read"))){
+            branches.add("SELECT f.folder,f.label FROM file_folder_favorite f JOIN project_record p ON p.id::text=split_part(f.folder,'/',2) WHERE f.employee_id=? AND split_part(f.folder,'/',1)='PROJECT' AND "+ProjectService.SCOPE);
+            args.add(directory.actor().employeeId());args.addAll(projects.scopeArgs());
+        }
+        if(directory.actor().getAuthorities().stream().anyMatch(a->a.getAuthority().equals("resource:read"))){
+            branches.add("SELECT f.folder,f.label FROM file_folder_favorite f JOIN business_resource r ON r.id::text=split_part(f.folder,'/',2) WHERE f.employee_id=? AND split_part(f.folder,'/',1)='RESOURCE' AND r.deleted_at IS NULL AND (? OR r.status='ACTIVE')");
+            args.add(directory.actor().employeeId());args.add(directory.canManageResources());
+        }
+        if(branches.isEmpty())return List.of();
+        args.add(directory.actor().employeeId());
+        return jdbc.queryForList("SELECT f.folder,CASE WHEN visible.folder IS NULL THEN '已失效收藏' ELSE f.label END AS label,(visible.folder IS NOT NULL) AS \"canOpen\" FROM file_folder_favorite f LEFT JOIN ("+String.join(" UNION ALL ",branches)+") visible ON visible.folder=f.folder WHERE f.employee_id=? ORDER BY label,f.folder",args.toArray());
+    }
+    public record Favorite(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max=300) String folder) {}
+    @Transactional
+    public void favorite(Favorite input,boolean remove) {
+        directory.lockForProjectWrite();UUID employee=directory.actor().employeeId();
+        if(remove){jdbc.update("DELETE FROM file_folder_favorite WHERE employee_id=? AND folder=?",employee,input.folder());return;}
+        var result=browse(input.folder(),"","",0,1,false);
+        @SuppressWarnings("unchecked") var trail=(List<Map<String,String>>)result.get("breadcrumbs");
+        if(trail.size()<2)throw new ApiException("FILE_FOLDER_NOT_FOUND","目录不存在或无权收藏",HttpStatus.NOT_FOUND);
+        if(jdbc.queryForObject("SELECT count(*) FROM file_folder_favorite WHERE employee_id=?",Long.class,employee)>=50)
+            throw new ApiException("FAVORITE_LIMIT","最多收藏 50 个目录，请先移除不用的收藏",HttpStatus.BAD_REQUEST);
+        String label=trail.stream().skip(1).map(row->row.get("name")).collect(java.util.stream.Collectors.joining(" / "));
+        jdbc.update("INSERT INTO file_folder_favorite(employee_id,folder,label) VALUES (?,?,?) ON CONFLICT DO NOTHING",employee,input.folder(),label);
+    }
     private record Query(String sql,List<Object> args) {}
+    /** 日期按业务时区包含起止当天，格式只接受扩展名白名单字符，不拼接用户 SQL。 */
+    private Query filtered(Query query,Filters filters) {
+        if(filters==null)return query;
+        if(filters.uploadedAfter()!=null&&filters.uploadedBefore()!=null&&filters.uploadedAfter().isAfter(filters.uploadedBefore()))
+            throw new ApiException("INVALID_FILE_FILTER","开始日期不能晚于结束日期",HttpStatus.BAD_REQUEST);
+        String sql=query.sql(),join=sql.endsWith(") files")?" WHERE ":" AND ";var args=new ArrayList<>(query.args());
+        if(!filters.extension().isEmpty()){sql+=join+"lower(filename) LIKE ?";args.add("%."+filters.extension());join=" AND ";}
+        if(filters.uploadedAfter()!=null){sql+=join+"\"uploadedAt\">=(CAST(? AS date)::timestamp AT TIME ZONE 'Asia/Shanghai')";args.add(filters.uploadedAfter());join=" AND ";}
+        if(filters.uploadedBefore()!=null){sql+=join+"\"uploadedAt\"<((CAST(? AS date)+1)::timestamp AT TIME ZONE 'Asia/Shanghai')";args.add(filters.uploadedBefore());}
+        return new Query(sql,args);
+    }
     public Map<String,Object> list(String search,String source,int page,int pageSize) {
         validate(search,source,page,pageSize);
         var query=query(search,source,false);
@@ -45,15 +89,15 @@ public class FileCenterService {
                     f.material_id AS "materialId",NULL::uuid AS "resourceId",NULL::text AS "resourceKind",
                     m.activity_id AS "activityId",coalesce(a.name,'项目级材料') AS "activityName",m.category_id AS "categoryId",coalesce(c.name,'未分类') AS "categoryName",
                     p.code AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",
-                    (? AND (? OR p.manager_id=? OR EXISTS(SELECT 1 FROM project_membership manager WHERE manager.project_id=p.id AND manager.employee_id=? AND manager.responsibility='MANAGER' AND manager.left_at IS NULL))) AS "canManage",
+                    %s AS "canManage",%s AS "canDownload",%s AS "canExport",%s AS "canTrash",%s AS "canRestore",
                     (m.supplementary AND m.archive_import_id IS NOT NULL AND m.final_version_id=f.id AND m.status='COMPLETED') AS historical
                 FROM material_file_version f JOIN project_record p ON p.id=f.project_id
                 JOIN project_material m ON m.id=f.material_id AND m.project_id=p.id
                 JOIN iam_employee e ON e.id=f.uploaded_by
                 LEFT JOIN project_activity a ON a.id=m.activity_id AND a.project_id=p.id
                 LEFT JOIN material_category c ON c.id=m.category_id WHERE
-                """+ProjectService.SCOPE);
-            args.add(directory.canManage());args.add(directory.admin());args.add(directory.actor().employeeId());args.add(directory.actor().employeeId());
+                """.formatted(ProjectScopePolicy.sql("MANAGE",true),ProjectScopePolicy.sql("project:file:read",false),ProjectScopePolicy.sql("project:export",false),ProjectScopePolicy.sql("project:file:trash",true),ProjectScopePolicy.sql("project:file:restore",true))+ProjectService.SCOPE);
+            for(int index=0;index<5;index++)args.add(directory.actor().employeeId());
             args.addAll(projects.scopeArgs());
             int projectBranch=branches.size()-1;
             branches.set(projectBranch,branches.get(projectBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
@@ -73,11 +117,11 @@ public class FileCenterService {
                     f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",r.name AS "ownerName",NULL::uuid AS "projectId",
                     NULL::uuid AS "materialId",r.id AS "resourceId",r.kind AS "resourceKind",
                     NULL::uuid AS "activityId",''::text AS "activityName",NULL::uuid AS "categoryId",f.category AS "categoryName",
-                    ''::text AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",?::boolean AS "canManage",false AS historical
+                    ''::text AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",?::boolean AS "canManage",?::boolean AS "canDownload",?::boolean AS "canExport",?::boolean AS "canTrash",?::boolean AS "canRestore",false AS historical
                 FROM resource_file_version f JOIN business_resource r ON r.id=f.resource_id
                 JOIN iam_employee e ON e.id=f.uploaded_by WHERE r.deleted_at IS NULL AND (? OR r.status='ACTIVE')
                 """);
-            args.add(directory.canManageResources());args.add(directory.canManageResources());
+            args.add(directory.canManageResources());args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:read")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:read")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:trash")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:restore")));args.add(directory.canManageResources());
             int resourceBranch=branches.size()-1;
             branches.set(resourceBranch,branches.get(resourceBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
         }
@@ -99,9 +143,10 @@ public class FileCenterService {
     }
 
     /** 先在授权后的完整集合聚合再分页，不能把某一页文件误当成完整项目目录。 */
-    public Map<String,Object> browse(String path,String search,String source,int page,int pageSize,boolean recycled) {
+    public Map<String,Object> browse(String path,String search,String source,int page,int pageSize,boolean recycled) {return browse(path,search,source,page,pageSize,recycled,null);}
+    public Map<String,Object> browse(String path,String search,String source,int page,int pageSize,boolean recycled,Filters filters) {
         validate(search,source,page,pageSize);var folder=FileFolder.parse(path);
-        var query=within(query(search,folder.source().isEmpty()?source:folder.source(),recycled,true),folder);
+        var query=filtered(within(query(search,folder.source().isEmpty()?source:folder.source(),recycled,true),folder),filters);
         if(folder.leaf() || recycled) {
             var result=new LinkedHashMap<>(page(query,"*","\"uploadedAt\" DESC,id",page,pageSize));
             result.put("folders",false);result.put("breadcrumbs",breadcrumbs(folder,recycled));return result;
@@ -111,7 +156,7 @@ public class FileCenterService {
         else if(folder.activity().isEmpty()){id="?||'/'||coalesce(\"activityId\"::text,'project')";label="\"activityName\"";group="\"activityId\",\"activityName\"";}
         else{id="?||'/'||coalesce(\"categoryId\"::text,'uncategorized')";label="\"categoryName\"";group="\"categoryId\",\"categoryName\"";}
         var args=new ArrayList<Object>();if(folder.owner()!=null)args.add(folder.path());args.addAll(query.args());
-        String sql=" FROM (SELECT "+id+" AS id,"+label+" AS name,count(*) AS count,sum(\"sizeBytes\") AS \"sizeBytes\",max(\"uploadedAt\") AS \"uploadedAt\""+query.sql()+" GROUP BY "+group+") folders";
+        String sql=" FROM (SELECT "+id+" AS id,"+label+" AS name,count(*) AS count,sum(\"sizeBytes\") AS \"sizeBytes\",max(\"uploadedAt\") AS \"uploadedAt\",bool_and(\"canDownload\" AND \"canExport\") AS \"canDownload\""+query.sql()+" GROUP BY "+group+") folders";
         var result=new LinkedHashMap<>(page(new Query(sql,args),"*","name,id",page,pageSize));
         result.put("folders",true);result.put("breadcrumbs",breadcrumbs(folder,recycled));return result;
     }
@@ -135,9 +180,11 @@ public class FileCenterService {
         if(!folder.category().isEmpty())trail.add(Map.of("id",folder.path(),"name",labels.get("category").toString()));return trail;
     }
     /** 批量导出显式限制文件数；每个标识仍须命中当前员工的授权目录。 */
-    public List<Map<String,Object>> exportEntries(String path,List<UUID> ids,String source) {
+    public List<Map<String,Object>> exportEntries(String path,List<UUID> ids,String source) {return exportEntries(path,ids,source,"",null);}
+    public List<Map<String,Object>> exportEntries(String path,List<UUID> ids,String source,String search,Filters filters) {
+        validate(search,source,0,25);
         if(ids.size()>2000 || new HashSet<>(ids).size()!=ids.size())throw new ApiException("FILE_SELECTION_LIMIT","单次最多选择 2000 个不同文件",HttpStatus.BAD_REQUEST);
-        var folder=FileFolder.parse(path);var query=within(query("",folder.source().isEmpty()?source:folder.source(),false,true),folder);
+        var folder=FileFolder.parse(path);var query=filtered(within(query(search,folder.source().isEmpty()?source:folder.source(),false,true),folder),filters);
         String sql=query.sql();var args=new ArrayList<>(query.args());
         if(!ids.isEmpty()){sql+=(sql.endsWith(") files")?" WHERE ":" AND ")+"id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")";args.addAll(ids);}
         var files=jdbc.queryForList("SELECT *"+sql+" ORDER BY id LIMIT 2001",args.toArray());

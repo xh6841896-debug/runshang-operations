@@ -28,8 +28,8 @@ public class TemplateCatalogService {
     public Map<String,Object> overview() {
         var templates = jdbc.queryForList("SELECT id,type_id AS \"typeId\",code,name,description,status,definition::text,published_version AS \"publishedVersion\",revision FROM project_template WHERE type_id IN (SELECT id FROM project_type WHERE deleted_at IS NULL) ORDER BY code");
         templates.forEach(row -> row.put("definition", read((String)row.get("definition"))));
-        var types=jdbc.queryForList("SELECT id,code,name,description,status,sort_order AS \"sortOrder\",revision,default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE deleted_at IS NULL ORDER BY sort_order,code");
-        types.forEach(row -> row.put("modules",read((String)row.get("modules"))));
+        var types=jdbc.queryForList("SELECT id,code,name,description,status,sort_order AS \"sortOrder\",revision,custom_modules::text AS \"customModules\",default_modules::text AS modules,confirmation_role AS \"confirmationRole\" FROM project_type WHERE deleted_at IS NULL ORDER BY sort_order,code");
+        types.forEach(row -> { row.put("modules",read((String)row.get("modules"))); row.put("customModules",read((String)row.get("customModules"))); });
         return Map.of("types", types, "templates", templates);
     }
     @Transactional(readOnly=true)
@@ -51,6 +51,8 @@ public class TemplateCatalogService {
         validate(TemplateDefinition.forType(modules,role));
         if (id == null) jdbc.update("INSERT INTO project_type(id,code,name,description,status,sort_order,default_modules,confirmation_role) VALUES (?,?,?,?,?,?,?::jsonb,?)", target,code,input.name().trim(),input.description().trim(),input.status(),input.sortOrder(),json(modules),role.name());
         else jdbc.update("UPDATE project_type SET code=?,name=?,description=?,status=?,sort_order=?,default_modules=?::jsonb,confirmation_role=?,revision=revision+1 WHERE id=?",code,input.name().trim(),input.description().trim(),input.status(),input.sortOrder(),json(modules),role.name(),id);
+        // 旧客户端未提交时保留当前配置；新类型默认不生成自定义资料模块。
+        if(input.customModules()!=null) { CustomMaterialModule.validate(input.customModules()); jdbc.update("UPDATE project_type SET custom_modules=?::jsonb WHERE id=?",json(input.customModules()),target); }
         audit.record(id==null?"PROJECT_TYPE_CREATE":"PROJECT_TYPE_UPDATE","project_type",target,null,input.reason(),before,require("project_type",target));
         return target;
     }

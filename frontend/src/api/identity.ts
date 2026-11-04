@@ -11,7 +11,10 @@ export interface Employee {
   id: string; username: string; displayName: string; departmentId: string; roleIds: string[]; positionIds?: string[];
   status: IdentityStatus; revision: number; passwordChangeRequired: boolean; mfaEnrolled: boolean;
 }
-export interface IdentityRole {
+export const readScopeLabels:Record<string,string>={NONE:'无项目范围',PARTICIPATING:'参与或负责的项目',DEPARTMENT:'本部门及参与的项目',COMPANY:'全公司项目',SELECTED:'指定项目'};
+export const writeScopeLabels:Record<string,string>={NONE:'不允许维护',RESPONSIBLE:'负责或明确授予管理职责的项目',DEPARTMENT:'本部门及负责的项目',COMPANY:'全公司项目',SELECTED:'指定项目'};
+export interface PermissionPreview {readProjects?:{id:string;name:string}[];writeProjects?:{id:string;name:string}[];disabled?:boolean;inactiveRole?:boolean; operations?:string[]; affectedEmployees?:number;added?:string[];removed?:string[];readScope?:string;writeScope?:string;readableProjects?:number;manageableProjects?:number;roles?:{name:string;readScope:string;writeScope:string}[];projects?:{id:string;name:string;canManage:boolean;canDownload:boolean;canDelete:boolean}[] }
+export interface IdentityRole { readScope?:string;writeScope?:string;readProjectIds?:string[];writeProjectIds?:string[];
   id: string; code: string; name: string; description: string | null; systemRole: boolean;
   importantRole: boolean; status: IdentityStatus; revision: number; permissionIds: string[];
 }
@@ -26,6 +29,8 @@ export interface IdentityLog {
 export type EditorKind = "departments" | "employees" | "roles" | "positions";
 export type IdentityRecord = Department | Employee | IdentityRole | Position;
 export const identityApi = {
+  preview:(value:unknown)=>apiRequest<PermissionPreview>("/admin/identity/permission-preview",{method:"POST",body:JSON.stringify(value)}),
+  projectOptions:(search:string,ids:string[]=[])=>apiRequest<{id:string;name:string}[]>("/admin/identity/project-options?"+new URLSearchParams({search,...ids.length?{ids:ids.join(',')}:{}})),
   overview: () => apiRequest<IdentityOverview>("/admin/identity"),
   save: (kind: EditorKind, id: string | undefined, body: unknown) => apiRequest<string>(`/admin/identity/${kind}${id ? `/${id}` : ""}`, {
     method: id ? "PUT" : "POST", body: JSON.stringify(body),

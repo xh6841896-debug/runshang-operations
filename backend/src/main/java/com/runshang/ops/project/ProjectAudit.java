@@ -37,6 +37,12 @@ public class ProjectAudit {
                     mapper.writeValueAsString(redact(mapper.valueToTree(before))), mapper.writeValueAsString(redact(mapper.valueToTree(after))));
         } catch (JsonProcessingException exception) { throw new IllegalStateException("项目审计序列化失败", exception); }
     }
+    /** 公开评价只记提交来源和问卷标识，不复制答案、入口令牌或冒用员工身份。 */
+    @Transactional(propagation=Propagation.MANDATORY)
+    public void externalSurvey(UUID department,UUID project,UUID survey,UUID response) {
+        try{jdbc.update("INSERT INTO business_audit_log(department_id,project_id,action,resource_type,resource_id,request_id,ip_address,reason,after_data) VALUES (?,?,'PUBLIC_EVALUATION','evaluation_response',?,?,?,? ,?::jsonb)",department,project,response.toString(),RequestIdFilter.current(request),address.from(request),"扫码提交活动评价",mapper.writeValueAsString(java.util.Map.of("surveyId",survey,"anonymous",true)));}
+        catch(JsonProcessingException exception){throw new IllegalStateException("公开评价审计序列化失败",exception);}
+    }
     /** 匿名报名审计仅记录来源、待核验状态及名单标识，不复制个人资料或报名令牌。 */
     @Transactional(propagation=Propagation.MANDATORY)
     public void externalRegistration(UUID department, UUID project, UUID submission, java.util.List<UUID> rosterIds) {
