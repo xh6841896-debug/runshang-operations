@@ -89,18 +89,18 @@ public class FileCenterService {
                     f.material_id AS "materialId",NULL::uuid AS "resourceId",NULL::text AS "resourceKind",
                     m.activity_id AS "activityId",coalesce(a.name,'项目级材料') AS "activityName",m.category_id AS "categoryId",coalesce(c.name,'未分类') AS "categoryName",
                     p.code AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",
-                    %s AS "canManage",%s AS "canDownload",%s AS "canExport",%s AS "canTrash",%s AS "canRestore",
+                    %s AS "canManage",%s AS "canDownload",%s AS "canExport",%s AS "canTrash",%s AS "canRestore",%s AS "canPurge",
                     (m.supplementary AND m.archive_import_id IS NOT NULL AND m.final_version_id=f.id AND m.status='COMPLETED') AS historical
                 FROM material_file_version f JOIN project_record p ON p.id=f.project_id
                 JOIN project_material m ON m.id=f.material_id AND m.project_id=p.id
                 JOIN iam_employee e ON e.id=f.uploaded_by
                 LEFT JOIN project_activity a ON a.id=m.activity_id AND a.project_id=p.id
                 LEFT JOIN material_category c ON c.id=m.category_id WHERE
-                """.formatted(ProjectScopePolicy.sql("MANAGE",true),ProjectScopePolicy.sql("project:file:read",false),ProjectScopePolicy.sql("project:export",false),ProjectScopePolicy.sql("project:file:trash",true),ProjectScopePolicy.sql("project:file:restore",true))+ProjectService.SCOPE);
-            for(int index=0;index<5;index++)args.add(directory.actor().employeeId());
+                """.formatted(ProjectScopePolicy.sql("MANAGE",true),ProjectScopePolicy.sql("project:file:read",false),ProjectScopePolicy.sql("project:export",false),ProjectScopePolicy.sql("project:file:trash",true),ProjectScopePolicy.sql("project:file:restore",true),ProjectScopePolicy.sql("project:file:purge",true))+ProjectService.SCOPE);
+            for(int index=0;index<6;index++)args.add(directory.actor().employeeId());
             args.addAll(projects.scopeArgs());
             int projectBranch=branches.size()-1;
-            branches.set(projectBranch,branches.get(projectBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
+            branches.set(projectBranch,branches.get(projectBranch)+" AND f.purged_at IS NULL"+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
             // 全部来源视图优先显示当前有权读取的共享课件引用；显式筛选项目时仍保留项目原始归档。
             if(resource && source.isEmpty() && !recycled && !logicalFolders) {
                 int last=branches.size()-1;
@@ -117,13 +117,13 @@ public class FileCenterService {
                     f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",r.name AS "ownerName",NULL::uuid AS "projectId",
                     NULL::uuid AS "materialId",r.id AS "resourceId",r.kind AS "resourceKind",
                     NULL::uuid AS "activityId",''::text AS "activityName",NULL::uuid AS "categoryId",f.category AS "categoryName",
-                    ''::text AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",?::boolean AS "canManage",?::boolean AS "canDownload",?::boolean AS "canExport",?::boolean AS "canTrash",?::boolean AS "canRestore",false AS historical
+                    ''::text AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",?::boolean AS "canManage",?::boolean AS "canDownload",?::boolean AS "canExport",?::boolean AS "canTrash",?::boolean AS "canRestore",?::boolean AS "canPurge",false AS historical
                 FROM resource_file_version f JOIN business_resource r ON r.id=f.resource_id
                 JOIN iam_employee e ON e.id=f.uploaded_by WHERE r.deleted_at IS NULL AND (? OR r.status='ACTIVE')
                 """);
-            args.add(directory.canManageResources());args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:read")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:read")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:trash")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:restore")));args.add(directory.canManageResources());
+            args.add(directory.canManageResources());args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:read")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:read")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:trash")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:restore")));args.add(authorities.stream().anyMatch(a->a.getAuthority().equals("resource:file:purge")));args.add(directory.canManageResources());
             int resourceBranch=branches.size()-1;
-            branches.set(resourceBranch,branches.get(resourceBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
+            branches.set(resourceBranch,branches.get(resourceBranch)+" AND f.purged_at IS NULL"+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
         }
         if(branches.isEmpty())throw new ApiException("FILE_DIRECTORY_FORBIDDEN","无权访问文件目录",HttpStatus.FORBIDDEN);
         String query=" FROM ("+String.join(" UNION ALL ",branches)+") files";
@@ -156,7 +156,7 @@ public class FileCenterService {
         else if(folder.activity().isEmpty()){id="?||'/'||coalesce(\"activityId\"::text,'project')";label="\"activityName\"";group="\"activityId\",\"activityName\"";}
         else{id="?||'/'||coalesce(\"categoryId\"::text,'uncategorized')";label="\"categoryName\"";group="\"categoryId\",\"categoryName\"";}
         var args=new ArrayList<Object>();if(folder.owner()!=null)args.add(folder.path());args.addAll(query.args());
-        String sql=" FROM (SELECT "+id+" AS id,"+label+" AS name,count(*) AS count,sum(\"sizeBytes\") AS \"sizeBytes\",max(\"uploadedAt\") AS \"uploadedAt\",bool_and(\"canDownload\" AND \"canExport\") AS \"canDownload\""+query.sql()+" GROUP BY "+group+") folders";
+        String sql=" FROM (SELECT "+id+" AS id,"+label+" AS name,count(*) AS count,sum(\"sizeBytes\") AS \"sizeBytes\",max(\"uploadedAt\") AS \"uploadedAt\",bool_and(\"canDownload\" AND \"canExport\") AS \"canDownload\",bool_and(\"canTrash\") AS \"canTrash\""+query.sql()+" GROUP BY "+group+") folders";
         var result=new LinkedHashMap<>(page(new Query(sql,args),"*","name,id",page,pageSize));
         result.put("folders",true);result.put("breadcrumbs",breadcrumbs(folder,recycled));return result;
     }
@@ -191,5 +191,19 @@ public class FileCenterService {
         if(files.isEmpty() || !ids.isEmpty() && files.size()!=ids.size())throw new ApiException("FILE_SELECTION_CHANGED","文件已变化或无权访问，请刷新后重试",HttpStatus.CONFLICT);
         if(files.size()>2000)throw new ApiException("FILE_SELECTION_LIMIT","单次最多下载 2000 个文件，请按活动或分类分批下载",HttpStatus.BAD_REQUEST);
         return files;
+    }
+    /** 写操作按自己的动作范围选文件，不要求下载或导出权限；清空只覆盖当前可永久删除的集合。 */
+    public List<Map<String,Object>> operationEntries(String path,List<UUID> ids,String source,String search,String action) {
+        validate(search,source,0,25);
+        if(ids.size()>2000 || new HashSet<>(ids).size()!=ids.size())throw new ApiException("FILE_SELECTION_LIMIT","单次最多操作 2000 个不同文件",HttpStatus.BAD_REQUEST);
+        var folder=FileFolder.parse(path);var query=within(query(search,folder.source().isEmpty()?source:folder.source(),!action.equals("TRASH"),true),folder);
+        String permission=switch(action){case "TRASH"->"canTrash";case "RESTORE"->"canRestore";case "PURGE"->"canPurge";default->throw new IllegalArgumentException("Unknown file action");};
+        String sql=query.sql();var args=new ArrayList<>(query.args());
+        sql+=(sql.endsWith(") files")?" WHERE ":" AND ")+"\""+permission+"\"=true";
+        if(!ids.isEmpty()){sql+=" AND id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")";args.addAll(ids);}
+        var rows=jdbc.queryForList("SELECT *"+sql+" ORDER BY source,id LIMIT 2001",args.toArray());
+        if(!ids.isEmpty() && rows.size()!=ids.size())throw new ApiException("FILE_SELECTION_CHANGED","部分文件已变化或无权操作，请刷新后重选",HttpStatus.CONFLICT);
+        if(rows.size()>2000)throw new ApiException("FILE_SELECTION_LIMIT","文件超过 2000 个，请按项目或分类分批操作",HttpStatus.BAD_REQUEST);
+        return rows;
     }
 }

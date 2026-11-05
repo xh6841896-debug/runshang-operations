@@ -10,7 +10,7 @@ export interface ArchiveCandidate {key:string;kind:'LECTURER'|'VENUE';name:strin
 export interface SmartArchiveEntry {
   id:string;source:ArchiveSource;group:string;role:ArchiveRole;decision:ArchiveDecision;reason:string;sourceHash:string;text:string;aliases:string[];
   photo?:PhotoMetric;photoOverride?:boolean;preparedFile?:File;preparedSize?:number;speakerKey:string;date:string;categoryId:string;projectId:string;activityId:string;
-  status:'ready'|'uploading'|'saved'|'failed'|'cancelled';progress:number;materialId?:string;sharedId?:string;error:string;
+  status:'ready'|'uploading'|'saved'|'failed'|'cancelled';progress:number;bytesPerSecond?:number;materialId?:string;sharedId?:string;error:string;
 }
 export interface SmartArchivePlan {entries:SmartArchiveEntry[];candidates:ArchiveCandidate[];warnings:string[];dispose:()=>Promise<void>}
 export const archiveRoleNames:Record<ArchiveRole,string>={PLAN:'项目方案',RECORD:'过程记录',COURSEWARE:'讲师课件',PHOTO:'现场照片',PUBLICITY:'宣传成果',INTERNAL:'内部凭证',OTHER:'其他材料'};
@@ -101,10 +101,13 @@ export function recommendArchivePhotos(plan:SmartArchivePlan,count=5){
   const groups=new Map<string,SmartArchiveEntry[]>();
   for(const entry of plan.entries.filter(row=>row.role==='PHOTO' && row.photo && row.decision!=='duplicate')){const group=groups.get(entry.group)||[];group.push(entry);groups.set(entry.group,group);}
   for(const entries of groups.values()){
+    // 0 表示不精选；已人工精选的目录也保留，不再次用算法减少用户选好的照片。
+    const maximum=count<=0?entries.length:count;
     const selected=entries.filter(row=>row.photoOverride===true),candidates=[...entries].filter(row=>row.photoOverride===undefined).sort((a,b)=>b.photo!.quality-a.photo!.quality);
-    for(const entry of candidates)if(selected.length<count && !selected.some(row=>similarArchivePhotos(row.photo!.signature,entry.photo!.signature)))selected.push(entry);
-    for(const entry of candidates)if(selected.length<count && !selected.includes(entry))selected.push(entry);
-    for(const entry of entries){entry.decision=selected.includes(entry)?'keep':'skip';entry.reason=selected.includes(entry)?'自动精选活动照片，上传压缩副本。':'未入选本组精选照片；原图保留在本机。';}
+    for(const entry of candidates)if(/精选|已选照片/.test(entry.source.path)&&!selected.includes(entry))selected.push(entry);
+    for(const entry of candidates)if(selected.length<maximum && !selected.some(row=>similarArchivePhotos(row.photo!.signature,entry.photo!.signature)))selected.push(entry);
+    for(const entry of candidates)if(selected.length<maximum && !selected.includes(entry))selected.push(entry);
+    for(const entry of entries){entry.decision=selected.includes(entry)?'keep':'skip';entry.reason=selected.includes(entry)?'保留活动照片，上传压缩副本。':'未入选本组精选照片；可点保留这张，原图仍在本机。';}
   }
 }
 export async function analyzeSmartArchive(files:File[],options:{signal:AbortSignal;photoCount?:number;progress:(stage:string,current:number,total:number)=>void}):Promise<SmartArchivePlan>{
@@ -122,7 +125,7 @@ export async function analyzeSmartArchive(files:File[],options:{signal:AbortSign
         const file=await source.open(signal);readBytes+=file.size;entry.sourceHash=await fingerprint(file);abortArchive(signal);
         // 相同图片若同时用于签到凭证和活动照片，不能因照片精选而丢掉凭证这一业务用途。
         const identity=`${entry.group}|${entry.role}|${entry.sourceHash}`,duplicate=seen.get(identity);
-        if(duplicate){entry.decision='duplicate';entry.reason=`内容与 ${duplicate.source.path} 相同，已合并归档。`;duplicate.aliases.push(source.path);continue;}seen.set(identity,entry);
+        if(duplicate){entry.decision='duplicate';entry.reason=`内容与 ${duplicate.source.path} 完全相同，作为重复副本处理；是否上传以对应文件的处理结果为准。`;duplicate.aliases.push(source.path);continue;}seen.set(identity,entry);
         if(entry.role==='PHOTO'){
           if(++photos>2000){entry.decision='review';entry.reason='本批活动照片超过 2000 张，请按活动分批整理。';continue;}
           try{entry.photo=await analyzeArchivePhoto(file,signal);if(entry.photo.paperLike){entry.role='RECORD';entry.reason='疑似扫描凭证，自动保留，不参与照片精选。';}}catch(error){if(signal.aborted)throw error;entry.decision='review';entry.reason=error instanceof Error?error.message:'图片无法自动识别。';}

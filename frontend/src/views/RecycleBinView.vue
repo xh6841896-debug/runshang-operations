@@ -55,6 +55,8 @@ onMounted(() => { if (tabs.value.length) void load(); });
 </script>
 <template>
   <div class="page-wrap identity-page" :class="{'recycle-document':linear}">
+    <!-- 文件有独立的回收、批量恢复与永久清空权限，入口明确区分业务主档回收站。 -->
+    <RouterLink v-if="auth.can('project:read')||auth.can('resource:read')" class="secondary-action" :to="{path:'/files',query:{recycled:'true'}}">文件回收站（批量恢复／清空）</RouterLink>
     <WorkspacePageHeader v-if="linear" :title="$t('回收站')" :subtitle="$t('已移除的记录保留在这里，需要时可恢复。')"><template #actions><button class="secondary-action" :disabled="busy || !!restoring || !tabs.length" @click="load"><AppIcon name="refresh" :size="16" />{{ $t("刷新") }}</button></template></WorkspacePageHeader>
     <header v-else class="page-heading"><h1>{{ $t("回收站") }}</h1><button class="secondary-action" :disabled="busy || !!restoring || !tabs.length" @click="load">{{ $t("刷新") }}</button></header>
 

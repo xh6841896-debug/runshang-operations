@@ -10,6 +10,7 @@ import WorkflowProjectPicker from '../components/workspace/WorkflowProjectPicker
 import WorkflowTable from '../components/workspace/WorkflowTable.vue';
 import PaginationControl from '../components/PaginationControl.vue';
 import PageState from '../components/PageState.vue';
+import ArtContextMenu from '../components/art/ArtContextMenu.vue';
 import { useDefaultPageSize } from '../composables/useUserPreferences';
 import '../styles/workflow-centers.css';
 
@@ -22,6 +23,10 @@ const page=computed(()=>Math.max(0,Number(route.query.page)||0)),size=computed((
 const folders=computed(()=>result.value?.folders?result.value.items as DirectoryFolder[]:[]);
 const rows=computed(()=>result.value?.folders?[]:result.value?.items as WorkflowRecord[]||[]);
 const busy=computed(()=>loading.value||working.value);let request=0;
+// 材料目录右键复用 Art 菜单，直接打开目录或转到同一归档文件位置。
+const contextMenu=ref<InstanceType<typeof ArtContextMenu>>(),contextFolder=ref<DirectoryFolder>();
+function context(event:MouseEvent,item:DirectoryFolder){if(busy.value)return;contextFolder.value=item;void contextMenu.value?.show(event);}
+function contextAction(key:string){const item=contextFolder.value;if(!item)return;if(key==='open')navigate(item.id);else void router.push({path:'/files',query:{folder:item.id}});}
 async function load(){
  if(working.value)return;const current=++request;loading.value=true;error.value='';result.value=undefined;
  try{const query=new URLSearchParams({folder:folder.value,search:search.value,status:status.value,period:period.value,mine:String(mine.value),page:String(page.value),pageSize:String(size.value)});const next=await apiRequest<DirectoryPage<DirectoryFolder|WorkflowRecord>>('/workflow/materials?'+query);if(current===request)result.value=next;}
@@ -45,13 +50,14 @@ onBeforeUnmount(()=>{request++;});
    <p v-if="error" role="alert" class="identity-error">{{ error }} <button class="identity-link" :disabled="busy" @click="load">重试</button></p>
    <PageState v-if="loading" kind="loading" title="正在读取材料目录" />
    <template v-else-if="result"><div class="material-toolbar"><span class="identity-muted">共 {{ result.total }} {{ result.folders?'个目录':'项材料' }}</span><button class="identity-link" :disabled="busy" @click="load">刷新</button></div>
-    <DirectoryFolders v-if="folders.length" :items="folders" :mode="mode" :busy="busy" @open="navigate($event)" />
+    <DirectoryFolders v-if="folders.length" :items="folders" :mode="mode" :busy="busy" @open="navigate($event)" @context="context" />
     <WorkflowTable v-else-if="rows.length" kind="materials" :items="rows" :busy="busy||!!error" @updated="load" @working="working=$event" />
     <PageState v-else kind="empty" :title="search||status||mine?'没有符合条件的材料':'暂无材料'" />
     <PaginationControl :page="page" :page-size="size" :total="result.total" :busy="busy" @change="(next,count)=>navigate(folder,next,count)" />
    </template>
   </section>
   <HistoricalArchiveDialog v-if="archiving" @close="archiving=false;load()" @saved="load" />
+  <ArtContextMenu ref="contextMenu" :items="[{key:'open',label:'打开目录',icon:'folder'},{key:'files',label:'查看归档文件',icon:'file'}]" label="材料目录快捷操作" @select="contextAction" />
   <WorkflowProjectPicker v-if="creating" kind="materials" @close="creating=false" @selected="create" />
  </div>
 </template>

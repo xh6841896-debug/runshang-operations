@@ -33,6 +33,10 @@ public class FileCenterController {
         return ResponseEntity.ok().header("Cache-Control","no-store").header("Content-Type","application/zip")
             .header("Content-Disposition","attachment; filename=files.zip").body(archive);
     }
+    /** 批量回收、恢复、永久清空复用动作权限与行版本，不能从前端勾选推导授权。 */
+    @PostMapping("/batch") public ApiResponse<Object> batch(@Valid @RequestBody FileOperationsService.Batch input,HttpServletRequest request){
+        return ApiResponse.success(operations.batch(input),RequestIdFilter.current(request));
+    }
     @PostMapping("/{source}/{id}/trash") public ApiResponse<Object> trash(@PathVariable String source,@PathVariable UUID id,@Valid @RequestBody FileOperationsService.Change input,HttpServletRequest request){
         operations.recycle(source,id,input,false);return ApiResponse.success(null,RequestIdFilter.current(request));
     }

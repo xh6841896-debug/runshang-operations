@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zipSync } from 'fflate';
-import { analyzeSmartArchive, archiveGroup, archiveImportId, archiveRole, loadArchiveUpload } from '../src/files/smart-archive';
+import { analyzeSmartArchive, archiveGroup, archiveImportId, archiveRole, loadArchiveUpload, recommendArchivePhotos, type SmartArchivePlan } from '../src/files/smart-archive';
 import { readArchiveSources, safeArchiveFilename } from '../src/files/archive-sources';
 import { analyzeArchivePhoto } from '../src/files/archive-photos';
 import { extractArchiveText, officeText } from '../src/files/archive-documents';
@@ -9,6 +9,12 @@ import { extractArchiveText, officeText } from '../src/files/archive-documents';
 vi.mock('../src/files/archive-documents',async original=>({...await original<typeof import('../src/files/archive-documents')>(),extractArchiveText:vi.fn()}));
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 describe('历史材料自动整理',()=>{
+  it('归档改进：全部保留不淘汰照片，人工精选目录不被再次减少',()=>{
+    const plan:SmartArchivePlan={entries:Array.from({length:14},(_,index)=>({id:String(index),source:{path:`福州场/精选照片/${index}.jpg`,name:`${index}.jpg`,size:10,extension:'jpg',open:async()=>new File(['x'],`${index}.jpg`)},group:'福州场',role:'PHOTO',decision:'keep',reason:'',sourceHash:String(index),text:'',aliases:[],speakerKey:'',date:'',categoryId:'',projectId:'',activityId:'',status:'ready',progress:0,error:'',photo:{signature:'0'.repeat(64),quality:index,paperLike:false,thumbnail:''}})),candidates:[],warnings:[],dispose:async()=>{}};
+    recommendArchivePhotos(plan,5);expect(plan.entries.filter(row=>row.decision==='keep')).toHaveLength(14);
+    plan.entries.forEach(row=>row.source.path=row.source.path.replace('精选照片','现场照片'));
+    recommendArchivePhotos(plan,0);expect(plan.entries.filter(row=>row.decision==='keep')).toHaveLength(14);
+  });
   it('文件夹中的中文引号保留，冒号与不可见字符只清理上传副本，200 MB 内 PPTX 不被旧额度排除',async()=>{
     vi.mocked(extractArchiveText).mockResolvedValue('');
     const name='【会议议程】“离境即退税”政策解读与实操辅导会(1).txt',original=new File(['原始内容'],name);

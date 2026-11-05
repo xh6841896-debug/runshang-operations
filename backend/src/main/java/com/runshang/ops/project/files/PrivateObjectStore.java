@@ -54,6 +54,11 @@ public class PrivateObjectStore {
             return bytes;
         } catch (java.io.IOException | software.amazon.awssdk.core.exception.SdkException e) { unavailable(); return new byte[0]; }
     }
+    /** 只能使用服务端回收记录的对象键；调用方确认没有其他可恢复引用后才物理释放。 */
+    public void remove(String key) {
+        try { client().deleteObject(DeleteObjectRequest.builder().bucket(config.bucket()).key(key).build()); }
+        catch (software.amazon.awssdk.core.exception.SdkException e) { unavailable(); }
+    }
     public String sign(String key,String filename) { return signed(key,filename,"application/octet-stream",false); }
     /** 仅已扫描并重新编码的 PNG/JPEG 可内联预览，文档与其他格式仍强制下载。 */
     public String preview(String key,String filename,String type) {

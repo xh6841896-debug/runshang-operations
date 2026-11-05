@@ -28,3 +28,42 @@ test('历史归档父项目不会被活动文件夹名称筛空，已结项项�
   await expect(dialog.getByRole('button',{name:'一键归档',exact:false})).toBeEnabled();
   await page.screenshot({path:info.outputPath('archive-historical-project-activity.png'),fullPage:true});
 });
+
+// 同页建档与后续上传只连接隔离接口；确认实际提交的活动标识，不向正式项目写入。
+test('归档改进：直接在归档页建立历史项目活动并完成关联',async({page},info)=>{
+ await prepareArtPage(page);let created=false;const submitted:unknown[]=[];
+ const target={...project,name:'2025 历史资料项目',enabledModules:['activities'],canManage:true};
+ await page.route('**/api/v1/resource-files/policy',route=>route.fulfill({json:envelope({available:true,maxBytes:50*1024**2,extensions:['txt']})}));
+ await page.route('**/api/v1/material-categories',route=>route.fulfill({json:envelope([{id:'archive-category',name:'项目方案',status:'ACTIVE'}])}));
+ await page.route('**/api/v1/projects**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/v1/projects/catalog')return route.fulfill({json:envelope({types:[{id:'historical-type',name:'活动',modules:['activities']}],versions:[]})});
+  if(path==='/api/v1/projects')return route.fulfill({json:envelope({items:created?[target]:[],total:created?1:0,page:0})});
+  if(path===`/api/v1/projects/${project.id}`)return route.fulfill({json:envelope(target)});
+  if(path===`/api/v1/projects/${project.id}/activities`)return route.fulfill({json:envelope([{...activity,name:'福州场'}])});
+  if(path.endsWith('/historical-materials/check'))return route.fulfill({json:envelope([])});
+  if(path.endsWith('/historical-materials')){submitted.push(route.request().postData());return route.fulfill({json:envelope({materialId:'archived-material',duplicate:false})});}
+  return route.fallback();
+ });
+ await page.route('**/api/v1/historical-materials/target',route=>{
+  expect(route.request().postDataJSON()).toMatchObject({projectId:null,projectName:target.name,activityName:'福州场',date:'2025-02-21'});
+  created=true;return route.fulfill({json:envelope({projectId:project.id,projectName:target.name,activityId:activity.id,activityName:'福州场'})});
+ });
+ await page.goto('/materials');await page.getByRole('button',{name:'历史批量归档',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'历史材料智能归档',exact:true});
+ await dialog.getByLabel('选择上传文件',{exact:true}).setInputFiles({name:'福州场.zip',mimeType:'application/zip',buffer:Buffer.from(zipSync({'活动方案.txt':new TextEncoder().encode('活动时间：2025年2月21日\n历史活动方案')}))});
+ await expect(dialog.getByRole('button',{name:'在这里新建历史项目'})).toBeEnabled();
+ await dialog.getByRole('button',{name:'在这里新建历史项目'}).click();
+ await dialog.getByRole('textbox',{name:'历史项目名称',exact:true}).fill(target.name);
+ await dialog.getByRole('textbox',{name:'历史活动名称',exact:true}).fill('福州场');
+ // 新建项目也可只收项目材料，切回活动模式时保留已填写名称。
+ await dialog.getByRole('button',{name:'仅归入项目级材料',exact:true}).click();
+ await expect(dialog.getByRole('textbox',{name:'历史活动名称',exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:/一键归档/})).toBeEnabled();
+ await dialog.getByRole('button',{name:'同时建立历史活动',exact:true}).click();
+ await expect(dialog.getByRole('textbox',{name:'历史活动名称',exact:true})).toHaveValue('福州场');
+ await page.screenshot({path:info.outputPath('historical-inline-target.png'),fullPage:true});
+ await expect(dialog.getByText(/将归档到/)).toContainText(target.name+' / 福州场');
+ await dialog.getByRole('button',{name:/一键归档/}).click();await expect(dialog.getByRole('status').filter({hasText:'本批归档完成'})).toBeVisible();
+ expect(submitted).toHaveLength(1);expect(String(submitted[0])).toContain(activity.id);
+});

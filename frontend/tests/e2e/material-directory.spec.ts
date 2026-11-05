@@ -4,12 +4,13 @@ import { envelope } from '../fixtures/art-design-data';
 import { zipSync } from 'fflate';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { user } from '../fixtures/art-design-data';
 
 // 真实页面只连接本用例接口夹具；下载、回收与恢复写入内存，不接触正式材料或本机用户文件。
 const project='10000000-0000-4000-8000-000000000001',activity='20000000-0000-4000-8000-000000000001',category='30000000-0000-4000-8000-000000000001';
 const owner=`PROJECT/${project}`,event=`${owner}/${activity}`,leaf=`${event}/${category}`;
 const trail=[{id:'',name:'全部文件'},{id:owner,name:'2025 年培训项目'},{id:event,name:'第一场政策辅导会'},{id:leaf,name:'方案与议程'}];
-const file={id:'40000000-0000-4000-8000-000000000001',filename:'活动议程.docx',source:'PROJECT',historical:true,contentType:'application/octet-stream',sizeBytes:4096,uploadedAt:'2025-02-21T02:00:00Z',uploadedBy:'隔离员工',ownerName:'2025 年培训项目',projectId:project,materialId:'50000000-0000-4000-8000-000000000001',resourceId:null,resourceKind:null,recycleRevision:0,deletedAt:null};
+const file={id:'40000000-0000-4000-8000-000000000001',filename:'活动议程.docx',source:'PROJECT',historical:true,contentType:'application/octet-stream',sizeBytes:4096,uploadedAt:'2025-02-21T02:00:00Z',uploadedBy:'隔离员工',ownerName:'2025 年培训项目',projectId:project,materialId:'50000000-0000-4000-8000-000000000001',resourceId:null,resourceKind:null,recycleRevision:0,deletedAt:null,canDownload:true,canExport:true,canTrash:true,canRestore:true,canPurge:true};
 const document=zipSync({'[Content_Types].xml':new TextEncoder().encode('<Types/>'),'word/document.xml':new TextEncoder().encode('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:t>隔离议程预览内容</w:t></w:p></w:document>')});
 async function fixture(page:Page){
  await prepareArtPage(page);let recycled=false;const actions:{path:string;body:unknown}[]=[];
@@ -18,8 +19,10 @@ async function fixture(page:Page){
   if(request.method()==='POST'){
    actions.push({path:url.pathname,body:request.postDataJSON()});
    if(url.pathname.endsWith('/archive'))return route.fulfill({contentType:'application/zip',body:Buffer.from(zipSync({'议程.txt':new TextEncoder().encode('合成归档')}))});
+   if(url.pathname.endsWith('/batch')){recycled=request.postDataJSON().action==='TRASH';return route.fulfill({json:envelope({changed:1,retainedShared:0,cleanupPending:0})});}
    recycled=url.pathname.endsWith('/trash');return route.fulfill({json:envelope(null)});
   }
+  if(url.pathname.endsWith('/favorites'))return route.fulfill({json:envelope([])});
   if(url.searchParams.get('recycled')==='true')return route.fulfill({json:envelope({items:recycled?[{...file,deletedAt:'2026-10-29',recycleRevision:1}]:[],total:recycled?1:0,folders:false,breadcrumbs:[{id:'',name:'文件回收站'}]})});
   const index=folder===leaf?3:folder===event?2:folder===owner?1:0;
   return route.fulfill({json:envelope({items:index===3&&!recycled?[file]:index<3?[{...trail[index+1],count:300,sizeBytes:1024**2}]:[],total:1,folders:index<3,breadcrumbs:trail.slice(0,index+1)})});
@@ -31,6 +34,45 @@ async function fixture(page:Page){
  await page.route('**/api/v1/projects/*/materials/*/files/*/content',route=>route.fulfill({contentType:'application/octet-stream',body:Buffer.from(document)}));
  return {actions};
 }
+
+test('归档改进：文件右键批量删除与回收站清空使用真实页面，窄屏保留显式按钮',async({page},info)=>{
+ await prepareArtPage(page);if(info.project.name.includes('mobile'))await page.setViewportSize({width:320,height:740});
+ await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope({...user,permissions:[...user.permissions,'project:file:purge']})}));
+ let items=[file,{...file,id:'40000000-0000-4000-8000-000000000002',filename:'签到表.pdf'}],trashed=false;
+ const batches:unknown[]=[];
+ await page.route('**/api/v1/files/**',async route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname.endsWith('/favorites'))return route.fulfill({json:envelope([])});
+  if(url.pathname.endsWith('/batch')){
+   const body=route.request().postDataJSON();batches.push(body);const changed=items.length;
+   if(body.action==='TRASH')trashed=true;else if(body.action==='PURGE')items=[];
+   return route.fulfill({json:envelope({changed,retainedShared:0,cleanupPending:0})});
+  }
+  const recycle=url.searchParams.get('recycled')==='true';
+  const visible=recycle===trashed?items.map(row=>({...row,deletedAt:trashed?'2026-11-05':null,recycleRevision:trashed?1:0})):[];
+  return route.fulfill({json:envelope({items:visible,total:visible.length,folders:false,breadcrumbs:[{id:'',name:recycle?'文件回收站':'全部文件'}]})});
+ });
+ await page.goto('/files');await page.getByRole('checkbox',{name:'选择本页全部文件'}).check();
+ if(info.project.name.includes('mobile'))await page.getByRole('button',{name:'批量删除（2）'}).click();
+ else {
+  await page.locator('tbody tr').first().click({button:'right'});
+  await expect(page.getByRole('menu',{name:'文件快捷操作'})).toBeVisible();
+  await page.getByRole('menuitem',{name:'删除所选文件（2）'}).click();
+ }
+ await expect(page.getByRole('dialog',{name:'删除文件'})).toContainText('所选 2 个文件');
+ expect(batches).toHaveLength(0);await page.getByRole('button',{name:'移入回收站',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'已移入回收站 2 个文件'})).toBeVisible();
+ await page.getByRole('button',{name:'文件回收站',exact:true}).click();
+ await page.getByRole('button',{name:'清空文件回收站'}).click();
+ await expect(page.getByRole('button',{name:'永久清空',exact:true})).toBeDisabled();
+ await page.getByRole('checkbox',{name:'我确认永久清空后不能恢复'}).check();
+ await page.getByRole('button',{name:'永久清空',exact:true}).click();
+ await expect(page.getByText('文件回收站为空',{exact:true})).toBeVisible();expect(batches).toHaveLength(2);
+ expect(batches[0]).toMatchObject({action:'TRASH',items:[{id:file.id,revision:0},{id:'40000000-0000-4000-8000-000000000002',revision:0}]});
+ expect(batches[1]).toMatchObject({action:'PURGE',items:[],confirmed:true});
+ expect(await page.locator('.file-directory').evaluate(node=>node.scrollWidth>node.clientWidth+2)).toBe(false);
+ await page.screenshot({path:info.outputPath('file-batch-purge.png'),fullPage:true});
+});
 test('目录浏览、预览、选择下载以及删除恢复在真实页面中可用',async({page},info)=>{
  if(info.project.name.includes('mobile'))await page.setViewportSize({width:320,height:740});
  const {actions}=await fixture(page);await page.goto('/files');
@@ -41,10 +83,10 @@ test('目录浏览、预览、选择下载以及删除恢复在真实页面中�
  await page.getByRole('checkbox',{name:'选择活动议程.docx',exact:true}).check();
  const download=page.waitForEvent('download');await page.getByRole('button',{name:'下载所选（1）',exact:true}).click();expect((await download).suggestedFilename()).toBe('归档材料.zip');
  expect(actions.find(item=>item.path.endsWith('/archive'))?.body).toMatchObject({folder:leaf,ids:[file.id]});
- await page.getByRole('button',{name:'删除',exact:true}).click();await expect(page.getByRole('dialog',{name:'删除文件'})).toContainText('文件可恢复');
- await page.getByRole('button',{name:'移入回收站',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'文件已移入回收站'})).toBeVisible();
+ await page.getByRole('button',{name:'删除',exact:true}).click();await expect(page.getByRole('dialog',{name:'删除文件'})).toContainText('可恢复');
+ await page.getByRole('button',{name:'移入回收站',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'已移入回收站 1 个文件'})).toBeVisible();
  await page.getByRole('button',{name:'文件回收站',exact:true}).click();await page.getByRole('button',{name:'恢复文件',exact:true}).click();await expect(page.getByText('文件回收站为空',{exact:true})).toBeVisible();
- expect(actions.filter(item=>/\/(trash|restore)$/.test(item.path)).map(item=>item.body)).toEqual([{revision:0},{revision:1}]);
+ expect(actions.find(item=>item.path.endsWith('/batch'))?.body).toMatchObject({action:'TRASH',items:[{id:file.id,revision:0}]});expect(actions.find(item=>item.path.endsWith('/restore'))?.body).toEqual({revision:1});
  await page.screenshot({path:info.outputPath('file-directory-recycled.png'),fullPage:true});
 });
 test('材料中心先汇总再进入活动分类，并可直接转到相同位置的文件中心',async({page},info)=>{

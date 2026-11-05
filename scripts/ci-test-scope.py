@@ -52,10 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 目录单元用例及本轮真实组件交互分工验证，不启动全站或无关场地、赛事用例。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/ui-feedback-20261104.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=FileOperationsServiceTest,EvaluationValidationTest,ActivityUsabilityIntegrationTest#customMaterialModulesAndAgendaKindsRemainProjectScoped+viewAllScopeDoesNotWidenOwnedWriteOrFileActions+materialAndFileQueriesFilterBeforePaging+commonChoicesAndFavoritesRemainAccountAndDepartmentScoped+publicSurveySupportsAnonymousCollectionResultsAndExport', 'verify']),
+        # 本轮只验证历史目标、上传调度与文件生命周期，不启动无关问卷、赛事和场地用例。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts', 'tests/SmartArchive.spec.ts', 'tests/SmartArchiveDialog.spec.ts']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/archive-project-selection.spec.ts', 'tests/e2e/material-directory.spec.ts', '--grep=归档改进', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=FileOperationsServiceTest,WorkflowOptimizationIntegrationTest#historicalTargetCreatesAndReusesProjectAndActivityWithoutExecution+fileBatchDeletionAndPurgeRespectIndependentPermissionsAndSharedObjects+fileDeletionIsRecoverableVersionedAndRequiresManagement', 'verify']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

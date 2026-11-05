@@ -17,11 +17,17 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.*;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 文件批量操作复用原私有内容接口；删除仅回收当前版本，不销毁原件或改写历史引用。 */
+/** 文件批量操作按独立动作授权；普通删除可恢复，永久清空保留审计版本并保护其他共享引用。 */
 @Service
 @PreAuthorize("isAuthenticated()")
 public class FileOperationsService {
     public record Change(@jakarta.validation.constraints.PositiveOrZero long revision) {}
+    public record Item(@jakarta.validation.constraints.NotNull UUID id,@jakarta.validation.constraints.PositiveOrZero long revision) {}
+    public record Batch(@jakarta.validation.constraints.Pattern(regexp="TRASH|RESTORE|PURGE") @jakarta.validation.constraints.NotNull String action,
+            @jakarta.validation.constraints.Size(max=300) @jakarta.validation.constraints.NotNull String folder,
+            @jakarta.validation.constraints.Pattern(regexp="|PROJECT|RESOURCE") @jakarta.validation.constraints.NotNull String source,
+            @jakarta.validation.constraints.Size(max=100) @jakarta.validation.constraints.NotNull String search,
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=2000) List<@jakarta.validation.constraints.NotNull @jakarta.validation.Valid Item> items,boolean confirmed) {}
     public record Selection(@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=300) String folder,
             @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=2000) List<UUID> ids,
             @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Pattern(regexp="|PROJECT|RESOURCE") String source,
@@ -32,25 +38,69 @@ public class FileOperationsService {
     private final FileCenterService files; private final MaterialFileService materials; private final ResourceFileService resourceFiles;
     private final ResourceService resources; private final ProjectService projects; private final ProjectDirectory directory;
     private final JdbcTemplate jdbc; private final ProjectAudit audit; private final TransactionTemplate transactions;
+    private final com.runshang.ops.project.files.PrivateObjectStore store;
     public FileOperationsService(FileCenterService files,MaterialFileService materials,ResourceFileService resourceFiles,ResourceService resources,
-            ProjectService projects,ProjectDirectory directory,JdbcTemplate jdbc,ProjectAudit audit,PlatformTransactionManager manager) {
+            ProjectService projects,ProjectDirectory directory,JdbcTemplate jdbc,ProjectAudit audit,PlatformTransactionManager manager,com.runshang.ops.project.files.PrivateObjectStore store) {
         this.files=files;this.materials=materials;this.resourceFiles=resourceFiles;this.resources=resources;this.projects=projects;
-        this.directory=directory;this.jdbc=jdbc;this.audit=audit;this.transactions=new TransactionTemplate(manager);
+        this.directory=directory;this.jdbc=jdbc;this.audit=audit;this.transactions=new TransactionTemplate(manager);this.store=store;
     }
     /** 多个只读下载不能隐式取得删除权限；进入短事务后重查账号和目标管理范围。 */
     @Transactional
     public void recycle(String source,UUID id,Change input,boolean restore) {
-        directory.lockForWrite();String table=table(source);
-        if(source.equals("PROJECT")){require("project:read");if(!directory.canManage())missing();}
-        else{require("resource:read");require("resource:manage");}
+        change(source,id,input.revision(),restore?"RESTORE":"TRASH");
+    }
+    private Map<String,Object> change(String source,UUID id,long revision,String action) {
+        directory.lockForWrite();String table=table(source);boolean restore=action.equals("RESTORE"),purge=action.equals("PURGE");
+        require(source.equals("PROJECT")?"project:read":"resource:read");
         var rows=jdbc.queryForList("SELECT * FROM "+table+" WHERE id=? FOR UPDATE",id);
         if(rows.isEmpty())missing();var row=rows.getFirst();
-        if(source.equals("PROJECT")){require("project:read");projects.requireManage(projects.require((UUID)row.get("project_id")));projects.requireAction((UUID)row.get("project_id"),restore?"project:file:restore":"project:file:trash",true);}
-        else{require("resource:read");require("resource:manage");require(restore?"resource:file:restore":"resource:file:trash");resources.require((UUID)row.get("resource_id"));}
-        if(((Number)row.get("recycle_revision")).longValue()!=input.revision() || (row.get("deleted_at")!=null)!=restore)
+        String permission=(source.equals("PROJECT")?"project:file:":"resource:file:")+action.toLowerCase(Locale.ROOT);
+        if(source.equals("PROJECT")){projects.require((UUID)row.get("project_id"));projects.requireAction((UUID)row.get("project_id"),permission,true);}
+        else{require(permission);resources.require((UUID)row.get("resource_id"));}
+        if(row.get("purged_at")!=null || ((Number)row.get("recycle_revision")).longValue()!=revision || (row.get("deleted_at")!=null)!=(restore||purge))
             throw new ApiException("FILE_CHANGED","文件状态已变化，请刷新后重试",HttpStatus.CONFLICT);
-        jdbc.update("UPDATE "+table+" SET deleted_at="+(restore?"NULL":"now()")+",deleted_by=?,recycle_revision=recycle_revision+1 WHERE id=?",restore?null:directory.actor().employeeId(),id);
-        audit.record(restore?"FILE_RESTORE":"FILE_TRASH",table,id,(UUID)row.get("project_id"),restore?"恢复文件":"文件移入回收站",null,Map.of("filename",row.get("filename"),"revision",input.revision()+1));
+        if(purge) {
+            jdbc.update("UPDATE "+table+" SET purged_at=now(),recycle_revision=recycle_revision+1 WHERE id=?",id);
+            if(source.equals("PROJECT"))jdbc.update("UPDATE project_material SET archive_import_id=NULL WHERE final_version_id=? AND archive_import_id IS NOT NULL",id);
+        } else jdbc.update("UPDATE "+table+" SET deleted_at="+(restore?"NULL":"now()")+",deleted_by=?,recycle_revision=recycle_revision+1 WHERE id=?",restore?null:directory.actor().employeeId(),id);
+        // 审计只保存发生变化的生命周期信息，不把内部对象键带到用户可见的项目日志。
+        audit.record("FILE_"+action,table,id,(UUID)row.get("project_id"),purge?"永久清空文件":restore?"恢复文件":"文件移入回收站",
+                Map.of("filename",row.get("filename"),"state",row.get("deleted_at")==null?"ACTIVE":"RECYCLED","revision",revision),
+                Map.of("filename",row.get("filename"),"state",purge?"PURGED":restore?"ACTIVE":"RECYCLED","revision",revision+1));
+        return row;
+    }
+    /** 选中项整体核对版本后提交；物理删除放在提交后，避免存储故障把可恢复记录变成悬空文件。 */
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public Map<String,Object> batch(Batch input) {
+        if(!input.confirmed())throw new ApiException("FILE_CONFIRM_REQUIRED","请先确认文件操作",HttpStatus.BAD_REQUEST);
+        if(input.action().equals("TRASH") && input.items().isEmpty() && input.folder().isBlank())throw new ApiException("FILE_SELECTION_REQUIRED","请选择文件或目录",HttpStatus.BAD_REQUEST);
+        List<String> keys=new ArrayList<>();
+        int changed=Objects.requireNonNull(transactions.execute(tx->{
+            directory.lockForWrite();var rows=files.operationEntries(input.folder(),input.items().stream().map(Item::id).toList(),input.source(),input.search(),input.action());
+            for(var row:rows){
+                UUID id=(UUID)row.get("id");long revision=((Number)row.get("recycleRevision")).longValue();
+                var expected=input.items().stream().filter(item->item.id().equals(id)).findFirst();
+                if(expected.isPresent() && expected.get().revision()!=revision)throw new ApiException("FILE_CHANGED","所选文件状态已变化，请刷新后重选",HttpStatus.CONFLICT);
+                var original=change((String)row.get("source"),id,revision,input.action());
+                if(input.action().equals("PURGE"))keys.add((String)original.get("object_key"));
+            }
+            return rows.size();
+        }));
+        int retained=0,pending=0;var removable=new ArrayList<String>();
+        for(String key:new LinkedHashSet<>(keys)) {
+            Long references=jdbc.queryForObject("SELECT (SELECT count(*) FROM material_file_version WHERE object_key=? AND purged_at IS NULL)+(SELECT count(*) FROM resource_file_version WHERE object_key=? AND purged_at IS NULL)",Long.class,key,key);
+            if(references!=null && references>0){retained++;continue;}
+            removable.add(key);
+        }
+        for(int index=0;index<removable.size();index++) {
+            try { store.remove(removable.get(index)); }
+            catch(ApiException failure) {
+                // 记录已不可恢复，未释放的对象仍是私有对象；明确返回待清理数量，不伪报释放空间成功。
+                // 实测现有部署未授予删除权限；首项存储失败即停止后续请求，避免整批等待相同错误。
+                pending=removable.size()-index;org.slf4j.LoggerFactory.getLogger(FileOperationsService.class).warn("文件回收站已清空，私有对象释放暂未完成，需按无引用对象维护流程处理");break;
+            }
+        }
+        return Map.of("changed",changed,"retainedShared",retained,"cleanupPending",pending);
     }
     /** 内容在事务外读取，限制总量并保留目录；响应前再次核对所有文件和账号，撤权或回收时整包失败。 */
     @Transactional(propagation=Propagation.NOT_SUPPORTED)

@@ -49,7 +49,7 @@ public class ResourceFileService {
     public List<Map<String,Object>> projectFiles(UUID project,UUID usage) { projects.require(project); var link=usage(project,usage); return files((UUID)link.get("source_resource_id"),link.get("created_at")); }
     public Map<String,Object> projectDownload(UUID project,UUID usage,UUID file) {
         directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);projects.requireAction(project,"project:file:read",false); var link=usage(project,usage);
-        if (jdbc.queryForList("SELECT id FROM resource_file_version WHERE id=? AND resource_id=? AND uploaded_at<=?",file,link.get("source_resource_id"),link.get("created_at")).isEmpty()) missing();
+        if (jdbc.queryForList("SELECT id FROM resource_file_version WHERE purged_at IS NULL AND id=? AND resource_id=? AND uploaded_at<=?",file,link.get("source_resource_id"),link.get("created_at")).isEmpty()) missing();
         return sign((UUID)link.get("source_resource_id"),file,project);
     }
     @Transactional(readOnly=true)
@@ -107,20 +107,21 @@ public class ResourceFileService {
     }
     /** 预览复用下载授权与快照时间边界，签名短时有效且不写入审计或业务主档。 */
     private Map<String,Object> image(UUID resource,UUID file,UUID project,Object cutoff) {
-        var rows=jdbc.queryForList("SELECT filename,object_key,content_type FROM resource_file_version WHERE resource_id=? AND id=? AND (deleted_at IS NULL OR ?::timestamptz IS NOT NULL) AND (?::timestamptz IS NULL OR uploaded_at<=?)",resource,file,cutoff,cutoff,cutoff);
+        var rows=jdbc.queryForList("SELECT filename,object_key,content_type FROM resource_file_version WHERE purged_at IS NULL AND resource_id=? AND id=? AND (deleted_at IS NULL OR ?::timestamptz IS NOT NULL) AND (?::timestamptz IS NULL OR uploaded_at<=?)",resource,file,cutoff,cutoff,cutoff);
         if(rows.isEmpty()) missing(); var row=rows.getFirst();
         String url=store.preview((String)row.get("object_key"),(String)row.get("filename"),(String)row.get("content_type"));
         audit.record("RESOURCE_FILE_PREVIEW","resource_file_version",file,project,"授权图片短时预览",null,Map.of("resourceId",resource));
         return Map.of("url",url);
     }
     private Map<String,Object> sign(UUID resource,UUID file,UUID project) {
-        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE resource_id=? AND id=? AND (deleted_at IS NULL OR ?::uuid IS NOT NULL)",resource,file,project); if (rows.isEmpty()) missing();
+        var rows=jdbc.queryForList("SELECT filename,object_key FROM resource_file_version WHERE purged_at IS NULL AND resource_id=? AND id=? AND (deleted_at IS NULL OR ?::uuid IS NOT NULL)",resource,file,project); if (rows.isEmpty()) missing();
         var row=rows.getFirst(); String url=store.sign((String)row.get("object_key"),(String)row.get("filename"));
         audit.record("RESOURCE_FILE_DOWNLOAD","resource_file_version",file,project,"授权资源文件短时下载",null,Map.of("resourceId",resource)); return Map.of("url",url);
     }
+    // 永久清空的文件不再通过旧项目快照签名或列出；正常回收仍保留原有快照规则。
     private List<Map<String,Object>> files(UUID resource,Object cutoff) {
         // 同名同分类资料按上传顺序展示版本号；文件 ID 始终是不可变的关联依据。
-        return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description,(SELECT count(*) FROM resource_file_version v WHERE v.resource_id=f.resource_id AND v.name=f.name AND v.category=f.category AND (v.uploaded_at,v.id)<=(f.uploaded_at,f.id)) AS version FROM resource_file_version f WHERE resource_id=? AND (f.deleted_at IS NULL OR ?::timestamptz IS NOT NULL) AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff,cutoff);
+        return jdbc.queryForList("SELECT id,name,category,filename,content_type,size_bytes,uploaded_at,description,(SELECT count(*) FROM resource_file_version v WHERE v.resource_id=f.resource_id AND v.name=f.name AND v.category=f.category AND (v.uploaded_at,v.id)<=(f.uploaded_at,f.id)) AS version FROM resource_file_version f WHERE f.purged_at IS NULL AND resource_id=? AND (f.deleted_at IS NULL OR ?::timestamptz IS NOT NULL) AND (?::timestamptz IS NULL OR uploaded_at<=?) ORDER BY uploaded_at DESC,id LIMIT 1000",resource,cutoff,cutoff,cutoff);
     }
     private Map<String,Object> usage(UUID project,UUID usage) { var rows=jdbc.queryForList("SELECT * FROM project_resource_usage WHERE project_id=? AND id=?",project,usage); if (rows.isEmpty()) missing(); return rows.getFirst(); }
     private void requireResource(UUID resource) { var r=resources.require(resource); if (!directory.canManageResources() && !"ACTIVE".equals(r.get("status"))) missing(); }

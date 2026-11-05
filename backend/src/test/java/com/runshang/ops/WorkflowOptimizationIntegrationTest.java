@@ -263,6 +263,44 @@ class WorkflowOptimizationIntegrationTest {
         write(post("/api/v1/files/archive"),selection,owner).andExpect(status().isUnauthorized());
     }
     /** 本夹具只建立隔离数据库引用，存储仍由替身控制，不读取用户历史材料。 */
+    /** 只验证本轮归档页建档：同名重试复用，活动已结束，项目不被自动推进审批。 */
+    @Test void historicalTargetCreatesAndReusesProjectAndActivityWithoutExecution() throws Exception {
+        UUID[] seed=projectActivity();UUID type=jdbc.queryForObject("SELECT type_id FROM project_record WHERE id=?",UUID.class,seed[0]);
+        jdbc.update("UPDATE project_type SET default_modules='[\"activities\"]'::jsonb WHERE id=?",type);
+        String name="历史归档-"+UUID.randomUUID();var input=Map.of("typeId",type,"projectName",name,"activityName","福州场","date","2025-02-21");
+        var first=data(write(post("/api/v1/historical-materials/target"),input,owner));
+        var again=data(write(post("/api/v1/historical-materials/target"),input,owner));
+        assertThat(again.path("projectId")).isEqualTo(first.path("projectId"));assertThat(again.path("activityId")).isEqualTo(first.path("activityId"));
+        UUID project=UUID.fromString(first.path("projectId").asText()),activity=UUID.fromString(first.path("activityId").asText());
+        assertThat(jdbc.queryForObject("SELECT status FROM project_record WHERE id=?",String.class,project)).isEqualTo("DRAFT");
+        assertThat(jdbc.queryForObject("SELECT status FROM project_activity WHERE id=?",String.class,activity)).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT (starts_at AT TIME ZONE 'Asia/Shanghai')::date::text FROM project_activity WHERE id=?",String.class,activity)).isEqualTo("2025-02-21");
+        write(post("/api/v1/historical-materials/target"),Map.of("projectId",seed[0],"activityId",activity,"date","2025-02-21"),owner).andExpect(status().isBadRequest());
+    }
+    /** 删除权限独立于项目管理；批量操作全有或全无，清空后不可恢复且不销毁共享原件。 */
+    @Test void fileBatchDeletionAndPurgeRespectIndependentPermissionsAndSharedObjects() throws Exception {
+        UUID[] ids=projectActivity(),first=historicalFile(ids[0]),second=historicalFile(ids[0]);
+        UUID role=UUID.randomUUID();String code="FILE_ONLY_"+role;
+        jdbc.update("INSERT INTO iam_role(id,code,name,status,read_scope,write_scope) VALUES (?,?,?,'ACTIVE','PARTICIPATING','RESPONSIBLE')",role,code,"隔离文件维护");
+        jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) SELECT ?,id FROM iam_permission WHERE code IN ('project:read','project:file:trash','project:file:restore')",role);
+        var editor=user(code,department);jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility) VALUES (?,?,'MANAGER')",ids[0],editor.id());
+        UUID lecturer=lecturer();write(post("/api/v1/projects/"+ids[0]+"/historical-materials/"+first[0]+"/shared-resource"),Map.of("resourceId",lecturer,"confirmed",true),owner).andExpect(status().isOk());
+        var selected=List.of(Map.of("id",first[1],"revision",0),Map.of("id",second[1],"revision",0));
+        var stale=Map.of("action","TRASH","folder","","source","PROJECT","search","","items",List.of(Map.of("id",first[1],"revision",0),Map.of("id",second[1],"revision",99)),"confirmed",true);
+        write(post("/api/v1/files/batch"),stale,editor).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version WHERE id IN (?,?) AND deleted_at IS NULL",Long.class,first[1],second[1])).isEqualTo(2);
+        var trash=Map.of("action","TRASH","folder","","source","PROJECT","search","","items",selected,"confirmed",true);
+        write(post("/api/v1/files/batch"),trash,editor).andExpect(status().isOk()).andExpect(jsonPath("$.data.changed").value(2));
+        var purge=Map.of("action","PURGE","folder","PROJECT/"+ids[0],"source","PROJECT","search","","items",List.of(),"confirmed",true);
+        write(post("/api/v1/files/batch"),purge,editor).andExpect(status().isOk()).andExpect(jsonPath("$.data.changed").value(0));
+        write(post("/api/v1/files/batch"),purge,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.changed").value(2)).andExpect(jsonPath("$.data.retainedShared").value(1));
+        org.mockito.Mockito.verify(objects).remove("test/historical/"+second[1]);
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).remove("test/historical/"+first[1]);
+        getAs("/api/v1/files/browse?recycled=true&source=PROJECT&folder=PROJECT/"+ids[0],owner).andExpect(jsonPath("$.data.total").value(0));
+        write(post("/api/v1/files/PROJECT/"+first[1]+"/restore"),Map.of("revision",2),owner).andExpect(status().isConflict());
+        assertThatThrownBy(()->jdbc.update("UPDATE material_file_version SET purged_at=NULL,deleted_at=NULL,deleted_by=NULL,recycle_revision=recycle_revision+1 WHERE id=?",first[1])).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM resource_file_version WHERE source_material_version_id=? AND deleted_at IS NULL",Long.class,first[1])).isEqualTo(1);
+    }
     UUID[] historicalFile(UUID project) {
         UUID material=UUID.randomUUID(),version=UUID.randomUUID();
         jdbc.update("INSERT INTO project_material(id,project_id,name,supplementary,material_date,archive_import_id,original_path) VALUES (?,?,'历史课件',true,'2025-02-21',?,'2025/课件.pdf')",material,project,UUID.randomUUID());

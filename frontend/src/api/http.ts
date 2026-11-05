@@ -137,7 +137,7 @@ export async function readPrivateContent(path:string,signal?:AbortSignal):Promis
 }
 
 /** 上传沿用会话和 CSRF；百分比仅表示字节传输，扫描及数据库提交成功前不能显示已保存。 */
-export async function uploadFile<T>(path: string, body: FormData, progress: (percent: number) => void, signal: AbortSignal): Promise<T> {
+export async function uploadFile<T>(path: string, body: FormData, progress: (percent: number) => void, signal: AbortSignal, transfer?:(sent:number,total:number,bytesPerSecond:number)=>void): Promise<T> {
   // Chrome 文件夹输入的原始 File 会默认把 webkitRelativePath 写进 multipart filename。
   // 显式指定本名，目录仅由业务字段 originalPath 留存，不能为修复上传而放宽服务端路径校验。
   const file=body.get('file');
@@ -150,7 +150,10 @@ export async function uploadFile<T>(path: string, body: FormData, progress: (per
     xhr.open("POST", appPath(`api/v1${path}`)); xhr.withCredentials = true;
     xhr.setRequestHeader("Accept", "application/json");
     if (csrf) xhr.setRequestHeader(csrf.headerName, csrf.token);
-    xhr.upload.onprogress = event => { if (event.lengthComputable) progress(Math.round(event.loaded / event.total * 100)); };
+    const started=performance.now();
+    // 百分比只反映已发送字节，100% 后仍等待校验和入库；速率用于区分慢网与服务端处理。
+    xhr.upload.onprogress = event => { if (event.lengthComputable) { progress(Math.floor(event.loaded / event.total * 100));transfer?.(event.loaded,event.total,event.loaded/Math.max(.001,(performance.now()-started)/1000)); } };
+    xhr.upload.onload = () => progress(100);
     xhr.onload = async () => {
       try { resolve((await parseEnvelope<T>(new Response(xhr.responseText, { status: xhr.status }))).data); }
       catch (cause) {

@@ -211,7 +211,7 @@ public class MaterialFileService {
         var rows=jdbc.queryForList("""
             SELECT m.id,EXISTS(SELECT 1 FROM material_file_version removed WHERE removed.id=m.final_version_id AND removed.deleted_at IS NOT NULL) AS recycled
             FROM project_material m WHERE m.project_id=? AND (m.archive_import_id=? OR
-                (m.activity_id IS NOT DISTINCT FROM CAST(? AS uuid) AND EXISTS(SELECT 1 FROM material_file_version f WHERE f.material_id=m.id AND f.sha256=?))) LIMIT 1
+                (m.activity_id IS NOT DISTINCT FROM CAST(? AS uuid) AND EXISTS(SELECT 1 FROM material_file_version f WHERE f.material_id=m.id AND f.sha256=? AND f.purged_at IS NULL))) LIMIT 1
             """,project,importId,activity,sha);
         if(!rows.isEmpty() && Boolean.TRUE.equals(rows.getFirst().get("recycled")))throw new ApiException("FILE_IN_RECYCLE_BIN","相同归档文件已在回收站，请先恢复，避免重复上传",HttpStatus.CONFLICT);
         return rows.isEmpty()?null:(UUID)rows.getFirst().get("id");

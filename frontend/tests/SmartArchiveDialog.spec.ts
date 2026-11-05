@@ -34,6 +34,57 @@ describe('智能归档整批提交',()=>{
     const wrapper=await render(30);await wrapper.get('.smart-summary button').trigger('click');expect(wrapper.findAll('.smart-details li')).toHaveLength(25);
     await wrapper.findAll('.smart-details .pagination-buttons button').find(button=>button.text()==='下一页')!.trigger('click');expect(wrapper.findAll('.smart-details li')).toHaveLength(5);wrapper.unmount();
   },15000);
+  it('归档改进：最多两个上传并行，显示发送后等待状态且整批只刷新一次',async()=>{
+    const release:(()=>void)[]=[];
+    vi.mocked(uploadFile).mockImplementation(<T>(_path:string,_body:FormData,progress:(value:number)=>void)=>new Promise<T>(resolve=>{progress(100);release.push(()=>resolve({materialId:material,duplicate:false} as T));}));
+    const wrapper=await render(3);await wrapper.get('.smart-summary button').trigger('click');
+    await wrapper.get('.smart-footer .primary-action').trigger('click');
+    await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledTimes(2));
+    expect(wrapper.text()).toContain('文件已发送，正在校验和保存');expect(wrapper.emitted('saved')).toBeUndefined();
+    release[0]!();await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledTimes(3));
+    release[1]!();release[2]!();await vi.waitFor(()=>expect(wrapper.text()).toContain('本批归档完成'));
+    expect(wrapper.emitted('saved')).toHaveLength(1);wrapper.unmount();
+  });
+  it('归档改进：在当前归档弹窗建项目和活动，提交文件使用返回的关联',async()=>{
+    const activity='40000000-0000-4000-8000-000000000009';let created=false;
+    const original=vi.mocked(apiRequest).getMockImplementation()!;
+    vi.mocked(apiRequest).mockImplementation(async(path,options)=>{
+      if(path==='/projects/catalog')return {types:[{id:'type-1',name:'活动',modules:['activities']}],versions:[]};
+      if(path===`/projects/${project}`)return {id:project,name:'历史项目',enabledModules:['activities'],canManage:true};
+      if(path===`/projects/${project}/activities`)return created?[{id:activity,name:'福州场',starts_at:'2025-02-21T00:00:00+08:00'}]:[];
+      if(path==='/historical-materials/target'){created=true;return {projectId:project,projectName:'历史项目',activityId:activity,activityName:'福州场'};}
+      return original(path,options);
+    });
+    vi.mocked(uploadFile).mockResolvedValue({materialId:material,duplicate:false});
+    const wrapper=await render();await wrapper.findAll('button').find(button=>button.text()==='在这里新建历史项目')!.trigger('click');await flushPromises();
+    await wrapper.findAll('label').find(label=>label.text().startsWith('历史项目名称'))!.get('input').setValue('历史项目');
+    await wrapper.findAll('label').find(label=>label.text().startsWith('历史活动名称'))!.get('input').setValue('福州场');
+    await wrapper.get('.smart-footer .primary-action').trigger('click');await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledOnce());
+    const targetCall=vi.mocked(apiRequest).mock.calls.find(([path])=>path==='/historical-materials/target')!;
+    expect(JSON.parse(String(targetCall[1]?.body))).toMatchObject({projectId:null,projectName:'历史项目',activityName:'福州场',date:'2025-02-21'});
+    expect(vi.mocked(uploadFile).mock.calls[0]![1].get('activityId')).toBe(activity);
+    await vi.waitFor(()=>expect(wrapper.text()).toContain('本批归档完成'));wrapper.unmount();
+  });
+  it('归档改进：恢复清单同步可见归属，单文件日期不被批次日期覆盖',async()=>{
+    const restoredProject='10000000-0000-4000-8000-000000000009',activity='40000000-0000-4000-8000-000000000008';
+    const original=vi.mocked(apiRequest).getMockImplementation()!;
+    vi.mocked(apiRequest).mockImplementation(async(path,options)=>{
+      if(path===`/projects/${restoredProject}`)return {id:restoredProject,name:'恢复的历史项目',enabledModules:['activities'],canManage:true};
+      if(path===`/projects/${restoredProject}/activities`)return [{id:activity,name:'恢复的福州场'}];
+      return original(path,options);
+    });
+    vi.mocked(uploadFile).mockResolvedValue({materialId:material,duplicate:false});
+    const wrapper=await render();
+    const bytes=new TextEncoder().encode('活动时间：2025年2月21日\n方案 0');
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),value=>value.toString(16).padStart(2,'0')).join('');
+    const restore=new File([JSON.stringify({version:2,entries:[{path:'活动方案0.txt',sourceHash:hash,projectId:restoredProject,activityId:activity,categoryId:category,date:'2025-03-01'}]})],'恢复.json');
+    const input=wrapper.get('input[accept=".json"]');Object.defineProperty(input.element,'files',{configurable:true,value:[restore]});await input.trigger('change');
+    await vi.waitFor(()=>expect(wrapper.text()).toContain('恢复的历史项目 / 恢复的福州场'));
+    await wrapper.get('.smart-footer .primary-action').trigger('click');await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledOnce());
+    expect(vi.mocked(uploadFile).mock.calls[0]![0]).toContain(`/projects/${restoredProject}/`);
+    expect(vi.mocked(uploadFile).mock.calls[0]![1].get('materialDate')).toBe('2025-03-01');
+    await vi.waitFor(()=>expect(wrapper.text()).toContain('本批归档完成'));wrapper.unmount();
+  });
   it('活动目录名没有命中父项目时仍能选择历史项目和其首场活动',async()=>{
     const activity='40000000-0000-4000-8000-000000000001',folder='第一场海外仓政策解读辅导会';
     const original=vi.mocked(apiRequest).getMockImplementation()!;

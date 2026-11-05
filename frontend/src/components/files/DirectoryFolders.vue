@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import AppIcon from '../AppIcon.vue';
 /** 两个材料入口共用真实目录展示；目录标识由服务端返回，数量代表完整授权集合。 */
-export interface DirectoryFolder {canDownload?:boolean;id:string;name:string;count:number;pending?:number;completed?:number;sizeBytes?:number}
+export interface DirectoryFolder {canDownload?:boolean;canTrash?:boolean;id:string;name:string;count:number;pending?:number;completed?:number;sizeBytes?:number}
 defineProps<{items:DirectoryFolder[];mode:'grid'|'list';busy:boolean;downloadable?:boolean}>();
-const emit=defineEmits<{open:[id:string];download:[id:string]}>();
+const emit=defineEmits<{open:[id:string];download:[id:string];context:[event:MouseEvent,item:DirectoryFolder]}>();
 </script>
 <template>
  <ul class="directory-folders" :class="`directory-${mode}`" aria-label="材料目录">
-  <li v-for="item in items" :key="item.id">
+  <li v-for="item in items" :key="item.id" @contextmenu="emit('context',$event,item)">
    <button type="button" class="directory-folder-open" :disabled="busy" :aria-label="'打开'+item.name" @click="emit('open',item.id)">
     <AppIcon name="folder" :size="mode==='grid'?34:24" /><span class="directory-folder-copy"><strong>{{ item.name }}</strong><small>{{ item.count }} 项<span v-if="item.pending!==undefined"> · {{ item.pending }} 项待处理</span><span v-else-if="item.sizeBytes!==undefined"> · {{ (item.sizeBytes/1024**2).toFixed(1) }} MB</span></small></span>
    </button>
