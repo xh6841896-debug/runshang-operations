@@ -15,7 +15,7 @@
     "backend/src/test/java/com/runshang/ops/WorkflowOptimizationIntegrationTest.java": "bea646a73ee7c8519e26a1045b9720c0fbca85dfd8f94b690abf3634843e86fc",
     "backend/src/test/java/com/runshang/ops/project/FileOperationsServiceTest.java": "8a98ec4e2c46c66c1c93fa9855c55dc8df7cb727aac82d068ebb058bb5a4526a",
     "deploy/server-trial/file-purge-policy.example.json": "46283c5198e8f99339b5feb4d22ac7ef2ea29a22d0dd7b13ae9fe423d0542978",
-    "docs/历史归档与文件管理优化-20261105.md": "4e9263e9445d0f5934ef6225440606ce7d04d0055f2fbec1365e25e36fa53781",
+    "docs/历史归档与文件管理优化-20261105.md": "58399ffcdc90e59b31c55a19abf4c6c6bfb9983b8965adde025a1a9304cf6890",
     "frontend/src/api/file-directory.ts": "1657e406f4e0854a7b40dc84a59c4bc7241f3332dd330a8bd2898821cf7970d3",
     "frontend/src/api/http.ts": "e26ea662812823459e319e8b49dffa9cd194633afb50b913c017c775b6e1ea7e",
     "frontend/src/api/workspace.ts": "e5a205964725a132fc72082a83aaf52bb9d6eaebabff7b7b4b9cc9b9153ee006",
