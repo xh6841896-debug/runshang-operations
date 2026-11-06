@@ -70,7 +70,8 @@ async function save() {
       </div>
       <label v-if="['ONLINE','HYBRID'].includes(form.deliveryMode)">{{ $t("会议 / 直播链接") }}<input name="meetingUrl" v-model="form.meetingUrl" type="url" maxlength="1000" placeholder="https://" /></label>
       <!-- 地点与报名限制直接填写，不再通过折叠或地点模式切换才能录入。 --><div class="identity-form">
-        <label>{{ $t("地区") }}<RegionPicker name="region" v-model="form.region" /></label>
+        <!-- 新建、复制和编辑统一校验地区，避免活动创建后才发现统计与筛选缺少归属。 -->
+        <label>{{ $t("地区") }} <span class="identity-required" aria-hidden="true">*</span><RegionPicker name="region" v-model="form.region" required /></label>
         <div class="identity-fields"><label>{{ $t("人数上限") }}<input name="capacity" v-model.number="form.capacity" type="number" min="0" max="100000" :placeholder="$t('不限')" /></label><label>{{ $t("名单收集截止") }}<ArtDatePicker name="rosterDeadline" v-model="form.rosterDeadline" :max="form.startsAt || undefined" type="datetime-local" step="60" /></label></div>
         <ResourcePicker name="venueId" :project-id="projectId" v-if="form.deliveryMode !== 'ONLINE'" v-model="form.venueId" kind="VENUE" :label="$t('地点')" />
         <label v-if="form.deliveryMode !== 'ONLINE' && !form.venueId">{{ $t("地点名称 / 地址") }}<input name="venueDetails" v-model="form.venueDetails" maxlength="2000" /></label>

@@ -20,8 +20,8 @@ export function workspaceSection(route: RouteLocationNormalizedLoaded) {
 /** 返回位置接受本模块列表和明确的来源项目详情；拒绝站外地址和活动详情递归。 */
 export function workspaceReturn(route: RouteLocationNormalizedLoaded, section = workspaceSection(route)) {
   const value = route.query.returnTo;
-  // 活动工作页允许回到明确的内部项目详情，保留项目筛选；外部地址与活动详情递归仍拒绝。
-  if(section==='activities' && typeof value==='string' && /^\/(?:projects\/[a-zA-Z0-9-]+|resources\/[a-zA-Z0-9-]+\/projects\/[a-zA-Z0-9-]+)(?:\?[^#]*)?$/.test(value))return value;
+  // 工作页允许回到明确的内部项目详情，保留项目筛选；外部地址与活动详情递归仍拒绝。
+  if(['activities','tasks','materials'].includes(section) && typeof value==='string' && /^\/(?:projects\/[a-zA-Z0-9-]+|resources\/[a-zA-Z0-9-]+\/projects\/[a-zA-Z0-9-]+)(?:\?[^#]*)?$/.test(value))return value;
   return typeof value === "string" && (value === `/${section}` || value.startsWith(`/${section}?`)) ? value : `/${section}`;
 }
 export function activityLocation(route: RouteLocationNormalizedLoaded, project: string, activity: string, activityTab = "agenda") {

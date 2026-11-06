@@ -47,6 +47,11 @@ describe("表单字段反馈", () => {
     expect(wrapper.vm.feedback.message(new ApiError(403, "ACCESS_DENIED", "当前账号无权操作"), "保存失败")).toBe("当前账号无权操作");
     expect(wrapper.vm.feedback.message(new ApiError(400, "VALIDATION_FAILED", "请检查输入内容", undefined, { hidden: "需要补齐隐藏资料" }), "保存失败")).toBe("需要补齐隐藏资料");
     expect(wrapper.vm.feedback.message(new Error("内部堆栈"), "连接失败，请重试")).toBe("连接失败，请重试");
+    await flushPromises();
+    // 通用错误也在当前表单保存区显示，另一张表单不能出现同一错误。
+    expect(wrapper.findAll("form")[0]!.get(".form-feedback-summary").text()).toContain("连接失败，请重试");
+    expect(wrapper.findAll("form")[0]!.get(".form-feedback-summary").attributes("hidden")).toBeUndefined();
+    expect(wrapper.findAll("form")[1]!.get(".form-feedback-summary").attributes("hidden")).toBeDefined();
   });
 
   it("更正一项时不跳到其他错误；选择复选框组第二项也能清除组提示", async () => {

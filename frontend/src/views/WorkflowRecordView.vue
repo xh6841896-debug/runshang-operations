@@ -14,13 +14,15 @@ import ProjectWorkPanel from "../components/projects/ProjectWorkPanel.vue";
 import ProjectMaterialsPanel from "../components/projects/ProjectMaterialsPanel.vue";
 import ProjectEnterprisePanel from "../components/projects/ProjectEnterprisePanel.vue";
 const props = defineProps<{ kind: WorkflowKind }>(); const route = useRoute();
+// 企业服务同属执行协作，项目仅提供摘要；工作区保留模块门禁和原维护组件。
+const serviceMode=computed(()=>props.kind==='tasks'&&route.query.mode==='enterpriseService');
 const project = ref<ProjectDetail>(); const record = ref<any>(); const loading = ref(true); const error = ref("");
 const section = computed(() => workspaceSection(route)); const back = computed(() => workspaceReturn(route));
 const backLabel=computed(()=>/\/projects\//.test(back.value)?'项目':sectionLabels[section.value]);
 const selected = computed({ get: () => String(route.params.activity || ""), set: () => {} });
 provide(projectActivityKey, selected);
 const tabNames: Record<string, string> = { agenda: "议程安排", roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价", materials: "本场材料" };
-const title = computed(() => record.value?.name || (props.kind === "activities" ? "活动安排" : props.kind === "tasks" ? route.params.record ? "任务详情" : "项目任务" : route.params.record ? "材料详情" : "项目材料"));
+const title = computed(() => record.value?.name || (serviceMode.value ? '企业服务' : props.kind === "activities" ? "活动安排" : props.kind === "tasks" ? route.params.record ? "任务详情" : "项目任务" : route.params.record ? "材料详情" : "项目材料"));
 useWorkspaceTrail(() => {
   const root = { label: backLabel.value || "活动管理", to: back.value };
   if (!project.value) return [root, { label: "正在读取" }];
@@ -49,7 +51,8 @@ watch(() => [route.params.project, route.params.record, route.params.activity].j
       <p v-else-if="kind === 'activities'" class="identity-error" role="alert">{{ $t("此项目未启用活动管理。") }}</p>
       <template v-else>
         <header class="module-record-heading"><h1>{{ $t(title) }}</h1></header>
-        <ProjectWorkPanel v-if="kind === 'tasks'" :project="project" :record-id="String(route.params.record || '')" :kind="(['TASK', 'ISSUE', 'EXECUTION'].includes(String(route.query.kind)) ? String(route.query.kind) : 'TASK') as WorkKind" @context="record = $event" />
+        <template v-if="serviceMode"><ProjectEnterprisePanel v-if="project.enabledModules.includes('enterpriseService')" :project="project" :record-id="String(route.query.service||'')" /><p v-else class="identity-error" role="alert">{{ $t('此项目未启用企业服务。') }}</p></template>
+        <ProjectWorkPanel v-else-if="kind === 'tasks'" :project="project" :record-id="String(route.params.record || '')" :kind="(['TASK', 'ISSUE', 'EXECUTION'].includes(String(route.query.kind)) ? String(route.query.kind) : 'TASK') as WorkKind" @context="record = $event" />
         <ProjectMaterialsPanel v-else :project="project" :record-id="String(route.params.record || '')" @context="record = $event" />
         <section v-if="kind === 'tasks' && route.query.sourceService && project.enabledModules.includes('enterpriseService')" class="module-source-section" :aria-label="$t('来源企业服务')">
           <RouterLink class="identity-link" :to="{ path: route.path, query: { ...route.query, sourceService: undefined } }">{{ $t("收起来源服务") }}</RouterLink>

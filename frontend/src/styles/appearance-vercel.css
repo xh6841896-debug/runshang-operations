@@ -390,10 +390,10 @@ html[data-appearance="vercel"] .workspace-shell .project-module > .project-prese
 html[data-appearance="vercel"] .workspace-shell .project-summary-fields { gap: 16px 24px; }
 html[data-appearance="vercel"] .workspace-shell .project-summary-fields dt { font-size: 13px; }
 html[data-appearance="vercel"] .workspace-shell .project-summary-fields dd { font-size: 14px; }
-/* 属性侧栏仅在主内容有足够宽度时并排，较窄屏幕让数据表和项目记录优先使用全宽。 */
+/* 概览资料在窄屏前置，桌面并排，避免属性落到待办、风险和报表之后。 */
 html[data-appearance="vercel"] .workspace-shell .project-overview-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-main { display: grid; gap: 28px; min-width: 0; }
-html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-properties { display: block; min-width: 0; padding-top: 24px; border-top: 1px solid #eaeaea; }
+html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-properties { display: block; min-width: 0; grid-row: 1; padding-top: 0; border-top: 0; }
 html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-heading { padding: 0 0 20px; border: 0; }
 html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-heading h2 { font-size: 15px; }
 html[data-appearance="vercel"] .workspace-shell .project-overview-workspace :is(.project-basic-body, .project-risk-panel) { padding: 0; }
@@ -431,9 +431,9 @@ html[data-appearance="vercel"] body:has(.workspace-shell) .create-choice-group .
 html[data-appearance="vercel"] body:has(.workspace-shell) .identity-form .project-preset-row { padding: 18px; border: 1px solid #eaeaea; border-radius: 6px; background: #fafafa; }
 
 /* 内容决定折叠位置：平板先收拢业务分栏，手机再移出常驻导航，账号入口回到页头。 */
-@media (min-width: 1366px) {
+@media (min-width: 1101px) {
   html[data-appearance="vercel"] .workspace-shell .project-overview-workspace { grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; }
-  html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-properties { border-top: 0; border-left: 1px solid #eaeaea; padding: 0 0 0 24px; }
+  html[data-appearance="vercel"] .workspace-shell .project-overview-workspace .project-overview-properties { grid-row: auto; border-top: 0; border-left: 1px solid #eaeaea; padding: 0 0 0 24px; }
   html[data-appearance="vercel"] .workspace-shell .project-definition-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1200px) {

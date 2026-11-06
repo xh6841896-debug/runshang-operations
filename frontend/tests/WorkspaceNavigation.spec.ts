@@ -90,6 +90,8 @@ describe("模块导航与页面层级", () => {
   });
   it("返回链允许来源项目详情并拒绝站外地址及活动递归", () => {
     const router = routerFor();
+    // 工作区返回项目的白名单一致，任务和材料也不能接受站外地址。
+    for(const section of ['tasks','materials']) { const returnTo='/projects/p?tab=tasks';expect(workspaceReturn(router.resolve({path:`/${section}/p/t`,query:{returnTo}}) as RouteLocationNormalizedLoaded)).toBe(returnTo);expect(workspaceReturn(router.resolve({path:`/${section}/p/t`,query:{returnTo:'//example.com'}}) as RouteLocationNormalizedLoaded)).toBe(`/${section}`); }
     for(const returnTo of ['/projects/p?tab=activities&returnTo=%2Fprojects%3Fpage%3D2','/resources/l/projects/p?tab=activities'])expect(workspaceReturn(router.resolve({path:'/activities/p/a',query:{returnTo}}) as RouteLocationNormalizedLoaded)).toBe(returnTo);
     for (const returnTo of ["https://example.com", "//example.com", "/projects", "/activities/p/a"]) {
       expect(workspaceReturn(router.resolve({ path: "/activities/p/a", query: { returnTo } }) as any)).toBe("/activities");

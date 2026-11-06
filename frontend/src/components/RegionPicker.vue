@@ -6,12 +6,14 @@ import AppIcon from "./AppIcon.vue";
 import { formatRegionPath, regionOptions, regionPathForValue, type RegionOption } from "../utils/regions";
 
 /** 地区共用选择器：搜索完整地名或逐级点选，业务值仍为中文路径；历史文字仅回显，绝不自动覆盖。 */
-const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean; placeholder?: string; name?: string }>(), {
+const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean; required?: boolean; placeholder?: string; name?: string }>(), {
   disabled: false, placeholder: "请选择地区",
 });
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const visible = ref(false), query = ref(""), draftPath = ref<string[]>([]), level = ref(0);
 const input = ref<HTMLInputElement>(), panel = ref<HTMLElement>();
+// 必填约束依据已确认地区，搜索框里尚未选择的文字不能冒充已选地区。
+watch([input,()=>props.modelValue,()=>props.required],()=>input.value?.setCustomValidity(props.required&&!props.modelValue.trim()?"请选择地区":""),{flush:"post"});
 const popupId = useId();
 const levels = ["省 / 直辖市", "城市", "区 / 县"];
 const selectedNodes = computed(() => {
@@ -57,7 +59,8 @@ function choose(option: RegionOption) {
 function commit(path: string[]) {
   if (props.disabled) return;
   emit("update:modelValue", formatRegionPath(path)); visible.value = false;
-  void nextTick(() => input.value?.focus());
+  // 确认地区后同步清除字段提示；搜索文字变化不能替代实际选择。
+  void nextTick(() => { input.value?.dispatchEvent(new Event('change',{bubbles:true})); input.value?.focus(); });
 }
 // 键盘从输入框进入真实地区按钮，Escape 返回原字段，不让浮层截断表单的焦点路径。
 function focusOptions() { visible.value = true; void nextTick(() => panel.value?.querySelector<HTMLButtonElement>(".region-search-results button, .region-options button")?.focus()); }
@@ -76,7 +79,7 @@ function search(event: Event) { if (!visible.value) visible.value = true; query.
       <div class="region-picker" :class="{ 'is-open': visible, 'is-disabled': disabled }">
         <AppIcon name="pin" :size="17" />
         <input ref="input" :name="name" type="text" role="combobox" aria-haspopup="dialog" autocomplete="off"
-          :aria-expanded="visible" :aria-controls="popupId" :value="visible ? query : modelValue" :disabled="disabled" :placeholder="placeholder"
+          :aria-expanded="visible" :aria-controls="popupId" :aria-required="required || undefined" :value="visible ? query : modelValue" :disabled="disabled" :placeholder="placeholder"
           @input="search" @keydown.down.prevent="focusOptions" @keydown.esc="escape" />
         <button v-if="modelValue && !disabled" type="button" class="region-clear" :aria-label="$t('清空地区')" @click.stop="commit([])">×</button>
         <AppIcon v-else name="chevron" :size="15" class="region-chevron" />

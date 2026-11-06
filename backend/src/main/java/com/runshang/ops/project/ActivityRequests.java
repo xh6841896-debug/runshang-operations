@@ -11,7 +11,8 @@ public final class ActivityRequests {
     private ActivityRequests() {}
     /** 活动内容与举办方式独立；空容量表示不限，旧接口的固定类型仍可正确推导线上方式。 */
     public record Activity(@NotBlank @Size(max=160) String name,@Size(max=100) String kind,
-            @NotNull OffsetDateTime startsAt,@NotNull OffsetDateTime endsAt,@Size(max=100) String region,
+            // 活动地区属于创建与编辑的必填资料，服务端也拒绝空白，不能只依靠页面红星。
+            @NotNull OffsetDateTime startsAt,@NotNull OffsetDateTime endsAt,@NotBlank(message="请选择地区") @Size(max=100) String region,
             @Min(0) @Max(100000) Integer capacity,OffsetDateTime rosterDeadline,UUID venueId,
             @Size(max=2000) String venueDetails,@Size(max=2000) String logistics,
             @Size(max=1000) String meetingUrl,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason,

@@ -245,6 +245,21 @@ class ActivityUsabilityIntegrationTest {
                 .andExpect(jsonPath("$.data.rosterDeadline").value("名单截止不能晚于活动开始"))
                 .andExpect(jsonPath("$.data.endsAt").doesNotExist());
     }
+    /** 地区在真实创建、更新入口均必填；拒绝空白时不产生活动或修改现有资料。 */
+    @Test void activityRegionIsRequiredForCreateAndEdit() throws Exception {
+        for(String region:List.of("", "   ")) {
+            var body=activityBody();body.put("region",region);
+            send(post(root()+"/activities"),body).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.data.region").value("请选择地区"));
+        }
+        var missing=activityBody();missing.remove("region");
+        send(post(root()+"/activities"),missing).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.region").value("请选择地区"));
+        UUID id=activity(Map.of("region","福建省 / 福州市"));
+        send(put(root()+"/activities/"+id),missing).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.region").value("请选择地区"));
+        assertThat(jdbc.queryForObject("SELECT region FROM project_activity WHERE id=?",String.class,id)).isEqualTo("福建省 / 福州市");
+    }
     @Test void minimalActivityAcceptsOptionalFieldsAndUnlimitedFormalRoster() throws Exception {
         UUID activity=activity(Map.of());
         var row=jdbc.queryForMap("SELECT * FROM project_activity WHERE id=?",activity);
@@ -406,7 +421,7 @@ class ActivityUsabilityIntegrationTest {
     }
     String root() { return "/api/v1/projects/"+project; }
     long revision() { return jdbc.queryForObject("SELECT revision FROM project_record WHERE id=?",Long.class,project); }
-    Map<String,Object> activityBody() { return new HashMap<>(Map.of("name","活动简化测试","startsAt",Instant.now().plusSeconds(3600).toString(),"endsAt",Instant.now().plusSeconds(7200).toString(),"revision",0)); }
+    Map<String,Object> activityBody() { return new HashMap<>(Map.of("name","活动简化测试","region","福州","startsAt",Instant.now().plusSeconds(3600).toString(),"endsAt",Instant.now().plusSeconds(7200).toString(),"revision",0)); }
     UUID activity(Map<String,Object> extra) throws Exception { var input=activityBody(); input.putAll(extra); return id(send(post(root()+"/activities"),input)); }
     UUID person(UUID activity,String name) throws Exception { return id(send(post(root()+"/activities/"+activity+"/roster"),Map.of("name",name,"phone","","enterpriseName","","position","","source","","revision",0))); }
     ResultActions formal(UUID activity,UUID person) throws Exception { return send(post(root()+"/activities/"+activity+"/roster/"+person+"/state"),Map.of("status","FORMAL","revision",0)); }
