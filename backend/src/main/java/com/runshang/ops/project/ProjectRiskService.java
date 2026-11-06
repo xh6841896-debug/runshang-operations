@@ -42,7 +42,8 @@ public class ProjectRiskService {
         projects.require(id); page(page);
         var risks=jdbc.queryForList("SELECT * FROM ("+RISK+") r WHERE r.\"projectId\"=? ORDER BY r.risk,r.id LIMIT 25 OFFSET ?",id,page*25);
         // 里程碑已退出项目操作界面；历史记录保留，但不再进入实时计数、风险列表或分页总数。
-        var counts=jdbc.queryForList("SELECT kind,count(*) AS total,count(*) FILTER (WHERE status='COMPLETED') AS completed FROM project_work WHERE project_id=? AND kind<>'MILESTONE' GROUP BY kind",id);
+        // 取消项保留历史，但不计入有效计划总数，与项目列表和报表的完成率一致。
+        var counts=jdbc.queryForList("SELECT kind,count(*) AS total,count(*) FILTER (WHERE status='COMPLETED') AS completed FROM project_work WHERE project_id=? AND kind<>'MILESTONE' AND status<>'CANCELLED' GROUP BY kind",id);
         return Map.of("counts",counts,"risks",Map.of("items",risks,"page",page,"total",count("SELECT count(*) FROM ("+RISK+") r WHERE r.\"projectId\"=?",id)));
     }
     /** 工作台汇总只统计可见项目；待办仅给当前确认人、任务负责人/协作人或项目管理职责成员。 */

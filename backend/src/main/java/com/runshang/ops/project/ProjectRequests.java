@@ -34,7 +34,9 @@ public final class ProjectRequests {
             @NotNull @Valid Details details, @Size(max=1000) String reason,
             @Size(max=64) String code) {}
     public record UpdateInput(@NotNull @Valid Details details, @NotNull @PositiveOrZero Long revision,
-            @Size(max=1000) String reason) {}
+            @Size(max=1000) String reason, boolean transferAssignments) {}
+    /** 人员移出与待办转交同事务执行，接收人不能由通用修订接口顺带改写。 */
+    public record MemberRemovalInput(@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason,UUID handoverTo) {}
     public record MemberInput(@NotNull UUID employeeId, @NotNull @Pattern(regexp="MANAGER|MEMBER") String responsibility,
             @Size(max=500) String duties, @NotNull @PositiveOrZero Long revision,
             @Size(max=1000) String reason) {}

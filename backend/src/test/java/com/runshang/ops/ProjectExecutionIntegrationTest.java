@@ -624,6 +624,88 @@ class ProjectExecutionIntegrationTest {
         getAs("/api/v1/files?pageSize=101",manager).andExpect(status().isBadRequest());
     }
 
+    /** 成员反馈只创建问题，正式任务分配仍由管理者完成，重复转任务和跨项目来源均被拒绝。 */
+    @Test void memberFeedbackAndIssueTaskKeepManagementBoundaries() throws Exception {
+        UUID p=active();User member=user("PROJECT_MEMBER",department),reader=user("COMPANY_LEADER",department),outsider=user("PROJECT_MEMBER",department);
+        add(p,member);add(p,reader);
+        getAs(ROOT+"/"+p,member).andExpect(jsonPath("$.data.currentRole").value("MEMBER")).andExpect(jsonPath("$.data.canReportIssue").value(true));
+        getAs(ROOT+"/"+p,reader).andExpect(jsonPath("$.data.canReportIssue").value(false));
+        var report=Map.of("name","现场设备故障","description","投影设备无法连接，需要协调处理");
+        write(post(ROOT+"/"+p+"/issue-feedback"),report,reader).andExpect(status().isForbidden());
+        write(post(ROOT+"/"+p+"/issue-feedback"),report,outsider).andExpect(status().isNotFound());
+        UUID issue=created(write(post(ROOT+"/"+p+"/issue-feedback"),report,member));
+        assertThat(jdbc.queryForMap("SELECT kind,owner_id,reported_by,status FROM project_work WHERE id=?",issue)).containsEntry("kind","ISSUE").containsEntry("owner_id",null).containsEntry("reported_by",member.id()).containsEntry("status","NOT_STARTED");
+        write(post(ROOT+"/"+p+"/work"),work("TASK",member.id()),member).andExpect(status().isForbidden());
+        write(post(ROOT+"/"+p+"/work/"+issue+"/task"),work("TASK",member.id()),member).andExpect(status().isForbidden());
+        UUID task=created(write(post(ROOT+"/"+p+"/work/"+issue+"/task"),work("TASK",member.id()),manager));
+        assertThat(jdbc.queryForObject("SELECT source_issue_id FROM project_work WHERE id=?",UUID.class,task)).isEqualTo(issue);
+        assertThat(jdbc.queryForObject("SELECT status FROM project_work WHERE id=?",String.class,issue)).isEqualTo("NOT_STARTED");
+        write(post(ROOT+"/"+p+"/work/"+issue+"/task"),work("TASK",member.id()),manager).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ISSUE_ALREADY_ASSIGNED"));
+        getAs(ROOT+"/"+p+"/work?kind=ISSUE",manager).andExpect(jsonPath("$.data.items[0].createdTaskId").value(task.toString()));
+        write(post(ROOT+"/"+p+"/members/"+member.id()+"/remove"),Map.of("revision",rev(p),"handoverTo",manager.id()),manager).andExpect(status().isOk());
+        write(post(ROOT+"/"+p+"/issue-feedback"),report,member).andExpect(status().isNotFound());
+    }
+
+    /** 人员退出前必须显式交接；错误目标不会部分变更，已完成的责任和日志保持历史署名。 */
+    @Test void memberRemovalTransfersOnlyPendingAssignmentsAtomically() throws Exception {
+        UUID p=active();User member=user("PROJECT_MEMBER",department),recipient=user("PROJECT_MEMBER",department),outsider=user("PROJECT_MEMBER",department);
+        add(p,member);add(p,recipient);
+        var input=work("TASK",member.id());input.put("collaborators",List.of(member.id(),recipient.id()));
+        UUID pending=created(write(post(ROOT+"/"+p+"/work"),input,manager));
+        UUID finished=created(write(post(ROOT+"/"+p+"/work"),work("TASK",member.id()),manager));
+        write(post(ROOT+"/"+p+"/work/"+finished+"/progress"),progress(0,"COMPLETED",100),member).andExpect(status().isOk());
+        write(put(ROOT+"/"+p+"/work/"+finished),work("TASK",manager.id()),manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("WORK_FINAL_STATE"));
+        UUID cancelled=created(write(post(ROOT+"/"+p+"/work"),work("TASK",member.id()),manager));
+        write(post(ROOT+"/"+p+"/work/"+cancelled+"/progress"),progress(0,"CANCELLED",0),member).andExpect(status().isForbidden());
+        write(post(ROOT+"/"+p+"/work/"+cancelled+"/progress"),progress(0,"CANCELLED",0),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.taskTotal").value(3));
+        getAs(ROOT+"/reports?projectId="+p,manager).andExpect(jsonPath("$.data.summary.tasks").value(3));
+        // 只设置既有清单的隔离分配夹具；交接、成员撤销和审计均走真实接口。
+        UUID material=material(p);jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",member.id(),material);
+        getAs(ROOT+"/"+p+"/members/"+member.id()+"/handover",manager).andExpect(jsonPath("$.data.work.length()").value(1)).andExpect(jsonPath("$.data.materials.length()").value(1));
+        getAs(ROOT+"/"+p+"/members/"+member.id()+"/handover",recipient).andExpect(status().isForbidden());
+        write(post(ROOT+"/"+p+"/members/"+member.id()+"/remove"),revisionBody(rev(p)),manager).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MEMBER_HANDOVER_REQUIRED"));
+        write(post(ROOT+"/"+p+"/members/"+member.id()+"/remove"),Map.of("revision",rev(p),"handoverTo",outsider.id()),manager).andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT owner_id FROM project_work WHERE id=?",UUID.class,pending)).isEqualTo(member.id());
+        write(post(ROOT+"/"+p+"/members/"+member.id()+"/remove"),Map.of("revision",rev(p),"handoverTo",recipient.id()),manager).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT owner_id FROM project_work WHERE id=?",UUID.class,pending)).isEqualTo(recipient.id());
+        assertThat(jdbc.queryForObject("SELECT cardinality(collaborators) FROM project_work WHERE id=?",Integer.class,pending)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT owner_id FROM project_work WHERE id=?",UUID.class,finished)).isEqualTo(member.id());
+        assertThat(jdbc.queryForObject("SELECT owner_id FROM project_material WHERE id=?",UUID.class,material)).isEqualTo(recipient.id());
+        getAs(ROOT+"/"+p,member).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action='PROJECT_MEMBER_HANDOVER'",Long.class,p)).isEqualTo(1);
+        // 仅交接材料时不强加任务执行权限，材料负责人沿用独立上传边界。
+        User materialOwner=user("PROJECT_MEMBER",department),materialRecipient=user("COMPANY_LEADER",department);add(p,materialOwner);add(p,materialRecipient);
+        jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",materialOwner.id(),material);
+        write(post(ROOT+"/"+p+"/members/"+materialOwner.id()+"/remove"),Map.of("revision",rev(p),"handoverTo",materialRecipient.id()),manager).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT owner_id FROM project_material WHERE id=?",UUID.class,material)).isEqualTo(materialRecipient.id());
+    }
+
+    /** 执行中可修正资料，但不能缩短周期排除已有计划；负责人交接必须显式确认且不保留旧管理身份。 */
+    @Test void activeProjectDetailsAndOwnerTransferRespectExistingPlans() throws Exception {
+        UUID p=active();User recipient=user("PROJECT_MANAGER",department),member=user("PROJECT_MEMBER",department);add(p,member);
+        var task=work("TASK",manager.id());task.put("dueDate","2027-06-01");UUID taskId=created(write(post(ROOT+"/"+p+"/work"),task,manager));
+        var changed=details();changed.put("name","执行中修正资料");changed.put("objective","根据实际情况调整服务目标");changed.put("startDate","2026-01-01");changed.put("endDate","2028-12-31");
+        String frozen=data(getAs(ROOT+"/"+p,manager)).path("snapshot").toString();
+        write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p)),member).andExpect(status().isForbidden());
+        write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p)),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.name").value("执行中修正资料"));
+        changed.put("endDate","2026-12-31");
+        write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p)),manager).andExpect(status().isConflict()).andExpect(jsonPath("$.data['details.endDate']").isNotEmpty());
+        changed.put("endDate","2028-12-31");changed.put("managerId",recipient.id());
+        write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p)),manager).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MEMBER_HANDOVER_REQUIRED"));
+        write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p),"transferAssignments",true),manager).andExpect(status().isOk());
+        getAs(ROOT+"/"+p,recipient).andExpect(jsonPath("$.data.currentRole").value("OWNER")).andExpect(jsonPath("$.data.canManage").value(true));
+        getAs(ROOT+"/"+p,manager).andExpect(jsonPath("$.data.canManage").value(false));
+        assertThat(jdbc.queryForObject("SELECT owner_id FROM project_work WHERE id=?",UUID.class,taskId)).isEqualTo(recipient.id());
+        assertThat(data(getAs(ROOT+"/"+p,recipient)).path("snapshot").toString()).isEqualTo(frozen);
+        // 待确认及结项仍冻结写入；放开执行中资料不等于放开所有项目状态。
+        jdbc.update("UPDATE project_record SET status='PENDING_CLOSE' WHERE id=?",p);
+        write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p)),recipient).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_READ_ONLY_STATE"));
+        jdbc.update("UPDATE project_record SET status='CLOSED' WHERE id=?",p);
+        write(post(ROOT+"/"+p+"/issue-feedback"),Map.of("name","结项后反馈","description","不能绕过结项限制"),recipient).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_NOT_ACTIVE"));
+    }
+
     /** 以正式 API 构建立项和执行夹具，避免直接修改状态绕过核心流程。 */
     long rev(UUID p) throws Exception { return data(getAs(ROOT+"/"+p,manager)).path("revision").asLong(); }
     void complete(UUID p) throws Exception { var d=details(); d.put("startDate","2026-01-01"); d.put("endDate","2027-12-31"); write(put(ROOT+"/"+p),Map.of("details",d,"revision",rev(p),"reason","补齐立项依据"),manager).andExpect(status().isOk()); }

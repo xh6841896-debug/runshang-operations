@@ -25,6 +25,9 @@ public class ProjectExecutionController {
     @GetMapping("/{id}/work") public ApiResponse<Object> work(@PathVariable UUID id,@RequestParam ExecutionRequests.Kind kind,@RequestParam(defaultValue="0") int page) { return result(execution.list(id,kind,page)); }
     @GetMapping("/{id}/work-options") public ApiResponse<Object> options(@PathVariable UUID id) { return result(execution.options(id)); }
     @PostMapping("/{id}/work") public ApiResponse<Object> create(@PathVariable UUID id,@Valid @RequestBody ExecutionRequests.Work input) { return result(execution.save(id,null,input)); }
+    // 反馈使用独立输入边界，正式计划与问题转任务继续由项目管理者授权。
+    @PostMapping("/{id}/issue-feedback") public ApiResponse<Object> report(@PathVariable UUID id,@Valid @RequestBody ExecutionRequests.IssueReport input) { return result(execution.reportIssue(id,input)); }
+    @PostMapping("/{id}/work/{work}/task") public ApiResponse<Object> issueTask(@PathVariable UUID id,@PathVariable UUID work,@Valid @RequestBody ExecutionRequests.Work input) { return result(execution.taskFromIssue(id,work,input)); }
     @PutMapping("/{id}/work/{work}") public ApiResponse<Object> save(@PathVariable UUID id,@PathVariable UUID work,@Valid @RequestBody ExecutionRequests.Work input) { return result(execution.save(id,work,input)); }
     @PostMapping("/{id}/work/{work}/progress") public ApiResponse<Object> progress(@PathVariable UUID id,@PathVariable UUID work,@Valid @RequestBody ExecutionRequests.Progress input) { execution.progress(id,work,input); return result(null); }
     @GetMapping("/{id}/work/{work}/logs") public ApiResponse<Object> logs(@PathVariable UUID id,@PathVariable UUID work,@RequestParam(defaultValue="0") int page) { return result(execution.logs(id,work,page)); }

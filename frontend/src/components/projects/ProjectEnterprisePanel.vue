@@ -22,7 +22,7 @@ import ResourcePicker from "./ResourcePicker.vue";
 // 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
 const formFeedback = useFormFeedback();
 /** 服务记录可脱离活动存在，多家企业各自保存快照，后续任务通过来源服务关联。 */
-const props = defineProps<{ project: ProjectDetail; recordId?: string; readOnly?: boolean }>();
+const props = defineProps<{ project: ProjectDetail; recordId?: string }>();
 interface Service { id: string; name: string; service_type: string; enterprises: string[]; experts: string[]; contact: string; situation: string; problem: string; objective: string; diagnosis: string; advice: string; feedback: string; result: string; status: string; revision: number }
 const rows = ref<Service[]>([]), busy = ref(false), error = ref(""), editing = ref(false), target = ref<string>(), enterprise = ref<string | null>(null), expert = ref<string | null>(null), taskSource = ref<Service>(), taskReason = ref("");
 const states: Record<string, string> = { PLANNED: "计划中", EXECUTED: "已执行", FOLLOWING: "跟踪中", CLOSED: "已闭环" };
@@ -32,8 +32,8 @@ const form = ref(empty());
 const focusId = useRecordFocus(busy);
 const {requestClose,reset} = useFormExit(()=>form.value,()=>{editing.value=false;});
 const fieldGroups = [{name:"需求与目标",keys:["situation","problem"] as const},{name:"诊断与后续跟踪",keys:["diagnosis","advice","feedback","result"] as const}];
-// 项目详情的服务摘要也禁止生成后续任务，维护统一进入执行工作区；接口授权仍由服务端复核。
-const canEdit = computed(() => !props.readOnly && props.project.canManage && props.project.status === "ACTIVE");
+// 项目与执行工作区复用同一维护入口，操作能力由项目授权和状态决定。
+const canEdit = computed(() => props.project.canManage && props.project.status === "ACTIVE");
 function empty() { return { name: "", serviceType: "", enterpriseIds: [] as string[], expertIds: [] as string[], contact: "", situation: "", problem: "", objective: "", diagnosis: "", advice: "", feedback: "", result: "", status: "PLANNED", revision: 0, reason: "" }; }
 async function load() { busy.value = true; error.value = ""; try { const items = await apiRequest<Service[]>(`/projects/${props.project.id}/enterprise-services`); rows.value = props.recordId ? items.filter(item=>item.id===props.recordId) : items; } catch (cause) { error.value = formFeedback.message(cause, "企业服务读取失败。"); } finally { busy.value = false; } }
 function edit(item?: Service) { target.value = item?.id; form.value = item ? { name: item.name, serviceType: item.service_type, enterpriseIds: [...item.enterprises], expertIds: [...item.experts], contact: item.contact, situation: item.situation, problem: item.problem, objective: item.objective, diagnosis: item.diagnosis, advice: item.advice, feedback: item.feedback, result: item.result, status: item.status, revision: item.revision, reason: "" } : empty(); enterprise.value = null; expert.value = null; reset(); editing.value = true; }

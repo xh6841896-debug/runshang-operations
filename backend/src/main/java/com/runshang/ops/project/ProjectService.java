@@ -23,7 +23,7 @@ public class ProjectService {
     private final ProjectDirectory directory;
     private final ProjectAudit audit;
     private final ObjectMapper mapper;
-    // 同一查询汇总各项目 TASK，列表和详情共用真实口径，不逐项请求，也不以执行状态猜测百分比。
+    // 列表和详情共用有效任务口径；已取消任务退出分母但保留记录，不冒充已完成或项目结项。
     private static final String VIEW = """
             SELECT p.id,p.code,p.name,p.type_id AS "typeId",p.department_id AS "departmentId",d.name AS "departmentName",
                 p.manager_id AS "managerId",e.display_name AS "managerName",p.service_unit AS "serviceUnit",p.region,
@@ -36,7 +36,7 @@ public class ProjectService {
             FROM project_record p JOIN iam_department d ON d.id=p.department_id JOIN iam_employee e ON e.id=p.manager_id
                 LEFT JOIN iam_employee c ON c.id=p.confirmer_id
                 LEFT JOIN LATERAL (SELECT count(*) AS total,count(*) FILTER (WHERE w.status='COMPLETED') AS completed
-                    FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK') task_counts ON true
+                    FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK' AND w.status<>'CANCELLED') task_counts ON true
             """;
     static final String ACCESS_SCOPE = ProjectScopePolicy.sql("project:read",false);
     // 回收项目在统一范围入口隐藏，工作台、报表和模块直达共用此过滤。
@@ -88,8 +88,19 @@ public class ProjectService {
     @Transactional(readOnly=true)
     public Map<String,Object> detail(UUID id) {
         var project=require(id);
-        project.put("members",members(id));
-        project.put("canManage",canManage(project));
+        var memberRows=members(id);
+        project.put("members",memberRows);
+        boolean managing=canManage(project);
+        project.put("canManage",managing);
+        UUID actor=directory.actor().employeeId();
+        var membership=memberRows.stream().filter(member->actor.equals(member.get("employeeId")) && member.get("leftAt")==null).findFirst();
+        // 身份说明与操作能力分开：成员关系本身不授予管理权，独立角色范围也不会被成员标签覆盖。
+        String currentRole;
+        if(actor.equals(project.get("managerId"))) currentRole="OWNER";
+        else if(managing) currentRole=membership.filter(member->"MANAGER".equals(member.get("responsibility"))).isPresent()?"CO_MANAGER":"AUTHORIZED_MANAGER";
+        else currentRole=membership.isPresent()?"MEMBER":"VIEWER";
+        project.put("currentRole",currentRole);
+        project.put("canReportIssue","ACTIVE".equals(project.get("status")) && (managing || canExecuteMember(id)));
         return project;
     }
 
@@ -149,14 +160,17 @@ public class ProjectService {
     @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
     public void update(UUID id, UpdateInput input) {
         var before=lockProject(id,input.revision());
-        if (!"DRAFT".equals(before.get("status"))) fail("PROJECT_NOT_DRAFT","基本资料仅在草稿状态维护，避免改变已确认的立项依据");
         var d=normalize(input.details(),(UUID)before.get("departmentId"),(UUID)before.get("managerId")); validateDetails(d);
         if (!directory.admin() && !before.get("departmentId").equals(d.departmentId()))
             throw new ApiException("PROJECT_DEPARTMENT_SCOPE","只有系统管理员可调整项目所属部门",HttpStatus.FORBIDDEN);
+        validatePeriodChanges(id,before,d);
         if (!before.get("managerId").equals(d.managerId())) {
+            var pending=pendingAssignments(id,(UUID)before.get("managerId"));
+            if (hasPending(pending) && !input.transferAssignments()) throw new ApiException("MEMBER_HANDOVER_REQUIRED","请确认将原负责人的未完成工作和待交材料移交给新负责人",HttpStatus.CONFLICT,Map.of("transferAssignments","请核对并确认负责人交接"));
             // 转交负责人后，原负责人保留普通成员关系，不隐式保留管理权限。
             replaceMembership(id,(UUID)before.get("managerId"),"MEMBER","原项目负责人");
             replaceMembership(id,d.managerId(),"MANAGER","项目负责人");
+            if (hasPending(pending)) transferAssignments(id,(UUID)before.get("managerId"),d.managerId(),pending,input.reason());
         }
         jdbc.update("""
                 UPDATE project_record SET name=?,department_id=?,manager_id=?,service_unit=?,region=?,target_audience=?,
@@ -196,14 +210,62 @@ public class ProjectService {
     }
 
     @PreAuthorize("hasAuthority('project:read') and (hasAuthority('project:manage') or hasAuthority('project:assigned-manage'))")
-    public void removeMember(UUID id, UUID employeeId, RevisionInput input) {
+    public void removeMember(UUID id, UUID employeeId, MemberRemovalInput input) {
         var project=lockProject(id,input.revision());
         if (project.get("managerId").equals(employeeId)) fail("PROJECT_OWNER_REQUIRED","请先转交项目负责人，再移出该员工");
         var before=members(id);
+        var pending=pendingAssignments(id,employeeId);
+        if(hasPending(pending)) {
+            if(input.handoverTo()==null) throw new ApiException("MEMBER_HANDOVER_REQUIRED","该成员仍有未完成工作或待交材料，请先选择交接人或处理相关记录",HttpStatus.CONFLICT,Map.of("handoverTo","请选择交接人"));
+            transferAssignments(id,employeeId,input.handoverTo(),pending,input.reason());
+        }
         if (jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",id,employeeId)!=1)
             fail("PROJECT_MEMBER_NOT_FOUND","该员工已不在当前项目成员中，请刷新列表");
         touch(id);
         audit.record("PROJECT_MEMBER_REMOVE","project",id,id,input.reason(),before,members(id));
+    }
+
+    /** 反馈能力要求有效项目成员及执行权限，不因看得到项目而取得写入能力。 */
+    boolean canExecuteMember(UUID project) {
+        if(directory.actor().getAuthorities().stream().noneMatch(authority->authority.getAuthority().equals("project:execute")))return false;
+        return jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Long.class,project,directory.actor().employeeId())>0;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> handoverPreview(UUID id,UUID employee) {
+        requireManage(require(id));
+        return pendingAssignments(id,employee);
+    }
+    /** 仅汇总尚未完成的责任，已完成结果和历史署名不会随交接改写。 */
+    private Map<String,Object> pendingAssignments(UUID project,UUID employee) {
+        return Map.of("work",jdbc.queryForList("SELECT id,name,kind,owner_id AS \"ownerId\",to_json(collaborators)::text AS collaborators FROM project_work WHERE project_id=? AND status NOT IN ('COMPLETED','CANCELLED') AND (owner_id=? OR ?=ANY(collaborators)) ORDER BY created_at,id",project,employee,employee),
+                "materials",jdbc.queryForList("SELECT id,name,status,owner_id AS \"ownerId\" FROM project_material WHERE project_id=? AND owner_id=? AND status NOT IN ('COMPLETED','EXEMPT') ORDER BY created_at,id",project,employee));
+    }
+    private boolean hasPending(Map<String,Object> pending) {return !((List<?>)pending.get("work")).isEmpty() || !((List<?>)pending.get("materials")).isEmpty();}
+    /** 调用方已经取得组织与项目写锁；交接、成员变更和审计必须在同一事务提交。 */
+    private void transferAssignments(UUID project,UUID from,UUID to,Map<String,Object> pending,String reason) {
+        if(from.equals(to)) throw new ApiException("HANDOVER_TARGET_INVALID","交接人不能是原责任人",HttpStatus.BAD_REQUEST,Map.of("handoverTo","请选择其他项目成员"));
+        directory.requireEmployee(to,false);
+        if(jdbc.queryForObject("SELECT count(*) FROM project_membership WHERE project_id=? AND employee_id=? AND left_at IS NULL",Long.class,project,to)==0)
+            throw new ApiException("HANDOVER_TARGET_INVALID","交接人必须是当前项目有效成员",HttpStatus.BAD_REQUEST,Map.of("handoverTo","请选择当前项目成员"));
+        boolean manages=jdbc.queryForObject("SELECT count(*) FROM project_record p WHERE p.id=? AND "+ProjectScopePolicy.sql("MANAGE",true),Long.class,project,to)>0;
+        boolean hasWork=!((List<?>)pending.get("work")).isEmpty();
+        boolean executes=!hasWork || manages || jdbc.queryForObject("SELECT count(*) FROM iam_employee_role er JOIN iam_role r ON r.id=er.role_id AND r.status='ACTIVE' JOIN iam_role_permission rp ON rp.role_id=r.id JOIN iam_permission permission ON permission.id=rp.permission_id WHERE er.employee_id=? AND permission.code='project:execute'",Long.class,to)>0;
+        boolean includesStages=((List<?>)pending.get("work")).stream().anyMatch(value->Set.of("STAGE","MILESTONE").contains(((Map<?,?>)value).get("kind")));
+        if(!manages && (includesStages || !executes)) throw new ApiException("HANDOVER_TARGET_INVALID",includesStages?"交接包含项目阶段，请选择具备本项目管理权限的成员":"交接人没有执行权限，请选择可处理工作的项目成员",HttpStatus.BAD_REQUEST,Map.of("handoverTo","交接人权限不足"));
+        jdbc.update("UPDATE project_work SET owner_id=CASE WHEN owner_id=? THEN ? ELSE owner_id END,collaborators=ARRAY(SELECT DISTINCT value FROM unnest(array_replace(collaborators,?,?)) value),revision=revision+1,updated_at=now() WHERE project_id=? AND status NOT IN ('COMPLETED','CANCELLED') AND (owner_id=? OR ?=ANY(collaborators))",from,to,from,to,project,from,from);
+        jdbc.update("UPDATE project_material SET owner_id=?,revision=revision+1,updated_at=now() WHERE project_id=? AND owner_id=? AND status NOT IN ('COMPLETED','EXEMPT')",to,project,from);
+        audit.record("PROJECT_MEMBER_HANDOVER","project",project,project,reason,Map.of("employeeId",from,"assignments",pending),Map.of("employeeId",to));
+    }
+    /** 只在项目周期被修改时核对已有工作、活动和材料，避免静默把已安排内容排除在新周期之外。 */
+    private void validatePeriodChanges(UUID id,Map<String,Object> before,Details details) {
+        for(boolean start:new boolean[]{true,false}) {
+            String field=start?"startDate":"endDate";
+            var value=start?details.startDate():details.endDate();
+            if(value==null || value.toString().equals(String.valueOf(before.get(field))))continue;
+            String comparison=start?"<":">",activityField=start?"starts_at":"ends_at";
+            var conflicts=jdbc.queryForList("SELECT name FROM project_work WHERE project_id=? AND status<>'CANCELLED' AND (start_date "+comparison+" ?::date OR due_date "+comparison+" ?::date) UNION ALL SELECT name FROM project_activity WHERE project_id=? AND status<>'CANCELLED' AND ("+activityField+" AT TIME ZONE 'Asia/Shanghai') "+comparison+" ?::timestamp UNION ALL SELECT name FROM project_material WHERE project_id=? AND status<>'EXEMPT' AND due_date "+comparison+" ?::date LIMIT 1",id,value.toLocalDate(),value.toLocalDate(),id,value,id,value.toLocalDate());
+            if(!conflicts.isEmpty()) throw new ApiException("PROJECT_PERIOD_CONFLICT","新项目周期不能排除已经安排的工作、活动或材料",HttpStatus.CONFLICT,Map.of("details."+field,"请先调整关联安排："+conflicts.getFirst().get("name")));
+        }
     }
 
     @Transactional(readOnly=true)

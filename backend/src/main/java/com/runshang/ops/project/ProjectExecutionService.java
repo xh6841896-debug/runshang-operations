@@ -29,6 +29,7 @@ public class ProjectExecutionService {
     private static final String WORK="""
         SELECT w.id,w.project_id AS "projectId",w.kind,w.name,w.description,w.stage_id AS "stageId",
             w.execution_id AS "executionId",w.service_id AS "serviceId",w.execution_type AS "executionType",w.owner_id AS "ownerId",
+            w.reported_by AS "reportedBy",reporter.display_name AS "reporterName",w.source_issue_id AS "sourceIssueId",issue_task.id AS "createdTaskId",
             w.activity_id AS "activityId",w.enterprise_id AS "enterpriseId",w.material_id AS "materialId",
             a.name AS "activityName",m.name AS "materialName",
             (SELECT u.snapshot->>'name' FROM project_resource_usage u WHERE u.project_id=w.project_id
@@ -41,6 +42,8 @@ public class ProjectExecutionService {
             (w.due_date BETWEEN (now() AT TIME ZONE 'Asia/Shanghai')::date AND (now() AT TIME ZONE 'Asia/Shanghai')::date+3
                 AND w.status NOT IN ('COMPLETED','CANCELLED')) AS "dueSoon"
         FROM project_work w LEFT JOIN iam_employee e ON e.id=w.owner_id
+            LEFT JOIN iam_employee reporter ON reporter.id=w.reported_by
+            LEFT JOIN project_work issue_task ON issue_task.source_issue_id=w.id AND issue_task.project_id=w.project_id
             LEFT JOIN project_work s ON s.id=w.stage_id AND s.project_id=w.project_id
             LEFT JOIN project_work x ON x.id=w.execution_id AND x.project_id=w.project_id
             LEFT JOIN project_activity a ON a.id=w.activity_id AND a.project_id=w.project_id
@@ -71,6 +74,7 @@ public class ProjectExecutionService {
         if (input.kind()==Kind.MILESTONE && "TYPE".equals(((JsonNode)p.get("snapshot")).path("source").asText()))
             fail("WORK_KIND_DISABLED","当前项目不使用里程碑，请直接创建任务");
         Map<String,Object> before=id==null?null:require(project,id);
+        if(before!=null && Set.of("COMPLETED","CANCELLED").contains(before.get("status"))) fail("WORK_FINAL_STATE","完成或取消的记录须先重新开启，再修改计划");
         if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind"))) fail("WORK_KIND_IMMUTABLE","不能变更记录类别"); }
         if (input.startDate()!=null && input.dueDate()!=null && input.dueDate().isBefore(input.startDate())) throw new ApiException("WORK_DATE_RANGE","截止日期不能早于开始日期",HttpStatus.BAD_REQUEST,Map.of("dueDate","截止日期不能早于开始日期"));
         if (input.ownerId()!=null) member(project,input.ownerId());
@@ -106,11 +110,33 @@ public class ProjectExecutionService {
         audit.record(before==null?"WORK_CREATE":"WORK_UPDATE","project_work",id,project,input.reason(),before,require(project,id));
         return id;
     }
+    /** 成员反馈不等于管理计划；提交时复核项目状态、有效成员及执行权限。 */
+    public UUID reportIssue(UUID project,IssueReport input) {
+        var p=lock(project);
+        if(!projects.canManage(p) && !projects.canExecuteMember(project)) denied();
+        if(count("SELECT count(*) FROM project_work WHERE project_id=?",project)>=2000) fail("WORK_LIMIT","单项目最多维护 2000 条通用执行记录");
+        UUID id=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_work(id,project_id,kind,name,description,reported_by) VALUES (?,?,'ISSUE',?,?,?)",id,project,input.name().trim(),input.description().trim(),directory.actor().employeeId());
+        audit.record("ISSUE_REPORTED","project_work",id,project,"提交问题反馈",null,require(project,id));
+        return id;
+    }
+    /** 同一反馈只能转出一个任务；转交处理不会把尚未解决的问题自动标记完成。 */
+    public UUID taskFromIssue(UUID project,UUID issue,Work input) {
+        var p=lock(project);projects.requireManage(p);
+        var source=require(project,issue);
+        if(!"ISSUE".equals(source.get("kind")) || input.kind()!=Kind.TASK) fail("INVALID_WORK_RELATION","只有问题反馈可以转为正式任务");
+        if(source.get("createdTaskId")!=null) throw new ApiException("ISSUE_ALREADY_ASSIGNED","该问题已经生成处理任务，请查看已有任务",HttpStatus.CONFLICT);
+        if(Set.of("COMPLETED","CANCELLED").contains(source.get("status"))) fail("WORK_FINAL_STATE","请先重新开启问题，再安排后续任务");
+        UUID task=save(project,null,input);
+        jdbc.update("UPDATE project_work SET source_issue_id=? WHERE id=? AND project_id=?",issue,task,project);
+        audit.record("ISSUE_TASK_CREATE","project_work",task,project,input.reason(),Map.of("issueId",issue),require(project,task));
+        return task;
+    }
     public void progress(UUID project,UUID id,Progress input) {
         var p=lock(project); var before=require(project,id); requireExecution(p,before); revision(before,input.revision());
         String from=(String)before.get("status"), to=input.status().name();
         if ("CANCELLED".equals(to) && !projects.canManage(p)) denied();
-        if ("CANCELLED".equals(to) && !"EXECUTION".equals(before.get("kind"))) fail("INVALID_WORK_STATE","只有执行事项允许取消，任务或问题通过完成记录处理结果");
+        if ("CANCELLED".equals(to) && !Set.of("TASK","EXECUTION","ISSUE").contains(before.get("kind"))) fail("INVALID_WORK_STATE","只有任务、执行事项和问题允许取消");
         if ("BLOCKED".equals(to) && !Set.of("TASK","ISSUE").contains(before.get("kind"))) fail("INVALID_WORK_STATE","只有任务与问题允许标记阻塞");
         // 终态重新打开交由管理者；成员不能修改已经定稿的结果。
         if (Set.of("COMPLETED","CANCELLED").contains(from) && (!projects.canManage(p) || !"NOT_STARTED".equals(to)))

@@ -38,4 +38,6 @@ public final class ExecutionRequests {
                             @NotNull @Size(max=3000) String explanation,
                             @Size(max=1000) String reason) {}
     public record Log(@NotBlank @Size(max=3000) String content) {}
+    /** 成员只提交问题描述，不能夹带负责人、状态、进度或计划分配字段。 */
+    public record IssueReport(@NotBlank @Size(max=160) String name,@NotBlank @Size(max=3000) String description) {}
 }

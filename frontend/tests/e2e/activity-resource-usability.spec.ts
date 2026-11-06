@@ -75,7 +75,7 @@ test('资源列表卡片独立切换，筛选、讲师电话与指定主照片�
 });
 
 // 项目与执行工作区使用真实组件；仅拦截合成项目接口，不创建实际项目或活动。
-test('项目采用单层导航且任务执行统一进入任务中心',async({page},info)=>{
+test('项目采用单层导航并与任务中心共用业务操作',async({page},info)=>{
  await prepareArtPage(page);
  await page.route(`**/api/v1/projects/${project.id}`,route=>route.fulfill({json:envelope({...project,enabledModules:[...project.enabledModules,'enterpriseService']})}));
  await page.route('**/enterprise-services',route=>route.fulfill({json:envelope([{id:'preview-service',name:'演示辅导',service_type:'政策咨询',enterprises:[],experts:[],status:'PLANNED',revision:0}])}));
@@ -89,8 +89,7 @@ test('项目采用单层导航且任务执行统一进入任务中心',async({pa
  await page.getByRole('navigation',{name:'项目分区',exact:true}).getByRole('link',{name:'材料',exact:true}).click();
  await expect(page.locator('.project-tab-surface')).toBeVisible();
  await page.getByRole('navigation',{name:'项目分区',exact:true}).getByRole('link',{name:'任务',exact:true}).click();
- await expect(page.locator('.project-work-summary')).toBeVisible();
- await expect(page.getByRole('button',{name:'新增任务',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'新增任务',exact:true})).toBeVisible();
  await page.getByRole('link',{name:'进入任务中心',exact:true}).click();
  await expect(page).toHaveURL(new RegExp(`/tasks/${project.id}.*kind=TASK`));
  await expect(page.getByRole('button',{name:'新增任务',exact:true})).toBeVisible();
@@ -100,7 +99,7 @@ test('项目采用单层导航且任务执行统一进入任务中心',async({pa
  await expect(page).toHaveURL(new RegExp(`/tasks/${project.id}/${work.id}.*kind=EXECUTION`));
 
  await page.goto(`/projects/${project.id}?tab=enterpriseService`);await expect(page.getByRole('heading',{name:'演示辅导',exact:false})).toBeVisible();
- await expect(page.getByRole('button',{name:'新建服务记录',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'生成后续任务',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'新建服务记录',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'生成后续任务',exact:true})).toBeVisible();
  await page.getByRole('link',{name:'进入任务中心管理企业服务',exact:true}).click();await expect(page.getByRole('button',{name:'新建服务记录',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'生成后续任务',exact:true})).toBeVisible();
  if(info.project.name==='mobile-chromium')expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });

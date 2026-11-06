@@ -37,7 +37,9 @@ export interface ProjectDetails { name: string; departmentId: string; managerId:
 /** 进度由后端按任务完成数统一计算；无任务为 null，兼容旧响应时保持空态。 */
 export interface Project extends ProjectDetails { taskTotal?: number; taskCompleted?: number; progress?: number | null; id: string; code: string; typeId: string; departmentName: string; managerName: string; status: string; revision: number; snapshot: TemplateSnapshot; createdAt: string; updatedAt: string }
 export interface ProjectMember { id: string; employeeId: string; displayName: string; departmentName: string; employeeStatus: Status; responsibility: "MANAGER"|"MEMBER"; duties: string; joinedAt: string; leftAt: string | null }
-export interface ProjectDetail extends Project { customModules?:CustomMaterialModule[]; enabledModules: ProjectModule[]; canManage: boolean; members: ProjectMember[]; executionInitialized: boolean; confirmerId: string | null; confirmerName: string | null; confirmedBy: string | null; confirmedAt: string | null }
+/** 身份用于说明当前职责；操作仍依据服务端能力与项目状态，不能从身份名称推导授权。 */
+export interface ProjectHandover {work:{id:string;name:string;kind:import('./execution').WorkKind}[];materials:{id:string;name:string;status:string}[]}
+export interface ProjectDetail extends Project { currentRole?:'OWNER'|'CO_MANAGER'|'AUTHORIZED_MANAGER'|'MEMBER'|'VIEWER'; canReportIssue?:boolean; customModules?:CustomMaterialModule[]; enabledModules: ProjectModule[]; canManage: boolean; members: ProjectMember[]; executionInitialized: boolean; confirmerId: string | null; confirmerName: string | null; confirmedBy: string | null; confirmedAt: string | null }
 export interface ProjectLog { id: string; action: string; reason: string; occurredAt: string; actorName: string; beforeData: unknown; afterData: unknown; requestId: string }
 export interface PageResult<T> { items: T[]; page: number; total: number }
 const body = (value: unknown): RequestInit => ({ body: JSON.stringify(value) });
@@ -55,10 +57,11 @@ export const projectApi = {
   options: (projectId?: string) => apiRequest<ProjectOptions>(`/projects/options${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
   detail: (id: string) => apiRequest<ProjectDetail>(`/projects/${id}`),
   create: (value: { code?: string; typeId: string; templateVersionId?: string; details: ProjectDetails; reason?: string }) => apiRequest<string>("/projects", { method: "POST", ...body(value) }),
-  update: (id: string, details: ProjectDetails, revision: number, reason: string) => apiRequest<void>(`/projects/${id}`, { method: "PUT", ...body({ details, revision, reason }) }),
+  update: (id: string, details: ProjectDetails, revision: number, reason: string, transferAssignments=false) => apiRequest<void>(`/projects/${id}`, { method: "PUT", ...body({ details, revision, reason, transferAssignments }) }),
   member: (id: string, value: { employeeId: string; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members`, { method: "POST", ...body(value) }),
   // 批量授权在服务端同一事务内复核全部员工与项目修订号，避免部分成功后覆盖成员权限。
   members: (id: string, value: { employeeIds: string[]; responsibility: "MANAGER"|"MEMBER"; duties: string; revision: number; reason: string }) => apiRequest<void>(`/projects/${id}/members/batch`, { method: "POST", ...body(value) }),
-  remove: (id: string, employeeId: string, revision: number, reason: string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason }) }),
+  handover: (id:string,employeeId:string) => apiRequest<ProjectHandover>(`/projects/${id}/members/${employeeId}/handover`),
+  remove: (id: string, employeeId: string, revision: number, reason: string,handoverTo?:string) => apiRequest<void>(`/projects/${id}/members/${employeeId}/remove`, { method: "POST", ...body({ revision, reason,handoverTo }) }),
   logs: (id: string, page: number, pageSize = 25) => requestPage<ProjectLog>(`/projects/${id}/audit`, page, pageSize),
 };

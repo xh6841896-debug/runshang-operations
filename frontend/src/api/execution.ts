@@ -20,7 +20,7 @@ export interface WorkInput {
   activityId: string | null; enterpriseId: string | null; materialId: string | null;
 }
 export interface WorkRecord extends Omit<WorkInput, "reason"> {
-  serviceId?: string | null;
+  serviceId?: string | null; reportedBy?:string|null; reporterName?:string|null; sourceIssueId?:string|null; createdTaskId?:string|null;
   activityName: string | null; enterpriseName: string | null; materialName: string | null;
   id: string; projectId: string; ownerName: string | null; stageName: string | null; executionName: string | null; status: WorkState; progress: number; result: string;
   updatedAt: string; overdue: boolean; dueSoon: boolean; canExecute: boolean; collaboratorNames: string | null;
@@ -42,6 +42,9 @@ export const executionApi = {
   work: (id: string, kind: WorkKind, page: number, pageSize = 25) => requestPage<WorkRecord>(`${root(id)}/work?kind=${kind}`, page, pageSize),
   options: (id: string) => apiRequest<{ stages: { id: string; name: string }[]; executions: { id: string; name: string }[]; activities: { id: string; name: string }[]; materials: { id: string; name: string }[] }>(`${root(id)}/work-options`),
   saveWork: (id: string, workId: string | undefined, value: WorkInput) => apiRequest<string>(`${root(id)}/work${workId ? `/${workId}` : ""}`, { method: workId ? "PUT" : "POST", ...payload(value) }),
+  // 反馈和正式计划使用不同输入边界；成员不经由计划接口创建任务。
+  reportIssue:(id:string,value:{name:string;description:string})=>apiRequest<string>(`${root(id)}/issue-feedback`,{method:'POST',...payload(value)}),
+  taskFromIssue:(id:string,issue:string,value:WorkInput)=>apiRequest<string>(`${root(id)}/work/${issue}/task`,{method:'POST',...payload(value)}),
   progress: (id: string, workId: string, value: { revision: number; status: WorkState; progress: number; result: string; reason: string }) => apiRequest<void>(`${root(id)}/work/${workId}/progress`, { method: "POST", ...payload(value) }),
   logs: (id: string, workId: string, page: number, pageSize = 25) => requestPage<WorkLog>(`${root(id)}/work/${workId}/logs`, page, pageSize),
   log: (id: string, workId: string, content: string) => apiRequest<void>(`${root(id)}/work/${workId}/logs`, { method: "POST", ...payload({ content }) }),

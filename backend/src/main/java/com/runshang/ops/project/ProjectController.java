@@ -26,6 +26,7 @@ public class ProjectController {
     @PutMapping("/{id}") public ApiResponse<Object> update(@PathVariable UUID id,@Valid @RequestBody UpdateInput input) { service.update(id,input); return result(null); }
     @PostMapping("/{id}/members") public ApiResponse<Object> member(@PathVariable UUID id,@Valid @RequestBody MemberInput input) { service.saveMember(id,input); return result(null); }
     @PostMapping("/{id}/members/batch") public ApiResponse<Object> members(@PathVariable UUID id,@Valid @RequestBody MembersInput input) { service.saveMembers(id,input); return result(null); }
-    @PostMapping("/{id}/members/{employeeId}/remove") public ApiResponse<Object> remove(@PathVariable UUID id,@PathVariable UUID employeeId,@Valid @RequestBody RevisionInput input) { service.removeMember(id,employeeId,input); return result(null); }
+    @GetMapping("/{id}/members/{employeeId}/handover") public ApiResponse<Object> handover(@PathVariable UUID id,@PathVariable UUID employeeId) { return result(service.handoverPreview(id,employeeId)); }
+    @PostMapping("/{id}/members/{employeeId}/remove") public ApiResponse<Object> remove(@PathVariable UUID id,@PathVariable UUID employeeId,@Valid @RequestBody MemberRemovalInput input) { service.removeMember(id,employeeId,input); return result(null); }
     @GetMapping("/{id}/audit") public ApiResponse<Object> logs(@PathVariable UUID id,@RequestParam(defaultValue="0") int page) { return result(service.logs(id,page)); }
 }

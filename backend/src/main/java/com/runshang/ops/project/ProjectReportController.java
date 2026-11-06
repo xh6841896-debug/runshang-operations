@@ -9,7 +9,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-/** 报表从实时可见项目聚合；不读取全公司主档联系人，企业覆盖按合并后的资源标识去重。 */
+/** 报表从实时可见项目聚合；不读取全公司主档联系人，企业覆盖按合并后的资源标识去重，取消任务退出完成率分母。 */
 @RestController
 @RequestMapping("/api/v1/projects/reports")
 @PreAuthorize("hasAuthority('project:read')")
@@ -25,7 +25,7 @@ public class ProjectReportController {
         String scope="WITH visible AS (SELECT p.*,coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules') AS modules FROM project_record p WHERE "+filter+") ";
         var summary=jdbc.queryForMap(scope+"""
             SELECT (SELECT count(*) FROM visible) AS projects,
-            (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='TASK') AS tasks,
+            (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='TASK' AND w.status<>'CANCELLED') AS tasks,
             (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='TASK' AND w.status='COMPLETED') AS completed_tasks,
             (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='EXECUTION') AS executions,
             (SELECT count(*) FROM project_material m JOIN visible p ON p.id=m.project_id) AS materials,

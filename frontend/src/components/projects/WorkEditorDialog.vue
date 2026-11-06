@@ -12,10 +12,10 @@ import ResourcePicker from "./ResourcePicker.vue";
 const formFeedback = useFormFeedback();
 
 /** 计划先显示名称、负责人和截止日期，其他信息按需展开；分配仍仅限当前在职项目成员。 */
-const props = defineProps<{ project: ProjectDetail; kind: WorkKind; work?: WorkRecord; sourceExecution?: WorkRecord }>();
+const props = defineProps<{ project: ProjectDetail; kind: WorkKind; work?: WorkRecord; sourceExecution?: WorkRecord; sourceIssue?:WorkRecord }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const w = props.work;
-const form = ref<WorkInput>({ revision: w?.revision || 0, kind: props.kind, name: w?.name || "", description: w?.description || "", stageId: w?.stageId || props.sourceExecution?.stageId || null, executionId: w?.executionId || props.sourceExecution?.id || null, executionType: w?.executionType || "", ownerId: w ? w.ownerId : (props.project.members.some(member=>member.employeeId===props.project.managerId && !member.leftAt && member.employeeStatus==='ACTIVE') ? props.project.managerId : null), collaborators: [...(w?.collaborators || [])], startDate: w?.startDate || null, dueDate: w?.dueDate || null, priority: w?.priority || "NORMAL", location: w?.location || "", participants: w?.participants || "", activityId: w?.activityId || props.sourceExecution?.activityId || null, enterpriseId: w?.enterpriseId || props.sourceExecution?.enterpriseId || null, materialId: w?.materialId || props.sourceExecution?.materialId || null, reason: "" });
+const form = ref<WorkInput>({ revision: w?.revision || 0, kind: props.kind, name: w?.name || props.sourceIssue?.name || "", description: w?.description || props.sourceIssue?.description || "", stageId: w?.stageId || props.sourceExecution?.stageId || null, executionId: w?.executionId || props.sourceExecution?.id || null, executionType: w?.executionType || "", ownerId: w ? w.ownerId : (props.project.members.some(member=>member.employeeId===props.project.managerId && !member.leftAt && member.employeeStatus==='ACTIVE') ? props.project.managerId : null), collaborators: [...(w?.collaborators || [])], startDate: w?.startDate || null, dueDate: w?.dueDate || null, priority: w?.priority || "NORMAL", location: w?.location || "", participants: w?.participants || "", activityId: w?.activityId || props.sourceExecution?.activityId || null, enterpriseId: w?.enterpriseId || props.sourceExecution?.enterpriseId || null, materialId: w?.materialId || props.sourceExecution?.materialId || null, reason: "" });
 const options = ref<Awaited<ReturnType<typeof executionApi.options>>>(), busy = ref(false), error = ref("");
 // 项目内活动、材料由授权选项接口提供；共享企业沿用资源搜索，避免一次加载整库。
 const members = computed(() => props.project.members.filter(m => !m.leftAt && m.employeeStatus === "ACTIVE"));
@@ -28,7 +28,8 @@ async function load() { busy.value = true; error.value = ""; try { options.value
 const { requestClose } = useFormExit(() => form.value, () => emit("close"));
 async function save() {
   if (busy.value) return; busy.value = true; error.value = "";
-  try { await executionApi.saveWork(props.project.id, w?.id, { ...form.value, startDate: form.value.startDate || null, dueDate: form.value.dueDate || null }); emit("saved"); }
+  // 问题转任务复用计划表单，来源由专用接口固定，客户端不能把反馈直接改成任意类别。
+  try { const input={...form.value,startDate:form.value.startDate||null,dueDate:form.value.dueDate||null};if(props.sourceIssue)await executionApi.taskFromIssue(props.project.id,props.sourceIssue.id,input);else await executionApi.saveWork(props.project.id,w?.id,input);emit("saved"); }
   catch (cause) { error.value = formFeedback.message(cause, "计划保存失败，请重试。"); }
   finally { busy.value = false; }
 }
