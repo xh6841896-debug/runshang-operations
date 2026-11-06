@@ -229,6 +229,30 @@ class WorkflowOptimizationIntegrationTest {
         getAs("/api/v1/workflow/materials?folder="+folder,outside).andExpect(status().isNotFound());
         getAs("/api/v1/files/browse?folder=PROJECT/../escape",owner).andExpect(status().isBadRequest());
     }
+    /** 中心入口移除不替代服务端授权，当前项目普通成员不能绕过页面创建活动、任务或材料清单。 */
+    @Test void ordinaryMemberCannotCreateThroughProjectBusinessApis() throws Exception {
+        UUID project=projectActivity()[0];User member=user("PROJECT_MEMBER",department);
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility) VALUES (?,?,'MEMBER')",project,member.id());
+        getAs("/api/v1/projects/"+project,member).andExpect(jsonPath("$.data.canManage").value(false));
+        write(post("/api/v1/projects/"+project+"/activities"),Map.of("name","越权活动","startsAt","2035-06-01T01:00:00Z","endsAt","2035-06-01T02:00:00Z","region","福州","revision",0),member).andExpect(status().isForbidden());
+        write(post("/api/v1/projects/"+project+"/work"),Map.of("name","越权任务","kind","TASK","description","","executionType","","collaborators",List.of(),"priority","NORMAL","location","","participants","","revision",0),member).andExpect(status().isForbidden());
+        write(post("/api/v1/projects/"+project+"/materials"),Map.of("name","越权材料","description","","required",false,"directoryName","项目材料","revision",0),member).andExpect(status().isForbidden());
+    }
+    /** 已回收项目也按当前角色范围授权；管理员恢复不能被普通项目查询的未删除条件误判为只读。 */
+    @Test void recycledProjectRestorationUsesCurrentManagementScope() throws Exception {
+        UUID project=projectActivity()[0];User administrator=user("SYSTEM_ADMIN",department()),outsider=user("PROJECT_MANAGER",department()),reader=user("PROJECT_MEMBER",department);
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility) VALUES (?,?,'MEMBER')",project,reader.id());
+        jdbc.update("UPDATE project_record SET status='CANCELLED' WHERE id=?",project);
+        String path="/api/v1/recycle-bin/PROJECT/"+project;
+        write(post(path+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs("/api/v1/recycle-bin?kind=PROJECT",administrator).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].id").value(project.toString()));
+        write(post(path+"/restore"),Map.of("revision",1),reader).andExpect(status().isForbidden());
+        write(post(path+"/restore"),Map.of("revision",1),outsider).andExpect(status().isNotFound());
+        write(post(path+"/restore"),Map.of("revision",0),administrator).andExpect(status().isConflict());
+        write(post(path+"/restore"),Map.of("revision",1),administrator).andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("SELECT deleted_at,status,revision FROM project_record WHERE id=?",project)).containsEntry("deleted_at",null).containsEntry("status","CANCELLED").containsEntry("revision",2L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND action='PROJECT_RESTORE'",Long.class,project)).isEqualTo(1);
+    }
     /** 回收及恢复核对管理权限与修订号，普通下载失效，原件和历史业务字段不被删除。 */
     @Test void fileDeletionIsRecoverableVersionedAndRequiresManagement() throws Exception {
         UUID[] ids=projectActivity(),file=historicalFile(ids[0]);String root="/api/v1/files/PROJECT/"+file[1];

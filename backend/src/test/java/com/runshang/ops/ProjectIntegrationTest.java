@@ -409,6 +409,20 @@ class ProjectIntegrationTest {
         write(post(ROOT),body,manager).andExpect(status().isOk());
     }
 
+    /** 新建负责人限所选部门；管理员也不能提交跨部门负责人，后续跨部门协作不受此创建规则影响。 */
+    @Test void creationRequiresManagerFromSelectedDepartment() throws Exception {
+        UUID otherDepartment=department(null);User otherManager=user("PROJECT_MANAGER",otherDepartment);
+        long before=jdbc.queryForObject("SELECT count(*) FROM project_record",Long.class);
+        var input=createBody();var d=details();d.put("managerId",otherManager.id());input.put("details",d);
+        write(post(ROOT),input,admin).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_MANAGER_DEPARTMENT"))
+                .andExpect(jsonPath("$.data['details.managerId']").value("请选择所属部门内的负责人"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_record",Long.class)).isEqualTo(before);
+        d.put("departmentId",otherDepartment);UUID project=created(write(post(ROOT),input,admin));
+        getAs(ROOT+"/"+project,admin).andExpect(jsonPath("$.data.departmentId").value(otherDepartment.toString())).andExpect(jsonPath("$.data.managerId").value(otherManager.id().toString()));
+        // 缺省负责人及部门继续来自当前账号，不要求无意义的额外输入。
+        UUID defaulted=created(write(post(ROOT),Map.of("typeId",type,"details",Map.of("name","默认本部门项目")),admin));
+        getAs(ROOT+"/"+defaulted,admin).andExpect(jsonPath("$.data.departmentId").value(department.toString())).andExpect(jsonPath("$.data.managerId").value(admin.id().toString()));
+    }
     /** 类型直接建项目不产生隐形模板；选填资料和组织缺省值在服务端也成立。 */
     @Test void typeCreatesIndependentProjectWithoutTemplatesAndKeepsOptionalDetailsOptional() throws Exception {
         long templateCount=jdbc.queryForObject("SELECT count(*) FROM project_template",Long.class);

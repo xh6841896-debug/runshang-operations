@@ -57,3 +57,31 @@ test('移出成员和更换负责人前核对待办，交接后更新项目身�
  await edit.getByRole('button',{name:'保存项目',exact:true}).click();await expect(edit).toHaveCount(0);expect(transferred).toBeTruthy();await expect(page.locator('.project-role-hint')).toContainText('项目成员');await expect(page.getByRole('button',{name:'批量添加成员',exact:true})).toHaveCount(0);
  if(info.project.name==='mobile-chromium')expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });
+
+
+// 三个中心只处理已有业务；管理员与普通成员都从具体项目进入新建，不靠隐藏按钮代替服务端授权。
+test('跨项目中心移除重复新建入口，归档入口仍遵循管理权限',async({page})=>{
+ test.setTimeout(60000);await prepareArtPage(page);let administrator=true;
+ await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope(administrator?user:{...user,roles:['PROJECT_MEMBER'],permissions:['workspace:view','project:read','project:execute']})}));
+ await page.route('**/api/v1/workflow/materials?**',route=>route.fulfill({json:envelope({items:[],total:0,page:0,pageSize:10,folders:true,breadcrumbs:[{id:'',name:'全部项目'}]})}));
+ for(const role of [true,false]){
+  administrator=role;
+  for(const [path,title,create] of [['/activities','活动管理','新建活动'],['/tasks','任务中心','新建任务'],['/materials','材料中心','新增材料']]){
+   await page.goto(path!);await expect(page.getByRole('heading',{name:title!,exact:true})).toBeVisible({timeout:15000});await expect(page.getByRole('button',{name:create!,exact:true})).toHaveCount(0);
+   if(path==='/materials')await expect(page.getByRole('button',{name:'历史批量归档',exact:true})).toHaveCount(administrator?1:0);
+  }
+ }
+});
+
+// 操作真实创建表单验证部门联动：切换部门清空旧负责人，候选名单不包含跨部门或不具备管理资格的员工。
+test('新建项目只显示所选部门负责人，切换部门清除旧选择',async({page},info)=>{
+ await prepareArtPage(page);
+ const departmentB={id:'expo-dept',name:'互联会展部'};
+ const employees=[{id:user.id,displayName:user.displayName,departmentId:user.departmentId,canManage:true},{id:'expo-manager',displayName:'会展负责人',departmentId:departmentB.id,canManage:true},{id:'expo-member',displayName:'会展普通成员',departmentId:departmentB.id,canManage:false}];
+ await page.route('**/api/v1/projects/options',route=>route.fulfill({json:envelope({employees,departments:[{id:user.departmentId,name:'项目运营部'},departmentB],administrator:true,employeeId:user.id,departmentId:user.departmentId})}));
+ await page.goto('/projects');await page.getByRole('button',{name:'新建项目',exact:true}).click();const dialog=page.getByRole('dialog',{name:'新建项目',exact:true});
+ const ownerControl=dialog.locator('.el-select:has(input[name="managerId"])'),departmentControl=dialog.locator('.el-select:has(input[name="departmentId"])');await expect(ownerControl).toContainText(user.displayName+' · 项目运营部');await departmentControl.click();await page.getByRole('option',{name:departmentB.name,exact:true}).click();await expect(ownerControl).not.toContainText(user.displayName+' · 项目运营部');
+ await ownerControl.click();await expect(page.getByRole('option',{name:'会展负责人 · 互联会展部',exact:true})).toBeVisible();await expect(page.getByRole('option',{name:user.displayName+' · 项目运营部',exact:true})).toHaveCount(0);await expect(page.getByRole('option',{name:'会展普通成员 · 互联会展部',exact:true})).toHaveCount(0);await page.getByRole('option',{name:'会展负责人 · 互联会展部',exact:true}).click();
+ if(info.project.name==='chromium')await page.screenshot({path:info.outputPath('department-owner-options.png')});
+ await departmentControl.click();await page.getByRole('option',{name:'项目运营部',exact:true}).click();await expect(ownerControl).not.toContainText('会展负责人 · 互联会展部');await ownerControl.click();await expect(page.getByRole('option',{name:user.displayName+' · 项目运营部',exact:true})).toBeVisible();await expect(page.getByRole('option',{name:'会展负责人 · 互联会展部',exact:true})).toHaveCount(0);
+});

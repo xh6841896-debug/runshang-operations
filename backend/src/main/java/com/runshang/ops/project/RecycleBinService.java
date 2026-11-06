@@ -22,10 +22,9 @@ public class RecycleBinService {
     }
     private final JdbcTemplate jdbc;
     private final ProjectDirectory directory;
-    private final ProjectService projects;
     private final ProjectAudit audit;
-    public RecycleBinService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit) {
-        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit;
+    public RecycleBinService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectAudit audit) {
+        this.jdbc=jdbc; this.directory=directory; this.audit=audit;
     }
     @Transactional(readOnly=true)
     public Map<String,Object> list(Kind kind,int page,int pageSize) {
@@ -54,7 +53,7 @@ public class RecycleBinService {
         if (rows.isEmpty()) throw new ApiException("RECYCLE_NOT_FOUND","记录不存在、状态已变化或无权操作",HttpStatus.NOT_FOUND);
         var before=rows.getFirst(); revision(before,input.revision());
         if (kind==Kind.PROJECT) {
-            projects.requireManage(before);
+            // 查询已按当前角色的管理动作和读写范围过滤；普通项目入口排除已回收记录，不能再次用它判定恢复权限。
             if (!"CANCELLED".equals(before.get("status"))) fail("PROJECT_NOT_CANCELLED","请先取消项目，再移入回收站");
         }
         jdbc.update("UPDATE "+kind.table+" SET deleted_at="+(restore?"NULL":"now()")+",deleted_by=?,revision=revision+1 WHERE id=?",
@@ -62,11 +61,11 @@ public class RecycleBinService {
         audit.record(kind.name()+(restore?"_RESTORE":"_TRASH"),kind.table,id,kind==Kind.PROJECT?id:null,input.reason(),before,
             Map.of("inRecycleBin",!restore,"revision",input.revision()+1));
     }
-    /** 回收项目仅对仍有管理职责的人可见；部门只读资格不能变成删除或恢复权限。 */
+    /** 回收记录仍按同一角色的管理动作和读写范围授权，仅在本入口显式允许已删除项目参与判断。 */
     private String scope(Kind kind,List<Object> args) {
         if (kind!=Kind.PROJECT) return "";
-        var actor=directory.actor().employeeId(); args.add(directory.admin()); args.add(actor); args.add(actor);
-        return " AND (? OR p.manager_id=? OR EXISTS (SELECT 1 FROM project_membership m WHERE m.project_id=p.id AND m.employee_id=? AND m.responsibility='MANAGER' AND m.left_at IS NULL))";
+        args.add(directory.actor().employeeId());
+        return " AND "+ProjectScopePolicy.sql("MANAGE",true);
     }
     private void requireAccess(Kind kind) {
         boolean allowed=switch(kind) {

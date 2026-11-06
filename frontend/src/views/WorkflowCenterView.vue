@@ -10,7 +10,7 @@ import { ApiError } from "../api/http";
 import { workflowApi, type WorkflowKind, type WorkflowPage } from "../api/workflow";
 import HistoricalArchiveDialog from "../components/projects/HistoricalArchiveDialog.vue";
 import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
-import WorkflowProjectPicker from "../components/workspace/WorkflowProjectPicker.vue";
+import {useAuthStore} from "../stores/auth";
 import WorkflowTable from "../components/workspace/WorkflowTable.vue";
 import "../styles/workflow-centers.css";
 const props = defineProps<{ kind: WorkflowKind }>();
@@ -18,11 +18,11 @@ const route = useRoute();
 const router = useRouter();
 const titles = { activities: "活动管理", tasks: "任务中心", materials: "材料中心" };
 const title = computed(() => titles[props.kind]);
-const creating = ref(false), archiving = ref(false);
+const archiving = ref(false),auth=useAuthStore();
+// 跨项目中心集中查询和处理已有记录；正式新建统一进入已授权项目，避免通用入口暗示成员有管理权。
+const canArchive=computed(()=>auth.can("project:manage")||auth.can("project:assigned-manage"));
 const working = ref(false);
 const locked = computed(() => loading.value || working.value);
-const createLabels = { activities: "新建活动", tasks: "新建任务", materials: "新增材料" };
-function createInProject(project: string) { creating.value = false; void router.push({ path: `/${props.kind}/${project}`, query: { create: "1", returnTo: route.fullPath } }); }
 function reset() { search.value = ""; state.value = ""; period.value = ""; mine.value = false; apply(); }
 const search = ref(""); const state = ref(""); const period = ref(""); const mine = ref(false);
 const page = computed(() => Math.max(0, Number(route.query.page) || 0));
@@ -62,7 +62,7 @@ watch(() => [props.kind, route.fullPath], (_value,previous) => {
 
 <template>
   <div class="workflow-center">
-    <WorkspacePageHeader :title="$t(title)"><template #actions><!-- 历史归档由目标项目权限复核，不经过新建当前待办流程。 --><button v-if="kind==='materials'" type="button" class="secondary-action" @click="archiving=true">{{ $t("历史批量归档") }}</button><button type="button" class="secondary-action" :disabled="locked" @click="load">{{ $t("刷新") }}</button><button type="button" class="primary-action" :disabled="working" @click="creating = true">{{ $t(createLabels[kind]) }}</button></template></WorkspacePageHeader>
+    <WorkspacePageHeader :title="$t(title)"><template #actions><!-- 历史归档由目标项目权限复核，不经过新建当前待办流程。 --><button v-if="kind==='materials'&&canArchive" type="button" class="secondary-action" @click="archiving=true">{{ $t("历史批量归档") }}</button><button type="button" class="secondary-action" :disabled="locked" @click="load">{{ $t("刷新") }}</button></template></WorkspacePageHeader>
     <!-- 展开条件不清空筛选，所有写入与批量处理仍由原工作流组件负责。 -->
     <section class="content-panel art-list-panel">
     <ArtSearchForm :busy="locked" @search="apply()" @reset="reset">      <label class="workflow-search"><span>{{ $t("关键词") }}</span><input v-model="search" :disabled="working" type="search" maxlength="160" :placeholder="$t('搜索名称或所属项目')" /></label>
@@ -82,6 +82,5 @@ watch(() => [props.kind, route.fullPath], (_value,previous) => {
     </section>
     </section>
     <HistoricalArchiveDialog v-if="archiving" @close="archiving=false;load()" />
-    <WorkflowProjectPicker v-if="creating" :kind="kind" @close="creating = false" @selected="createInProject" />
   </div>
 </template>

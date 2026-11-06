@@ -109,6 +109,9 @@ public class ProjectService {
         directory.lockForProjectWrite();
         var d=normalize(input.details(),directory.actor().departmentId(),directory.actor().employeeId());
         validateDetails(d);
+        // 新建项目负责人必须属于所选部门；成员跨部门协作与后续正式交接不在此边界扩大或收紧。
+        var manager=directory.requireEmployee(d.managerId(),true);
+        if(!d.departmentId().equals(manager.get("departmentId"))) throw new ApiException("PROJECT_MANAGER_DEPARTMENT","新建项目的负责人必须属于所选部门",HttpStatus.BAD_REQUEST,Map.of("details.managerId","请选择所属部门内的负责人"));
         String code=creationCode(input.code());
         if(jdbc.queryForObject("SELECT count(*) FROM (VALUES (CAST(NULL AS uuid),CAST(? AS uuid),CAST(? AS uuid))) p(id,department_id,manager_id) WHERE "+ProjectScopePolicy.sql("MANAGE",true),Long.class,d.departmentId(),d.managerId(),directory.actor().employeeId())==0)
             throw new ApiException("PROJECT_CREATE_SCOPE","当前角色的维护范围不允许创建此项目",HttpStatus.FORBIDDEN);
