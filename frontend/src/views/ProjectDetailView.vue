@@ -21,7 +21,7 @@ import ProjectIndicatorsPanel from "../components/projects/ProjectIndicatorsPane
 import ProjectOverviewPanel from "../components/projects/ProjectOverviewPanel.vue";
 import ProjectMaterialsPanel from "../components/projects/ProjectMaterialsPanel.vue";
 import ProjectClosurePanel from "../components/projects/ProjectClosurePanel.vue";
-import ProjectActivitiesPanel from "../components/projects/ProjectActivitiesPanel.vue";
+import ProjectActivitySummary from "../components/projects/ProjectActivitySummary.vue";
 import ProjectEnterprisePanel from "../components/projects/ProjectEnterprisePanel.vue";
 import ProjectResourcesPanel from "../components/projects/ProjectResourcesPanel.vue";
 import ProjectCommunicationsPanel from "../components/projects/ProjectCommunicationsPanel.vue";
@@ -51,14 +51,20 @@ const tab = computed(() => String(route.query.tab || "overview"));
 watch([() => route.query.tab, () => project.value], ([value]) => {
   if (project.value?.enabledModules.some(module => module === value) && ["lecturers", "roster", "attendance", "evaluation"].includes(String(value))) void router.replace({ query: { ...route.query, tab: "activities", activityTab: value === "lecturers" ? "agenda" : value } });
 }, { immediate: true });
+// 兼容已有项目内活动直链，统一进入活动工作页；返回目标移除活动标识以免再次跳转。
+watch([()=>project.value?.id,()=>route.query.activity,()=>route.query.tab],()=>{
+ if(!project.value||route.query.tab!=='activities'||typeof route.query.activity!=='string'||!route.query.activity)return;
+ const query={...route.query,activity:undefined,activityTab:undefined,focus:undefined};
+ const returnTo=router.resolve({path:route.path,query}).fullPath;
+ void router.replace({path:`/activities/${project.value.id}/${route.query.activity}`,query:{activityTab:String(route.query.activityTab||'agenda'),returnTo}});
+},{immediate:true});
 // 常用入口保持固定顺序；其余功能只收起入口，不改变 tab 地址、模块门禁或原面板。
-const activityRecord = ref<{ id: string; name: string }>();
 useWorkspaceTrail(() => {
   const root = { label: workspaceSection(route) === "resources" ? "共享资源" : "项目管理", to: workspaceReturn(route) };
   if (!project.value) return [root, { label: "项目详情" }];
   const parent = { label: project.value.name, to: { path: route.path, query: { ...route.query, tab: "overview", activity: undefined } } };
   const label = tabs.value.find(item => item.id === tab.value)?.name || "项目概览";
-  return tab.value === "activities" && activityRecord.value ? [root, parent, { label: "活动安排", to: { path: route.path, query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined } } }, { label: activityRecord.value.name }] : [root, parent, { label }];
+  return [root, parent, { label }];
 });
 const primaryIds = ["overview", "tasks", "activities", "materials"];
 const primaryTabs = computed(() => [...primaryIds.flatMap(id => tabs.value.filter(item => item.id === id)),...tabs.value.filter(item=>item.id.startsWith("custom:"))]);
@@ -136,7 +142,7 @@ watch(() => route.params.id, () => { trashing.value = false; editing.value = fal
           <ProjectAuditPanel v-else-if="tab === 'audit'" :key="project.id" :project-id="project.id" />
           <section v-else-if="customModule"><h2>{{ customModule.name }}</h2><p>{{ customModule.description }}</p><ProjectMaterialsPanel :key="customModule.id" :project="project" :custom-module-id="customModule.id" :module-name="customModule.name" /></section>
           <ProjectMaterialsPanel v-else-if="tab === 'materials'" :key="project.id" :project="project" />
-          <ProjectActivitiesPanel @context="activityRecord=$event" v-else-if="tab === 'activities'" :key="project.id" :project="project" />
+          <ProjectActivitySummary v-else-if="tab === 'activities'" :key="project.id" :project="project" />
           <ProjectEnterprisePanel v-else-if="tab === 'enterpriseService'" :key="project.id" :project="project" />
           <!-- 里程碑停止作为独立执行页面展示，历史记录保留；阶段继续使用原有授权接口。 -->
           <ProjectWorkPanel v-else-if="tab === 'stages' && project.executionInitialized" :project="project" kind="STAGE" />

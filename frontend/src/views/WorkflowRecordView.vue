@@ -16,12 +16,13 @@ import ProjectEnterprisePanel from "../components/projects/ProjectEnterprisePane
 const props = defineProps<{ kind: WorkflowKind }>(); const route = useRoute();
 const project = ref<ProjectDetail>(); const record = ref<any>(); const loading = ref(true); const error = ref("");
 const section = computed(() => workspaceSection(route)); const back = computed(() => workspaceReturn(route));
+const backLabel=computed(()=>/\/projects\//.test(back.value)?'项目':sectionLabels[section.value]);
 const selected = computed({ get: () => String(route.params.activity || ""), set: () => {} });
 provide(projectActivityKey, selected);
 const tabNames: Record<string, string> = { agenda: "议程安排", roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价", materials: "本场材料" };
 const title = computed(() => record.value?.name || (props.kind === "activities" ? "活动安排" : props.kind === "tasks" ? route.params.record ? "任务详情" : "项目任务" : route.params.record ? "材料详情" : "项目材料"));
 useWorkspaceTrail(() => {
-  const root = { label: sectionLabels[section.value] || "活动管理", to: back.value };
+  const root = { label: backLabel.value || "活动管理", to: back.value };
   if (!project.value) return [root, { label: "正在读取" }];
   if (!route.params.record && !route.params.activity) return [root, { label: project.value.name }];
   if (props.kind !== "activities") return [root, { label: title.value }];
@@ -38,7 +39,7 @@ watch(() => [route.params.project, route.params.record, route.params.activity].j
 <template>
   <div class="module-record-workspace">
     <header class="module-context-heading">
-      <RouterLink class="module-back-link" :to="back">{{ $t("返回") }}{{ $t(sectionLabels[section]) }}</RouterLink>
+      <RouterLink class="module-back-link" :to="back">{{ $t("返回") }}{{ $t(backLabel) }}</RouterLink>
       <p v-if="project" class="module-project-context">{{ $t("所属项目 ") }}<span>{{ project.name }}</span></p>
     </header>
     <div v-if="loading" class="workflow-skeleton" role="status" :aria-label="$t('正在读取详情')"><div v-for="n in 3" :key="n"></div></div>

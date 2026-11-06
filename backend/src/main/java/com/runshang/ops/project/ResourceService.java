@@ -25,7 +25,14 @@ public class ResourceService {
             @NotNull @Size(max=1000) String businessStatus,@NotNull @Size(max=1000) String expertise,
             @NotNull @Size(max=160) String organization,@NotNull @Size(max=30) String resourceType,
             @Min(0) @Max(100000) int capacity,@NotNull @Size(max=1000) String facilities,
-            @NotNull @Size(max=1000) String logistics,@NotNull @Size(max=2000) String notes) {}
+            @NotNull @Size(max=1000) String logistics,@NotNull @Size(max=2000) String notes,@Size(max=40) String lecturerPhone) {
+        // 旧主档的 phone 继续表示原联系人电话，新增本人电话不改变历史字段含义。
+        public Profile { lecturerPhone=lecturerPhone==null?"":lecturerPhone; }
+        public Profile(String contact,String phone,String address,String industry,String businessStatus,String expertise,String organization,String resourceType,int capacity,String facilities,String logistics,String notes) {
+            this(contact,phone,address,industry,businessStatus,expertise,organization,resourceType,capacity,facilities,logistics,notes,"");
+        }
+    }
+    public record Photo(@NotNull UUID fileId,@NotNull @PositiveOrZero Long revision) {}
     public record Input(@NotNull Kind kind,@NotBlank @Size(max=160) String name,@NotNull @Size(max=100) String region,
             @NotNull @Pattern(regexp="|[0-9A-Z]{18}") String creditCode,@NotNull @Valid Profile profile,
             @NotNull @Pattern(regexp="ACTIVE|DISABLED") String status,@NotNull @PositiveOrZero Long revision,
@@ -40,14 +47,30 @@ public class ResourceService {
     public ResourceService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit,ObjectMapper mapper) {
         this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit; this.mapper=mapper;
     }
+    // 主照片只从同一资源的未删除图片读取；未指定时仅讲师照片分类可作兼容头像，证书不会顶替。
+    private static final String COVER="(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.deleted_at IS NULL AND f.purged_at IS NULL AND f.content_type IN ('image/png','image/jpeg') AND (CASE WHEN business_resource.main_photo_id IS NOT NULL THEN f.id=business_resource.main_photo_id ELSE business_resource.kind<>'LECTURER' OR f.category='讲师照片' END) ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\"";
     @Transactional(readOnly=true)
-    public Map<String,Object> list(Kind kind,String search,int page) {
-        if (page<0 || page>100000 || search.length()>160) fail("INVALID_FILTER","查询条件超出范围");
-        String pattern="%"+search.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        String where=" WHERE deleted_at IS NULL AND kind=? AND (? OR status='ACTIVE') AND (name ILIKE ? ESCAPE '!' OR region ILIKE ? ESCAPE '!')";
-        var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),directory.canManageResources(),pattern,pattern,page*25);
+    public Map<String,Object> list(Kind kind,String search,int page) {return list(kind,search,page,"","","");}
+    @Transactional(readOnly=true)
+    public Map<String,Object> list(Kind kind,String search,int page,String region,String category,String state) {
+        if(page<0 || page>100000 || search.length()>160 || region.length()>100 || category.length()>100 || !Set.of("","ACTIVE","DISABLED","REVIEW","MERGED").contains(state)) fail("INVALID_FILTER","查询条件超出范围");
+        String classification="CASE WHEN kind='ENTERPRISE' THEN coalesce(nullif(profile->>'industry',''),profile->>'resourceType','') ELSE coalesce(profile->>'resourceType','') END";
+        String where=" WHERE deleted_at IS NULL AND kind=? AND (? OR status='ACTIVE') AND (concat_ws(' ',name,region,profile->>'organization',profile->>'expertise',profile->>'contact',profile->>'phone',profile->>'lecturerPhone') ILIKE ? ESCAPE '!') AND region ILIKE ? ESCAPE '!' AND (?='' OR ("+classification+")=?) AND (?='' OR status=?)";
+        Object[] args={kind.name(),directory.canManageResources(),pattern(search),pattern(region),category,category,state,state};
+        var paged=new ArrayList<Object>(Arrays.asList(args));paged.add(page*25);
+        var rows=jdbc.queryForList("SELECT id,kind,name,region,"+COVER+",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",paged.toArray());
         rows.forEach(this::decode);
-        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),directory.canManageResources(),pattern,pattern)),"page",page);
+        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,args)),"page",page);
+    }
+    private String pattern(String value){return "%"+value.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";}
+    /** 主照片维护沿用资源读写权限与主档修订号；文件必须是该资源仍可读取的图片。 */
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
+    public Map<String,Object> photo(UUID id,Photo input) {
+        directory.lockForWrite();var before=require(id);revision(before,input.revision());
+        if(!"LECTURER".equals(before.get("kind")) || "MERGED".equals(before.get("status"))) fail("RESOURCE_PHOTO_KIND","当前资源不能设置讲师主照片");
+        if(jdbc.queryForObject("SELECT count(*) FROM resource_file_version WHERE id=? AND resource_id=? AND deleted_at IS NULL AND purged_at IS NULL AND content_type IN ('image/png','image/jpeg')",Long.class,input.fileId(),id)!=1) fail("RESOURCE_PHOTO_INVALID","请选择本讲师尚未删除的照片");
+        jdbc.update("UPDATE business_resource SET main_photo_id=?,revision=revision+1,updated_at=now() WHERE id=?",input.fileId(),id);
+        audit.record("RESOURCE_PHOTO","business_resource",id,null,"设置讲师主照片",Map.of("revision",input.revision()),Map.of("fileId",input.fileId()));return require(id);
     }
     /** 项目选用只公开启用资源名称和区域；总监的项目管理资格不开放全局主档、联系人或附件。 */
     @PreAuthorize("hasAuthority('project:read')")
@@ -138,7 +161,7 @@ public class ResourceService {
     /** 项目写入校验先复核项目管理范围，不能凭 assigned-manage 枚举任意主档内容。 */
     @PreAuthorize("hasAuthority('project:read')")
     Map<String,Object> requireForProject(UUID project,UUID resource) { projects.requireManage(projects.require(project)); return require(resource); }
-    Map<String,Object> require(UUID id) { var rows=jdbc.queryForList("SELECT id,kind,name,region,(SELECT f.id FROM resource_file_version f WHERE f.resource_id=business_resource.id AND f.content_type IN ('image/png','image/jpeg') ORDER BY f.uploaded_at DESC,f.id LIMIT 1) AS \"coverId\",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource WHERE deleted_at IS NULL AND id=?",id); if (rows.isEmpty()) throw new ApiException("RESOURCE_NOT_FOUND","资源不存在",HttpStatus.NOT_FOUND); var row=rows.getFirst(); decode(row); return row; }
+    Map<String,Object> require(UUID id) { var rows=jdbc.queryForList("SELECT id,kind,name,region,"+COVER+",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource WHERE deleted_at IS NULL AND id=?",id); if (rows.isEmpty()) throw new ApiException("RESOURCE_NOT_FOUND","资源不存在",HttpStatus.NOT_FOUND); var row=rows.getFirst(); decode(row); return row; }
     private void decode(Map<String,Object> row) { try { row.put("profile",mapper.readTree((String)row.get("profile"))); } catch (JsonProcessingException e) { throw new IllegalStateException("资源快照格式异常",e); } }
     private String json(Object value) { try { return mapper.writeValueAsString(value); } catch (JsonProcessingException e) { throw new IllegalStateException("资源序列化失败",e); } }
 }

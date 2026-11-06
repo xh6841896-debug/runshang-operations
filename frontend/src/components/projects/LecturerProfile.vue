@@ -21,7 +21,11 @@ const tabs = computed<[string, string][]>(() => auth.can("project:read") ? [["pr
 const summaries = ref<Record<string,any>>({});
 const courseware = computed(() => props.files.filter(x => x.category === "课件"));
 const activityHistory = computed(() => props.history.filter(x => x.agendaId));
-const details = computed(() => [["所属机构", props.resource.profile.organization], ["擅长领域", props.resource.profile.expertise], ["联系人", props.resource.profile.contact], ["联系电话", props.resource.profile.phone], ["所在地区", props.resource.region], ["地址", props.resource.profile.address], ["内部备注", props.resource.profile.notes]].filter(([, value]) => value));
+const copied=ref('');
+// 电话仅在当前已授权主档内复制或拨号，不另行保存联系人资料。
+async function copyPhone(value:string){try{await navigator.clipboard.writeText(value);copied.value='电话已复制。';}catch{copied.value='复制未完成，可选中电话号码复制。';}}
+const phoneLink=(value:string)=>'tel:'+value.replace(/[^+0-9*#]/g,'');
+const details = computed(() => [["所属机构", props.resource.profile.organization], ["擅长领域", props.resource.profile.expertise], ["助理 / 联系人", props.resource.profile.contact], ["联系人电话", props.resource.profile.phone], ["讲师本人电话", props.resource.profile.lecturerPhone], ["所在地区", props.resource.region], ["地址", props.resource.profile.address], ["内部备注", props.resource.profile.notes]].filter(([, value]) => value));
 let requestNumber=0;
 watch(() => props.resource.id, () => { ++requestNumber;summaries.value={};preview.value=undefined;busy.value=false; tab.value = "profile"; projectFiles.value = []; error.value = ""; });
 watch(tab, async (value) => { if (value !== "courseware" || !auth.can("project:read")) return; await loadProjectFiles(); });
@@ -49,11 +53,10 @@ function activityState(item: any) { return item.cancelled || item.activityStatus
 
 <template>
   <div class="lecturer-profile">
-    <header><h2>{{ resource.name }}</h2><p>{{ resource.profile.organization || resource.profile.expertise }}</p></header>
+    <header class="lecturer-summary"><PrivateResourceImage v-if="resource.coverId" :root="`/resources/${resource.id}/files`" :file-id="resource.coverId" :alt="resource.name" /><div><h2>{{ resource.name }}</h2><p>{{ resource.profile.organization }}</p><p>{{resource.profile.expertise}}<template v-if="resource.region"> · {{resource.region}}</template></p></div></header>
     <nav class="lecturer-tabs" :aria-label="$t('讲师详情')"><button v-for="[value, label] in tabs" :key="value" type="button" :class="{ selected: tab === value }" :aria-pressed="tab === value" @click="tab = value">{{ $t(label) }}</button></nav>
     <section v-if="tab === 'profile'">
-      <PrivateResourceImage v-if="resource.coverId" :root="`/resources/${resource.id}/files`" :file-id="resource.coverId" :alt="resource.name" />
-      <dl><div v-for="[label, value] in details" :key="label"><dt>{{ $t(label) }}</dt><dd>{{ value }}</dd></div></dl>
+      <p v-if="copied" role="status">{{copied}}</p><dl><div v-for="[label, value] in details" :key="label"><dt>{{ $t(label) }}</dt><dd><template v-if="label.includes('电话')"><a :href="phoneLink(value)">{{value}}</a> <button type="button" class="identity-link" @click="copyPhone(value)">复制</button></template><template v-else>{{value}}</template></dd></div></dl>
 
     </section>
     <section v-else-if="tab === 'activities'" :aria-busy="historyLoading">
@@ -82,7 +85,7 @@ function activityState(item: any) { return item.cancelled || item.activityStatus
 <style scoped>
 /* 详情使用既有抽屉宽度与按钮，轻量切换聚焦内容；减少运动模式下不播放过渡。 */
 .lecturer-profile { color: var(--rs-text, #202939); }
-header h2 { font-size: 1.375rem; margin: 0 0 8px; }
+.lecturer-summary{display:flex;gap:18px;align-items:center}.lecturer-summary>div{min-width:0}.lecturer-summary>:first-child:not(div){flex:none}.lecturer-summary :deep(.private-image){width:88px;height:110px;aspect-ratio:auto;flex:none}.lecturer-summary :deep(img){width:88px;height:110px;object-fit:cover;border-radius:8px}.lecturer-summary p{overflow-wrap:anywhere;line-height:1.7}header h2 { font-size: 1.375rem; margin: 0 0 8px; }
 header p, .muted, dt, small { color: var(--rs-text-secondary, #667085); }
 header p { margin: 0; font-size: .875rem; }
 .lecturer-tabs { display: flex; border-bottom: 1px solid var(--rs-border, #e4e7ec); margin: 22px 0; gap: 20px; }
@@ -90,7 +93,7 @@ header p { margin: 0; font-size: .875rem; }
 .lecturer-tabs button.selected { font-weight: 600; border-bottom-color: currentColor; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--rs-primary, #2563eb); outline-offset: 3px; }
 dl { margin: 18px 0; }
-dl div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 12px; padding: 9px 0; font-size: .875rem; }
+dl div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 9px 0; font-size: .875rem; }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .lecturer-list { list-style: none; padding: 0; margin: 0; }
 .lecturer-list li { padding: 16px 0; border-bottom: 1px solid var(--rs-border, #e4e7ec); }

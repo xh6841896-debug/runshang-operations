@@ -17,9 +17,11 @@ export function useWorkspaceTrail(items: () => WorkspaceCrumb[]) {
 export function workspaceSection(route: RouteLocationNormalizedLoaded) {
   return String(route.meta.section || route.path.split("/")[1] || "dashboard");
 }
-/** 返回位置只接受本模块列表地址，避免外部地址或详情递归进入返回链。 */
+/** 返回位置接受本模块列表和明确的来源项目详情；拒绝站外地址和活动详情递归。 */
 export function workspaceReturn(route: RouteLocationNormalizedLoaded, section = workspaceSection(route)) {
   const value = route.query.returnTo;
+  // 活动工作页允许回到明确的内部项目详情，保留项目筛选；外部地址与活动详情递归仍拒绝。
+  if(section==='activities' && typeof value==='string' && /^\/(?:projects\/[a-zA-Z0-9-]+|resources\/[a-zA-Z0-9-]+\/projects\/[a-zA-Z0-9-]+)(?:\?[^#]*)?$/.test(value))return value;
   return typeof value === "string" && (value === `/${section}` || value.startsWith(`/${section}?`)) ? value : `/${section}`;
 }
 export function activityLocation(route: RouteLocationNormalizedLoaded, project: string, activity: string, activityTab = "agenda") {
@@ -28,7 +30,7 @@ export function activityLocation(route: RouteLocationNormalizedLoaded, project: 
   const query = { activityTab, ...(route.query.returnTo ? { returnTo: route.query.returnTo } : {}), ...(route.query.returnToClosure === "1" ? { returnToClosure: "1" } : {}) };
   if (section === "resources" && route.params.resource) return { path: `/resources/${route.params.resource}/activities/${project}/${activity}`, query };
   if (section === "activities") return { path: `/activities/${project}/${activity}`, query };
-  return { path: `/projects/${project}`, query: { ...query, tab: "activities", activity } };
+  return { path: `/activities/${project}/${activity}`, query: {...query,returnTo:route.fullPath} };
 }
 export function activityEditorLocation(route: RouteLocationNormalizedLoaded, project: string, activity: string, editor: string) {
   const target = activityLocation(route, project, activity);

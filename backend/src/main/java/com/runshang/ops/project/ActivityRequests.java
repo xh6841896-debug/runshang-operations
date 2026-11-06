@@ -1,6 +1,7 @@
 package com.runshang.ops.project;
 
 import jakarta.validation.constraints.*;
+import jakarta.validation.Valid;
 import java.time.OffsetDateTime;
 import java.util.Set;
 import java.util.UUID;
@@ -31,6 +32,10 @@ public final class ActivityRequests {
         // 自定义文字只改变议程分类；讲师排期和聘请依据仍以明确的讲师关联执行。
         public Agenda { kind=kind==null?null:kind.trim(); description=description==null?"":description; }
     }
+    /** 整批议程携带活动及每条原修订号；数组顺序就是显示顺序，不接受跨场次记录。 */
+    public record AgendaItem(UUID id,@NotNull @Valid Agenda value) {}
+    public record AgendaBatch(@NotNull @PositiveOrZero Long activityRevision,
+            @NotNull @Size(min=1,max=1000) java.util.List<@NotNull @Valid AgendaItem> items) {}
     public record Roster(@NotBlank @Size(max=100) String name,@NotNull @Pattern(regexp="[+0-9 -]{0,40}") String phone,
             UUID enterpriseId,@NotNull @Size(max=160) String enterpriseName,@NotNull @Size(max=100) String position,
             @NotNull @Size(max=100) String source,@NotNull @PositiveOrZero Long revision,boolean duplicateAcknowledged,@Size(max=1000) String reason) {}

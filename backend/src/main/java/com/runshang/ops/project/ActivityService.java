@@ -116,7 +116,8 @@ public class ActivityService {
                     material.get("owner_id"),shiftedDue,material.get("directory_name"),project,target,nextAgenda,material.get("agenda_material_kind"));
         }
     }
-    public UUID agenda(UUID project,UUID activity,UUID id,ActivityRequests.Agenda input) {
+    public UUID agenda(UUID project,UUID activity,UUID id,ActivityRequests.Agenda input) { return saveAgenda(project,activity,id,input,false); }
+    private UUID saveAgenda(UUID project,UUID activity,UUID id,ActivityRequests.Agenda input,boolean batch) {
         directory.lockForWrite(); access.write(project,"activities"); access.activeActivity(project,activity);
         if (input.lecturerId()!=null) access.read(project,"lecturers");
         if (!input.endsAt().isAfter(input.startsAt()) || count("SELECT count(*) FROM project_activity WHERE project_id=? AND id=? AND starts_at<=? AND ends_at>=?",project,activity,input.startsAt(),input.endsAt())!=1) fail("AGENDA_TIME","议程时间必须位于活动时间内");
@@ -135,8 +136,8 @@ public class ActivityService {
         if (input.lecturerId()!=null && !input.conflictAcknowledged() && count("""
             SELECT count(*) FROM activity_agenda g JOIN project_activity a ON a.id=g.activity_id JOIN project_record p ON p.id=g.project_id
             WHERE NOT g.cancelled AND g.lecturer_id=? AND a.status='PLANNED' AND p.status='ACTIVE' AND g.starts_at<? AND g.ends_at>?
-                AND (?::uuid IS NULL OR g.id<>?)
-            """,input.lecturerId(),input.endsAt(),input.startsAt(),id,id)>0) fail("LECTURER_CONFLICT","该讲师在此时段已有安排，请线下核对冲突并明确确认；无权项目详情不会展示");
+                AND (?::uuid IS NULL OR g.id<>?) AND (NOT ? OR g.activity_id<>?)
+            """,input.lecturerId(),input.endsAt(),input.startsAt(),id,id,batch,activity)>0) fail("LECTURER_CONFLICT","该讲师在此时段已有安排，请线下核对冲突并明确确认；无权项目详情不会展示");
         if (id==null) { id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_agenda(id,project_id,activity_id,name,kind,sort_order,starts_at,ends_at,lecturer_id,description) VALUES (?,?,?,?,?,?,?,?,?,?)",id,project,activity,input.name().trim(),input.kind(),input.sortOrder(),input.startsAt(),input.endsAt(),input.lecturerId(),input.description().trim()); }
         else jdbc.update("UPDATE activity_agenda SET name=?,kind=?,sort_order=?,starts_at=?,ends_at=?,lecturer_id=?,description=?,revision=revision+1,confirmed_at=NULL,confirmed_by=NULL WHERE project_id=? AND activity_id=? AND id=?",input.name().trim(),input.kind(),input.sortOrder(),input.startsAt(),input.endsAt(),input.lecturerId(),input.description().trim(),project,activity,id);
         resources.use(project,input.lecturerId(),ResourceService.Kind.LECTURER,"AGENDA_LECTURER",id);
@@ -157,6 +158,53 @@ public class ActivityService {
         if (input.lecturerId()!=null && before!=null && before.get("lecturer_id")==null)
             jdbc.update("UPDATE project_material SET required=true,status='MISSING',exemption_reason='',exempted_by=NULL,exempted_at=NULL,revision=revision+1 WHERE agenda_id=? AND agenda_material_kind='EVIDENCE' AND NOT EXISTS (SELECT 1 FROM material_file_version f WHERE f.material_id=project_material.id)",id);
         audit.record("AGENDA_SAVE","activity_agenda",id,project,input.reason(),before,agendaRow(project,activity,id)); return id;
+    }
+    /** 一次事务保存整张议程表；全量版本核对避免覆盖并发新增，失败时整批回滚。 */
+    public java.util.List<UUID> agendaBatch(UUID project,UUID activity,ActivityRequests.AgendaBatch input) {
+        directory.lockForWrite(); access.write(project,"activities"); access.activeActivity(project,activity);
+        revision(access.activity(project,activity),input.activityRevision());
+        var current=jdbc.queryForList("SELECT * FROM activity_agenda WHERE project_id=? AND activity_id=? AND NOT cancelled FOR UPDATE",project,activity);
+        var ids=input.items().stream().map(ActivityRequests.AgendaItem::id).filter(Objects::nonNull).toList();
+        if (new HashSet<>(ids).size()!=ids.size() || !new HashSet<>(ids).equals(current.stream().map(row->(UUID)row.get("id")).collect(java.util.stream.Collectors.toSet())))
+            throw new ApiException("AGENDA_CHANGED","本场议程已变化，请先核对最新议程再保存；当前填写内容仍保留",HttpStatus.CONFLICT);
+        for(int index=0;index<input.items().size();index++){var item=input.items().get(index);if(item.id()!=null)try{revision(current.stream().filter(row->item.id().equals(row.get("id"))).findFirst().orElseThrow(),item.value().revision());}catch(ApiException failure){throw agendaError(index,failure);}}
+        // 以最终表单检查本场讲师冲突；写入时只检查其他活动，避免旧时段造成虚假冲突。
+        for(int index=0;index<input.items().size();index++) {
+            var value=input.items().get(index).value();
+            var existing=input.items().get(index).id();
+            var previous=existing==null?null:current.stream().filter(row->existing.equals(row.get("id"))).findFirst().orElseThrow();
+            // 已经线下接受的重叠安排，单纯排序不要求重新承认同一冲突。
+            if(value.lecturerId()==null || value.conflictAcknowledged() || previous!=null && sameAgenda(previous,value)) continue;
+            for(int other=0;other<input.items().size();other++) {
+                var next=input.items().get(other).value();
+                if(other!=index && value.lecturerId().equals(next.lecturerId()) && value.startsAt().isBefore(next.endsAt()) && value.endsAt().isAfter(next.startsAt()))
+                    throw agendaError(index,new ApiException("LECTURER_CONFLICT","同一讲师的议程时段重叠，请核对后明确确认",HttpStatus.BAD_REQUEST));
+            }
+        }
+        var result=new java.util.ArrayList<UUID>();
+        for(int index=0;index<input.items().size();index++) {
+            var item=input.items().get(index);var value=item.value();var before=item.id()==null?null:current.stream().filter(row->item.id().equals(row.get("id"))).findFirst().orElseThrow();
+            try {
+                if(before!=null && sameAgenda(before,value)) {
+                    // 单纯排序不重建资源快照，也不撤销已有授课确认。
+                    if(((Number)before.get("sort_order")).intValue()!=index+1) {
+                        jdbc.update("UPDATE activity_agenda SET sort_order=?,revision=revision+1 WHERE id=?",index+1,item.id());
+                        audit.record("AGENDA_REORDER","activity_agenda",item.id(),project,"调整议程顺序",Map.of("sortOrder",before.get("sort_order")),Map.of("sortOrder",index+1));
+                    }
+                    result.add(item.id());
+                } else result.add(saveAgenda(project,activity,item.id(),new ActivityRequests.Agenda(value.name(),value.kind(),index+1,value.startsAt(),value.endsAt(),value.lecturerId(),value.description(),value.revision(),value.conflictAcknowledged(),value.reason()),true));
+            } catch(ApiException failure) { throw agendaError(index,failure); }
+        }
+        return result;
+    }
+    private ApiException agendaError(int index,ApiException failure) {
+        return new ApiException(failure.code(),failure.getMessage(),failure.status(),Map.of("items."+index,failure.getMessage()));
+    }
+    private boolean sameAgenda(Map<String,Object> row,ActivityRequests.Agenda value) {
+        return Objects.equals(row.get("name"),value.name().trim()) && Objects.equals(row.get("kind"),value.kind())
+            && Objects.equals(row.get("lecturer_id"),value.lecturerId()) && Objects.equals(row.get("description"),value.description().trim())
+            && ((java.sql.Timestamp)row.get("starts_at")).toInstant().equals(value.startsAt().toInstant())
+            && ((java.sql.Timestamp)row.get("ends_at")).toInstant().equals(value.endsAt().toInstant());
     }
     public void confirmLecturer(UUID project,UUID activity,UUID id,ProjectRequests.RevisionInput input) {
         access.write(project,"lecturers"); access.activeActivity(project,activity); var before=agendaRow(project,activity,id); revision(before,input.revision());

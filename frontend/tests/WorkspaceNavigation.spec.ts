@@ -1,6 +1,6 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
-import { createRouter, createMemoryHistory, RouterView, type RouteRecordRaw } from "vue-router";
+import { createRouter, createMemoryHistory, RouterView, type RouteRecordRaw, type RouteLocationNormalizedLoaded } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "../src/router";
 import { useAuthStore } from "../src/stores/auth";
@@ -34,7 +34,7 @@ describe("模块导航与页面层级", () => {
   it("从结项检查选场和打开设计器都保留安全返回上下文", async()=>{
     const router=routerFor();await router.push('/projects/p?tab=evaluation&returnToClosure=1&returnTo=/projects?page=2');
     const route=router.currentRoute.value;
-    expect(activityLocation(route,'p','a','evaluation').query).toMatchObject({tab:'activities',activity:'a',activityTab:'evaluation',returnToClosure:'1',returnTo:'/projects?page=2'});
+    expect(activityLocation(route,'p','a','evaluation')).toMatchObject({path:'/activities/p/a',query:{activityTab:'evaluation',returnToClosure:'1',returnTo:route.fullPath}});
     expect(activityEditorLocation(route,'p','a','venue-layout').query).toMatchObject({returnToClosure:'1'});
     await router.replace('/projects/p?returnToClosure=arbitrary');
     expect(activityLocation(router.currentRoute.value,'p','a').query).not.toHaveProperty('returnToClosure');
@@ -88,8 +88,9 @@ describe("模块导航与页面层级", () => {
       expect(wrapper.find(".workflow-row-meta a").exists()).toBe(false); wrapper.unmount(); wrapper = undefined;
     }
   });
-  it("返回链不接受其他模块或站外地址", () => {
+  it("返回链允许来源项目详情并拒绝站外地址及活动递归", () => {
     const router = routerFor();
+    for(const returnTo of ['/projects/p?tab=activities&returnTo=%2Fprojects%3Fpage%3D2','/resources/l/projects/p?tab=activities'])expect(workspaceReturn(router.resolve({path:'/activities/p/a',query:{returnTo}}) as RouteLocationNormalizedLoaded)).toBe(returnTo);
     for (const returnTo of ["https://example.com", "//example.com", "/projects", "/activities/p/a"]) {
       expect(workspaceReturn(router.resolve({ path: "/activities/p/a", query: { returnTo } }) as any)).toBe("/activities");
     }

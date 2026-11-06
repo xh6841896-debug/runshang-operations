@@ -301,6 +301,63 @@ class WorkflowOptimizationIntegrationTest {
         assertThatThrownBy(()->jdbc.update("UPDATE material_file_version SET purged_at=NULL,deleted_at=NULL,deleted_by=NULL,recycle_revision=recycle_revision+1 WHERE id=?",first[1])).isInstanceOf(org.springframework.dao.DataAccessException.class);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM resource_file_version WHERE source_material_version_id=? AND deleted_at IS NULL",Long.class,first[1])).isEqualTo(1);
     }
+    /** 批量排序保留授课确认，冲突与越权不能留下部分写入。 */
+    @Test void agendaBatchKeepsConfirmationsAndRejectsStaleOrForeignRows() throws Exception {
+        UUID[] ids=projectActivity();UUID teacher=lecturer(),one=agenda(ids,teacher);
+        String base="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda";
+        write(post(base+"/"+one+"/confirm"),Map.of("revision",0),owner).andExpect(status().isOk());
+        var original=agendaValue("课程",1,"09:00","10:00",teacher);
+        var batch=Map.of("activityRevision",0,"items",List.of(Map.of("id",one,"value",original),Map.of("value",agendaValue("互动",0,"10:00","11:00",null))));
+        var created=data(write(put(base),batch,owner));UUID two=UUID.fromString(created.get(1).asText());
+        var reordered=Map.of("activityRevision",0,"items",List.of(Map.of("id",two,"value",agendaValue("互动",0,"10:00","11:00",null)),Map.of("id",one,"value",original)));
+        write(put(base),reordered,owner).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT confirmed_at IS NOT NULL AND sort_order=2 FROM activity_agenda WHERE id=?",Boolean.class,one)).isTrue();
+        write(put(base),reordered,owner).andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT sort_order FROM activity_agenda WHERE id=?",Integer.class,two)).isEqualTo(1);
+        var accepted=new HashMap<>(agendaValue("互动",1,"09:30","10:30",teacher));accepted.put("conflictAcknowledged",true);
+        write(put(base+"/"+two),accepted,owner).andExpect(status().isOk());
+        var acceptedOrder=Map.of("activityRevision",0,"items",List.of(Map.of("id",one,"value",agendaValue("课程",2,"09:00","10:00",teacher)),Map.of("id",two,"value",agendaValue("互动",2,"09:30","10:30",teacher))));
+        write(put(base),acceptedOrder,owner).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT confirmed_at IS NOT NULL FROM activity_agenda WHERE id=?",Boolean.class,one)).isTrue();
+        UUID[] foreign=projectActivity();UUID other=agenda(foreign,lecturer());
+        write(put(base),Map.of("activityRevision",0,"items",List.of(Map.of("id",other,"value",original))),owner).andExpect(status().isConflict());
+        User reader=user("PROJECT_MEMBER",department);write(put(base),reordered,reader).andExpect(status().isNotFound());
+        jdbc.update("UPDATE project_activity SET status='COMPLETED',revision=revision+1 WHERE id=?",ids[1]);
+        write(put(base),reordered,owner).andExpect(status().isBadRequest());
+    }
+    /** 最终表单取代旧时段做本场冲突检查；后行不合法时连同前行及材料关联整体回滚。 */
+    @Test void agendaBatchValidatesFinalScheduleAndRollsBackInvalidRows() throws Exception {
+        UUID[] ids=projectActivity();String base="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda";UUID teacher=lecturer();
+        var invalid=Map.of("activityRevision",0,"items",List.of(Map.of("value",agendaValue("有效",0,"09:00","10:00",teacher)),Map.of("value",agendaValue("超时",0,"16:00","18:00",null))));
+        write(put(base),invalid,owner).andExpect(status().isBadRequest()).andExpect(jsonPath("$.data['items.1']").exists());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_agenda WHERE activity_id=?",Long.class,ids[1])).isZero();
+        var values=Map.of("activityRevision",0,"items",List.of(Map.of("value",agendaValue("甲",0,"09:00","10:00",teacher)),Map.of("value",agendaValue("乙",0,"10:00","11:00",teacher))));
+        var created=data(write(put(base),values,owner));
+        var shifted=Map.of("activityRevision",0,"items",List.of(Map.of("id",created.get(0).asText(),"value",agendaValue("甲",0,"10:00","11:00",teacher)),Map.of("id",created.get(1).asText(),"value",agendaValue("乙",0,"11:00","12:00",teacher))));
+        write(put(base),shifted,owner).andExpect(status().isOk());
+    }
+    Map<String,Object> agendaValue(String name,int revision,String start,String end,UUID lecturer) {
+        Map<String,Object> result=new HashMap<>(Map.of("name",name,"kind","COURSE","sortOrder",0,"startsAt","2035-06-01T"+start+":00+08:00","endsAt","2035-06-01T"+end+":00+08:00","description","课程说明","revision",revision));result.put("lecturerId",lecturer);return result;
+    }
+    /** 搜索与筛选仍按共享资源权限返回；主照片拒绝其他讲师文件，删除后不再成为封面。 */
+    @Test void resourceFiltersAndMainPhotosPreserveAccessAndFileOwnership() throws Exception {
+        UUID teacher=lecturer(),other=lecturer();
+        jdbc.update("UPDATE business_resource SET region='福州',profile=profile||'{\"organization\":\"海关学院\",\"expertise\":\"退税实务\",\"contact\":\"王助理\",\"phone\":\"13800138000\"}'::jsonb WHERE id=?",teacher);
+        getAs("/api/v1/resources?kind=LECTURER&search=退税实务&region=福州&category=个人&status=ACTIVE",owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+        UUID photo=photoFile(teacher,"讲师照片"),certificate=photoFile(teacher,"资质证书"),foreign=photoFile(other,"讲师照片");
+        write(put("/api/v1/resources/"+teacher+"/photo"),Map.of("fileId",foreign,"revision",0),owner).andExpect(status().isBadRequest());
+        write(put("/api/v1/resources/"+teacher+"/photo"),Map.of("fileId",photo,"revision",0),owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.coverId").value(photo.toString()));
+        write(put("/api/v1/resources/"+teacher+"/photo"),Map.of("fileId",certificate,"revision",0),owner).andExpect(status().isConflict());
+        write(post("/api/v1/files/RESOURCE/"+photo+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        var list=data(getAs("/api/v1/resources?kind=LECTURER&search=海关学院",owner));assertThat(list.path("items").get(0).path("coverId").isNull()).isTrue();
+        UUID role=UUID.randomUUID();String code="RESOURCE_READ_"+role;
+        jdbc.update("INSERT INTO iam_role(id,code,name,status) VALUES (?,?,?,'ACTIVE')",role,code,"隔离资源只读");
+        jdbc.update("INSERT INTO iam_role_permission(role_id,permission_id) SELECT ?,id FROM iam_permission WHERE code='resource:read'",role);
+        User reader=user(code,department);write(put("/api/v1/resources/"+teacher+"/photo"),Map.of("fileId",certificate,"revision",1),reader).andExpect(status().isForbidden());
+    }
+    UUID photoFile(UUID resource,String category) {
+        UUID id=UUID.randomUUID();jdbc.update("INSERT INTO resource_file_version(id,resource_id,name,category,object_key,filename,content_type,size_bytes,sha256,description,uploaded_by) VALUES (?,?,?,?,?,'portrait.png','image/png',100,?,'隔离照片夹具',?)",id,resource,"照片",category,"test/"+id,"0".repeat(64),owner.id());return id;
+    }
     UUID[] historicalFile(UUID project) {
         UUID material=UUID.randomUUID(),version=UUID.randomUUID();
         jdbc.update("INSERT INTO project_material(id,project_id,name,supplementary,material_date,archive_import_id,original_path) VALUES (?,?,'历史课件',true,'2025-02-21',?,'2025/课件.pdf')",material,project,UUID.randomUUID());

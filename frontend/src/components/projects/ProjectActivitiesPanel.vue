@@ -56,9 +56,9 @@ const sections = computed(() => [
 // 历史直链未携带场次时，先选场再进入原本请求的分区，不能静默选择第一场。
 const section = computed(() => typeof route.query.activityTab === "string" ? route.query.activityTab : "agenda");
 const validSection = computed(() => sections.value.some(item => item.id === section.value));
-// 独立模块使用活动地址，项目内使用原页签；两者共享同一活动标识和权限。
+// 所有入口统一使用活动工作页，保留来源项目或模块的返回位置；读写仍使用同一场次及权限。
 function chooseActivity(item: Activity, subsection = section.value) { void router.push(activityLocation(route, props.project.id, item.id, subsection)); }
-function backToList() { void router.push(props.standalone ? workspaceReturn(route) : { query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined, focus: undefined } }); }
+function backToList() { void router.push(props.standalone ? workspaceReturn(route).startsWith('/projects/')?{path:`/activities/${props.project.id}`,query:{returnTo:workspaceReturn(route)}}:workspaceReturn(route) : { query: { ...route.query, tab: "activities", activity: undefined, activityTab: undefined, focus: undefined } }); }
 function paginate(next: number, size: number) { page.value = next; pageSize.value = size; }
 function editActivity(item?: Activity, copy = false) { target.value = item; copying.value = copy; editing.value = true; }
 function changeState(item: Activity) { stateItem.value = item; state.value = item.status === "PLANNED" ? "COMPLETED" : "PLANNED"; reason.value = ""; result.value = item.result; }
