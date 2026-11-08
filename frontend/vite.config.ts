@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 // 版本只从当前检出的源码生成，工作区有未提交改动时明确标记，避免把开发构建冒作已发布提交。
 function sourceVersion() {
@@ -16,6 +17,11 @@ export default defineConfig(({ mode }) => ({
   // H5 静态文件可由自有 HTTPS 网关提供，避免共享域名的静态规则截走请求；业务路径仍固定在 /hwpx/。
   base: mode === "hwpx" ? process.env.H5_ASSET_BASE || "/hwpx/" : "/",
   plugins: [vue()],
+  // 独立动画页与管理端同源部署，样式、渲染循环和演示数据留在 iframe 内。
+  build: { rollupOptions: { input: [
+    fileURLToPath(new URL("./index.html", import.meta.url)),
+    fileURLToPath(new URL("./race-engine/variants/index.html", import.meta.url)),
+  ] } },
   // Art 裁剪等第三方组件共用应用的 Vue 运行时，避免依赖内部副本破坏组件上下文。
   resolve: { dedupe: ["vue"] },
   server: {

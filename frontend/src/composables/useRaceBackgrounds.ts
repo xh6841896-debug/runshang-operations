@@ -1,12 +1,19 @@
 import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { raceApi, type RaceSession } from "../api/races";
+import { appPath } from "../app-path";
 
-/** 背景只在内存中使用短时签名地址；更新和换场立即清旧图，失败可重连且不会把另一块屏的背景套用过来。 */
+/** 现场主视觉按屏号提供默认图；场次已上传的自定义图仍通过独立签名覆盖。 */
+export const defaultRaceBackgrounds=()=>({
+  left: appPath("race-engine/visuals/screen-1.png"),
+  right: appPath("race-engine/visuals/screen-3.png"),
+});
+
+/** 私有背景签名只留在内存；更新、换场或清除背景时先恢复两块屏自己的默认图。 */
 export function useRaceBackgrounds(session: Ref<RaceSession | undefined>) {
-  const backgrounds = ref({ left: "", right: "" }), backgroundError = ref("");
+  const backgrounds = ref(defaultRaceBackgrounds()), backgroundError = ref("");
   let generation = 0, stopped = false, timer: ReturnType<typeof setTimeout>;
   watch([() => session.value?.id, () => session.value?.state.leftBackground, () => session.value?.state.rightBackground], async () => {
-    const current = ++generation; clearTimeout(timer); backgrounds.value = { left: "", right: "" }; backgroundError.value = "";
+    const current = ++generation; clearTimeout(timer); backgrounds.value = defaultRaceBackgrounds(); backgroundError.value = "";
     async function load() {
       const race = session.value; if (!race || stopped || current !== generation) return;
       let lifetime = 60, failed = false;

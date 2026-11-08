@@ -12,6 +12,9 @@ main>:not(.viewport),body>dialog,.center,.wall>#panorama{display:none!important}
 /* 已裁剪图片完整呈现，使用原演示 30% 压暗提高文字可读性，不重新裁切上传素材。 */
 .race-custom-visual{object-fit:contain;filter:brightness(.7)}
 .race-custom-visual[hidden]{display:none}
+/* 颁奖保留奖杯、礼花与卡片；有侧屏主视觉时不再覆盖整幅城市画面。 */
+.side:has(.race-custom-visual:not([hidden])) .film-awards{background:linear-gradient(180deg,#05133326,#03133368)}
+.side:has(.race-custom-visual:not([hidden])) .film-backdrop{display:none}
 /* 十队保持原版尺寸；超过十队才按队数压缩行距，避免末尾队伍被裁掉。 */
 .side:not(.result-mode) .runner{transform:translate3d(0,var(--row-y),0) scale(var(--row-scale)) scaleY(var(--lane-density,1))}
 /* 加赛与待复核只补充业务状态，不覆盖原版榜单、影片和颁奖布局。 */
