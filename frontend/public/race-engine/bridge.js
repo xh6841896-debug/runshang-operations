@@ -29,6 +29,8 @@ async function render(snapshot){
   const finalPhases=['ROUND3','ROUND3_TIEBREAK','FINAL_REVIEW','AWARDS']
   const state={...original,phase:original.phase==='ROUND2_TIEBREAK'?'ROUND2':finalPhases.includes(original.phase)&&original.phase!=='AWARDS'?'ROUND3':original.phase}
   window.raceDisplayOrder=[...state.teams].sort((a,b)=>b.round2Score-a.round2Score||(original.tiebreakScores?.[b.no]||0)-(original.tiebreakScores?.[a.no]||0)||a.no-b.no).map(t=>t.no)
+  // 题单和公布的晋级队伍来自服务端快照，刷新后不重新裁定。
+  window.raceRound2Scale=original.scenarioQuestionTypes?(20+original.scenarioQuestionTypes.length)*10:220
   // 断线跨过多个版本或明确恢复时直接应用当前成绩，不排队补演旧计分；正常逐次计分保留原动效。
   const catchUp=lastRevision>=0 && (snapshot.revision>lastRevision+1 || snapshot.resume!==lastResume)
   // 与字体初始化并行准备原影片；转场开始前完整下载一次，所有原版播放器共享同一内存地址。
@@ -48,14 +50,15 @@ async function render(snapshot){
   if(state.phase==='ROUND2'||state.phase==='QUALIFIED'){
     if(summit){summit.dispose();summit=null}
     // 背景续签和场次改名不重播成绩；真正计分继续走原仓库的数字、光条及反超动画。
-    const scoreChanged=!previous||JSON.stringify(previous.tiebreakScores)!==JSON.stringify(state.tiebreakScores)||state.teams.some(t=>previous.teams.find(p=>p.no===t.no)?.round2Score!==t.round2Score||previous.teams.find(p=>p.no===t.no)?.name!==t.name)
+    const scoreChanged=!previous||previous.scenarioQuestionTypes?.length!==state.scenarioQuestionTypes?.length||JSON.stringify(previous.tiebreakScores)!==JSON.stringify(state.tiebreakScores)||state.teams.some(t=>previous.teams.find(p=>p.no===t.no)?.round2Score!==t.round2Score||previous.teams.find(p=>p.no===t.no)?.name!==t.name)
     if(scoreChanged||phase!==state.phase||catchUp)renderer.syncScores(state.teams,!snapshot.still&&!catchUp&&phase==='ROUND2'&&state.phase==='ROUND2',snapshot.still)
-    if(state.phase==='QUALIFIED'&&phase!=='QUALIFIED')renderer.showQualification(!snapshot.still&&!catchUp,snapshot.still)
+    if(state.phase==='QUALIFIED'&&(phase!=='QUALIFIED'||scoreChanged||catchUp))
+      renderer.showQualification(phase!=='QUALIFIED'&&!snapshot.still&&!catchUp,snapshot.still,state.finalists)
   }else{
     await movies
     if(!summit){
       const handoff=phase==='QUALIFIED'
-      if(!handoff){renderer.syncScores(state.teams,false,snapshot.still);renderer.showQualification(false,snapshot.still)}
+      if(!handoff){renderer.syncScores(state.teams,false,snapshot.still);renderer.showQualification(false,snapshot.still,state.finalists)}
       const teams=state.finalists.map(no=>state.teams.find(t=>t.no===no)).filter(Boolean).map(t=>({no:t.no,name:t.name}))
       summit=enterSummit(teams,!!snapshot.still,()=>{},!handoff,true,original.rulesVersion===2?100:150)
     }else if(previous?.phase==='AWARDS'&&state.phase==='ROUND3'){

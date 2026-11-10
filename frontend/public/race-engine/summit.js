@@ -15,6 +15,8 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
   question.removeAttribute('aria-hidden')
   nextQuestion(10)
   const state=teams.map(t=>({...t,score:0})),winners=[],views=[]
+  // 联机奖项由后台裁定，旧快照的前三等奖组可从既有晋级队伍恢复。
+  let confirmedAwards=null,thirdPrize=[]
   const renderedStages=[],preparedFilm=prepareCinematic()
   const particles=`<div class="summit-particles" aria-hidden="true">${Array.from({length:18},(_,i)=>`<i style="--particle:${i};--px:${(i*37+13)%100}%;--delay:${-(i%7)}s"></i>`).join('')}</div>`
   let finished=false,busy=false,disposed=false,moving=!reduced,demo=false,awardTimer=0,entering=sources.length>0,cancelEntry=()=>{},film=null
@@ -95,7 +97,7 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
     const remaining=state.filter(t=>!winners.includes(t.no)),distinct=new Set(remaining.map(t=>t.score)).size===remaining.length
     // 联机展示由服务端决定终赛；原计分缓动、粒子和收光演出保留。
     if(!controlled&&(winners.length>=2||(winners.length===1&&team.score>=target&&distinct)))finish()
-    else status(winners.length?'首队已达线，其余队伍有同分，继续答题；第二队达线即结束。':`${team.name}：${team.score} 分`)
+    else status(!controlled&&winners.length?'首队已达线，其余队伍有同分，继续答题；第二队达线即结束。':`${team.name}：${team.score} 分`)
     busy=false;controls()
   }
   function finish(){
@@ -114,17 +116,18 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
     if(disposed||!finished||root.dataset.summitPhase==='awards')return
     clearTimeout(awardTimer);confirmAwards.hidden=true;root.dataset.summitPhase='awards'
     const remaining=state.filter(t=>!winners.includes(t.no)).sort((a,b)=>b.score-a.score||(b.tiebreakScore||0)-(a.tiebreakScore||0)||a.no-b.no)
-    film=mountCinematicAwards(wall,[...winners.map(no=>state.find(t=>t.no===no)),...remaining],moving,preparedFilm)
+    const awardTeams=confirmedAwards??[...winners.map(no=>state.find(t=>t.no===no)),...remaining]
+    film=mountCinematicAwards(wall,awardTeams,moving,preparedFilm,thirdPrize)
     playSound('award')
     views.forEach(v=>{
       v.classList.add('summit-finished');v.querySelector('h2').textContent='最终成绩'
-      ;[...winners,...remaining.map(t=>t.no)].forEach((no,index)=>{
+      awardTeams.map(team=>team.no).forEach((no,index)=>{
         const row=v.querySelector(`[data-team="${no}"]`),first=index<2
         row.style.setProperty('--x',`${first?335+index*350:185+(index-2)*320}px`);row.style.setProperty('--y',first?'330px':'785px')
         row.classList.toggle('summit-winner',first);row.dataset.award=first?'gold':'silver'
       })
     })
-    status('比赛结束：两队荣获团体一等奖，其余三队荣获团体二等奖。计分已锁定。')
+    status(thirdPrize.length?'比赛结束，团体一、二、三等奖已确认。':'比赛结束：两队荣获团体一等奖，其余三队荣获团体二等奖。')
   }
   $('#summit-team').addEventListener('change',controls)
   $('#summit-value').addEventListener('change',()=>{nextQuestion(Number($('#summit-value').value));$('#question-value').value=$('#summit-value').value})
@@ -159,6 +162,14 @@ export function enterSummit(teams,reduced,onReturn,skipHandoff=false,controlled=
   },async syncSnapshot(snapshot,animate=true){
     while(entering&&!disposed)await new Promise(resolve=>setTimeout(resolve,30));
     if(disposed)return;
+    if(snapshot.phase==='AWARDS' && (snapshot.awards || snapshot.rulesVersion===2)){
+      const awards=snapshot.awards;
+      const teamByNo=no=>snapshot.teams.find(team=>team.no===no);
+      confirmedAwards=awards?[...awards.firstPrize,...awards.secondPrize].map(teamByNo):null;
+      thirdPrize=awards?awards.thirdPrize.map(teamByNo):snapshot.teams.filter(team=>!snapshot.finalists.includes(team.no))
+        .sort((a,b)=>b.round2Score-a.round2Score||a.no-b.no);
+      thirdPrize.forEach(team=>wall.querySelectorAll(`.film-third-list [data-team="${team.no}"]`).forEach(name=>name.textContent=team.name));
+    }
     for(const team of state){
       const next=snapshot.teams.find(t=>t.no===team.no);if(!next)continue;
       team.name=next.name;

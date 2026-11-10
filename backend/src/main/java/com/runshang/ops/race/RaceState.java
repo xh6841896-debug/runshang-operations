@@ -22,6 +22,12 @@ public class RaceState {
     public List<Integer> requiredAnswered=new ArrayList<>();
     public List<Integer> tiebreakTeams=new ArrayList<>();
     public Map<Integer,Integer> tiebreakScores=new LinkedHashMap<>();
+    // 未配置题单的历史场次沿用原控制方式；新题单不保存题目或答案。
+    public List<String> scenarioQuestionTypes;
+    public int round2Questions;
+    public int tiebreakQuestions;
+    public JudgmentCheckpoint lastJudgment;
+    public AwardResult awards;
     // 独立输出只改变画布映射，共用上方比赛状态；旧快照缺少此配置时沿用原生尺寸。
     public ScreenLayout leftLayout=ScreenLayout.defaults();
     public ScreenLayout rightLayout=ScreenLayout.defaults();
@@ -43,4 +49,12 @@ public class RaceState {
             @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("100") double x,
             @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("100") double y) {}
     public record Team(int no,String name,int round2Score,int round3Score) {}
+
+    /** 一笔判分前的状态。撤销可回到原题，包括撤销导致登顶或进入加赛的判分。 */
+    public record JudgmentCheckpoint(String phase,Team team,int round2Questions,int finalQuestions,int tiebreakQuestions,
+            List<Integer> requiredAnswered,List<Integer> finishers,List<Integer> tiebreakTeams,
+            Map<Integer,Integer> tiebreakScores) {}
+
+    /** 后台确认后保存队号；播放端只呈现已裁定的奖项。 */
+    public record AwardResult(List<Integer> firstPrize,List<Integer> secondPrize,List<Integer> thirdPrize) {}
 }

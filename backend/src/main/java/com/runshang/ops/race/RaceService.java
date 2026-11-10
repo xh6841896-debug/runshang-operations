@@ -22,10 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class RaceService {
     public record Input(@NotBlank @Size(max=160) String name,UUID projectId,
             @NotNull @Size(max=20) List<@NotBlank @Size(max=32) String> teams,@NotNull @PositiveOrZero Long revision,
-            @Min(1) @Max(2) Integer rulesVersion) {}
+            @Min(1) @Max(2) Integer rulesVersion,
+            @Size(min=1,max=40) List<@NotNull @Pattern(regexp="SINGLE|MULTIPLE") String> scenarioQuestionTypes) {}
     public record Command(@NotNull UUID commandId,@NotNull @PositiveOrZero Long revision,
-            @NotBlank @Pattern(regexp="SCORE|QUALIFY|START_FINAL|RESET_FINAL|RESET|MOTION|START_TIEBREAK|START_BUZZER|NEXT_QUESTION|CONFIRM_AWARDS") String action,
-            Integer teamNo,Integer delta,boolean confirmed,boolean reducedMotion,@Size(max=1000) String reason) {}
+            @NotBlank @Pattern(regexp="SCORE|QUALIFY|START_FINAL|RESET_FINAL|RESET|MOTION|START_TIEBREAK|START_BUZZER|NEXT_QUESTION|CONFIRM_AWARDS|JUDGE_QUESTION|UNDO_JUDGMENT") String action,
+            Integer teamNo,Integer delta,boolean confirmed,boolean reducedMotion,@Size(max=1000) String reason,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            @Positive Integer questionNo) {}
     public record ViewersInput(@NotNull @Size(max=200) List<@NotNull UUID> employeeIds,@NotNull @PositiveOrZero Long revision) {}
     public record DeleteInput(@NotNull @PositiveOrZero Long revision) {}
     public record LayoutInput(@NotNull @PositiveOrZero Long revision,
@@ -107,6 +110,7 @@ public class RaceService {
         directory.lockForProjectWrite(); project(input.projectId(),true); UUID id=UUID.randomUUID();
         // 旧客户端缺省为版本 1；新版界面明确传 2，避免旧客户端静默套用新规则。
         var state=RaceRules.create(input.teams(),input.rulesVersion()==null?1:input.rulesVersion());
+        Competition2026Rules.configureQuestions(state,input.scenarioQuestionTypes());
         jdbc.update("INSERT INTO race_session(id,name,department_id,created_by,project_id,state) VALUES (?,?,?,?,?,?::jsonb)",id,input.name().trim(),directory.actor().departmentId(),directory.actor().employeeId(),input.projectId(),json(state));
         audit.record("RACE_CREATE","race_session",id,input.projectId(),"创建比赛场次",null,require(id)); return id;
     }
@@ -117,6 +121,7 @@ public class RaceService {
         if (input.rulesVersion()!=null && input.rulesVersion()!=state.rulesVersion)
             throw new ApiException("RACE_RULES_VERSION","历史场次不支持直接切换赛制，请创建新的比赛场次",HttpStatus.CONFLICT);
         RaceRules.rename(state,input.teams());
+        Competition2026Rules.configureQuestions(state,input.scenarioQuestionTypes());
         jdbc.update("UPDATE race_session SET name=?,project_id=?,state=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",input.name().trim(),input.projectId(),json(state),id);
         audit.record("RACE_SETTINGS","race_session",id,input.projectId(),"调整比赛设置",before,require(id)); return require(id);
     }
@@ -130,16 +135,34 @@ public class RaceService {
         }
         revision(row,input.revision()); var before=mapper.valueToTree(row);
         var state=(RaceState)row.get("state"); String phase=state.phase;
-        var team=state.teams.stream().filter(t->Objects.equals(t.no(),input.teamNo())).findFirst().orElse(null);
+        // 撤销沿用场次管理授权、锁、修订校验与审计；理由留档，现场播放端无法发起更正。
+        boolean undo=input.action().equals("UNDO_JUDGMENT");
+        if (undo && (input.reason()==null || input.reason().isBlank()))
+            throw new ApiException("RACE_JUDGMENT_REASON","请填写撤销判分的原因",HttpStatus.CONFLICT);
+        var checkpoint=undo?state.lastJudgment:null;
+        Integer teamNo=checkpoint!=null && checkpoint.team()!=null?Integer.valueOf(checkpoint.team().no()):input.teamNo();
+        var team=state.teams.stream().filter(t->Objects.equals(t.no(),teamNo)).findFirst().orElse(null);
         int tiebreakBefore=team==null?0:state.tiebreakScores.getOrDefault(team.no(),0);
-        RaceRules.apply(state,input.action(),input.teamNo(),input.delta(),input.confirmed(),input.reducedMotion());
+        RaceRules.apply(state,input.action(),input.teamNo(),input.delta(),input.confirmed(),input.reducedMotion(),input.questionNo());
         jdbc.update("UPDATE race_session SET state=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",json(state),id);
-        Integer applied=team==null || !input.action().equals("SCORE") ? null : phase.equals("ROUND2") ? state.teams.get(team.no()-1).round2Score()-team.round2Score() : state.teams.get(team.no()-1).round3Score()-team.round3Score();
+        String scoringPhase=checkpoint==null?phase:checkpoint.phase();
+        boolean scored=Set.of("SCORE","JUDGE_QUESTION","UNDO_JUDGMENT").contains(input.action());
+        Integer applied=null;
+        if (team!=null && scored) {
+            var updated=state.teams.get(team.no()-1);
+            applied=scoringPhase.equals("ROUND2")?updated.round2Score()-team.round2Score():updated.round3Score()-team.round3Score();
+        }
         // 加赛独立计分；操作记录保存真实加赛增量，不能因常规成绩不变而误记为 0。
-        if (team!=null && input.action().equals("SCORE") && phase.endsWith("_TIEBREAK"))
+        if (team!=null && scored && scoringPhase.endsWith("_TIEBREAK"))
             applied=state.tiebreakScores.getOrDefault(team.no(),0)-tiebreakBefore;
-        jdbc.update("INSERT INTO race_command(race_id,command_id,payload_hash,revision,action,phase,team_name,delta,actor_employee_id,reason) VALUES (?,?,?,?,?,?,?,?,?,?)",id,input.commandId(),hash,((Number)row.get("revision")).longValue()+1,input.action(),phase,team==null?null:team.name(),applied,directory.actor().employeeId(),Objects.toString(input.reason(),"").trim());
-        var after=require(id); audit.record("RACE_"+input.action(),"race_session",id,(UUID)row.get("projectId"),input.reason(),before,after); return after;
+        // 题号和结果由已校验的指令生成，历史能区分零分答错、未全对与无人抢答。
+        String reason=Objects.toString(input.reason(),"").trim();
+        if (input.action().equals("JUDGE_QUESTION")) {
+            String outcome=team==null?"无人抢答，跳过":input.delta()>0?"答对":input.delta()<0?"答错":"情景多选未全部答对";
+            reason="第 "+input.questionNo()+" 题："+outcome;
+        }
+        jdbc.update("INSERT INTO race_command(race_id,command_id,payload_hash,revision,action,phase,team_name,delta,actor_employee_id,reason) VALUES (?,?,?,?,?,?,?,?,?,?)",id,input.commandId(),hash,((Number)row.get("revision")).longValue()+1,input.action(),phase,team==null?null:team.name(),applied,directory.actor().employeeId(),reason);
+        var after=require(id); audit.record("RACE_"+input.action(),"race_session",id,(UUID)row.get("projectId"),reason,before,after); return after;
     }
     /** 上传扫描完成后必须重新取得身份与场次锁；不能凭扫描开始前的旧权限发布背景。 */
     @PreAuthorize("hasAuthority('race:read') and hasAuthority('race:manage')")
@@ -180,6 +203,11 @@ public class RaceService {
         boolean write=directory.actor().getAuthorities().stream().anyMatch(a->a.getAuthority().equals("race:manage"));
         row.put("canManage",write&&(directory.admin() || row.get("createdBy").equals(directory.actor().employeeId()) || directory.canManage()&&row.get("departmentId").equals(directory.actor().departmentId())));
         if (row.get("projectId")!=null && Boolean.TRUE.equals(row.get("canManage"))) row.put("canManage",Boolean.TRUE.equals(projects.detail((UUID)row.get("projectId")).get("canManage")));
+        // 未发布奖项仅供有场次管理权的裁判复核，播放器仍以持久化 AWARDS 阶段为开播信号。
+        if (Boolean.TRUE.equals(row.get("canManage"))) {
+            var preview=RaceRules.previewAwards((RaceState)row.get("state"));
+            if (preview!=null) row.put("awardPreview",preview);
+        }
         row.put("canManageViewers",directory.admin()&&Boolean.TRUE.equals(row.get("canManage")));
     }
     private List<Map<String,Object>> assignedViewers(UUID id) {

@@ -31,7 +31,11 @@ export function applyCalibration(snapshot){
     const tie=snapshot.state.phase.endsWith('_TIEBREAK'),review=snapshot.state.phase==='FINAL_REVIEW'
     if(tie||review){
       if(!status){status=document.createElement('p');status.className='race-round-status';side.append(status)}
-      status.textContent=review?'常规赛结束 · 等待最终结果确认':`同分加赛 · ${(snapshot.state.tiebreakTeams||[]).map(no=>`${snapshot.state.teams.find(t=>t.no===no)?.name||no} ${snapshot.state.tiebreakScores?.[no]||0}分`).join(' / ')}`
+      const participants=(snapshot.state.tiebreakTeams||[]).map(no=>({name:snapshot.state.teams.find(t=>t.no===no)?.name||no,score:snapshot.state.tiebreakScores?.[no]||0}))
+      // 复核只展示等待状态；未开赛时不把待加时队伍显示成已开始计分。
+      status.textContent=review
+        ? (participants.length?`等待开始决赛加时 · ${participants.map(team=>team.name).join(' / ')}`:'比赛成绩已锁定 · 等待最终结果确认')
+        : `同分加赛 · ${participants.map(team=>`${team.name} ${team.score}分`).join(' / ')}`
     }else status?.remove()
   }
 }

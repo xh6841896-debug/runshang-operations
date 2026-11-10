@@ -40,7 +40,11 @@ public final class RaceRules {
         state.teams.replaceAll(t->new RaceState.Team(t.no(),clean.get(t.no()-1),t.round2Score(),t.round3Score()));
     }
     public static void apply(RaceState state,String action,Integer teamNo,Integer delta,boolean confirmed,boolean reducedMotion) {
-        if (state.rulesVersion==2) { Competition2026Rules.apply(state,action,teamNo,delta,confirmed,reducedMotion); return; }
+        apply(state,action,teamNo,delta,confirmed,reducedMotion,null);
+    }
+    /** 新题单使用题号校验判分，旧指令仍走原场次规则。 */
+    public static void apply(RaceState state,String action,Integer teamNo,Integer delta,boolean confirmed,boolean reducedMotion,Integer questionNo) {
+        if (state.rulesVersion==2) { Competition2026Rules.apply(state,action,teamNo,delta,confirmed,reducedMotion,questionNo); return; }
         switch(action) {
             case "SCORE" -> score(state,teamNo,delta);
             case "QUALIFY" -> {
@@ -51,13 +55,18 @@ public final class RaceRules {
                 state.finalists=new ArrayList<>(order.subList(0,5).stream().map(RaceState.Team::no).toList()); state.phase="QUALIFIED";
             }
             case "START_FINAL" -> { phase(state,"QUALIFIED"); state.phase="ROUND3"; }
+            case "CONFIRM_AWARDS" -> {
+                phase(state,"FINAL_REVIEW");
+                if (!confirmed) fail("RACE_AWARDS_CONFIRM","请确认发布最终奖项");
+                state.awards=previewAwards(state); state.phase="AWARDS";
+            }
             case "RESET_FINAL" -> {
-                if (!confirmed || !Set.of("ROUND3","AWARDS").contains(state.phase)) fail("RACE_RESET_CONFIRM","请确认清空第三环节成绩");
-                state.teams.replaceAll(t->new RaceState.Team(t.no(),t.name(),t.round2Score(),0)); state.finishers.clear(); state.phase="ROUND3";
+                if (!confirmed || !Set.of("ROUND3","FINAL_REVIEW","AWARDS").contains(state.phase)) fail("RACE_RESET_CONFIRM","请确认清空第三环节成绩");
+                state.teams.replaceAll(t->new RaceState.Team(t.no(),t.name(),t.round2Score(),0)); state.finishers.clear(); state.awards=null; state.phase="ROUND3";
             }
             case "RESET" -> {
                 if (!confirmed) fail("RACE_RESET_CONFIRM","请确认清空两轮成绩并返回第二环节");
-                state.teams.replaceAll(t->new RaceState.Team(t.no(),t.name(),0,0)); state.finalists.clear(); state.finishers.clear(); state.phase="ROUND2";
+                state.teams.replaceAll(t->new RaceState.Team(t.no(),t.name(),0,0)); state.finalists.clear(); state.finishers.clear(); state.awards=null; state.phase="ROUND2";
             }
             case "MOTION" -> state.reducedMotion=reducedMotion;
             default -> fail("RACE_ACTION","未知比赛操作");
@@ -78,8 +87,18 @@ public final class RaceRules {
             state.finishers.add(no);
             var remaining=state.teams.stream().filter(t->state.finalists.contains(t.no())&&!state.finishers.contains(t.no())).toList();
             boolean distinct=remaining.stream().map(RaceState.Team::round3Score).distinct().count()==remaining.size();
-            if (state.finishers.size()>=2 || distinct) state.phase="AWARDS";
+            if (state.finishers.size()>=2 || distinct) state.phase="FINAL_REVIEW";
         }
+    }
+    /** 导播预览与确认发布共用规则，旧场次保留达线先后和原有的两档奖项。 */
+    static RaceState.AwardResult previewAwards(RaceState state) {
+        if (state.rulesVersion==2) return Competition2026Rules.previewAwards(state);
+        if (!state.phase.equals("FINAL_REVIEW")) return null;
+        var order=new ArrayList<>(state.finishers);
+        state.teams.stream().filter(t->state.finalists.contains(t.no())&&!state.finishers.contains(t.no()))
+            .sorted(Comparator.comparingInt(RaceState.Team::round3Score).reversed().thenComparingInt(RaceState.Team::no))
+            .map(RaceState.Team::no).forEach(order::add);
+        return new RaceState.AwardResult(order.subList(0,2),order.subList(2,5),List.of());
     }
     private static void phase(RaceState state,String phase) { if (!state.phase.equals(phase)) fail("RACE_PHASE","比赛环节已变化，请刷新核对"); }
     private static void fail(String code,String message) { throw new ApiException(code,message,HttpStatus.CONFLICT); }

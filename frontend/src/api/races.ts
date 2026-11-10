@@ -8,17 +8,30 @@ export interface RaceElementPosition {x:number;y:number}
 export interface RaceScreenLayout {width:number;height:number;fit:"CONTAIN"|"COVER"|"STRETCH";zoom:number;offsetX:number;offsetY:number;elements?:Record<string,RaceElementPosition>}
 // 旧快照默认沿用原生画布；两屏的布局保存在同一份比赛快照中。
 export const defaultRaceLayout=():RaceScreenLayout=>({width:1280,height:1152,fit:"CONTAIN",zoom:100,offsetX:0,offsetY:0,elements:{}});
-export interface RaceState { rulesVersion?:number;finalSection?:"REQUIRED"|"BUZZER";finalQuestions?:number;requiredAnswered?:number[];tiebreakTeams?:number[];tiebreakScores?:Record<number,number>;leftLayout?:RaceScreenLayout; rightLayout?:RaceScreenLayout; phase: RacePhase; teams: RaceTeam[]; finalists: number[]; finishers: number[]; leftBackground: string | null; rightBackground: string | null; reducedMotion: boolean }
-export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; canManage: boolean; canManageViewers?: boolean; updatedAt: string }
+export type RaceScenarioType = "SINGLE" | "MULTIPLE";
+export interface RaceAwards { firstPrize: number[]; secondPrize: number[]; thirdPrize: number[] }
+export interface RaceState { rulesVersion?:number;finalSection?:"REQUIRED"|"BUZZER";finalQuestions?:number;requiredAnswered?:number[];tiebreakTeams?:number[];tiebreakScores?:Record<number,number>;leftLayout?:RaceScreenLayout; rightLayout?:RaceScreenLayout; phase: RacePhase; teams: RaceTeam[]; finalists: number[]; finishers: number[]; leftBackground: string | null; rightBackground: string | null; reducedMotion: boolean;
+  scenarioQuestionTypes?: RaceScenarioType[] | null;
+  round2Questions?: number;
+  tiebreakQuestions?: number;
+  lastJudgment?: object | null;
+  awards?: RaceAwards | null;
+}
+// 待发布名单是管理端预览，投屏以 state.awards 和已发布阶段为准。
+export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; awardPreview?: RaceAwards; canManage: boolean; canManageViewers?: boolean; updatedAt: string }
 /** 点名授权只允许查看和播放；员工目录与授权名单仅向场次管理员返回。 */
 export interface RaceViewers { revision: number; employeeIds: string[]; employees: { id: string; displayName: string; departmentName: string; available: boolean }[] }
-export interface RaceInput { name: string; projectId: string | null; teams: string[]; revision: number;rulesVersion?:number }
-export interface RaceCommand { action: "SCORE" | "QUALIFY" | "START_FINAL" | "RESET" | "RESET_FINAL" | "MOTION" | "START_TIEBREAK" | "START_BUZZER" | "NEXT_QUESTION" | "CONFIRM_AWARDS"; teamNo?: number; delta?: number; confirmed?: boolean; reducedMotion?: boolean; reason?: string }
+export interface RaceInput { name: string; projectId: string | null; teams: string[]; revision: number;rulesVersion?:number;scenarioQuestionTypes?:RaceScenarioType[] }
+export interface RaceCommand { action: "SCORE" | "QUALIFY" | "START_FINAL" | "RESET" | "RESET_FINAL" | "MOTION" | "START_TIEBREAK" | "START_BUZZER" | "NEXT_QUESTION" | "CONFIRM_AWARDS" | "JUDGE_QUESTION" | "UNDO_JUDGMENT"; teamNo?: number; delta?: number; confirmed?: boolean; reducedMotion?: boolean; reason?: string; questionNo?: number }
 export const racePhaseNames: Record<RacePhase, string> = { ROUND2: "第二环节",ROUND2_TIEBREAK:"晋级加赛", QUALIFIED: "晋级展示", ROUND3: "第三环节",ROUND3_TIEBREAK:"决赛加赛",FINAL_REVIEW:"结果复核", AWARDS: "颁奖展示" };
 // 分界同分以加赛成绩裁定，稳定队号只用于显示；后端仍是唯一计分与阶段裁定来源。
 export const isRaceFinal=(state:RaceState)=>['ROUND3','ROUND3_TIEBREAK','FINAL_REVIEW','AWARDS'].includes(state.phase);
 export const isRaceTiebreak=(state:RaceState)=>state.phase.endsWith('_TIEBREAK');
 export const racePoints=(state:RaceState,team:RaceTeam)=>isRaceFinal(state)?team.round3Score:team.round2Score;
+// 赛前只配置情景小题，前二十题固定为单选；同一个题单决定结束条件和满格刻度。
+export const round2SingleQuestions=20;
+export const round2Complete=(state:RaceState)=>!state.scenarioQuestionTypes
+  || (state.round2Questions??0)===round2SingleQuestions+state.scenarioQuestionTypes.length;
 export interface RaceHistory { action: string; phase: RacePhase; teamName: string | null; delta: number | null; reason: string; actorName: string; occurredAt: string }
 /** 已应用版本由播放渲染器确认；网页心跳不能替代现场视频信号与实体屏检查。 */
 export type RacePlaybackState = "STARTING" | "READY" | "ERROR" | "STATIC" | "CALIBRATION" | "EMPTY";
@@ -58,6 +71,10 @@ export const raceApi = {
 };
 /** 达线队伍按先后展示，其余同奖队伍按分数、队号稳定排列；晋级展示保留第二环节分数。 */
 export function raceTeams(state: RaceState): RaceTeam[] {
+  // 确认后按后台保存的名单展示，不用清空后的加赛分重排名次。
+  const confirmed=state.phase==="QUALIFIED"?state.finalists:state.phase==="AWARDS" && state.awards
+    ? [...state.awards.firstPrize,...state.awards.secondPrize] : undefined;
+  if (confirmed) return confirmed.flatMap(no=>state.teams.find(team=>team.no===no)??[]);
   const final = isRaceFinal(state);
   const teams = ["ROUND2","ROUND2_TIEBREAK"].includes(state.phase) ? state.teams : state.teams.filter(t => state.finalists.includes(t.no));
   return [...teams].sort((a, b) => {
