@@ -79,6 +79,9 @@ app:
   # 仅使用部署者指定的报名网址生成二维码，不信任请求 Host 或转发头；留空时禁止发布报名码。
   registration:
     public-base-url: ${APP_REGISTRATION_PUBLIC_BASE_URL:}
+    # 现场共享出口时提高报名窗口容量；继续分别限制可信来源和单个报名码。
+    source-limit: ${APP_REGISTRATION_SOURCE_LIMIT:600}
+    link-limit: ${APP_REGISTRATION_LINK_LIMIT:3000}
     # 公众号准备好后显式启用；仅后端读取 AppSecret，默认关闭不伪造微信身份或创建外部员工账号。
     wechat:
       enabled: ${APP_WECHAT_ENABLED:false}

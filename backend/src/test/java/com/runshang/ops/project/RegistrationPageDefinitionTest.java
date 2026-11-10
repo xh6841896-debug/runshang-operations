@@ -9,6 +9,24 @@ import org.junit.jupiter.api.Test;
 class RegistrationPageDefinitionTest {
     final ObjectMapper mapper=new ObjectMapper();
     @Test void defaultsRetainRequiredIdentityFields() { assertThat(RegistrationPageDefinition.validate(RegistrationPageDefinition.defaults(mapper)).path("fields").size()).isEqualTo(4); }
+    @Test void fullBatchWithIndividuallyValidLongAnswersIsAccepted() throws Exception {
+        // 20 人填 7 项各 1000 字，超过旧聚合阈值，但各项都在页面允许范围内。
+        var page=(com.fasterxml.jackson.databind.node.ObjectNode)RegistrationPageDefinition.defaults(mapper);
+        var fields=(com.fasterxml.jackson.databind.node.ArrayNode)page.path("fields");
+        var person=mapper.createObjectNode();
+        for (int i=0;i<7;i++) {
+            String id="custom_notes00"+i;
+            fields.add(mapper.readTree("""
+                {"id":"%s","scope":"PERSON","type":"TEXTAREA","label":"补充资料","required":true,"placeholder":"","options":[]}
+                """.formatted(id)));
+            person.put(id,"测".repeat(1000));
+        }
+        var data=mapper.createObjectNode();
+        data.putObject("enterprise");
+        var participants=data.putArray("participants");
+        for (int i=0;i<20;i++) participants.add(person);
+        assertThat(RegistrationPageDefinition.answers(RegistrationPageDefinition.validate(page),data,20,mapper)).isEqualTo(data);
+    }
     @Test void coreFieldsCannotBeRemovedOrReassigned() {
         var page=RegistrationPageDefinition.defaults(mapper); ((ObjectNode)page.path("fields").get(1)).put("scope","ENTERPRISE");
         assertThatThrownBy(()->RegistrationPageDefinition.validate(page)).hasMessageContaining("基础身份字段");

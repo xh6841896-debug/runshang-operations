@@ -128,7 +128,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         // 微信回调使用一次性 state 绑定发起浏览器；报名、绑定和签到 POST 均不豁免 CSRF。
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/surveys/*", "/api/v1/public/registrations/*", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*", "/api/v1/public/wechat/start", "/api/v1/public/wechat/callback").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/public/surveys/*", "/api/v1/public/registrations/*", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*").permitAll()
+                        // 回执查验依旧要求匿名 CSRF，并在业务层核对当前活动、随机凭证与微信归属。
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/surveys/*", "/api/v1/public/registrations/*", "/api/v1/public/registrations/*/receipt", "/api/v1/public/participant-bindings/*", "/api/v1/public/check-ins/*").permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/csrf",

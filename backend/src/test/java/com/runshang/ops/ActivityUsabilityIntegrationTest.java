@@ -334,11 +334,16 @@ class ActivityUsabilityIntegrationTest {
         send(post(path+"/publish"),Map.of("revision",1)).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(1));
         send(put(path),Map.of("revision",1,"definition",definition)).andExpect(status().isConflict());
         var body=new HashMap<String,Object>(Map.of("submissionId",UUID.randomUUID(),"enterpriseName","配置测试企业","participants",List.of(Map.of("name","配置报名人","phone","13800004001","position","")),"consent",true));
+        // 使用原编号查验，待确认状态与事务真正提交后的回执必须明确区分。
+        var lookup=Map.of("submissionId",body.get("submissionId").toString());
+        anonymous(post(external+"/receipt"),lookup).andExpect(status().isOk()).andExpect(jsonPath("$.data").doesNotExist());
         body.put("custom",Map.of("version",1,"data",Map.of("enterprise",Map.of(),"participants",List.of(Map.of()))));
         anonymous(post(external),body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REGISTRATION_PAGE_INVALID"));
         body.put("custom",Map.of("version",1,"data",Map.of("enterprise",Map.of("custom_industry1","制造业"),"participants",List.of(Map.of()))));
         anonymous(post(external),body).andExpect(status().isOk()).andExpect(jsonPath("$.data.participants").value(1)).andExpect(jsonPath("$.data.enterprise").doesNotExist());
         anonymous(post(external),body).andExpect(status().isOk());
+        anonymous(post(external+"/receipt"),lookup).andExpect(status().isOk()).andExpect(jsonPath("$.data.number").value(lookup.get("submissionId")))
+            .andExpect(jsonPath("$.data.participants").value(1)).andExpect(jsonPath("$.data.bindingLinks").isEmpty());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_roster WHERE activity_id=?",Integer.class,activity)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT page_version FROM activity_registration_submission WHERE activity_id=?",Integer.class,activity)).isEqualTo(1);
         send(get(internal+"/roster"),Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].registrationData.enterprise.custom_industry1").value("制造业"));
@@ -353,6 +358,16 @@ class ActivityUsabilityIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_registration_page_version WHERE activity_id=?",Integer.class,activity)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT registration_data->'fields'->4->>'label' FROM activity_roster WHERE activity_id=?",String.class,activity)).isEqualTo("所属行业");
         UUID person=jdbc.queryForObject("SELECT id FROM activity_roster WHERE activity_id=?",UUID.class,activity);
+        // 名单与附表同源，历史字段名及答案按名单 ID 对齐，发布新版本不能覆盖旧 Excel 内容。
+        var exported=send(post(root()+"/export?kind=ROSTER&activityId="+activity+"&status=PENDING"),Map.of())
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook=new XSSFWorkbook(new ByteArrayInputStream(exported))) {
+            assertThat(workbook.getSheet("数据").getLastRowNum()).isEqualTo(1);
+            var answer=workbook.getSheet("报名补充资料").getRow(1);
+            assertThat(answer.getCell(0).getStringCellValue()).isEqualTo(person.toString());
+            assertThat(answer.getCell(4).getStringCellValue()).isEqualTo("所属行业");
+            assertThat(answer.getCell(5).getStringCellValue()).isEqualTo("制造业");
+        }
         formal(activity,person).andExpect(status().isOk());
         String audit=jdbc.queryForObject("SELECT before_data::text FROM business_audit_log WHERE resource_id=? AND action='ROSTER_STATE'",String.class,person.toString());
         assertThat(audit).doesNotContain("制造业").contains("报名资料已省略");

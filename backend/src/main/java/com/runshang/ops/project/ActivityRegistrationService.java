@@ -28,6 +28,7 @@ public class ActivityRegistrationService {
         public Submission(UUID submissionId,String enterpriseName,List<Person> participants,boolean consent,Integer selfIndex) { this(submissionId,enterpriseName,participants,consent,selfIndex,null); }
     }
     public record ManageInput(@NotBlank @Pattern(regexp="ENABLE|DISABLE|ROTATE") String action) {}
+    public record ReceiptLookup(@NotNull UUID submissionId) {}
     public record LinkView(boolean enabled,boolean accepting,String url,String qrDataUrl,boolean addressConfigured,long registrations) {}
     public record PublicView(String name,Instant startsAt,Instant endsAt,String region,Instant deadline,boolean accepting,boolean wechatEnabled,boolean wechatConfigured,boolean wechatIdentified,RegistrationPageService.PublishedPage design) {}
     public record Receipt(String number,int participants,Instant submittedAt,List<WechatBindingService.Card> bindingLinks) {
@@ -88,6 +89,27 @@ public class ActivityRegistrationService {
         if (!Boolean.TRUE.equals(row.get("enabled"))) invalid();
         return new PublicView((String)row.get("name"),time(row,"starts_at"),time(row,"ends_at"),
             (String)row.get("region"),deadline(row),accepting(row),wechat.enabled(),wechat.configured(),wechat.current()!=null,pages.published((UUID)row.get("activity_id")));
+    }
+    /** 活动令牌和随机提交编号共同限定查验范围；只在短期内返回结果，微信回执仍校验原提交者。 */
+    @Transactional(readOnly=true)
+    public Receipt lookupReceipt(String token,ReceiptLookup input) {
+        var context=context(token);
+        if (!Boolean.TRUE.equals(context.get("enabled"))) invalid();
+        UUID project=(UUID)context.get("project_id"),activity=(UUID)context.get("activity_id");
+        var rows=jdbc.queryForList("""
+            SELECT roster_ids,submitter_wechat_digest,cardinality(roster_ids) AS total,created_at
+            FROM activity_registration_submission
+            WHERE activity_id=? AND submission_id=? AND created_at>now()-interval '24 hours'
+            """,activity,input.submissionId());
+        if (rows.isEmpty()) return null;
+        var row=rows.getFirst();
+        var identity=wechat.current();
+        boolean owned=row.get("submitter_wechat_digest")!=null;
+        if (owned && (identity==null || !row.get("submitter_wechat_digest").equals(
+                RegistrationThrottle.digest(identity.appId()+"\0"+identity.openId()))))
+            throw new ApiException("REGISTRATION_SUBMITTER","请使用提交报名时的微信",HttpStatus.FORBIDDEN);
+        return new Receipt(input.submissionId().toString(),((Number)row.get("total")).intValue(),time(row,"created_at"),
+            owned && wechat.enabled()?binding.cards(project,activity,savedIds(row)):List.of());
     }
     public Receipt submit(String token,Submission input) {
         var initial=context(token); UUID project=(UUID)initial.get("project_id"), activity=(UUID)initial.get("activity_id");

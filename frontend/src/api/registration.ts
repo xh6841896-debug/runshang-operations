@@ -12,5 +12,7 @@ export const registrationApi = {
   link: (project: string, activity: string) => apiRequest<RegistrationLink>(`/projects/${project}/activities/${activity}/registration`),
   manage: (project: string, activity: string, action: "ENABLE" | "DISABLE" | "ROTATE") => apiRequest<RegistrationLink>(`/projects/${project}/activities/${activity}/registration`, { method: "POST", body: JSON.stringify({ action }) }),
   activity: (token: string) => apiRequest<PublicActivity>(`/public/registrations/${encodeURIComponent(token)}`),
-  submit: (token: string, input: RegistrationSubmission) => apiRequest<RegistrationReceipt>(`/public/registrations/${encodeURIComponent(token)}`, { method: "POST", body: JSON.stringify(input) }),
+  // 超时只结束本次等待，不能视作事务失败；页面用同一编号查询或重试。
+  submit: (token: string, input: RegistrationSubmission) => apiRequest<RegistrationReceipt>(`/public/registrations/${encodeURIComponent(token)}`, { method: "POST", body: JSON.stringify(input), signal: AbortSignal.timeout(20000) }),
+  receipt: (token: string, submissionId: string) => apiRequest<RegistrationReceipt | null>(`/public/registrations/${encodeURIComponent(token)}/receipt`, { method: "POST", body: JSON.stringify({ submissionId }), signal: AbortSignal.timeout(8000) }),
 };

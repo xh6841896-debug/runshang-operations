@@ -14,7 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 导出固定列与当前筛选范围，Excel 全部写为文本防公式注入；元信息记录时间、范围和统计口径。 */
+/** 导出当前授权和筛选范围，Excel 写为文本防公式注入；报名附表按名单 ID 保留历史字段和答案。 */
 @Service
 @Transactional
 @PreAuthorize("hasAuthority('project:read')")
@@ -37,7 +37,7 @@ public class ProjectExportService {
             String pattern="%"+search.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
             if (template) rows=List.of();
             else rows=switch(kind) {
-                case "ROSTER" -> exportRows("SELECT name AS \"姓名\",phone AS \"手机号\",enterprise_id AS \"企业ID\",enterprise_name AS \"企业名称\",position AS \"职务\",source AS \"来源\",status AS \"名单状态\",id AS \"名单ID\" FROM activity_roster WHERE project_id=? AND activity_id=? AND (?='' OR status=?) AND (name ILIKE ? ESCAPE '!' OR phone ILIKE ? ESCAPE '!') ORDER BY created_at,id ",project,activity,status,status,pattern,pattern);
+                case "ROSTER" -> exportRows("SELECT name AS \"姓名\",phone AS \"手机号\",enterprise_id AS \"企业ID\",enterprise_name AS \"企业名称\",position AS \"职务\",source AS \"来源\",status AS \"名单状态\",id AS \"名单ID\",registration_data::text FROM activity_roster WHERE project_id=? AND activity_id=? AND (?='' OR status=?) AND (name ILIKE ? ESCAPE '!' OR phone ILIKE ? ESCAPE '!') ORDER BY created_at,id ",project,activity,status,status,pattern,pattern);
                 // 签到只统计正式名单，并与当前状态筛选取交集，防止导出或归档扩大当前范围。
                 case "ATTENDANCE" -> exportRows("""
                     SELECT r.id AS "名单ID",r.name AS "姓名",coalesce(a.status,'未登记') AS "状态",a.reason AS "登记原因"
@@ -62,13 +62,26 @@ public class ProjectExportService {
             var preferences=layouts.get(kind).configuration(); var columns=layouts.columns(kind,headers,template,questions);
             var style=new SpreadsheetStyle(workbook,preferences.rowHeight());
             var sheet=workbook.createSheet(template?"导入模板":"数据"); style.header(sheet,columns,preferences.headerHeight());
+            var answerColumns=SpreadsheetStyle.columns("名单ID","报名版本","资料归属","字段ID","字段名称","报名答案");
+            org.apache.poi.ss.usermodel.Sheet answerSheet=null;
+            int answerPage=0, answerRow=1;
             int count=0, sheetRow=1, sheetNumber=1;
             for (var values:rows) {
                 if (sheetRow==1_048_576) { style.finish(sheet,columns);sheet=workbook.createSheet("数据"+(++sheetNumber)); style.header(sheet,columns,preferences.headerHeight()); sheetRow=1; }
                 style.row(sheet,sheetRow++,columns,values);
+                for (var answer:registrationAnswers(values)) {
+                    if (answerSheet==null || answerRow==1_048_576) {
+                        if (answerSheet!=null) style.finish(answerSheet,answerColumns);
+                        answerSheet=workbook.createSheet(++answerPage==1?"报名补充资料":"报名补充资料"+answerPage);
+                        style.header(answerSheet,answerColumns,preferences.headerHeight());
+                        answerRow=1;
+                    }
+                    style.row(answerSheet,answerRow++,answerColumns,answer);
+                }
                 count++;
             }
             style.finish(sheet,columns);
+            if (answerSheet!=null) style.finish(answerSheet,answerColumns);
             if (!template) {
                 var info=workbook.createSheet("导出说明");var notes=SpreadsheetStyle.columns("项目","内容");style.header(info,notes,34);
                 var lines=List.of(Map.<String,Object>of("项目","生成时间","内容",Instant.now().toString()),Map.<String,Object>of("项目","项目范围","内容",project.toString()),Map.<String,Object>of("项目","导出类型","内容",kind),Map.<String,Object>of("项目","筛选关键词","内容",search),Map.<String,Object>of("项目","名单状态","内容",status),Map.<String,Object>of("项目","统计口径","内容","当前授权范围内的业务明细；签到仅正式名单，未匹配线上记录不计出勤"));
@@ -81,6 +94,24 @@ public class ProjectExportService {
             }
             workbook.write(bytes); audit.record("PROJECT_EXPORT","project",project,project,template?"下载导入模板":"导出业务明细",null,Map.of("kind",kind,"rows",count)); return bytes.toByteArray();
         } catch (IOException e) { throw new ApiException("EXPORT_FAILED","导出失败，请稍后重试",HttpStatus.SERVICE_UNAVAILABLE); }
+    }
+    /** 与主表同一批记录生成附表，按版本和字段 ID 保留重名、删除和改名的字段，多选保留无歧义的 JSON 数组。 */
+    private List<Map<String,Object>> registrationAnswers(Map<String,Object> row) {
+        if (!(row.get("registration_data") instanceof String json) || json.equals("{}")) return List.of();
+        try {
+            JsonNode snapshot=mapper.readTree(json);
+            var answers=new ArrayList<Map<String,Object>>();
+            for (var field:snapshot.path("fields")) {
+                String id=field.path("id").asText();
+                if (!id.startsWith("custom_")) continue;
+                boolean enterprise=field.path("scope").asText().equals("ENTERPRISE");
+                var answer=snapshot.path(enterprise?"enterprise":"person").path(id);
+                answers.add(Map.of("名单ID",row.get("名单ID"),"报名版本",snapshot.path("version").asInt(),
+                    "资料归属",enterprise?"企业":"参会人","字段ID",id,"字段名称",field.path("label").asText(),
+                    "报名答案",answer.isArray()?answer.toString():answer.asText("")));
+            }
+            return answers;
+        } catch (IOException exception) { throw new IllegalStateException("报名资料解析失败",exception); }
     }
     private Iterable<Map<String,Object>> evaluationRows(UUID project,UUID activity,UUID survey) {
         var rows=exportRows("SELECT respondent_name AS \"姓名\",phone AS \"手机号\",roster_id AS \"名单ID\",answers::text FROM evaluation_response WHERE project_id=? AND activity_id=? AND survey_id=? ORDER BY created_at,id ",project,activity,survey);
