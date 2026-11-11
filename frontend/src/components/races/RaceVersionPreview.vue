@@ -6,7 +6,8 @@ import { appPath } from '../../app-path';
 import { defaultRaceBackgrounds } from '../../composables/useRaceBackgrounds';
 import RaceWall from './RaceWall.vue';
 
-const versions=[['classic','线上原版'],['steps','台阶动画版'],['tiandu','山体 3D 版']] as const;
+// 本机颁奖草稿追加为独立选项，远端三种已整合舞台继续沿用原入口。
+const versions=[['classic','线上原版'],['steps','台阶动画版'],['tiandu','山体 3D 版'],['awards','新版颁奖']] as const;
 const screens=[['both','双屏'],['left','1 号屏'],['right','3 号屏']] as const;
 const phases=[['ROUND2','第二关榜单'],['QUALIFIED','五强晋级'],['ROUND3','第三关舞台'],['AWARDS','颁奖']] as const;
 const open=ref(false),variant=ref<typeof versions[number][0]>('classic'),screen=ref<typeof screens[number][0]>('both');
@@ -18,7 +19,7 @@ const state=ref<RaceState>({rulesVersion:2,phase:'ROUND2',finalists:[1,2,3,4,5],
 const source=computed(()=>appPath(`race-engine/variants/index.html?${new URLSearchParams({variant:variant.value})}`));
 const variantName=computed(()=>versions.find(([key])=>key===variant.value)?.[1]??'');
 
-// 三个入口沿用线上预览约定，山体版保留原 variant 参数，既有链接可以继续使用。
+// 舞台入口沿用线上预览约定，山体版保留原 variant 参数，既有链接可以继续使用。
 function selectPhase(phase:RacePhase){
   if(phase===state.value.phase)return;
   state.value.phase=phase;
@@ -38,7 +39,7 @@ function score(){
 <template>
   <section class="race-preview" :aria-label="$t('赛事大屏版本预览')">
     <div class="race-preview-head">
-      <div><h2>{{ $t('版本预览') }}</h2><p>{{ $t('比较三种舞台效果，可用演示队伍试播和计分。') }}</p></div>
+      <div><h2>{{ $t('版本预览') }}</h2><p>{{ $t('用演示队伍试播比赛和颁奖环节。') }}</p></div>
       <button type="button" class="secondary-action" :aria-expanded="open" @click="open=!open">{{ $t(open?'收起预览':'打开版本预览') }}</button>
     </div>
     <template v-if="open">
