@@ -1,6 +1,10 @@
 {
     # 公网站点使用短期公信证书，Caddy 自动续期，证书及账户私钥仅存在持久数据卷。
     admin off
+    # 当前部署仅映射 TCP 443；不宣告不可达的 HTTP/3，避免浏览器额外尝试后再回退。
+    servers {
+        protocols h1 h2
+    }
     # 无 SNI 的连接使用当前 APP_HOST；正常域名访问使用客户端提供的 SNI。
     default_sni {$APP_HOST}
 }
@@ -25,11 +29,13 @@ https://{$APP_HOST} {
         }
     }
     encode zstd gzip
-    # 单独设置防嵌入头，避免全局延迟写头覆盖原版动画入口的同源嵌入规则。
-    @denyFraming not path /race-engine/index.html
+    # 单独设置防嵌入头，仅两个动画入口可由本站嵌入，不放宽其他页面。
+    @denyFraming not path /race-engine/index.html /race-engine/variants/index.html
     header @denyFraming X-Frame-Options DENY
     # 网关统一设置 HTTPS 防护头；不记录含短时签名的 URL 或请求正文。
     header {
+        # 清除此前宣告的 HTTP/3 缓存，避免旧客户端继续尝试当前未开放的 UDP 443。
+        Alt-Svc clear
         Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options nosniff
         Referrer-Policy no-referrer
@@ -82,14 +88,17 @@ https://{$APP_HOST} {
         root * /srv/h5-assets
         header Access-Control-Allow-Origin "https://h5.vdian.cc"
         header Cache-Control "public, max-age=31536000, immutable"
-        file_server
+        # 公共构建制品预先压缩，减少慢网络传输量；API 与私有文件仍走各自授权路径。
+        file_server {
+            precompressed br
+        }
     }
     handle {
         root * /srv
-        # 两侧屏共用原版只读动画；仅此入口允许本站嵌入，缺失资源直接返回 404。
+        # 两侧屏共用原版只读动画；仅两个 HTML 入口允许本站嵌入，缺失资源直接返回 404。
         @raceEngine path /race-engine/*
         handle @raceEngine {
-            @raceEntry path /race-engine/index.html
+            @raceEntry path /race-engine/index.html /race-engine/variants/index.html
             header @raceEntry X-Frame-Options SAMEORIGIN
             header @raceEntry Content-Security-Policy "frame-ancestors 'self'"
             header Cache-Control no-cache
@@ -99,7 +108,9 @@ https://{$APP_HOST} {
         @assets path /assets/*
         handle @assets {
             header Cache-Control "public, max-age=31536000, immutable"
-            file_server
+            file_server {
+                precompressed br
+            }
         }
         handle {
             header Cache-Control no-cache

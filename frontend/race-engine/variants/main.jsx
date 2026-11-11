@@ -1,0 +1,13 @@
+import "./prototype.css";
+import "./opening.css";
+import "./embedded.css";
+
+// 挂载在专用 HTML 里，卸载预览时关闭时间轴和 WebGL 上下文。
+// 山体版保留 11 月 10 日已发布的模块；台阶版从源文件构建，避免整合时退回旧山体。
+// 相对 HTML 入口定位静态模块，主站及 /hwpx/ 子目录均沿用各自的资源根目录。
+if (new URLSearchParams(window.location.search).get("variant") === "tiandu") {
+  const mountain = new URL("../../assets/race-mountain-20261110/index-animation-local.js", window.location.href);
+  void import(/* @vite-ignore */ mountain.href);
+} else {
+  void import("./steps-entry.jsx");
+}

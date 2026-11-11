@@ -54,7 +54,10 @@
             header Referrer-Policy no-referrer
             header Cache-Control no-cache
             try_files {path} /index.html
-            file_server
+            # 与主站共用预压缩脚本；没有 .br 的入口页和旧客户端继续读取原文件。
+            file_server {
+                precompressed br
+            }
         }
     }
 }

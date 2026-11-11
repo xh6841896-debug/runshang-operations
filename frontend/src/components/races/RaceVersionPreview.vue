@@ -3,13 +3,15 @@
 import { computed, ref } from 'vue';
 import type { RacePhase, RaceState } from '../../api/races';
 import { appPath } from '../../app-path';
+import { defaultRaceBackgrounds } from '../../composables/useRaceBackgrounds';
 import RaceWall from './RaceWall.vue';
 
 const versions=[['classic','线上原版'],['steps','台阶动画版'],['tiandu','山体 3D 版']] as const;
 const screens=[['both','双屏'],['left','1 号屏'],['right','3 号屏']] as const;
 const phases=[['ROUND2','第二关榜单'],['QUALIFIED','五强晋级'],['ROUND3','第三关舞台'],['AWARDS','颁奖']] as const;
 const open=ref(false),variant=ref<typeof versions[number][0]>('classic'),screen=ref<typeof screens[number][0]>('both');
-const wall=ref<HTMLElement>(),revision=ref(0),backgrounds={left:'',right:''};
+// 演示使用两块屏各自的默认主视觉；真实场次自定义背景仍由赛场播放器独立加载。
+const wall=ref<HTMLElement>(),revision=ref(0),backgrounds=defaultRaceBackgrounds();
 const state=ref<RaceState>({rulesVersion:2,phase:'ROUND2',finalists:[1,2,3,4,5],finishers:[],
   reducedMotion:false,leftBackground:null,rightBackground:null,
   teams:Array.from({length:10},(_,i)=>({no:i+1,name:`演示队伍 ${String(i+1).padStart(2,'0')}`,round2Score:180-i*10,round3Score:0}))});
