@@ -409,6 +409,9 @@ test("project common entries and more features stay reachable on a short screen"
     await page.locator('.project-feature-menu').getByRole('link',{name,exact:true}).click();
     await expect(page.locator('.project-feature-more.selected')).toContainText(name);
   }
+  // 入口可选中还不足以证明内容可用，继续保留标题进入视口及页面无异常的原检查。
+  await expect(page.getByRole('heading',{name:'项目操作日志',exact:true})).toBeInViewport();
+  expect(errors).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("compact-project-navigation.png") });
 });
 
