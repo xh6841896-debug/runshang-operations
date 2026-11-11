@@ -1,8 +1,11 @@
+import { geometryFits, type VenueGeometry } from "./blueprint";
+
 /** 唯一坐标系为俯视米制：x向右、y向下，旋转围绕物品中心；三维映射到x/z地面。 */
 export type ObjectType = "TABLE" | "ROUND_TABLE" | "CHAIR" | "STAGE" | "LECTERN" | "SCREEN" | "BOOTH" | "CHECKIN" | "NAMEPLATE" | "OBSTACLE" | "DOOR" | "EXIT" | "SOFA" | "COFFEE_TABLE" | "SPEAKER" | "CUSTOM";
 export interface VenueModel { vertices: number[]; indices: number[] }
 export interface VenueObject { id: string; type: ObjectType; x: number; y: number; width: number; length: number; height: number; rotation: number; label: string; color: string; locked: boolean; groupId: string; seats: number; shape?: "box" | "cylinder" | "ellipsoid"; model?: VenueModel; definitionName?: string; tableId?: string; seatId?: string; rosterId?: string }
-export interface VenueDocument { schemaVersion: 1; name: string; room: { width: number; length: number; height: number; estimated: boolean; grid: number }; objects: VenueObject[] }
+// 原始图纸留在浏览器；保存的几何沿用场地和活动方案的现有权限及版本控制。
+export interface VenueDocument { schemaVersion: 1; name: string; room: { width: number; length: number; height: number; estimated: boolean; grid: number; geometry?: VenueGeometry }; objects: VenueObject[] }
 export const objectPresets: Record<ObjectType, { label: string; width: number; length: number; height: number; color: string; seats: number }> = {
   TABLE: { label: "长桌", width: 1.8, length: .6, height: .75, color: "#b8a48a", seats: 0 },
   ROUND_TABLE: { label: "圆桌", width: 1.8, length: 1.8, height: .75, color: "#b8a48a", seats: 0 },
@@ -38,6 +41,7 @@ export interface LayoutIssue { id: string; other?: string; message: string; bloc
 export function layoutIssues(doc: VenueDocument): LayoutIssue[] {
   if (![doc.room.width,doc.room.length,doc.room.height,doc.room.grid].every(v=>Number.isFinite(v) && v>0) || doc.room.width>300 || doc.room.length>300 || doc.room.height>50) return [{id:"",message:"请填写有效的场地长宽高和网格间距",blocking:true}];
   const result: LayoutIssue[] = [], buckets = new Map<string, VenueObject[]>(), pairs = new Set<string>();
+  if (doc.room.geometry && !geometryFits(doc.room.geometry, doc.room)) result.push({ id:"", message:"场地轮廓或墙段超出画布，请增大底图长宽", blocking:true });
   for (const o of doc.objects) {
     if (![o.x,o.y,o.width,o.length,o.height,o.rotation].every(Number.isFinite) || o.width < .02 || o.length < .02 || o.height < .01 || o.width>300 || o.length>300 || Math.abs(o.x)>300 || Math.abs(o.y)>300) { result.push({ id: o.id, message: `${o.label}：尺寸无效`, blocking: true }); continue; }
     if (outside(o,doc)) { result.push({ id: o.id, message: `${o.label}：超出场地边界`, blocking: true }); continue; }
@@ -74,7 +78,10 @@ export function generateBatch(options: BatchOptions): VenueObject[] {
 export function inventory(doc: VenueDocument) { const groups = new Map<string,{ type:string; label:string; width:number; length:number; height:number; quantity:number }>(); for (const o of doc.objects) { const key=[o.type,o.definitionName || (o.type==='CUSTOM'?o.label:''),o.shape || 'box',o.color,o.width,o.length,o.height,JSON.stringify(o.model || null)].join(":"); const value=groups.get(key) || { type:o.type,label:o.definitionName || (o.type==='CUSTOM'?o.label:objectPresets[o.type].label),width:o.width,length:o.length,height:o.height,quantity:0 }; value.quantity++; groups.set(key,value); } return [...groups.values()]; }
 export function escapeXml(value: string) { return value.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"})[c]!); }
 /** SVG 保留矢量几何与安全转义；PNG 调用方可指定光栅化所需的原生像素尺寸。 */
-export function layoutSvg(doc: VenueDocument, pixels?:{width:number;height:number}) { const {width,length}=doc.room; return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${width+2} ${length+2}" width="${pixels?.width ?? (width+2)*80}" height="${pixels?.height ?? (length+2)*80}"><rect x="0" y="0" width="${width}" height="${length}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>${doc.objects.map(o=>`<g transform="translate(${o.x} ${o.y}) rotate(${o.rotation})"><${o.type === "ROUND_TABLE" ? `ellipse cx="0" cy="0" rx="${o.width/2}" ry="${o.length/2}"` : `rect x="${-o.width/2}" y="${-o.length/2}" width="${o.width}" height="${o.length}"`} fill="${/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#aaaaaa'}" stroke="#465366" stroke-width=".02"/><text x="0" y=".04" text-anchor="middle" font-family="sans-serif" font-size="${Math.min(.18,o.width/Math.max(2,o.label.length))}" fill="#1f2c3c">${escapeXml(o.label)}</text></g>`).join("")}<text x="0" y="-.4" font-family="sans-serif" font-size=".25">${escapeXml(doc.name)} · ${width}m × ${length}m${doc.room.estimated?' · 估算底图':''}</text></svg>`; }
+export function layoutSvg(doc: VenueDocument, pixels?:{width:number;height:number}) { const {width,length}=doc.room; const geometry=doc.room.geometry; const ground=geometry
+  ? `<polygon points="${geometry.outline.map(p=>`${p.x},${p.y}`).join(" ")}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>${geometry.walls.map(w=>`<line x1="${w.start.x}" y1="${w.start.y}" x2="${w.end.x}" y2="${w.end.y}" stroke="#48637a" stroke-width="${w.thickness}"/>`).join("")}`
+  : `<rect x="0" y="0" width="${width}" height="${length}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${width+2} ${length+2}" width="${pixels?.width ?? (width+2)*80}" height="${pixels?.height ?? (length+2)*80}">${ground}${doc.objects.map(o=>`<g transform="translate(${o.x} ${o.y}) rotate(${o.rotation})"><${o.type === "ROUND_TABLE" ? `ellipse cx="0" cy="0" rx="${o.width/2}" ry="${o.length/2}"` : `rect x="${-o.width/2}" y="${-o.length/2}" width="${o.width}" height="${o.length}"`} fill="${/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#aaaaaa'}" stroke="#465366" stroke-width=".02"/><text x="0" y=".04" text-anchor="middle" font-family="sans-serif" font-size="${Math.min(.18,o.width/Math.max(2,o.label.length))}" fill="#1f2c3c">${escapeXml(o.label)}</text></g>`).join("")}<text x="0" y="-.4" font-family="sans-serif" font-size=".25">${escapeXml(doc.name)} · ${width}m × ${length}m${doc.room.estimated?' · 估算底图':''}</text></svg>`; }
 export function downloadBlob(name: string, content: Blob) { const url=URL.createObjectURL(content), a=document.createElement("a"); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 export function csvValue(value: unknown) { const text=String(value); return `"${(/^(?:[\s\uFEFF]*[=+\-@]|[\t\r])/.test(text)?"'":"")+text.replace(/"/g,'""')}"`; }
 

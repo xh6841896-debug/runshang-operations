@@ -1,0 +1,68 @@
+# 场地GPU渲染试用部署
+
+前端编辑、后端快照、Blender渲染均使用当前VenueDocument。`render/venue`不读取华庭厅库存几何、旧图片或远程素材；华庭厅只能作为标注清楚的管线样例。材料、灯光、桌布为方案设定，不代表识别出了建筑的实际装修。
+
+## 容器
+
+```powershell
+# 构建上下文只含渲染源码，不把本机环境、密钥、图纸或业务图片打包。
+docker build --platform linux/amd64 -t runshang/venue-render:trial render/venue
+```
+
+镜像使用Python 3.11与Blender官方bpy 4.4.0模块，运行Cycles；Windows本机4.4.3可使用同一渲染脚本验证。平台GPU驱动由FC注入，不复制本机驱动。CPU仅可显式用于本机诊断；默认`RENDER_REQUIRE_GPU=1`，未发现OptiX/CUDA时拒绝回退到付费CPU渲染。
+
+- 启动命令：`python /app/server.py`，也可保留镜像默认CMD。
+- 监听：`0.0.0.0:9000`。
+- 健康检查：`GET /healthz`，仅返回UP，不创建Blender作业。
+- 渲染：`POST /render`，`Content-Type: application/json`，应用令牌头为`X-Venue-Render-Token: <VENUE_RENDER_TOKEN>`。`Authorization`专供FC原生签名。
+- 输入：`{document: VenueDocument, camera: null | {x,y,targetX,targetY,eyeHeight}}`，不超过2MB、300件物品。尺寸须已校准且具有明确轮廓和墙段。自定义模型只接受有限数值三角网格，不加载材质文件或代码。
+- 镜头为人眼视角；自动机位默认1.6米，也可指定1.2–2米的镜头高度和场地内目标位置。
+- 固定试用输出1280×720、32 samples；单个Blender作业最长180秒，同一实例只处理一个作业，忙碌时409。函数外层超时建议300秒。
+- 成功直接返回PNG，同时返回`X-Render-Scene-SHA256`、`X-Render-Device`、`X-Render-Seconds`。耗时不是CU。
+- 容器返回PNG后即结束请求，不留后台GPU作业；临时文件随作业删除，不能作为图片持久化位置。
+
+## 杭州首轮FC配置
+
+使用ACR私有仓库，地域与FC同为华东1（杭州）。个人版仅用于本轮开发测试，生产托管方案另行确认。构建后以不可变版本标签推送，运行中的标签不覆盖。
+
+| 配置 | 首轮值 |
+| --- | --- |
+| 实例类型 | 弹性实例 |
+| GPU | 使用账号当前可选的单卡Ada规格；云端兼容性必须实测 |
+| vCPU / 内存 | 4 vCPU / 16 GB；若控制台要求更高则以规格约束为准 |
+| 最小实例数 | 0 |
+| 单实例并发 | 1 |
+| 弹性实例配额（最大实例数） | 1；在函数的弹性配置/函数配额中设置 |
+| 启动命令 / 端口 | `python /app/server.py` / `9000` |
+| 函数超时 | 300秒 |
+| 实例预热 | 关闭 |
+| 延迟释放 | 首轮不主动开启；若启用，其最短5分钟及浅休眠用量也应纳入核对 |
+
+FC必须设置`VENUE_RENDER_TOKEN`为至少32字符的随机令牌，并保留`RENDER_REQUIRE_GPU=1`。令牌只在本机受限文件、FC配置和后端环境中传递，不放聊天、源码或日志。HTTP触发器保留签名认证：FC网关验证`Authorization`，容器另验`X-Venue-Render-Token`，两者不能互相替代。不得为接通调用而改成匿名入口。
+
+官方入口：[创建GPU函数](https://help.aliyun.com/zh/functioncompute/creating-a-gpu-function/)、[镜像规范](https://help.aliyun.com/zh/functioncompute/image-usage-notes-1)、[设置函数配额](https://help.aliyun.com/zh/functioncompute/overview-of-configuring-the-maximum-number-of-on-demand-instances)、[延迟释放说明](https://help.aliyun.com/zh/functioncompute/configure-elastic-instance-delayed-release)、[Blender作为Python模块](https://docs.blender.org/api/main/info_advanced_blender_as_bpy.html)。
+
+## 管理系统接入
+
+1. 按原部署流程执行新增Flyway V55，再更新当前源码构建的前后端镜像。已有识图、布局和私有文件功能不变。
+2. 后端设置`APP_VENUE_RENDER_ENDPOINT=https://<已配置的函数域名>/render`、`APP_VENUE_RENDER_TOKEN`和`APP_VENUE_RENDER_JOB_LIMIT=1`，并安全注入`ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET`；STS临时凭证还需`ALIBABA_CLOUD_SECURITY_TOKEN`。Compose已显式传入这些变量。凭证仅授予目标函数ARN的`fc:InvokeFunction`权限，不使用主账号密钥或函数管理全权限。后端通过阿里云官方签名SDK生成ACS3签名，包含实际JSON请求体的SHA256，不向浏览器公开任何调用密钥。
+3. 当前方案须先应用并校准，点击“生成一张写实图”。后台持久化几何快照后返回任务编号，独立单线程领取并调用FC，页面仅轮询状态。首次失败或网络结果不确定也占用试用次数，不自动重投。
+4. 返回图片沿用ClamAV扫描、图片重编码、加密私有对象存储，再标记任务成功。查看图片时重新检查场地/项目访问权限，签发短时私有预览链接；刷新或重开页面仍可查历史任务。
+5. 关闭用户电脑后仍可操作，要求管理系统后端、数据库和私有存储在线部署。`localhost`环境单独无法满足此要求；FC容器只负责计算。
+
+接口统一前缀`/api/v1/venue-render`：GET `/available`，POST `/jobs`（含客户端UUID id、venueId、可选project/activity、document、camera），GET `/jobs?venueId=...`，GET `/jobs/{id}`，GET `/jobs/{id}/image`。POST继续使用员工会话和CSRF，服务器复核原场地编辑权限。重复的同编号同快照返回原任务，不能使用新编号绕过累计试用上限。
+
+## 一张图与CU核对
+
+先记录试用额度及当前用量，确保没有其他函数同时消耗同一额度。仅提交一张，记录任务UUID、开始结束时间、FC请求编号和设备。等待实例释放和阿里云用量明细更新，读取真实CU增量，区分活跃与浅休眠；此增量可能包含冷启动和保留时间，不能用本机秒数代替，也不能凭150000 CU预估固定张数。首轮实测前不提高`APP_VENUE_RENDER_JOB_LIMIT`。
+
+## 定向检查
+
+```powershell
+# 渲染合同检查不需要GPU，拒绝估算比例、非法镜头和自交轮廓，并保护个人桌签。
+python -m unittest discover -s render/venue -p 'test_*.py'
+# 只验证新链路的后端白名单、真实数据库权限、幂等、额度和完成记录。
+mvn -f backend/pom.xml '-Dtest=VenueRenderClientTest,ProjectExecutionIntegrationTest#venueRender*' test
+# 组件只替代HTTP边界，未调用真实FC或消耗CU。
+pnpm --dir frontend exec vitest run tests/VenueRenderPanel.spec.ts
+```

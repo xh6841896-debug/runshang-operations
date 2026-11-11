@@ -24,6 +24,15 @@ public class VenueLayoutService {
     private final JdbcTemplate jdbc; private final ObjectMapper mapper; private final ResourceService resources;
     private final ModuleAccess access; private final ProjectDirectory directory; private final ProjectAudit audit;
     public VenueLayoutService(JdbcTemplate jdbc,ObjectMapper mapper,ResourceService resources,ModuleAccess access,ProjectDirectory directory,ProjectAudit audit) { this.jdbc=jdbc; this.mapper=mapper; this.resources=resources; this.access=access; this.directory=directory; this.audit=audit; }
+
+    /** 模型调用只向当前方案的编辑者开放，权限确认完成后才把图纸发给服务商。 */
+    @PreAuthorize("(#project == null and hasAuthority('resource:read') and hasAuthority('resource:manage')) or (#project != null and hasAuthority('project:read'))")
+    public void authorizeModelAnalysis(UUID venueId, UUID project, UUID activity) {
+        if ((project == null) != (activity == null)) throw new ApiException("VENUE_MODEL_SCOPE_INVALID", "活动和项目必须同时指定", HttpStatus.BAD_REQUEST);
+        if (project == null) { venue(resources.require(venueId),true); return; }
+        access.write(project,"activities"); access.activeActivity(project,activity);
+        venue(resources.requireForProject(project,venueId),true);
+    }
     @PreAuthorize("hasAuthority('resource:read')")
     @Transactional(readOnly=true)
     public View get(UUID venue) { var resource=resources.require(venue); venue(resource,false); return base(venue,(String)resource.get("name")); }

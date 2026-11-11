@@ -20,6 +20,9 @@ export async function prepareArtPage(page: Page) {
     if (path.endsWith("/auth/csrf")) return reply({ headerName: "X-XSRF-TOKEN", token: "taste-test-csrf" });
     if (path.startsWith('/api/v1/form-drafts/')) return reply({content:null,revision:0,updatedAt:null});
     if (path.endsWith('/system/version')) return reply({revision:'isolated-art-review'});
+    // 云端能力默认关闭；设计及场地用例不会向真实FC发起计费请求。
+    if (path.endsWith('/venue-render/available')) return reply(false);
+    if (path.endsWith('/venue-render/jobs')) return reply([]);
     if (path.startsWith("/api/v1/workflow/")) {
       const kind=path.split("/").at(-1);
       const row={id:kind==="activities"?activity.id:kind==="tasks"?work.id:"taste-material",name:kind==="activities"?activity.name:kind==="tasks"?work.name:"培训活动现场照片",projectId:project.id,projectName:project.name,projectStatus:project.status,status:kind==="activities"?"PLANNED":kind==="tasks"?"IN_PROGRESS":"MISSING",canManage:true,canExecute:true,canUpload:true,revision:1,kind:"TASK",startsAt:activity.starts_at,endsAt:activity.ends_at,region:activity.region,venueDetails:activity.venue_details,enabledModules:modules,ownerName:user.displayName,progress:40,dueDate:work.dueDate};

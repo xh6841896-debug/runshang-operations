@@ -5,6 +5,8 @@ services:
   backend:
     image: ${STAGING_BACKEND_IMAGE}
     environment:
+      # 可选试点密钥，仅由本机运行时 .env 提供。
+      APP_VENUE_DEEPSEEK_API_KEY: ${APP_VENUE_DEEPSEEK_API_KEY:-}
       # 保留公共根证书，额外信任本环境的 HTTPS 存储证书，不关闭 TLS 校验。
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65 -Dfile.encoding=UTF-8 -Djava.awt.headless=true -Djavax.net.ssl.trustStore=/run/staging/cacerts -Djavax.net.ssl.trustStorePassword=changeit
     volumes:

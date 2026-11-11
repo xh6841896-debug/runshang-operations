@@ -35,6 +35,17 @@
 
   <!-- 正式依赖：REST、校验、安全、JPA、审计切面、Redis 会话、监控与 Flyway。 -->
   <dependencies>
+    <!-- FC原生签名由阿里云官方工具生成；仅使用签名能力，不引入整套函数管理客户端。 -->
+    <dependency>
+      <groupId>com.aliyun</groupId>
+      <artifactId>openapiutil</artifactId>
+      <version>0.2.5</version>
+    </dependency>
+    <dependency>
+      <groupId>com.aliyun</groupId>
+      <artifactId>tea</artifactId>
+      <version>1.4.3</version>
+    </dependency>
     <!-- 报名二维码在本机服务生成，不把活动链接或报名数据发送给第三方二维码网站。 -->
     <dependency>
       <groupId>com.google.zxing</groupId>

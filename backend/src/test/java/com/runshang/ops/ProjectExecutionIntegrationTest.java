@@ -55,6 +55,10 @@ class ProjectExecutionIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean WechatIdentityService wechat;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.runshang.ops.project.files.FileSafety fileSafety;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.runshang.ops.project.files.PrivateObjectStore objectStore;
+    // 渲染集成只隔离付费云调用和后台调度，任务表、登录、授权与幂等都使用真实数据库。
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.runshang.ops.project.VenueRenderClient renderClient;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.runshang.ops.project.VenueRenderWorker renderWorker;
+    @Autowired org.springframework.transaction.PlatformTransactionManager renderTransactions;
     UUID department; User admin,manager; UUID type,template,version;
     @BeforeEach void setup() throws Exception {
         department=department(null); admin=user("SYSTEM_ADMIN",department); manager=user("PROJECT_MANAGER",department);
@@ -705,6 +709,37 @@ class ProjectExecutionIntegrationTest {
         write(put(ROOT+"/"+p),Map.of("details",changed,"revision",rev(p)),recipient).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_READ_ONLY_STATE"));
         jdbc.update("UPDATE project_record SET status='CLOSED' WHERE id=?",p);
         write(post(ROOT+"/"+p+"/issue-feedback"),Map.of("name","结项后反馈","description","不能绕过结项限制"),recipient).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_NOT_ACTIVE"));
+    }
+
+    @Test void venueRenderPersistsOneSnapshotAndEnforcesScopeAndTrialLimit() throws Exception {
+        org.mockito.Mockito.when(renderClient.available()).thenReturn(true);
+        org.mockito.Mockito.when(fileSafety.available()).thenReturn(true);
+        UUID venue=resource("VENUE","ACTIVE"),id=UUID.randomUUID();
+        var doc=mapper.readTree("""
+            {"schemaVersion":1,"name":"渲染集成场地","room":{"width":12,"length":18,"height":6,"estimated":false,"grid":0.1,
+            "geometry":{"outline":[{"x":0,"y":0},{"x":12,"y":0},{"x":12,"y":18},{"x":0,"y":18}],"walls":[]}},"objects":[]}
+            """);
+        var input=Map.of("id",id,"venueId",venue,"document",doc);
+        write(post("/api/v1/venue-render/jobs"),input,admin).andExpect(status().isAccepted()).andExpect(jsonPath("$.data.status").value("QUEUED"));
+        write(post("/api/v1/venue-render/jobs"),input,admin).andExpect(status().isAccepted());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM venue_render_job WHERE id=?",Long.class,id)).isEqualTo(1);
+        getAs("/api/v1/venue-render/jobs/"+id,admin).andExpect(status().isOk());
+        getAs("/api/v1/venue-render/jobs/"+id+"/image",admin).andExpect(status().isConflict());
+        var outsider=user("EMPLOYEE",department(null));
+        getAs("/api/v1/venue-render/jobs/"+id,outsider).andExpect(status().isForbidden());
+        write(post("/api/v1/venue-render/jobs"),Map.of("id",UUID.randomUUID(),"venueId",venue,"document",doc),admin).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VENUE_RENDER_TRIAL_LIMIT"));
+        org.mockito.Mockito.verify(renderClient,org.mockito.Mockito.never()).render(org.mockito.ArgumentMatchers.any());
+        // 运行一次真实后台领取与完成流程，只隔离云网络、扫描器和对象存储，验证结果记录可在新请求恢复。
+        var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8,8,java.awt.image.BufferedImage.TYPE_INT_RGB),"png",png);
+        org.mockito.Mockito.doReturn(new com.runshang.ops.project.VenueRenderClient.Result(png.toByteArray(),Map.of("x-render-device","CUDA","x-fc-request-id","fc-fixture-1"))).when(renderClient).render(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("render.png","image/png",png.toByteArray()));
+        var worker=new com.runshang.ops.project.VenueRenderWorker(jdbc,mapper,renderClient,fileSafety,objectStore,renderTransactions);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(worker,"tick");
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(worker,"stop");
+        getAs("/api/v1/venue-render/jobs/"+id,admin).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("SUCCEEDED")).andExpect(jsonPath("$.data.metadata.x-fc-request-id").value("fc-fixture-1"));
+        org.mockito.Mockito.when(objectStore.preview("resources/venue-renders/"+id+".png","场地效果图-"+id+".png","image/png")).thenReturn("https://storage.example.invalid/signed.png");
+        getAs("/api/v1/venue-render/jobs/"+id+"/image",admin).andExpect(status().isOk()).andExpect(jsonPath("$.data").value("https://storage.example.invalid/signed.png"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE action='VENUE_RENDER_COMPLETE' AND resource_id=?",Long.class,id.toString())).isEqualTo(1);
     }
 
     /** 以正式 API 构建立项和执行夹具，避免直接修改状态绕过核心流程。 */

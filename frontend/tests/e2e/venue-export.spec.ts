@@ -2,33 +2,62 @@ import { test, expect, type Page, type Download } from '../fixtures/isolated-tes
 import { prepareArtPage } from '../fixtures/art-design-server';
 import { envelope, resource, user } from '../fixtures/art-design-data';
 import { readFile, copyFile } from 'node:fs/promises';
-import { createObject, newDocument } from '../../src/venue/layout';
+import { createObject, newDocument, type VenueDocument } from '../../src/venue/layout';
 
 /** 数据只来自隔离夹具，但 SVG 光栅化、Three.js/WebGL 和 PNG 下载都使用真实实现，不访问存储或写业务库。 */
-async function fixture(page:Page){
-  await prepareArtPage(page);const document=newDocument();document.name='4K 验收场地';document.room.estimated=false;
-  document.objects=[createObject('TABLE',5,6,{label:'会议长桌'}),createObject('CHAIR',5,7),createObject('SOFA',8,11)];
-  await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope({...user,permissions:['resource:read','project:read']})}));
-  await page.route('**/api/v1/resources/*/layout',route=>route.fulfill({json:envelope({venueId:resource.id,venueName:'只读场地',revision:0,document,templates:[],activitySnapshot:false})}));
+async function fixture(page:Page, editable=false, configure?:()=>Promise<void>){
+  await prepareArtPage(page);let document=newDocument(), revision=0;document.name='4K 验收场地';document.room.estimated=false;
+  document.objects=editable
+    ? [createObject('TABLE',3,3,{label:'会议长桌'}),createObject('ROUND_TABLE',8,4),createObject('CHAIR',3,3.75),createObject('CHECKIN',8,6.8)]
+    : [createObject('TABLE',5,6,{label:'会议长桌'}),createObject('CHAIR',5,7),createObject('SOFA',8,11)];
+  if(editable) document.room.length=9;
+  await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope({...user,permissions:['resource:read','project:read',...(editable?['resource:manage']:[])]})}));
+  await page.route('**/api/v1/resources/*/layout',route=>{
+    if(route.request().method()==='PUT') {
+      document=route.request().postDataJSON().document as VenueDocument;
+      revision++;
+    }
+    return route.fulfill({json:envelope({venueId:resource.id,venueName:editable?'图纸建模场地':'只读场地',revision,document,templates:[],activitySnapshot:false})});
+  });
+  await page.route('**/api/v1/venue-layout/deepseek',route=>route.fulfill({json:envelope(false)}));
+  await configure?.();
   const loaded=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/v1/resources/${resource.id}/layout`);
   await page.goto(`/resources/${resource.id}/layout`);expect((await loaded).status()).toBe(200);await expect(page.locator('.plan-svg')).toBeVisible();
   await expect(page.locator('.three-host canvas')).toBeVisible();
+  return () => document;
 }
 async function pngSize(download:Download){
   const path=await download.path();expect(path).not.toBeNull();const bytes=await readFile(path!);
   expect(bytes.subarray(0,8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
   return {path:path!,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)};
 }
-async function expectPainted(page:Page,path:string){
+async function expectPainted(page:Page,path:string, checkFraming=false){
   const bytes=await readFile(path);
-  const colors=await page.evaluate(async source=>{
+  const result=await page.evaluate(async source=>{
     const image=new Image();image.src=source;await image.decode();
     const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;const context=canvas.getContext('2d')!;
     context.drawImage(image,0,0,64,64);const pixels=context.getImageData(0,0,64,64).data,values=new Set<string>();
     for(let index=0;index<pixels.length;index+=4)values.add(`${pixels[index]},${pixels[index+1]},${pixels[index+2]}`);
-    return values.size;
+    let edgePainted=false;
+    for(let x=0;x<64;x++) for(const index of [4*x,4*(63*64+x),4*x*64,4*(x*64+63)])
+      if(pixels[index]!==pixels[0] || pixels[index+1]!==pixels[1] || pixels[index+2]!==pixels[2]) edgePainted=true;
+    return {colors:values.size,edgePainted};
   },'data:image/png;base64,'+bytes.toString('base64'));
-  expect(colors).toBeGreaterThan(10);
+  expect(result.colors).toBeGreaterThan(10);
+  if(checkFraming) expect(result.edgePainted).toBe(false);
+}
+
+/** 最小矢量 PDF 夹具，经过真实 PDF worker 生成描图底图。 */
+function planPdf() {
+  const lines='0.5 w 10 10 m 110 10 l 110 80 l 70 80 l 70 60 l 10 60 l h S\n';
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 90] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${lines.length} >>\nstream\n${lines}endstream`];
+  let pdf='%PDF-1.4\n';
+  const offsets=objects.map((object,i)=>{const offset=pdf.length;pdf+=`${i+1} 0 obj\n${object}\nendobj\n`;return offset;});
+  const xref=pdf.length;
+  pdf+=`xref\n0 5\n0000000000 65535 f \n${offsets.map(value=>`${String(value).padStart(10,'0')} 00000 n \n`).join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf,'ascii');
 }
 test('只读场地的平面和三维导出真实 4K PNG，导出后预览仍可操作',async({page},info)=>{
   test.setTimeout(90000);await fixture(page);
@@ -42,6 +71,81 @@ test('只读场地的平面和三维导出真实 4K PNG，导出后预览仍可�
   await page.getByRole('button',{name:'重置视角',exact:true}).click();await expect(page.getByRole('button',{name:'导出三维图（4K）',exact:true})).toBeEnabled();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开口',async({page},info)=>{
+  test.setTimeout(90000);
+  const saved=await fixture(page,true);
+  await page.getByRole('button',{name:'图纸建模',exact:true}).click();
+  const editor=page.getByRole('region',{name:'图纸建模'});
+  const canvas=editor.locator('svg');
+  const file=editor.getByLabel('导入平面图');
+  const apply=editor.getByRole('button',{name:'应用识别模型'});
+  await file.setInputFiles({name:'矢量图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
+  await expect(editor.getByText('矢量图纸.pdf')).toBeVisible();
+  await expect(canvas.locator('image')).toHaveCount(1);
+  await expect(apply).toBeEnabled();
+  const drawing=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=900;
+    const context=canvas.getContext('2d')!;
+    context.fillStyle='#fff';context.fillRect(0,0,1200,900);
+    context.strokeStyle='#344251';context.lineWidth=8;
+    context.beginPath();context.moveTo(100,100);context.lineTo(500,100);
+    context.moveTo(536,100);context.lineTo(1100,100);context.lineTo(1100,800);context.lineTo(700,800);
+    context.lineTo(700,600);context.lineTo(100,600);context.lineTo(100,100);
+    context.moveTo(100,355);context.lineTo(1100,355);context.stroke();
+    context.lineWidth=2;context.beginPath();context.moveTo(100,38);context.lineTo(1100,38);context.stroke();
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
+  await file.setInputFiles({name:'凹角平面图.png',mimeType:'image/png',buffer:Buffer.from(drawing,'base64')});
+  await expect(editor.getByText('凹角平面图.png')).toBeVisible();
+  await expect(apply).toBeEnabled();
+  await expect(page.getByRole('button',{name:'剖切查看室内'})).toBeVisible();
+  expect(saved().room.geometry).toBeUndefined();
+  await editor.getByRole('button',{name:'校准实际尺寸'}).click();
+  // 自动草稿在校准时按图上两点缩放，校准本身不写入原场地方案。
+  const pick=async(x:number,y:number)=>{
+    await canvas.scrollIntoViewIfNeeded();
+    const position=await canvas.evaluate((element:SVGSVGElement,[x,y]:[number,number])=>{
+      const point=element.createSVGPoint();point.x=x;point.y=y;
+      const client=point.matrixTransform(element.getScreenCTM()!);
+      return {x:client.x,y:client.y};
+    },[x,y] as [number,number]);
+    await page.mouse.click(position.x,position.y);
+  };
+  await pick(100,100);await pick(1100,100);
+  // 距离框在有校准点时仍须清楚可填，避免空值被提交后只出现泛化错误。
+  const metres=editor.getByLabel('两点实际距离（米）');
+  const calibrate=editor.getByRole('button',{name:'校准比例'});
+  await expect(metres).toBeVisible();
+  await expect(calibrate).toBeDisabled();
+  await metres.fill('10');
+  await calibrate.click();
+  await expect(editor.getByText(/比例已校准/)).toBeVisible();
+  await apply.click();
+  await expect(editor.getByRole('button',{name:'留门洞'})).toBeEnabled();
+  await page.getByRole('button',{name:'保存场地底图'}).click();
+  await expect(page.getByRole('status').filter({hasText:'场地底图与默认布置已保存'})).toBeVisible();
+  const room=saved().room;
+  const {outline,walls}=room.geometry!;
+  expect(room.estimated).toBe(false);
+  expect(outline.length).toBe(6);
+  expect(Math.max(...outline.map(p=>p.x))).toBeCloseTo(11,0);
+  expect(walls.some(w=>Math.abs(w.start.y-3.55)<.1 && Math.abs(w.end.x-w.start.x)>9)).toBe(true);
+  const top=walls.filter(w=>Math.abs(w.start.y-1)<.12 && Math.abs(w.end.y-1)<.12);
+  expect(top.some(w=>w.start.x<4 && w.end.x<5.12)).toBe(true);
+  expect(top.some(w=>w.start.x>5.22 && w.end.x>10)).toBe(true);
+  expect(top.some(w=>w.start.x<5.18 && w.end.x>5.18)).toBe(false);
+  expect(walls.every(w=>w.start.y>.7 && w.end.y>.7)).toBe(true);
+  expect(JSON.stringify(saved())).not.toMatch(/blob:|凹角平面图/);
+  await page.reload();
+  await expect(page.locator('.plan-svg polygon')).toHaveCount(2);
+  await page.getByRole('button',{name:'剖切查看室内'}).click();
+  await expect(page.getByRole('button',{name:'显示完整墙体'})).toBeVisible();
+  const downloaded=page.waitForEvent('download');
+  await page.getByRole('button',{name:'导出三维图（4K）',exact:true}).click();
+  const rendered=await pngSize(await downloaded);
+  await expectPainted(page,rendered.path,true);
+  await copyFile(rendered.path,info.outputPath('venue-blueprint-render.png'));
+});
 test('PNG 编码失败可重试，三维导出失败不隐藏或改尺寸的正常预览',async({page})=>{
   test.setTimeout(90000);await fixture(page);
   // 仅让下一次 4K 画布编码失败；仍执行真实离屏 WebGL 渲染和原组件的恢复逻辑。
@@ -52,4 +156,46 @@ test('PNG 编码失败可重试，三维导出失败不隐藏或改尺寸的正�
   await page.getByRole('button',{name:'导出三维图（4K）',exact:true}).click();await expect(page.locator('.venue-three [role="alert"]')).toContainText('超高清图片生成失败');await expect(page.locator('.three-host canvas')).toBeVisible();
   const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'导出三维图（4K）',exact:true}).click();const retried=await pngSize(await downloaded);expect(Math.max(retried.width,retried.height)).toBe(3840);
   await expect(page.locator('.venue-three [role="alert"]')).toHaveCount(0);
+});
+
+test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持原方案',async({page})=>{
+  const result={geometry:{outline:[{x:5,y:10},{x:95,y:10},{x:95,y:90},{x:5,y:90}],walls:[
+    {start:{x:5,y:10},end:{x:45,y:10},thickness:.4},
+    {start:{x:55,y:10},end:{x:95,y:10},thickness:.4},
+    {start:{x:95,y:10},end:{x:95,y:90},thickness:.4},
+  ]},dimensions:[
+    {start:{x:5,y:5},end:{x:95,y:5},metres:54,text:'54米',scope:'主体总跨度'},
+    {start:{x:98,y:10},end:{x:98,y:90},metres:36,text:'36米',scope:'主体进深'},
+  ],height:{metres:8.9,text:'层高8.9米'},uncertain:[{start:{x:45,y:10},end:{x:45,y:90},label:'疑似活动隔断'}]};
+  let uploads=0;
+  // 这里只替代模型 HTTP 响应，实际导入、选择、三维生成和保存仍由页面处理。
+  const saved=await fixture(page,true,async()=>{
+    await page.route('**/api/v1/venue-layout/deepseek*',route=>{
+      const request=route.request();
+      if(request.method()==='GET') return route.fulfill({json:envelope(true)});
+      uploads++;
+      expect(new URL(request.url()).searchParams.get('venueId')).toBe(resource.id);
+      expect(request.postDataBuffer()?.includes(Buffer.from('filename="drawing.png"'))).toBe(true);
+      return route.fulfill({json:envelope(result)});
+    });
+  });
+  await page.getByRole('button',{name:'图纸建模',exact:true}).click();
+  const editor=page.getByRole('region',{name:'图纸建模'});
+  await editor.getByLabel('导入平面图').setInputFiles({name:'验收图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
+  const model=editor.getByRole('button',{name:'用 DeepSeek 识图'});
+  await expect(model).toBeEnabled();
+  expect(uploads).toBe(0);
+  await model.click();
+  await expect(editor.getByText('DeepSeek 草稿')).toBeVisible();
+  await expect(editor.getByText('图纸层高：8.9 米')).toBeVisible();
+  await expect(editor.getByText('待确认，未生成墙：疑似活动隔断')).toBeVisible();
+  expect(uploads).toBe(1);
+  expect(saved().room.geometry).toBeUndefined();
+  await editor.getByRole('button',{name:'应用识别模型'}).click();
+  await page.getByRole('button',{name:'保存场地底图'}).click();
+  await expect.poll(()=>saved().room.geometry?.walls.length).toBe(3);
+  expect(saved().room.height).toBe(8.9);
+  expect(saved().room.width).toBe(60);
+  expect(saved().room.length).toBe(45);
+  expect(saved().room.estimated).toBe(false);
 });

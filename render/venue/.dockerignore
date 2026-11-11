@@ -1,0 +1,6 @@
+# 只将可维护源码打包，不携带测试图片、场地资料或本机令牌。
+**
+!Dockerfile
+!contract.py
+!render.py
+!server.py

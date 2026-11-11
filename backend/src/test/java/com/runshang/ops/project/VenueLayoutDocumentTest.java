@@ -27,6 +27,29 @@ class VenueLayoutDocumentTest {
         var doc=VenueLayoutDocument.defaults(mapper,"测试场地"); var items=(com.fasterxml.jackson.databind.node.ArrayNode)doc.path("objects"); items.add(object()); items.add(object());
         assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("编号");
     }
+    /** 有凹角及门洞的米制模型可保存；自交轮廓、越界墙段和原图引用在服务端被拒绝。 */
+    @Test void blueprintGeometryKeepsConcaveFloorAndWallGaps() throws Exception {
+        var doc=VenueLayoutDocument.defaults(mapper,"场地图纸");
+        var room=(ObjectNode)doc.path("room");
+        var model=(ObjectNode)mapper.readTree("""
+            {"outline":[{"x":1,"y":1},{"x":11,"y":1},{"x":11,"y":8},{"x":7,"y":8},{"x":7,"y":6},{"x":1,"y":6}],
+             "walls":[{"start":{"x":1,"y":1},"end":{"x":5,"y":1},"thickness":0.2},
+                      {"start":{"x":6.5,"y":1},"end":{"x":11,"y":1},"thickness":0.2}]}
+            """);
+        room.set("geometry",model);
+        assertThat(VenueLayoutDocument.validate(doc).path("room").path("geometry")).isEqualTo(model);
+        model.put("image","https://example.invalid/plan");
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("轮廓或墙段");
+        model.remove("image");
+        var start=(ObjectNode)model.path("walls").get(0).path("start");
+        start.put("x",13);
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("超出有效范围");
+        start.put("x",1);
+        model.set("outline",mapper.readTree("""
+            [{"x":1,"y":1},{"x":10,"y":7},{"x":1,"y":6},{"x":11,"y":1}]
+            """));
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("自交");
+    }
     /** 自定义网格必须有界；桌签关联必须指向本文档真实桌位，不允许任意远程模型。 */
     @Test void customGeometryAndNameplateReferencesAreValidatedAndCopied() throws Exception {
         var doc=VenueLayoutDocument.defaults(mapper,"自定义场地");var objects=(com.fasterxml.jackson.databind.node.ArrayNode)doc.path("objects");

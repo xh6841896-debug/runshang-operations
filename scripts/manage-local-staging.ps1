@@ -41,6 +41,11 @@ switch($Action) {
                 Invoke-Docker @('run','--rm','--network','none','--cap-drop','ALL','--user',$reader,'--entrypoint','tar','-v',('runshang-local-staging_'+$volume+':/source:ro'),'-v',($backup+':/backup'),$values.STAGING_STORAGE_IMAGE,'-czf',('/backup/'+$volume+'.tar.gz'),'-C','/source','.')
             }
             foreach($name in @('.env','s3.json','cacerts','root.crt','ca-thumbprint.txt','管理员登录.json')){Copy-Item -LiteralPath (Join-Path $runtime $name) -Destination $backup}
+            # 容器令牌和后端RAM调用凭证分别保存；存在时一并纳入受限备份，防止恢复后失配。
+            foreach($name in @('venue-render.env','venue-render-client.env')){
+                $renderSecrets=Join-Path $runtime $name
+                if(Test-Path -LiteralPath $renderSecrets){Copy-Item -LiteralPath $renderSecrets -Destination $backup}
+            }
             $manifest=@(Get-ChildItem -LiteralPath $backup -File | ForEach-Object{[pscustomobject]@{file=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()}})
             $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $backup 'manifest.json') -Encoding utf8
             Write-Output "PASS: 数据库、私有文件和恢复密钥已备份：$backup"

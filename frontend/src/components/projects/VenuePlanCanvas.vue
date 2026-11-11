@@ -11,6 +11,8 @@ const view = computed(() => { const w=(props.document.room.width+2)/scale.value,
 const viewBox = computed(()=>`${view.value.x} ${view.value.y} ${view.value.w} ${view.value.h}`);
 const marquee=ref<{x:number;y:number;width:number;height:number}>();
 const objects=computed(()=>[...props.document.objects,...(props.preview || [])]);
+const geometry=computed(()=>props.document.room.geometry);
+const outline=computed(()=>geometry.value?.outline.map(p=>`${p.x},${p.y}`).join(" "));
 let dragging: { pointer:number; start:[number,number]; positions: {id:string;x:number;y:number}[]; pan?:{x:number;y:number};marquee?:boolean;previous?:string[] } | undefined;
 function point(event: PointerEvent | WheelEvent): [number,number] { const p=svg.value!.createSVGPoint(); p.x=event.clientX; p.y=event.clientY; const ctm=svg.value!.getScreenCTM(); const q=ctm?p.matrixTransform(ctm.inverse()):p; return [q.x,q.y]; }
 function begin(event: PointerEvent, object?: VenueObject) {
@@ -32,8 +34,16 @@ watch(()=>`${props.document.room.width}:${props.document.room.length}`,fit);
   <div class="venue-plan"><div class="plan-tools"><strong>{{ $t("二维编辑 ") }}<small>{{ $t("单位：米") }}</small></strong><div><button type="button" :aria-label="$t('缩小画布')" @click="zoom(.8)">−</button><span>{{ Math.round(scale*100) }}%</span><button type="button" :aria-label="$t('放大画布')" @click="zoom(1.25)">＋</button><button type="button" @click="fit">{{ $t("适合画布") }}</button></div></div>
     <svg ref="svg" class="plan-svg" :viewBox="viewBox" role="img" :aria-label="$t('场地二维编辑画布，点击选择，拖动摆放；可在右侧输入精确尺寸和坐标')" @pointerdown="begin($event)" @pointermove="move" @pointerup="end" @pointercancel="end" @contextmenu.prevent @wheel.prevent="zoom($event.deltaY>0?.9:1.1)">
       <defs><pattern id="venue-meter-grid" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M 1 0 L 0 0 0 1" fill="none" stroke="#e4eaf0" stroke-width=".015" /></pattern></defs>
-      <rect x="0" y="0" :width="document.room.width" :height="document.room.length" fill="white" stroke="#8e9caa" stroke-width=".04" />
-      <rect x="0" y="0" :width="document.room.width" :height="document.room.length" fill="url(#venue-meter-grid)" />
+      <!-- 已描绘的凹形轮廓同时限定地板和网格，矩形尺寸仍用作编辑坐标范围。 -->
+      <template v-if="geometry">
+        <polygon :points="outline" fill="white" stroke="#8e9caa" stroke-width=".04" />
+        <polygon :points="outline" fill="url(#venue-meter-grid)" />
+        <line v-for="(wall,index) in geometry.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" stroke="#48637a" :stroke-width="wall.thickness" />
+      </template>
+      <template v-else>
+        <rect x="0" y="0" :width="document.room.width" :height="document.room.length" fill="white" stroke="#8e9caa" stroke-width=".04" />
+        <rect x="0" y="0" :width="document.room.width" :height="document.room.length" fill="url(#venue-meter-grid)" />
+      </template>
       <text :x="document.room.width/2" y="-.35" text-anchor="middle" class="plan-dimension">{{ document.room.width }}m</text><text x="-.35" :y="document.room.length/2" :transform="`rotate(-90 -.35 ${document.room.length/2})`" text-anchor="middle" class="plan-dimension">{{ document.room.length }}m</text>
       <g v-for="o in objects" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`" class="plan-object" :style="preview?.some(item=>item.id===o.id)?{opacity:.45,pointerEvents:'none'}:{}" :class="{ selected:selected.includes(o.id), locked:o.locked }" @pointerdown.stop="begin($event,o)"><title>{{ o.label }} · {{ o.width }} × {{ o.length }} × {{ o.height }}m{{ o.locked?$t(" · 已锁定"):'' }}</title>
         <ellipse v-if="o.type==='ROUND_TABLE' || o.shape==='cylinder' || o.shape==='ellipsoid'" :rx="o.width/2" :ry="o.length/2" :fill="o.color" />

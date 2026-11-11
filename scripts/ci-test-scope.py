@@ -52,10 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 本轮只验证历史目标、上传调度与文件生命周期，不启动无关问卷、赛事和场地用例。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/FileDirectory.spec.ts', 'tests/SmartArchive.spec.ts', 'tests/SmartArchiveDialog.spec.ts']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/archive-project-selection.spec.ts', 'tests/e2e/material-directory.spec.ts', '--grep=归档改进', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=FileOperationsServiceTest,WorkflowOptimizationIntegrationTest#historicalTargetCreatesAndReusesProjectAndActivityWithoutExecution+fileBatchDeletionAndPurgeRespectIndependentPermissionsAndSharedObjects+fileDeletionIsRecoverableVersionedAndRequiresManagement', 'verify']),
+        # 本轮只验证场地识图、几何、渲染授权与独立颁奖预演，不重复历史模块的已通过检查。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/venue-layout.spec.ts', 'tests/venue-export.spec.ts', 'tests/blueprint-model.spec.ts', 'tests/VenueRenderPanel.spec.ts']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', 'tests/e2e/race-awards-preview.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueLayoutDocumentTest,VenueDeepSeekServiceTest,VenueRenderClientTest,ProjectExecutionIntegrationTest#venueRender*', 'verify']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

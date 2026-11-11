@@ -3,6 +3,7 @@ package com.runshang.ops.project;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runshang.ops.common.exception.ApiException;
+import java.awt.geom.Line2D;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 
@@ -19,6 +20,7 @@ final class VenueLayoutDocument {
         if(doc==null || !doc.isObject() || doc.toString().length()>2_000_000 || doc.path("schemaVersion").asInt()!=1) fail("场地文档格式无效");
         text(doc,"name",160,false); var room=doc.path("room"); if(!room.isObject() || !room.path("estimated").isBoolean()) fail("请设置场地尺寸和尺寸来源");
         number(room,"width",1,300); number(room,"length",1,300); number(room,"height",1,50); number(room,"grid",0.01,1);
+        if(room.has("geometry")) geometry(room);
         var objects=doc.path("objects"); if(!objects.isArray() || objects.size()>2000) fail("场地最多容纳2000个物品");
         var ids=new HashSet<String>();
         for(var item:objects) {
@@ -47,6 +49,48 @@ final class VenueLayoutDocument {
             if(target==null || (key.equals("seatId")?!target.path("type").asText().equals("CHAIR"):!Set.of("TABLE","ROUND_TABLE","COFFEE_TABLE","CHECKIN").contains(target.path("type").asText())))fail("桌签关联的桌位或座位不存在");
         }
         return doc.deepCopy();
+    }
+    /** 方案只接收有界的米制轮廓和墙段，原始图纸、图片地址和脚本不进入模型数据。 */
+    private static void geometry(JsonNode room) {
+        var geometry=room.path("geometry");
+        var outline=geometry.path("outline");
+        var walls=geometry.path("walls");
+        if(!geometry.isObject() || geometry.size()!=2 || !outline.isArray() || outline.size()<3 || outline.size()>120
+                || !walls.isArray() || walls.size()>240) fail("场地轮廓或墙段数量无效");
+        double width=room.path("width").asDouble(), length=room.path("length").asDouble();
+        var points=new ArrayList<PlanPoint>();
+        for(var item:outline) points.add(point(item,width,length));
+        double area=0;
+        for(int i=0;i<points.size();i++) {
+            var a=points.get(i); var b=points.get((i+1)%points.size());
+            if(a.distance(b)<.05) fail("场地轮廓的边至少为0.05米");
+            area+=a.x*b.y-b.x*a.y;
+            for(int j=i+1;j<points.size();j++) {
+                var c=points.get(j); var d=points.get((j+1)%points.size());
+                boolean overlap;
+                if(j==i+1) overlap=onSegment(d,a,b) || onSegment(a,c,d);
+                else if(i==0 && j==points.size()-1) overlap=onSegment(c,a,b) || onSegment(b,c,d);
+                else overlap=Line2D.linesIntersect(a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y);
+                if(overlap) fail("场地轮廓不能自交或折回");
+            }
+        }
+        if(Math.abs(area)<.02) fail("场地轮廓面积过小");
+        for(var wall:walls) {
+            if(!wall.isObject() || wall.size()!=3) fail("场地墙段格式无效");
+            number(wall,"thickness",.02,2);
+            if(point(wall.path("start"),width,length).distance(point(wall.path("end"),width,length))<.05) fail("墙段至少为0.05米");
+        }
+    }
+    private record PlanPoint(double x,double y) {
+        double distance(PlanPoint other) { return Math.hypot(x-other.x,y-other.y); }
+    }
+    private static boolean onSegment(PlanPoint p,PlanPoint a,PlanPoint b) {
+        return Line2D.ptSegDist(a.x,a.y,b.x,b.y,p.x,p.y)<1e-8;
+    }
+    private static PlanPoint point(JsonNode point,double width,double length) {
+        if(!point.isObject() || point.size()!=2) fail("场地坐标格式无效");
+        number(point,"x",0,width); number(point,"y",0,length);
+        return new PlanPoint(point.path("x").asDouble(),point.path("y").asDouble());
     }
     /** 文档长度之外再限制几何规模、坐标和索引，防止模型数据造成越界访问或无限渲染负担。 */
     private static void model(JsonNode model) {

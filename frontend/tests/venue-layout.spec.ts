@@ -1,6 +1,36 @@
 import { parseObj } from "../src/venue/model";
 import { describe, expect, it } from "vitest";
+import { recognizeBlueprint } from "../src/venue/blueprint-recognition";
+import { outlineArea } from "../src/venue/blueprint";
 import { createObject, copyDocument, distribute, selectWithin, csvValue, generateBatch, inventory, layoutIssues, layoutSvg, newDocument, outside } from "../src/venue/layout";
+
+it("薄双线图纸含多个宽开口时补全地面，保留独立墙段和入口",()=>{
+  // 合成宴会厅的宽开口、独立隔墙和右侧尺寸线，业务原图无需进入源码。
+  const width=560,height=520,data=new Uint8ClampedArray(width*height*4).fill(255);
+  function line(x:number,y:number,endX:number,endY:number) {
+    for(let py=y;py<=endY;py++) for(let px=x;px<=endX;px++) {
+      const pixel=(py*width+px)*4;
+      data[pixel]=0;data[pixel+1]=0;data[pixel+2]=0;
+    }
+  }
+  function horizontal(x:number,end:number,y:number) {line(x,y,end,y);line(x,y+3,end,y+3);}
+  function vertical(y:number,end:number,x:number) {line(x,y,x,end);line(x+3,y,x+3,end);}
+  for(const [start,end] of [[55,150],[223,330],[397,458]] as const) horizontal(start,end,80);
+  vertical(80,240,55);vertical(284,450,55);vertical(80,450,455);
+  horizontal(55,185,447);horizontal(325,458,447);
+  horizontal(55,127,285);horizontal(195,325,285);horizontal(390,458,285);
+  horizontal(195,325,259);vertical(259,288,195);vertical(259,288,322);
+  line(476,80,476,450);line(467,80,498,80);line(467,450,498,450);
+  const result=recognizeBlueprint({width,height,data});
+  expect(result?.inferredBoundary).toBe(true);
+  expect(outlineArea(result!.geometry.outline)).toBeGreaterThan(135_000);
+  expect(Math.max(...result!.geometry.outline.map(point=>point.x))).toBeLessThan(465);
+  const partition=result!.geometry.walls.filter(wall=>Math.abs(wall.start.y-286)<4 && Math.abs(wall.end.y-286)<4);
+  const covers=(x:number)=>partition.some(wall=>wall.start.x<x && wall.end.x>x);
+  expect(covers(260)).toBe(true);
+  expect(covers(158)).toBe(false);
+  expect(covers(354)).toBe(false);
+});
 
 /** 真实米制几何与批量排布规则回归，避免外观修改破坏物料数量和导出安全。 */
 describe("venue geometry and batch layout", () => {

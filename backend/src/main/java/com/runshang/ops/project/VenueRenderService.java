@@ -1,0 +1,68 @@
+package com.runshang.ops.project;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import com.runshang.ops.project.files.*;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 按原场地/活动权限保存任务与快照；短事务入队，断开浏览器不会中止后台作业或丢失历史图片。 */
+@Service
+public class VenueRenderService {
+    public record Input(UUID id,UUID venueId,UUID project,UUID activity,JsonNode document,JsonNode camera) {}
+    private final JdbcTemplate jdbc;private final ObjectMapper mapper;private final VenueLayoutService layouts;private final ProjectDirectory directory;
+    private final ProjectAudit audit;private final VenueRenderClient client;private final FileSafety safety;private final PrivateObjectStore store;private final int limit;
+    public VenueRenderService(JdbcTemplate jdbc,ObjectMapper mapper,VenueLayoutService layouts,ProjectDirectory directory,ProjectAudit audit,VenueRenderClient client,FileSafety safety,PrivateObjectStore store,@Value("${APP_VENUE_RENDER_JOB_LIMIT:1}") int limit) {
+        this.jdbc=jdbc;this.mapper=mapper;this.layouts=layouts;this.directory=directory;this.audit=audit;this.client=client;this.safety=safety;this.store=store;this.limit=limit;
+    }
+    public boolean available(){return client.available() && safety.available() && limit>0;}
+    private void read(UUID venue,UUID project,UUID activity) {
+        if(venue==null || (project==null)!=(activity==null))throw new ApiException("VENUE_RENDER_SCOPE","场地与活动范围无效",HttpStatus.BAD_REQUEST);
+        if(project==null)layouts.get(venue);else layouts.activity(project,activity,venue);
+    }
+    @Transactional
+    public Map<String,Object> create(Input input) {
+        if(input.id()==null || input.venueId()==null)throw new ApiException("VENUE_RENDER_INVALID","任务和场地编号不能为空",HttpStatus.BAD_REQUEST);
+        layouts.authorizeModelAnalysis(input.venueId(),input.project(),input.activity());
+        if(!available())throw new ApiException("VENUE_RENDER_UNAVAILABLE","云端渲染尚未配置或文件服务未就绪",HttpStatus.SERVICE_UNAVAILABLE);
+        var scene=client.scene(input.document(),input.camera());
+        directory.lockForWrite();jdbc.execute("SELECT pg_advisory_xact_lock(712091055)");
+        var old=jdbc.queryForList("SELECT created_by,scene::text FROM venue_render_job WHERE id=?",input.id());
+        if(!old.isEmpty()) {
+            if(!old.getFirst().get("created_by").equals(directory.actor().employeeId()) || !parse(old.getFirst().get("scene")).equals(scene))throw new ApiException("VENUE_RENDER_CONFLICT","任务编号已被使用，请重新读取状态",HttpStatus.CONFLICT);
+            return get(input.id());
+        }
+        if(jdbc.queryForObject("SELECT count(*) FROM venue_render_job",Long.class)>=limit)throw new ApiException("VENUE_RENDER_TRIAL_LIMIT","首轮渲染任务额度已用，请先核对阿里云实际CU用量",HttpStatus.CONFLICT);
+        jdbc.update("INSERT INTO venue_render_job(id,venue_id,project_id,activity_id,created_by,status,scene) VALUES (?,?,?,?,?,'QUEUED',?::jsonb)",input.id(),input.venueId(),input.project(),input.activity(),directory.actor().employeeId(),scene.toString());
+        audit.record("VENUE_RENDER_CREATE","venue_render_job",input.id(),input.project(),"提交一张场地写实渲染",null,Map.of("venueId",input.venueId(),"objects",scene.path("document").path("objects").size()));
+        return get(input.id());
+    }
+    public List<Map<String,Object>> list(UUID venue,UUID project,UUID activity) {
+        read(venue,project,activity);
+        return jdbc.queryForList("SELECT id,status,message,created_at AS \"createdAt\",finished_at AS \"finishedAt\",metadata,(object_key IS NOT NULL) AS \"imageAvailable\" FROM venue_render_job WHERE venue_id=? AND project_id IS NOT DISTINCT FROM ?::uuid AND activity_id IS NOT DISTINCT FROM ?::uuid ORDER BY created_at DESC LIMIT 20",venue,project,activity).stream().map(this::view).toList();
+    }
+    public Map<String,Object> get(UUID id) {return view(require(id));}
+    public String image(UUID id) {
+        var job=require(id);
+        if(!"SUCCEEDED".equals(job.get("status")))throw new ApiException("VENUE_RENDER_PENDING","渲染图片尚未就绪",HttpStatus.CONFLICT);
+        return store.preview(job.get("object_key").toString(),"场地效果图-"+id+".png","image/png");
+    }
+    private Map<String,Object> require(UUID id) {
+        var rows=jdbc.queryForList("SELECT * FROM venue_render_job WHERE id=?",id);
+        if(rows.isEmpty())throw new ApiException("VENUE_RENDER_NOT_FOUND","渲染任务不存在或无权访问",HttpStatus.NOT_FOUND);
+        var row=rows.getFirst();read((UUID)row.get("venue_id"),(UUID)row.get("project_id"),(UUID)row.get("activity_id"));return row;
+    }
+    private Map<String,Object> view(Map<String,Object> row) {
+        var view=new LinkedHashMap<String,Object>();for(String key:List.of("id","status","message"))view.put(key,row.get(key));
+        view.put("createdAt",row.containsKey("createdAt")?row.get("createdAt"):row.get("created_at"));view.put("finishedAt",row.containsKey("finishedAt")?row.get("finishedAt"):row.get("finished_at"));
+        view.put("imageAvailable",row.containsKey("imageAvailable")?row.get("imageAvailable"):row.get("object_key")!=null);
+        view.put("metadata",row.get("metadata")==null?null:parse(row.get("metadata")));return view;
+    }
+    private JsonNode parse(Object value){try{return mapper.readTree(value.toString());}catch(java.io.IOException failure){throw new IllegalStateException("渲染任务记录损坏",failure);}}
+}
