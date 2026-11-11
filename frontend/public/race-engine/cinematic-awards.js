@@ -4,7 +4,7 @@ import {mediaUrl} from './media-cache.js'
 export function prepareCinematic(){
   const video=document.createElement('video');video.src=mediaUrl('finale-loop');video.muted=true;video.playsInline=true;video.preload='auto';video.setAttribute('aria-hidden','true');video.load();return video
 }
-export function mountCinematicAwards(wall,teams,moving,prepared){
+export function mountCinematicAwards(wall,teams,moving,prepared,thirdPrize=[]){
   const screens=[...wall.querySelectorAll(':scope>.side')].map((side,screenIndex)=>{
     const layer=document.createElement('section');layer.className='film-awards';layer.setAttribute('aria-label',`${screenIndex===0?'一':'三'}号屏，完整颁奖结果`)
     const backdrop=document.createElement('div');backdrop.className='film-backdrop';backdrop.setAttribute('aria-hidden','true')
@@ -28,10 +28,22 @@ export function mountCinematicAwards(wall,teams,moving,prepared){
       sparks.innerHTML=Array.from({length:16},(_,i)=>`<i style="--dx:${Math.cos(i*2.4)*(170+i%4*24)}px;--dy:${Math.sin(i*2.4)*(75+i%3*22)}px;--spin:${i*43}deg"></i>`).join('')
       card.append(prize,name,sparks);(index<2?gold:silver).append(card);return card
     })
+    // 三等奖单列展示后台确认的队伍，队名按纯文本写入两侧屏。
+    let bronze=null
+    if(thirdPrize.length){
+      layer.classList.add('has-third-prize')
+      bronze=document.createElement('section');bronze.className='film-third-list'
+      const heading=document.createElement('h3');heading.textContent='团体三等奖'
+      const names=document.createElement('ul')
+      thirdPrize.forEach(team=>{
+        const name=document.createElement('li');name.dataset.team=team.no;name.textContent=team.name;names.append(name)
+      })
+      bronze.append(heading,names);results.append(bronze)
+    }
     layer.append(backdrop,atmosphere,stage,mascot,title,results);side.append(layer)
     poster.addEventListener('error',()=>layer.classList.add('media-missing'))
     backdropPoster.addEventListener('error',()=>backdropPoster.hidden=true)
-    return {layer,poster,video,cards,title,bursts,mascot,backdropPoster,backdropVideo,backdropFailed:false}
+    return {layer,poster,video,cards,title,bursts,mascot,backdropPoster,backdropVideo,backdropFailed:false,bronze}
   })
   const video=screens[0].video
   document.documentElement.dataset.cinematic='true'
@@ -46,6 +58,11 @@ export function mountCinematicAwards(wall,teams,moving,prepared){
       if(!staticMode&&!revealed&&t>=1.4)screen.mascot.classList.add('is-greeting')
       screen.cards.forEach((card,i)=>{const p=Math.max(0,Math.min(1,(t-(i<2?2+i*.25:3.3+(i-2)*.22))/.65));card.style.setProperty('--award-reveal',p*p*(3-2*p));card.style.setProperty('--award-impact',Math.sin(p*Math.PI))})
       screen.title.style.opacity=String(Math.min(1,t/.8))
+      if(screen.bronze){
+        const p=Math.max(0,Math.min(1,(t-4.05)/.55));
+        screen.bronze.style.opacity=String(p)
+        screen.bronze.setAttribute('aria-hidden',String(p===0))
+      }
     })
     if(!staticMode&&!video.ended)raf=requestAnimationFrame(sync)
   }

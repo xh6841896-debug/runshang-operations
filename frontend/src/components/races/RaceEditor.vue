@@ -2,7 +2,7 @@
 <script setup lang="ts">
 // 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
 import { computed, onMounted, ref } from "vue";
-import { raceApi, type RaceSession } from "../../api/races";
+import { raceApi, round2SingleQuestions, type RaceScenarioType, type RaceSession } from "../../api/races";
 import { projectApi } from "../../api/projects";
 import { useAuthStore } from "../../stores/auth";
 
@@ -16,6 +16,16 @@ const name = ref(props.session?.name || ""), busy = ref(false), error = ref("");
 const names = ref(props.session?.state.teams.map(t=>t.name).join("\n") || ["海峡先锋","闽江竞锋","凌云报关","丝路领航","逐浪精英","远航通关","榕城奋进","同心致远","蓝海破浪","卓越同行"].join("\n"));
 const teamMode = props.mode==='teams';
 const latestRules=props.session?props.session.state.rulesVersion===2:true;
+// 题型按最终题单顺序填写，旧场次已有成绩后仍可修改队名。
+const editableQuestionPlan=teamMode && latestRules && props.session?.state.phase==='ROUND2'
+  && !(props.session.state.round2Questions || 0) && props.session.state.teams.every(team=>team.round2Score===0);
+const scenarioTypes=ref<(RaceScenarioType|'')[]>([...(props.session?.state.scenarioQuestionTypes || [])]);
+function setScenarioCount(event:Event) {
+  const count=(event.target as HTMLInputElement).valueAsNumber;
+  scenarioTypes.value=Number.isInteger(count) && count>=1 && count<=40
+    ? Array.from({length:count},(_,index)=>scenarioTypes.value[index] || '')
+    : [];
+}
 // 彩排使用独立场次并在名称中明确标识，复用既有隔离与审计，不复制或清空正式比赛成绩。
 const rehearsal=ref(false);
 const search = ref(""), page = ref(0), total = ref(0), projects = ref<{id:string;name:string}[]>([]), projectError = ref(""), searching = ref(false);
@@ -34,9 +44,13 @@ async function save() {
     const teams=teamMode ? names.value.split(/\r?\n/).map(n=>n.trim()).filter(Boolean) : props.session?.state.teams.map(t=>t.name) || [];
     if(teamMode && (teams.length<6 || teams.length>20 || new Set(teams).size!==teams.length || teams.some(n=>n.length>32))) throw Error("请逐行填写 6 至 20 个不重复队名，每个不超过 32 个字符。");
     if(teamMode && latestRules && teams.length!==10)throw Error('新赛制请填写首轮晋级的 10 支队伍。');
+    if(editableQuestionPlan && (!scenarioTypes.value.length || scenarioTypes.value.includes('')))
+      throw Error('请按最终题单设置每道情景小题的题型。');
     const raceName=!props.session && rehearsal.value ? `【彩排】${name.value.trim()}` : name.value.trim();
     if(raceName.length>160)throw Error('比赛名称含彩排标识不能超过 160 个字符。');
-    const input={name:raceName,projectId:projectId.value || null,teams,revision:initialRevision,rulesVersion:props.session?.state.rulesVersion ?? (props.session?1:2)};
+    const input={name:raceName,projectId:projectId.value || null,teams,revision:initialRevision,rulesVersion:props.session?.state.rulesVersion ?? (props.session?1:2),
+      ...(editableQuestionPlan?{scenarioQuestionTypes:scenarioTypes.value.filter(type=>type!=='')}:{}),
+    };
     const id=props.session ? (await raceApi.update(props.session.id,input)).id : await raceApi.create(input); emit("saved",id);
   } catch(cause) { error.value=cause instanceof Error ? cause.message : "保存失败，请重试。"; }
   finally { busy.value=false; }
@@ -54,6 +68,19 @@ onMounted(()=>{if(props.session && !teamMode)void findProjects();});
         <p v-if="projectError" role="status">{{ $t(projectError) }}</p><label>{{ $t("所属项目") }}<ArtSelect v-model="projectId" @change="selectedProject=choices.find(p=>p.id===projectId)"><option value="">{{ $t("不关联项目") }}</option><option v-for="p in choices" :key="p.id" :value="p.id">{{ p.name }}</option></ArtSelect></label>
         <div v-if="total>25" class="identity-actions"><button type="button" class="secondary-action" :disabled="searching || page===0" @click="findProjects(page-1)">{{ $t("上一页项目") }}</button><span>{{ page+1 }} / {{ Math.ceil(total/25) }}</span><button type="button" class="secondary-action" :disabled="searching || (page+1)*25>=total" @click="findProjects(page+1)">{{ $t("下一页项目") }}</button></div>
       </section></template>
+      <fieldset v-if="editableQuestionPlan" class="race-scenario-plan">
+        <legend>{{ $t("第二轮题单") }}</legend>
+        <label>{{ $t("情景小题数量") }}<input type="number" min="1" max="40" step="1" required :value="scenarioTypes.length || ''" @change="setScenarioCount" /></label>
+        <label v-for="(_,index) in scenarioTypes" :key="index">
+          {{ $t("情景小题 {0}",[index+1]) }}
+          <ArtSelect v-model="scenarioTypes[index]">
+            <option value="">{{ $t("请选择题型") }}</option>
+            <option value="SINGLE">{{ $t("单选") }}</option>
+            <option value="MULTIPLE">{{ $t("多选") }}</option>
+          </ArtSelect>
+        </label>
+        <p class="race-help">{{ $t("前 20 题为普通单选。总计 {0} 题，理论满分 {1} 分。",[round2SingleQuestions+scenarioTypes.length,(round2SingleQuestions+scenarioTypes.length)*10]) }}</p>
+      </fieldset>
       <div class="identity-actions"><button type="button" class="secondary-action" :disabled="busy" @click="emit('close')">{{ $t("取消") }}</button><button type="submit" class="primary-action" :disabled="busy">{{ busy ? $t("正在保存…") : teamMode ? $t("保存队伍") : session ? $t("保存设置") : $t("创建比赛") }}</button></div>
     </ArtForm>
   </el-dialog>

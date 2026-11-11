@@ -68,21 +68,53 @@ test('新赛制保留原版追逐、晋级、百分享度与颁奖影片',async(
   await prepareArtPage(page);
   // 只替换 HTTP 为隔离快照，原版 JS、字体、CSS、影片及分数动画全部真实运行。
   let session:RaceSession={...race,state:{...race.state,rulesVersion:2,phase:'ROUND2',teams:Array.from({length:10},(_,i)=>({no:i+1,name:`原版队伍${i+1}`,round2Score:100-i*10,round3Score:0})),finalists:[],finishers:[],leftLayout:defaultRaceLayout(),rightLayout:defaultRaceLayout(),finalSection:'BUZZER'}};
-  await page.route('**/api/v1/races/**',route=>{
+  const commands:string[]=[];
+  const awards={firstPrize:[2,6],secondPrize:[1,3,4],thirdPrize:[5,7,8,9,10]};
+  const connect=(tab:typeof page)=>tab.route('**/api/v1/races/**',route=>{
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith('/playback'))return route.fulfill({json:envelope({serverRevision:session.revision,players:[]})});
+    if(path.endsWith('/history'))return route.fulfill({json:envelope([])});
+    // 模拟后端状态，浏览器必须由实际裁判按钮发出开加时和发布命令。
+    if(path.endsWith('/commands')) {
+      const input=route.request().postDataJSON();
+      expect(input.revision).toBe(session.revision);commands.push(input.action);
+      if(input.action==='START_TIEBREAK'){
+        expect(input.confirmed).toBe(true);session.state.phase='ROUND3_TIEBREAK';session.state.tiebreakScores={1:0,6:0};
+      }else if(input.action==='JUDGE_QUESTION'){
+        expect(input.questionNo).toBe((session.state.tiebreakQuestions||0)+1);session.state.tiebreakQuestions=input.questionNo;
+        if(input.teamNo){
+          expect(input).toMatchObject({teamNo:6,delta:10});session.state.tiebreakScores={1:0,6:10};
+          session.state.phase='FINAL_REVIEW';session.state.tiebreakTeams=[];session.awardPreview=awards;
+        }
+      }else if(input.action==='CONFIRM_AWARDS'){
+        expect(input.confirmed).toBe(true);session.state.awards=awards;session.state.phase='AWARDS';delete session.awardPreview;
+      }
+      session.revision++;
+    }
     return route.fulfill({json:envelope(session)});
   });
+  await connect(page);
   await page.goto(`/race-display/${session.id}?screen=left`);
   const view=page.frameLocator('.race-engine'),left=view.locator('.wall>.left'),right=view.locator('.wall>.right');
-  await expect(left.locator('.runner')).toHaveCount(10);await expect(view.locator('html')).toHaveAttribute('data-motion','full');
+  // 冷启动需要初始化原版字体和素材，等到两个画面的实际队伍节点挂载再提交下一帧。
+  await expect(left.locator('.runner')).toHaveCount(10,{timeout:15000});await expect(view.locator('html')).toHaveAttribute('data-motion','full');
   await expect(left.locator('[data-team="1"] .odometer')).toHaveText('100');
   session.state.teams[1]!.round2Score=120;session.revision++;
   await expect(left.locator('.runner[data-team="2"]')).toHaveAttribute('data-rank','1');await expect(right.locator('[data-team="2"] .odometer')).toHaveText('120');
-  session.state.phase='ROUND2_TIEBREAK';session.state.tiebreakTeams=[5,6];session.state.tiebreakScores={5:10,6:0};session.revision++;
-  await expect(left.locator('.race-round-status')).toContainText('原版队伍5 10分');
-  session.state.phase='QUALIFIED';session.state.finalists=[2,1,3,4,5];session.revision++;
-  await expect(left).toHaveClass(/result-mode/);await expect(left.locator('.runner.qualified')).toHaveCount(5);
+  // 模拟第 6 队赢下分界加赛，确认后分数表清空也不得改回第 5 队。
+  session.state.teams[5]!.round2Score=session.state.teams[4]!.round2Score;
+  session.state.phase='ROUND2_TIEBREAK';session.state.tiebreakTeams=[5,6];session.state.tiebreakScores={5:0,6:10};session.revision++;
+  await expect(left.locator('.race-round-status')).toContainText('原版队伍6 10分');
+  session.state.phase='QUALIFIED';session.state.finalists=[2,1,3,4,6];session.state.tiebreakScores={};session.revision++;
+  await expect(left).toHaveClass(/result-mode/,{timeout:15000});await expect(left.locator('.runner.qualified')).toHaveCount(5);
+  for (const side of [left,right]) {
+    await expect(side.locator('.runner[data-team="6"]')).toHaveClass(/qualified/);
+    await expect(side.locator('.runner[data-team="6"]')).toHaveAttribute('data-rank','5');
+    await expect(side.locator('.runner[data-team="5"]')).not.toHaveClass(/qualified/);
+  }
+  await page.reload();
+  await expect(left.locator('.runner[data-team="6"]')).toHaveClass(/qualified/);
+  await expect(left.locator('.runner[data-team="5"]')).not.toHaveClass(/qualified/);
   session.state.phase='ROUND3';session.revision++;
   await expect(left.locator('.summit-runner')).toHaveCount(5,{timeout:45000});
   await expect(left.locator('.summit-column').first()).toHaveAttribute('aria-valuemax','100');
@@ -90,15 +122,34 @@ test('新赛制保留原版追逐、晋级、百分享度与颁奖影片',async(
   session.state.teams[1]!.round3Score=100;session.state.finishers=[2];session.revision++;
   await expect(left.locator('[data-team="2"] .summit-score')).toHaveText('100',{timeout:30000});
   await expect(left.locator('.summit-runner[data-team="2"]')).toHaveClass(/summit-qualified/);
-  session.state.phase='FINAL_REVIEW';session.revision++;
-  await expect(left.locator('.race-round-status')).toContainText('等待最终结果确认');
+  session.state.phase='FINAL_REVIEW';session.state.tiebreakTeams=[1,6];session.revision++;
+  await expect(left.locator('.race-round-status')).toContainText('等待开始决赛加时');
   await expect(view.locator('.film-team')).toHaveCount(0);
   await page.screenshot({path:info.outputPath('original-final-design.png'),fullPage:true});
-  // 常规分同分时按服务端加赛分确定第二名，不能按队号误发奖。
-  session.state.tiebreakScores={1:0,5:10};session.state.phase='AWARDS';session.revision++;
+  const operator=await page.context().newPage();await prepareArtPage(operator);await connect(operator);await operator.goto(`/races/${session.id}`);
+  const publish=operator.getByRole('button',{name:'核对并发布奖项',exact:true});
+  await expect(publish).toHaveCount(0);
+  operator.once('dialog',dialog=>dialog.accept());
+  await operator.getByRole('button',{name:'开始决赛加时',exact:true}).click();
+  await expect(left.locator('.race-round-status')).toContainText('同分加赛');
+  await expect(operator.locator('.race-score-row[data-team="3"]').getByRole('button',{name:/加10分/})).toBeDisabled();
+  await operator.getByRole('button',{name:'无人抢答 · 跳过本题',exact:true}).click();
+  await expect(operator.getByText('第 2 题',{exact:true})).toBeVisible();
+  await operator.locator('.race-score-row[data-team="6"]').getByRole('button',{name:/加10分/}).click();
+  await expect(publish).toBeEnabled();
+  await expect(right.locator('.race-round-status')).toContainText('等待最终结果确认');
+  await expect(view.locator('.film-team')).toHaveCount(0);
+  operator.once('dialog',dialog=>dialog.dismiss());await publish.click();
+  expect(commands).toEqual(['START_TIEBREAK','JUDGE_QUESTION','JUDGE_QUESTION']);
+  operator.once('dialog',async dialog=>{expect(dialog.message()).toContain('团体一等奖：原版队伍2、原版队伍6');await dialog.accept();});
+  await publish.click();
+  await expect.poll(()=>commands.at(-1)).toBe('CONFIRM_AWARDS');
   await expect(view.locator('html')).toHaveAttribute('data-summit-phase','awards',{timeout:45000});
   await expect(view.locator('.film-team')).toHaveCount(10);await expect(view.locator('.film-awards video').first()).toHaveCount(1);
-  await expect(left.locator('.film-team.gold strong')).toHaveText(['原版队伍2','原版队伍5']);
+  await expect(left.locator('.film-team.gold strong')).toHaveText(['原版队伍2','原版队伍6']);
+  const bronzeNames=['原版队伍5','原版队伍7','原版队伍8','原版队伍9','原版队伍10'];
+  await expect(left.locator('.film-third-list li')).toHaveText(bronzeNames);
+  await expect(right.locator('.film-third-list li')).toHaveText(bronzeNames);
   await page.screenshot({path:info.outputPath('original-awards-design.png'),fullPage:true});
   expect(await page.locator('.race-native-stage').count()).toBe(0);
 });

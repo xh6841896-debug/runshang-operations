@@ -17,6 +17,7 @@ const route = useRoute();
 const activity = ref<PublicActivity>(), receipt = ref<RegistrationReceipt>(), loading = ref(true), sending = ref(false);
 const error = ref(""), enterprise = ref(""), consent = ref(false);
 const outdated = ref(false);
+const checkingReceipt = ref(false), uncertain = ref(false);
 const people = ref<Array<RegistrationPerson & { key: number }>>([{ key: 1, name: "", phone: "", position: "" }]);
 const formElement = ref<HTMLFormElement>(), errorElement = ref<HTMLParagraphElement>();
 const successElement = ref<HTMLDivElement>();
@@ -31,6 +32,49 @@ function personValue(person: RegistrationPerson & { key: number }, field: Regist
 function setPerson(person: RegistrationPerson & { key: number }, field: RegistrationField, value: Answer) { if (["name","phone","position"].includes(field.id)) person[field.id as keyof RegistrationPerson] = String(value); else (personAnswers.value[person.key] ||= {})[field.id] = value; }
 function customAnswers(scope: "ENTERPRISE" | "PERSON", values: Answers) { return Object.fromEntries(design.value.fields.filter(f => f.scope === scope && !coreFields.has(f.id)).map(f => [f.id, values[f.id] || (f.type === "CHECKBOX" ? [] : "")])); }
 let nextKey = 2, submissionId = "", submittedPayload = "", contextVersion = 0;
+const receiptLifetime = 24 * 60 * 60 * 1000;
+// 标签页刷新只恢复短期随机凭证。姓名、手机号、答案和回执正文均不写入浏览器存储。
+function storeReceiptKey(token: string, id: string) {
+  try {
+    const key = `runshang-registration:${token}`;
+    if (id) sessionStorage.setItem(key, JSON.stringify({ id, expires: Date.now() + receiptLifetime }));
+    else sessionStorage.removeItem(key);
+  } catch { /* 浏览器禁用存储时，当前页仍可核查结果和重试。 */ }
+}
+function restoreReceiptKey(token: string): string {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(`runshang-registration:${token}`) || "null");
+    if (saved && typeof saved.id === "string" && Date.now() < saved.expires) return saved.id;
+    storeReceiptKey(token, "");
+  } catch { /* 无法读取的凭证不用于查询。 */ }
+  return "";
+}
+function showReceipt(result: RegistrationReceipt) {
+  receipt.value = result; error.value = ""; uncertain.value = false;
+  enterprise.value = ""; people.value = []; consent.value = false; enterpriseAnswers.value = {}; personAnswers.value = {};
+}
+function startAnotherRegistration() {
+  // 同一企业超过单批人数时可继续报名，明确开始下一批才清除上一笔恢复凭证。
+  storeReceiptKey(String(route.params.token), "");
+  submissionId = ""; submittedPayload = ""; receipt.value = undefined;
+  const key = nextKey++; people.value = [{ key, name: "", phone: "", position: "" }]; selfKey.value = key; registrationMode.value = "self";
+}
+async function checkReceipt() {
+  if (!submissionId || checkingReceipt.value) return;
+  const version = contextVersion, token = String(route.params.token);
+  checkingReceipt.value = true;
+  try {
+    const result = await registrationApi.receipt(token, submissionId);
+    if (version !== contextVersion) return;
+    if (result) showReceipt(result);
+    else error.value = "暂未查到报名结果，可使用同一编号重试";
+  } catch (cause) {
+    if (version === contextVersion) error.value = cause instanceof ApiError && cause.status < 500
+      ? cause.message : "暂时无法确认报名结果，请恢复网络后查询或重试";
+  } finally {
+    if (version === contextVersion) checkingReceipt.value = false;
+  }
+}
 function date(value: string) { return new Date(value).toLocaleString(dateLocale(), { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }); }
 async function load() {
   const version = ++contextVersion, token = String(route.params.token);
@@ -42,13 +86,14 @@ async function load() {
     // 启用公众号后先验证本人微信再展示表单，不在浏览器缓存待提交的姓名或手机号。
     if (result.wechatIdentified) authorized();
     else if (result.wechatEnabled && result.wechatConfigured && result.accepting && inWechat() && mayAutoAuthorize()) { beginWechat("registration", token); return; }
+    if (submissionId && (!result.wechatEnabled || result.wechatIdentified)) await checkReceipt();
   }
   catch (cause) { if (version === contextVersion) error.value = cause instanceof ApiError ? cause.message : "页面加载失败，请重试"; }
   finally { if (version === contextVersion) loading.value = false; }
 }
 function addPerson() { if (people.value.length < 20) people.value.push({ key: nextKey++, name: "", phone: "", position: "" }); }
 async function submit() {
-  if (sending.value || !activity.value?.accepting || !formElement.value?.reportValidity()) return;
+  if (sending.value || checkingReceipt.value || !activity.value?.accepting || !formElement.value?.reportValidity()) return;
   const participants = people.value.map(p => ({ name: p.name.trim(), phone: p.phone.trim(), position: p.position.trim() }));
   error.value = "";
   if (!enterprise.value.trim() || participants.some(p => !p.name)) { error.value = "请填写企业名称和参会人姓名"; return; }
@@ -57,20 +102,27 @@ async function submit() {
   if (selfIndex !== undefined && selfIndex < 0) { error.value = "请选择本人参会信息"; return; }
   const custom = activity.value.design ? { version: activity.value.design.version, data: { enterprise: customAnswers("ENTERPRISE", enterpriseAnswers.value), participants: people.value.map(p => customAnswers("PERSON", personAnswers.value[p.key] || {})) } } : undefined;
   const payload = JSON.stringify({ enterpriseName: enterprise.value.trim(), participants, selfIndex, custom });
-  // 网络超时后使用同一提交编号重试；只有实际修改资料时才创建新的提交，避免重复名单。
-  if (!submissionId || payload !== submittedPayload) { submissionId = newSubmissionId(); submittedPayload = payload; }
+  // 不确定结果时即使重新填写也使用原编号；服务端会拦截对已提交内容的修改。
+  if (!submissionId || (!uncertain.value && payload !== submittedPayload)) submissionId = newSubmissionId();
+  submittedPayload = payload;
   sending.value = true;
   const version = contextVersion, token = String(route.params.token);
+  storeReceiptKey(token, submissionId);
   try {
     const result = await registrationApi.submit(token, { submissionId, enterpriseName: enterprise.value.trim(), participants, consent: consent.value, selfIndex, custom });
     if (version !== contextVersion) return;
-    receipt.value = result;
-    enterprise.value = ""; people.value = []; consent.value = false; enterpriseAnswers.value = {}; personAnswers.value = {};
+    showReceipt(result);
   } catch (cause) {
     if (version !== contextVersion) return;
-    error.value = cause instanceof ApiError ? cause.message : "提交未确认，请重试";
-    if (cause instanceof ApiError && cause.code === "REGISTRATION_PAGE_CHANGED") outdated.value = true;
-    if (cause instanceof ApiError && ["REGISTRATION_CLOSED", "REGISTRATION_UNAVAILABLE"].includes(cause.code) && activity.value) activity.value.accepting = false;
+    if (!(cause instanceof ApiError) || cause.status >= 500 || cause.status < 400 || cause.code === "REGISTRATION_CHANGED") {
+      uncertain.value = true;
+      await checkReceipt();
+    } else {
+      error.value = cause.message;
+      if (!uncertain.value && cause.status !== 429) storeReceiptKey(token, "");
+      if (cause.code === "REGISTRATION_PAGE_CHANGED") outdated.value = true;
+      if (["REGISTRATION_CLOSED", "REGISTRATION_UNAVAILABLE"].includes(cause.code) && activity.value) activity.value.accepting = false;
+    }
   } finally { if (version === contextVersion) sending.value = false; }
 }
 function newSubmissionId() {
@@ -86,9 +138,11 @@ async function copyBinding(url: string) {
 // 路由切换时清空上一活动的资料，慢响应不能覆盖另一个活动的表单或报名结果。
 watch(() => route.params.token, () => {
   activity.value = undefined; receipt.value = undefined; enterprise.value = ""; consent.value = false; sending.value = false;
+  checkingReceipt.value = false; outdated.value = false;
   enterpriseAnswers.value = {}; personAnswers.value = {};
   const key = nextKey++; people.value = [{ key, name: "", phone: "", position: "" }]; selfKey.value = key; registrationMode.value = "self";
-  submissionId = ""; submittedPayload = ""; void load();
+  submissionId = restoreReceiptKey(String(route.params.token)); uncertain.value = !!submissionId;
+  submittedPayload = ""; void load();
 }, { immediate: true });
 watch(error, async value => { if (value) { await nextTick(); errorElement.value?.focus(); } });
 watch(receipt, async value => { if (value) { await nextTick(); successElement.value?.focus(); } });
@@ -110,8 +164,9 @@ onBeforeUnmount(() => { contextVersion++; });
         <section class="registration-content" :aria-label="$t('报名办理')">
         <div v-if="receipt" ref="successElement" class="registration-state registration-success" role="status" tabindex="-1">
           <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 24 8 8 15-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <h2>{{ $t("报名已提交") }}</h2><p>{{ receipt.participants }}{{ $t(" 位参会人 · 待核验") }}</p><small>{{ date(receipt.submittedAt) }}</small><p class="registration-result-note">{{ design.successMessage }}</p><a class="registration-back" href="#registration-event">{{ $t("返回活动信息") }}</a>
+          <h2>{{ $t("报名成功") }}</h2><p>{{ receipt.participants }}{{ $t(" 位参会人 · 待核验") }}</p><small>{{ $t("报名编号") }}：{{ receipt.number }}</small><small>{{ date(receipt.submittedAt) }}</small><p class="registration-result-note">{{ design.successMessage }}</p><a class="registration-back" href="#registration-event">{{ $t("返回活动信息") }}</a>
           <div v-if="receipt.bindingLinks?.length" class="registration-binding-links"><div v-for="card in receipt.bindingLinks" :key="card.rosterId"><strong>{{ card.name }}</strong><span v-if="card.bound">{{ $t("微信已绑定") }}</span><template v-else><button type="button" @click="copyBinding(card.url)">{{ $t("复制个人确认链接") }}</button><a :href="card.url">{{ card.url }}</a></template></div><p v-if="error" class="registration-error" role="alert">{{ $t(error) }}</p></div>
+          <button v-if="activity.accepting" type="button" class="registration-add" @click="startAnotherRegistration">{{ $t("为其他参会人报名") }}</button>
         </div>
         <div v-else-if="activity.accepting && activity.wechatEnabled && (!activity.wechatConfigured || !activity.wechatIdentified)" class="registration-state"><h2>{{ activity.wechatConfigured ? $t("请使用微信报名") : $t("微信报名尚未开通") }}</h2><button v-if="activity.wechatConfigured && inWechat()" class="registration-add" @click="beginWechat('registration', String(route.params.token))">{{ $t("微信识别") }}</button></div>
         <form v-else-if="activity.accepting" ref="formElement" class="registration-form" @submit.prevent="submit">
@@ -128,10 +183,12 @@ onBeforeUnmount(() => { contextVersion++; });
           <label class="registration-consent"><input v-model="consent" type="checkbox" required :disabled="sending" />{{ $t("同意将报名资料用于本次活动") }}</label>
           <p v-if="error" ref="errorElement" role="alert" tabindex="-1" class="registration-error">{{ $t(error) }}</p>
           <button v-if="outdated" type="button" class="registration-add" :disabled="sending" @click="load">{{ $t("刷新报名页面配置") }}</button>
-          <button class="registration-submit" :disabled="sending || !consent">{{ sending ? $t("正在提交…") : $t("提交报名") }}</button>
+          <p v-if="checkingReceipt" role="status">{{ $t("正在确认报名结果…") }}</p>
+          <button v-else-if="uncertain" type="button" class="registration-add" :disabled="sending" @click="checkReceipt">{{ $t("查询报名结果") }}</button>
+          <button class="registration-submit" :disabled="sending || checkingReceipt || !consent">{{ sending ? $t("正在提交…") : $t("提交报名") }}</button>
           <small class="registration-deadline">{{ $t("报名截止 ") }}{{ date(activity.deadline) }}</small>
         </form>
-        <div v-else class="registration-state" role="status"><h2>{{ $t("报名已结束") }}</h2><p>{{ $t("如需咨询参会事宜，请联系活动工作人员。") }}</p><p v-if="error" role="alert" class="registration-error">{{ $t(error) }}</p></div>
+        <div v-else class="registration-state" role="status"><h2>{{ $t("报名已结束") }}</h2><p>{{ $t("如需咨询参会事宜，请联系活动工作人员。") }}</p><p v-if="error" role="alert" class="registration-error">{{ $t(error) }}</p><button v-if="uncertain" type="button" class="registration-add" :disabled="checkingReceipt" @click="checkReceipt">{{ $t("查询报名结果") }}</button></div>
         </section></div>
       </template>
       <div v-else class="registration-state"><h1>{{ $t("暂时无法报名") }}</h1><p role="alert" class="registration-error">{{ $t(error) }}</p><button class="registration-add" @click="load">{{ $t("重新加载") }}</button></div>

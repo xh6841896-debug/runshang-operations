@@ -42,20 +42,24 @@ class RaceRulesTest {
     @Test void firstFinisherEndsOnlyWhenRemainingScoresAreAlreadyDistinct() {
         var s=finals(); score(s,2,30); score(s,3,10); score(s,3,10); score(s,4,10);
         for (int i=0;i<5;i++) score(s,1,30);
-        assertThat(s.phase).isEqualTo("AWARDS"); assertThat(s.finishers).containsExactly(1);
+        // 旧赛制也必须停在结果复核，达线只能锁分，不能自己播放颁奖。
+        assertThat(s.phase).isEqualTo("FINAL_REVIEW"); assertThat(s.finishers).containsExactly(1);
         assertThatThrownBy(()->score(s,2,10)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->RaceRules.apply(s,"CONFIRM_AWARDS",null,null,false,false)).isInstanceOf(ApiException.class);
+        RaceRules.apply(s,"CONFIRM_AWARDS",null,null,true,false);
+        assertThat(s.phase).isEqualTo("AWARDS");
     }
     @Test void tieAtFirstFinishContinuesUntilSecondFinishEvenWhenTieClears() {
         var s=finals(); for (int i=0;i<5;i++) score(s,1,30);
         assertThat(s.phase).isEqualTo("ROUND3"); assertThatThrownBy(()->score(s,1,10)).isInstanceOf(ApiException.class).hasMessageContaining("达线");
         score(s,2,30); score(s,3,10); score(s,3,10); score(s,4,10); assertThat(s.phase).isEqualTo("ROUND3");
         for (int i=0;i<4;i++) score(s,2,30);
-        assertThat(s.phase).isEqualTo("AWARDS"); assertThat(s.finishers).containsExactly(1,2);
+        assertThat(s.phase).isEqualTo("FINAL_REVIEW"); assertThat(s.finishers).containsExactly(1,2);
     }
     @Test void secondFinishAllowsRemainingSamePrizeTiesAndResetPreservesBackground() {
         var s=finals(); s.leftBackground=java.util.UUID.randomUUID(); var background=s.leftBackground;
         for (int i=0;i<5;i++) { score(s,1,30); score(s,2,30); }
-        assertThat(s.phase).isEqualTo("AWARDS");
+        assertThat(s.phase).isEqualTo("FINAL_REVIEW");
         assertThatThrownBy(()->RaceRules.apply(s,"RESET",null,null,false,false)).isInstanceOf(ApiException.class);
         RaceRules.apply(s,"RESET_FINAL",null,null,true,false); assertThat(s.phase).isEqualTo("ROUND3"); assertThat(s.finishers).isEmpty();
         RaceRules.apply(s,"RESET",null,null,true,false); assertThat(s.phase).isEqualTo("ROUND2"); assertThat(s.leftBackground).isEqualTo(background);

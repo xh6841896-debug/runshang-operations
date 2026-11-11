@@ -19,6 +19,8 @@ try{motionChoice=sessionStorage.getItem('race-motion')}catch{}
 let reduced=false
 let events=[],time=0,playing=false,last=0,clock=0,ambient=!reduced
 let resultPhase='live',settleAt=0,revealTime=0
+// 联机晋级名单锁定后，播放层只读后台给定队号；独立演示仍可用自己的排行。
+let confirmedFinalists=null
 const resultRevealDuration=1.2
 document.documentElement.dataset.motion=reduced?'reduced':'full'
 drawPanorama($('#panorama'));$('#detail-bg').getContext('2d').drawImage($('#panorama'),0,0,1280,1152,0,0,1280,1152)
@@ -78,7 +80,7 @@ function sample(t){
       if(t>=swap.start&&t<swap.end){exchange=active.swaps;exchangeProgress=p}
     }
   }else for(const [i,v] of after.entries())positions[v.no]=i
-  const scale=220
+  const scale=window.raceRound2Scale??220
   return {teams,from,active,progress,scale,before,after,positions,exchange,exchangeProgress}
 }
 function setDigits(item,oldValue,newValue,p){
@@ -211,19 +213,23 @@ summitButton.addEventListener('click',()=>{
 $('#reset').addEventListener('click',clearResult)
 function renderResult(state){
   const showing=resultPhase==='reveal'||resultPhase==='done',p=showing?(reduced?1:out((revealTime-.18)/.45)):0
+  const finalists=confirmedFinalists??state.after.slice(0,5).map(team=>team.no)
   document.documentElement.style.setProperty('--result-p',p)
   for(const panel of panels){
     panel.side.classList.toggle('result-mode',showing)
     panel.side.querySelector('.lanes').removeAttribute('aria-hidden')
     panel.side.querySelector('.result-heading')?.setAttribute('aria-hidden',String(!showing))
     for(const item of panel.rows){
-      const rank=state.after.findIndex(t=>t.no===item.no),qualified=rank<5,fade=showing&&!qualified?1-out(revealTime/.14):1
+      const rank=finalists.indexOf(item.no),qualified=rank>=0,fade=showing&&!qualified?1-out(revealTime/.14):1
       item.row.classList.toggle('qualified',showing&&qualified)
       item.row.style.setProperty('--row-reveal',0)
       item.row.style.opacity=reduced&&showing&&!qualified?'0':String(fade)
       item.row.setAttribute('aria-hidden',String(showing&&!qualified&&fade===0))
       item.row.querySelector('.qualified-label')?.setAttribute('aria-hidden',String(!showing||!qualified))
       if(showing&&qualified){
+        item.row.dataset.rank=String(rank+1)
+        const score=state.teams.find(team=>team.no===item.no).score
+        item.row.setAttribute('aria-label',`${item.no}号队，${item.name.textContent}，${score}分，晋级第${rank+1}名`)
         const rowP=reduced?1:out((revealTime-.2-rank*.055)/.48)
         item.row.style.setProperty('--entry-delay',`${.3+rank*.055}s`)
         item.row.style.setProperty('--row-reveal',1)
@@ -271,6 +277,7 @@ window.refinedRace={setTime(t){playing=false;ambient=false;time=clamp(t,0,durati
 // 仅消费服务端快照：新分数送入原 compile/render 动画管线，不产生本地比赛指令。
 window.refinedRace.syncScores=function(teams,animate=true,still=false){
   const current=new Map(sample(time).teams.map(t=>[t.no,t.score]));
+  confirmedFinalists=null;
   playing=false;resultPhase='live';revealTime=0;events=[];time=0;reduced=!!still;ambient=!still;
   base.splice(0,base.length,...teams.map(t=>({no:t.no,name:t.name,score:animate?(current.get(t.no)??t.round2Score):t.round2Score})));
   customNames.clear();
@@ -278,7 +285,8 @@ window.refinedRace.syncScores=function(teams,animate=true,still=false){
   compile();duration=Math.max(60,compiled.at(-1)?.end||0);playing=events.length>0;last=performance.now();
   resultControls();syncMotion();syncButtons();render();
 };
-window.refinedRace.showQualification=function(animate=true,still=false){
+window.refinedRace.showQualification=function(animate=true,still=false,finalists=null){
+  confirmedFinalists=finalists;
   playing=false;reduced=!!still;ambient=!still;resultPhase=animate?'reveal':'done';revealTime=animate?0:resultRevealDuration;
   resultControls();syncMotion();syncButtons();render();
 };

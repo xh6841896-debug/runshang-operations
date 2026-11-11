@@ -202,6 +202,18 @@ html[data-summit-phase="awards"] .ceremony-second{animation:banner-arrive 1.7s 4
 .film-team>span{font-size:25px;letter-spacing:.16em;color:#ecd092}.film-team>strong{font-size:54px;line-height:1.2;overflow-wrap:anywhere;max-width:100%;text-shadow:0 0 calc(12px + var(--award-impact)*35px) rgb(var(--award-color) / .4)}
 .film-team.silver{--award-color:188 217 247;min-height:160px;gap:14px;color:#e3ebf6;border-color:#8daccc80;background:radial-gradient(ellipse at 50% 0%,#b1d6ed22,transparent 75%),linear-gradient(135deg,#668ab42e,#112b49ed)}
 .film-team.silver>strong{font-size:34px}.film-team.silver>span{font-size:21px;color:#bfd7ee}
+/* 三等奖集中成一行，三组名单都留在固定投屏画布内。 */
+.has-third-prize .film-results{bottom:42px}
+.has-third-prize .film-prize-group.silver{margin-top:18px}
+.has-third-prize .film-team{min-height:152px;gap:10px;padding:13px 14px}
+.has-third-prize .film-team.silver{min-height:115px}
+.has-third-prize .film-team>strong{font-size:40px}
+.has-third-prize .film-team.silver>strong{font-size:29px}
+.film-third-list{margin-top:20px;padding:12px 16px 16px;border:1px solid #b8a48c7a;border-radius:12px;background:#15243ce6;color:#fff2df;text-align:center;opacity:0}
+.film-third-list h3{margin:0 0 10px;font-size:24px;letter-spacing:.14em}
+.film-third-list ul{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.film-third-list li{padding:4px 8px;border-left:1px solid #b8a48c66;font-size:23px;line-height:1.24;overflow-wrap:anywhere}
+.film-third-list li:first-child{border-left:0}
 .film-card-sparks{position:absolute;inset:0;z-index:-1;pointer-events:none}
 .film-card-sparks i{position:absolute;left:50%;top:50%;width:3px;height:8px;background:rgb(var(--award-color));box-shadow:0 0 10px rgb(var(--award-color));opacity:var(--award-impact);transform:translate(calc(var(--dx)*var(--award-reveal)),calc(var(--dy)*var(--award-reveal))) rotate(var(--spin))}
 .media-missing .film-team{background:#272016}.media-missing .film-team.silver{background:#192431}

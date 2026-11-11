@@ -51,7 +51,8 @@ final class RegistrationPageDefinition {
         ObjectNode empty=mapper.createObjectNode(); empty.set("enterprise",mapper.createObjectNode());
         var people=mapper.createArrayNode(); for(int i=0;i<participantCount;i++) people.addObject(); empty.set("participants",people);
         JsonNode data=input==null || input.isNull()?empty:input;
-        if (!data.isObject() || data.toString().length()>128000 || !data.path("enterprise").isObject() || !data.path("participants").isArray() || data.path("participants").size()!=participantCount) fail("报名扩展资料格式不正确");
+        // 已发布字段数、人数、每项长度和选项数共同限定合法体积；请求字节数在解析前另外拦截。
+        if (!data.isObject() || !data.path("enterprise").isObject() || !data.path("participants").isArray() || data.path("participants").size()!=participantCount) fail("报名扩展资料格式不正确");
         var company=new LinkedHashMap<String,JsonNode>(); var person=new LinkedHashMap<String,JsonNode>();
         for(var field:definition.path("fields")) if(!CORE.contains(field.path("id").asText())) (field.path("scope").asText().equals("ENTERPRISE")?company:person).put(field.path("id").asText(),field);
         validateValues(data.path("enterprise"),company);

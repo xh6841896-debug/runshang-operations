@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runshang.ops.project.files.PrivateObjectStore;
+import com.runshang.ops.race.RaceState;
 import jakarta.servlet.http.Cookie;
 import java.util.*;
 import java.util.concurrent.*;
@@ -129,6 +130,33 @@ class RaceIntegrationTest {
             .andExpect(jsonPath("$.data.state.finalists[4]").value(6));
     }
 
+    /** 判分、题号与审计一起持久化，重试和使用新指令编号重放旧题都不会多记分。 */
+    @Test void plannedJudgmentIsAtomicAndUndoRequiresAnAuditReason() throws Exception {
+        var input=Map.of("name","题单计分隔离彩排","teams",IntStream.rangeClosed(1,10).mapToObj(n->"队伍"+n).toList(),
+                "revision",0,"rulesVersion",2,"scenarioQuestionTypes",List.of("MULTIPLE"));
+        UUID race=UUID.fromString(data(write(post("/api/v1/races"),input,owner)).asText());
+        String url="/api/v1/races/"+race;
+        var judge=Map.<String,Object>of("commandId",UUID.randomUUID(),"revision",0,"action","JUDGE_QUESTION","questionNo",1,"teamNo",1,"delta",10);
+        for(int attempt=0;attempt<2;attempt++) write(post(url+"/commands"),judge,owner).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.revision").value(1)).andExpect(jsonPath("$.data.state.round2Questions").value(1))
+            .andExpect(jsonPath("$.data.state.teams[0].round2Score").value(10));
+        var stale=new LinkedHashMap<>(judge);
+        stale.put("commandId",UUID.randomUUID()); stale.put("revision",1);
+        write(post(url+"/commands"),stale,owner).andExpect(status().isConflict());
+        var undo=Map.<String,Object>of("commandId",UUID.randomUUID(),"revision",1,"action","UNDO_JUDGMENT","confirmed",true);
+        write(post(url+"/commands"),undo,owner).andExpect(status().isConflict());
+        var corrected=new LinkedHashMap<>(undo);
+        corrected.put("reason","彩排中核对发现答题结果误录");
+        write(post(url+"/commands"),corrected,owner).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.state.round2Questions").value(0))
+            .andExpect(jsonPath("$.data.state.teams[0].round2Score").value(0));
+        getAs(url,owner).andExpect(jsonPath("$.data.revision").value(2));
+        assertThat(jdbc.queryForList("SELECT delta FROM race_command WHERE race_id=? ORDER BY revision",Integer.class,race))
+            .containsExactly(10,-10);
+        assertThat(jdbc.queryForList("SELECT reason FROM race_command WHERE race_id=? ORDER BY revision",String.class,race))
+            .containsExactly("第 1 题：答对","彩排中核对发现答题结果误录");
+    }
+
     @Test void runtimeCanUseNewTablesButCannotAlterCommandOrBackgroundHistory() {
         for(String table:List.of("race_session","race_command","race_background")) {
             for(String privilege:List.of("SELECT","INSERT")) assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime',?,?)",Boolean.class,table,privilege)).isTrue();
@@ -139,6 +167,39 @@ class RaceIntegrationTest {
         // 名单可撤销不意味着比赛和审计可删除；新增表只开放读取、追加及撤销名单所需的权限。
         for(String privilege:List.of("SELECT","INSERT","DELETE")) assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','race_viewer',?)",Boolean.class,privilege)).isTrue();
         assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','race_viewer','UPDATE,TRUNCATE')",Boolean.class)).isFalse();
+    }
+
+    /** 使用隔离场次的赛末快照验证接口锁分、加时、只读权限及发布幂等。 */
+    @Test void finalsWaitForAnAuthorizedManualAwardPublication() throws Exception {
+        var names=IntStream.rangeClosed(1,10).mapToObj(n->"决赛队伍"+n).toList();
+        var input=Map.of("name","决赛发布彩排","teams",names,"revision",0,"rulesVersion",2);
+        UUID race=UUID.fromString(data(write(post("/api/v1/races"),input,owner)).asText());
+        String url="/api/v1/races/"+race;
+        var teams=IntStream.rangeClosed(1,10).mapToObj(no->new RaceState.Team(no,names.get(no-1),0,no==1?90:no<=3?30:0)).toList();
+        jdbc.update("UPDATE race_session SET state=state || ?::jsonb WHERE id=?",
+            mapper.writeValueAsString(Map.of("phase","ROUND3","finalSection","BUZZER","finalists",List.of(1,2,3,4,5),"teams",teams)),race);
+        write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",0,"action","SCORE","teamNo",1,"delta",20),owner)
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.phase").value("FINAL_REVIEW"))
+            .andExpect(jsonPath("$.data.state.tiebreakTeams.length()").value(2))
+            .andExpect(jsonPath("$.data.state.tiebreakTeams[0]").value(2)).andExpect(jsonPath("$.data.state.tiebreakTeams[1]").value(3))
+            .andExpect(jsonPath("$.data.awardPreview").doesNotExist());
+        write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",1,"action","CONFIRM_AWARDS","confirmed",true),owner).andExpect(status().isConflict());
+        write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",1,"action","START_TIEBREAK","confirmed",true),owner)
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.phase").value("ROUND3_TIEBREAK"));
+        write(post(url+"/commands"),Map.of("commandId",UUID.randomUUID(),"revision",2,"action","JUDGE_QUESTION","questionNo",1,"teamNo",3,"delta",10),owner)
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.phase").value("FINAL_REVIEW"))
+            .andExpect(jsonPath("$.data.state.awards").doesNotExist())
+            .andExpect(jsonPath("$.data.awardPreview.firstPrize[0]").value(1)).andExpect(jsonPath("$.data.awardPreview.firstPrize[1]").value(3));
+        var publish=Map.of("commandId",UUID.randomUUID(),"revision",3,"action","CONFIRM_AWARDS","confirmed",true);
+        var viewer=user("CHAIRMAN",department);
+        getAs(url,viewer).andExpect(status().isOk()).andExpect(jsonPath("$.data.awardPreview").doesNotExist());
+        write(post(url+"/commands"),publish,viewer).andExpect(status().isForbidden());
+        var unconfirmed=new LinkedHashMap<>(publish);unconfirmed.put("confirmed",false);
+        write(post(url+"/commands"),unconfirmed,owner).andExpect(status().isConflict());
+        for(int attempt=0;attempt<2;attempt++) write(post(url+"/commands"),publish,owner).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.revision").value(4)).andExpect(jsonPath("$.data.state.phase").value("AWARDS"))
+            .andExpect(jsonPath("$.data.state.awards.firstPrize[0]").value(1)).andExpect(jsonPath("$.data.state.awards.firstPrize[1]").value(3));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM race_command WHERE race_id=? AND action='CONFIRM_AWARDS'",Integer.class,race)).isEqualTo(1);
     }
 
     /** 创建和后设队伍经过真实 HTTP 校验、权限及事务，空场次不能提前计分或晋级。 */
