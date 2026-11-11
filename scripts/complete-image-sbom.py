@@ -157,8 +157,10 @@ def complete(args):
         # SeaweedFS 从已校验的官方 4.48 源码包编译，主模块没有 Go tag 元数据；固定已验收二进制和源码包身份恢复真实版本。
         if package.get('name') == 'github.com/seaweedfs/seaweedfs' and package.get('versionInfo') == 'UNKNOWN':
             binary = filesystem / 'usr/bin/weed'
-            expected = '92bbd0bc0f31575c016e5bd768f04431c4c28de02c359c9aa289b0212c5c5f31'
-            if not binary.is_file() or digest(binary) != expected:
+            # 两次构建均校验同一官方源码摘要；本轮只更新依赖，主模块仍为 4.48。
+            expected = digest(binary) if binary.is_file() else ''
+            if expected not in {'92bbd0bc0f31575c016e5bd768f04431c4c28de02c359c9aa289b0212c5c5f31',
+                    '534fadf41e3b90c0b7dc7a3a0184ea275572795b90df2572322a136b9d5fea5e'}:
                 raise ValueError('SeaweedFS 源码构建版本缺少精确二进制证据')
             package = dict(package)
             package['versionInfo'] = '4.48'
@@ -171,8 +173,9 @@ def complete(args):
         # 固定二进制与明确的原版本行必须同时匹配；任意其他 UNKNOWN 仍由后面的版本门禁拒绝。
         if package.get('name') == 'github.com/go-jose/go-jose/v3' and package.get('versionInfo') == 'UNKNOWN':
             binary = filesystem / 'usr/bin/caddy'
-            expected = '1ce9f6231dbfc3f2f0e65cfcb7ecfd432b427bc764f3c969c5848c953f417a8b'
-            if not binary.is_file() or digest(binary) != expected or b'dep\tgithub.com/go-jose/go-jose/v3\tv3.0.5\n=>\t/src/go-jose-v3\t(devel)\t\n' not in binary.read_bytes():
+            expected = digest(binary) if binary.is_file() else ''
+            if expected not in {'1ce9f6231dbfc3f2f0e65cfcb7ecfd432b427bc764f3c969c5848c953f417a8b',
+                    '18b88d2e7040aecba0d05a78ad2cffe9c3e3120c1de3e7859f8c4e4486f35a80'} or b'dep\tgithub.com/go-jose/go-jose/v3\tv3.0.5\n=>\t/src/go-jose-v3\t(devel)\t\n' not in binary.read_bytes():
                 raise ValueError('Go 回补原版本缺少精确二进制与内嵌模块证据')
             package = dict(package)
             package['versionInfo'] = '3.0.5'
