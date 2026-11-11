@@ -399,8 +399,10 @@ class ProjectIntegrationTest {
     }
 
     @Test void creatorCannotForgeDepartmentOwnerOrMismatchedTemplate() throws Exception {
-        var body=createBody(); var d=details(); d.put("departmentId",department(null)); body.put("details",d);
-        write(post(ROOT),body,manager).andExpect(status().isForbidden());
+        // 部门与负责人先满足创建资料规则，再验证当前员工不能伪造跨部门创建范围。
+        UUID otherDepartment=department(null);User otherManager=user("PROJECT_MANAGER",otherDepartment);
+        var body=createBody(); var d=details(); d.put("departmentId",otherDepartment);d.put("managerId",otherManager.id()); body.put("details",d);
+        write(post(ROOT),body,manager).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PROJECT_CREATE_SCOPE"));
         d=details(); d.put("managerId",admin.id()); body.put("details",d);
         write(post(ROOT),body,manager).andExpect(status().isForbidden());
         body=createBody(); body.put("typeId",UUID.randomUUID());
@@ -538,16 +540,16 @@ class ProjectIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM project_work WHERE id=?",Integer.class,milestone)).isEqualTo(1);
     }
 
-    /** 完成率与工作概览采用相同全 TASK 分母；执行事项不混入，无任务明确返回 null。 */
+    /** 按已确认协作规则统计有效任务，取消任务退出分母；执行事项不混入，无任务返回 null。 */
     @Test void projectProgressUsesRealTaskCompletionCounts() throws Exception {
         UUID project=create();
         getAs(ROOT+"/"+project,manager).andExpect(jsonPath("$.data.taskTotal").value(0)).andExpect(jsonPath("$.data.progress").isEmpty());
         for (String state:List.of("COMPLETED","IN_PROGRESS","NOT_STARTED","CANCELLED"))
             jdbc.update("INSERT INTO project_work(project_id,kind,name,status,progress) VALUES (?,'TASK',?,?,?)",project,"真实任务"+state,state,state.equals("COMPLETED")?100:0);
         jdbc.update("INSERT INTO project_work(project_id,kind,name,status,progress) VALUES (?,'EXECUTION','排除执行事项','COMPLETED',100)",project);
-        getAs(ROOT+"/"+project,manager).andExpect(jsonPath("$.data.taskTotal").value(4)).andExpect(jsonPath("$.data.taskCompleted").value(1)).andExpect(jsonPath("$.data.progress").value(25));
-        getAs(ROOT+"?search="+details().get("name"),manager).andExpect(jsonPath("$.data.items[0].progress").value(25));
-        getAs(ROOT+"/reports?projectId="+project,manager).andExpect(jsonPath("$.data.summary.tasks").value(4)).andExpect(jsonPath("$.data.summary.completed_tasks").value(1));
+        getAs(ROOT+"/"+project,manager).andExpect(jsonPath("$.data.taskTotal").value(3)).andExpect(jsonPath("$.data.taskCompleted").value(1)).andExpect(jsonPath("$.data.progress").value(33));
+        getAs(ROOT+"?search="+details().get("name"),manager).andExpect(jsonPath("$.data.items[0].progress").value(33));
+        getAs(ROOT+"/reports?projectId="+project,manager).andExpect(jsonPath("$.data.summary.tasks").value(3)).andExpect(jsonPath("$.data.summary.completed_tasks").value(1));
         assertThat(jdbc.queryForObject("SELECT has_table_privilege('runshang_runtime','project_annual_number','DELETE,TRUNCATE')",Boolean.class)).isFalse();
         assertThat(jdbc.queryForObject("SELECT has_function_privilege('runshang_runtime','next_project_code()','EXECUTE')",Boolean.class)).isTrue();
     }

@@ -107,10 +107,10 @@ describe("模块详情和新建上下文", () => {
     await vi.dynamicImportSettled(); await flushPromises();
     expect(wrapper.text()).toContain("目标任务"); expect(wrapper.text()).not.toContain("其他任务"); expect(wrapper.text()).toContain("更新进度"); expect(wrapper.emitted("context")?.[0]?.[0]).toMatchObject({ id: "t" });
   });
-  it("本场材料跨页过滤，其他活动及项目级材料不会混入", async () => {
-    const other = Array.from({ length: 25 }, (_, index) => ({ id: `m${index}`, name: "其他活动材料", activityId: "other", status: "MISSING", directoryName: "材料" }));
+  it("本场材料由服务端限定活动，其他活动及项目级材料不会混入", async () => {
+    // 活动范围现在交给服务端筛选；夹具必须核对查询参数，不能返回未授权范围再要求前端过滤。
     mocks.request.mockImplementation(async (path: string) => {
-      if (path.includes("/materials?")) return { items: path.includes("page=1") ? [{ id: "target", name: "本场课件", activityId: "a", status: "MISSING", directoryName: "材料" }] : other, total: 26 };
+      if (path.includes("/materials?")) { expect(new URL(path,'http://local').searchParams.get('activityId')).toBe('a'); return { items: [{ id: "target", name: "本场课件", activityId: "a", status: "MISSING", directoryName: "材料" }], total: 1 }; }
       if (path.endsWith("work-options")) return { stages: [], executions: [], members: [] };
       if (path.endsWith("/activities")) return [activity];
       return [];

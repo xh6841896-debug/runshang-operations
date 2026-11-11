@@ -165,7 +165,8 @@ class ProjectExecutionIntegrationTest {
         getAs(ROOT+"/"+p+"/resource-options?kind=VENUE",colleague).andExpect(status().isForbidden());
         getAs(ROOT+"/"+p+"/resource-options?kind=VENUE",outsider).andExpect(status().isNotFound());
         getAs("/api/v1/resources?kind=VENUE",director).andExpect(status().isForbidden());
-        var activityInput=new HashMap<String,Object>(Map.of("name","总监场地关联测试","kind","TRAINING","startsAt","2026-10-20T09:35:00+08:00","endsAt","2026-10-20T12:45:00+08:00","venueId",venue,"revision",0));
+        // 活动地区已是必填项；资源权限测试仍须提交有效业务资料后再检查关联与授权。
+        var activityInput=new HashMap<String,Object>(Map.of("name","总监场地关联测试","kind","TRAINING","region","福州","startsAt","2026-10-20T09:35:00+08:00","endsAt","2026-10-20T12:45:00+08:00","venueId",venue,"revision",0));
         UUID a=created(write(post(ROOT+"/"+p+"/activities"),activityInput,director));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM project_resource_usage WHERE project_id=? AND source_resource_id=? AND subject_id=?",Long.class,p,venue,a)).isEqualTo(1);
         var taskInput=work("TASK",director.id()); taskInput.put("enterpriseId",enterprise);

@@ -5,6 +5,7 @@ import { dateLocale } from "../../locales";
 
 // 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
 import { computed, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
 import UploadQueue from "../files/UploadQueue.vue";
 import type { UploadAction } from "../../files/upload";
 import { ApiError, apiRequest, uploadFile } from "../../api/http";
@@ -12,7 +13,7 @@ import { ApiError, apiRequest, uploadFile } from "../../api/http";
 /** 议程已确定项目、活动和讲师；只让用户选择课件，保存结果直接进入同一份项目材料。 */
 const props = defineProps<{ projectId: string; activityId: string; agendaId: string; canEdit?: boolean }>();
 const emit = defineEmits<{ updated: [] }>();
-const opened = ref(false), busy = ref(false), error = ref(""), message = ref("");
+const busy = ref(false), error = ref(""), message = ref("");
 const result = ref<any>(), selected = ref("");
 const root = computed(() => `/projects/${props.projectId}/activities/${props.activityId}/agenda/${props.agendaId}/courseware`);
 const editable = computed(() => props.canEdit && result.value?.canLink);
@@ -23,8 +24,8 @@ async function load() {
   catch (e) { error.value = e instanceof ApiError ? e.message : "课件读取失败，请重试。"; }
   finally { busy.value = false; }
 }
-watch(opened, (value) => { if (value && !result.value) void load(); });
-watch(() => props.agendaId, () => { result.value = undefined; if (opened.value) void load(); });
+// 课件区域常显，首次进入及议程切换均立即读取，不能依赖 section 不会触发的折叠事件。
+watch(root, () => { result.value = undefined; void load(); }, { immediate: true });
 async function save() {
   if (busy.value || !editable.value || !selected.value) return;
   busy.value = true; error.value = ""; message.value = "";
@@ -48,7 +49,7 @@ async function download(version: any) {
 </script>
 
 <template>
-  <section class="agenda-courseware" :open="opened" @toggle="opened = ($event.target as HTMLDetailsElement).open">
+  <section class="agenda-courseware">
     <h3>{{ $t("课件资料") }}<span v-if="result">{{ result.versions.length }}{{ $t(" 个版本") }}</span></h3>
     <div class="courseware-body" :aria-busy="busy">
       <p v-if="error" role="alert" class="courseware-error">{{ $t(error) }} <button type="button" class="identity-link" :disabled="busy" @click="load">{{ $t("重试") }}</button></p>

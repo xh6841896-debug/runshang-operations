@@ -91,7 +91,8 @@ describe("批量操作边界", () => {
 describe("活动表单", () => {
   it("活动时间、地点和报名限制直接填写，输入后原值保持", async () => {
     // 本机的报名限制已直接展示，移植草稿和复制优化不恢复额外折叠操作。
-    mocks.request.mockResolvedValue({ content: null, revision: 0, updatedAt: null });
+    // 常用文本接口保留真实对象结构，草稿接口继续返回独立版本快照。
+    mocks.request.mockImplementation(async (path:string)=>path.startsWith('/common-text/')?{items:[],canShare:false}:{ content: null, revision: 0, updatedAt: null });
     wrapper = mount(ActivityEditorDialog, { props: { projectId: "p", defaultRegion: "福建省" }, global: { stubs: { ElDialog: { template: "<div><slot /></div>" }, RegionPicker: true, ResourcePicker: true } } }); await flushPromises();
     const form = wrapper.get("form"); expect(form.find("input[name=startsAt]").exists()).toBe(true); expect(form.find("input[name=venueDetails]").exists()).toBe(true);
     await form.get("input[name=capacity]").setValue(100); await nextTick();

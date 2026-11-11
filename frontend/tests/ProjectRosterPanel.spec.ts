@@ -13,7 +13,8 @@ it("切换活动失败会撤下旧名单，重试后显示新范围", async () =
   const wrapper = mount(ProjectRosterPanel, { props: { project: { id: "p", canManage: true, status: "ACTIVE" } as ProjectDetail } });
   await flushPromises(); expect(wrapper.text()).toContain("甲人员");
   await wrapper.findAll("select")[0]!.setValue("b"); await flushPromises();
-  expect(wrapper.text()).not.toContain("甲人员"); expect(wrapper.text()).toContain("共 0 条"); expect(wrapper.get('[role="alert"]').text()).toContain("名单读取失败");
+  // 表单字段反馈另有隐藏告警区域，此处核对名单主区域的可见失败信息。
+  expect(wrapper.text()).not.toContain("甲人员"); expect(wrapper.text()).toContain("共 0 条"); expect(wrapper.get('p[role="alert"]').text()).toContain("名单读取失败");
   await wrapper.get("form").trigger("submit"); await flushPromises();
   expect(wrapper.text()).toContain("乙人员"); expect(vi.mocked(apiRequest).mock.calls.at(-1)![0]).toContain("/activities/b/roster");
   wrapper.unmount();

@@ -71,7 +71,7 @@ describe("项目创建与讲师课件操作", () => {
     await router.push("/projects/p?tab=overview"); await router.isReady();
     const failures: unknown[] = [];
     wrapper = mount(ProjectDetailView, { global: { plugins: [router], config: { errorHandler: error => failures.push(error) }, stubs: {
-      ProjectOverviewPanel: { template: "<div>概览内容</div>" }, ProjectActivitiesPanel: { template: "<div>活动内容</div>" },
+      ProjectOverviewPanel: { template: "<div>概览内容</div>" }, ProjectActivitySummary: { template: "<div>活动内容</div>" },
       ProjectMaterialsPanel: { template: "<div>材料内容</div>" }, ProjectWorkPanel: { template: "<div>任务内容</div>" },
       ProjectLifecyclePanel: true, ProjectIndicatorsPanel: true, ProjectClosurePanel: true, ElPopover: true,
     } } });
@@ -79,7 +79,8 @@ describe("项目创建与讲师课件操作", () => {
     for (const tab of ["activities", "tasks", "materials", "overview", "activities"] as const) {
       await router.push({ query: { tab } }); await flushPromises();
       expect(wrapper!.text()).toContain({ activities: "活动内容", tasks: "任务内容", materials: "材料内容", overview: "概览内容" }[tab]);
-      if (tab === "overview" || tab === "tasks") expect(wrapper!.find(`nav[aria-label="${tab === "overview" ? "概览内容" : "任务内容"}"]`).exists()).toBe(true);
+      // 现行项目仅保留一层分区导航，切换不能恢复已移除的第二层导航。
+      expect(wrapper!.get('nav[aria-label="项目分区"] a[aria-current="page"]').text()).toBe({activities:'活动',tasks:'任务',materials:'材料',overview:'概览'}[tab]);
     }
     expect(failures).toEqual([]);
   });
@@ -113,9 +114,10 @@ describe("项目创建与讲师课件操作", () => {
     const state = { material: { id: "m", revision: 7 }, versions: [], canLink: true, sharedFiles: [{ id: "file-v2", name: "课程", version: 2, uploadedAt: "2035-01-01T00:00:00Z" }] };
     mocks.request.mockImplementation(async (path: string) => path.includes("policy") ? { available: true, extensions: ["pdf"] } : state);
     wrapper = mount(AgendaCourseware, { props: { projectId: "p", activityId: "a", agendaId: "g", canEdit: true } });
-    // 用真实 details toggle 触发展开，验证用户选择后的请求而非模板快照。
-    (wrapper!.get("details").element as HTMLDetailsElement).open = true;
-    await wrapper!.get("details").trigger("toggle"); await flushPromises();
+    // 常显区域挂载后即加载课件；不再伪造已经移除的折叠事件。
+    await flushPromises();
+    expect(wrapper!.find("details").exists()).toBe(false);
+    expect(mocks.request).toHaveBeenCalledWith("/projects/p/activities/a/agenda/g/courseware");
     await wrapper!.get("select").setValue("file-v2");
     await wrapper!.findAll("form")[0]!.trigger("submit"); await flushPromises();
     expect(mocks.request).toHaveBeenCalledWith("/projects/p/activities/a/agenda/g/courseware", expect.objectContaining({ method: "POST", body: JSON.stringify({ resourceFileId: "file-v2", revision: 7 }) }));

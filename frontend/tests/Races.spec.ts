@@ -103,7 +103,9 @@ describe("现场直接计分与原版展示",()=>{
     window.dispatchEvent(new MessageEvent('message',{origin:'https://external.invalid',source:element.contentWindow,data:{type:'race:engine-ready'}}));
     expect(post).not.toHaveBeenCalled();
     window.dispatchEvent(new MessageEvent('message',{origin:window.location.origin,source:element.contentWindow,data:{type:'race:engine-ready'}}));
-    expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'race:snapshot',snapshot:{state:value.state,backgrounds:{left:'left.png',right:'right.png'},revision:0,resume:0}}),window.location.origin);
+    // 播放状态明确传递编辑与静态模式，背景和版本仍必须完整且只发送一次。
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'race:snapshot',snapshot:{state:value.state,backgrounds:{left:'left.png',right:'right.png'},revision:0,resume:0,editing:false,still:false}}),window.location.origin);
   });
 });
 
