@@ -97,7 +97,7 @@ foreach ($name in $required) {
         }
         $patchedPurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:apk/alpine/libxml2@2\.13\.9-r2(?:\?|$)' })
         $patchedJosePurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:golang/github\.com/go-jose/go-jose/v3@v?3\.0\.5(?:\?|$)' })
-        $patchedMuslPurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:apk/alpine/musl@1\.2\.6-r3\?(?:[^#]*&)?distro=alpine-3\.24(?:&|$)' })
+        $patchedMuslPurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:apk/alpine/musl@1\.2\.6-r3\?(?:[^#]*&)?distro=alpine-3\.24(?:\.[0-9]+)?(?:&|$)' })
         $decision = if ($verifiedBackport -and $rule.id -eq 'CVE-2026-86140' -and $patchedPurls.Count -gt 0 -and $patchedPurls.Count -eq @($rule.properties.purls).Count) {
             'VERIFIED_BINARY_BACKPORT'
         } elseif ($verifiedJoseBackport -and $rule.id -eq 'CVE-2026-116587' -and $patchedJosePurls.Count -gt 0 -and $patchedJosePurls.Count -eq @($rule.properties.purls).Count) {

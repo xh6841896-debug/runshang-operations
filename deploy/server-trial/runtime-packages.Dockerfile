@@ -12,9 +12,10 @@ RUN --mount=type=bind,source=packages/v3.23,target=/security,readonly \
 
 FROM ${REDIS_BASE} AS redis-fixed
 # Redis 底座已移除 shell，直接执行原包管理器；修补后恢复原非 root 身份，不改变 Redis 引擎或数据格式。
+# 已安装的工具子包与 libc 同步修订，避免保留旧版本工具及其源包库存。
 USER 0:0
 RUN --mount=type=bind,source=packages/v3.23,target=/security,readonly \
-    ["/sbin/apk","add","--no-network","--no-scripts","/security/musl-1.2.5-r24.apk","/security/zlib-1.4-r0.apk"]
+    ["/sbin/apk","add","--no-network","--no-scripts","/security/musl-1.2.5-r24.apk","/security/musl-utils-1.2.5-r24.apk","/security/zlib-1.4-r0.apk"]
 USER 999:1000
 
 FROM ${BACKEND_BASE} AS backend-fixed
@@ -31,7 +32,7 @@ USER 65532:65532
 FROM ${STORAGE_BASE} AS storage-fixed
 USER 0:0
 RUN --mount=type=bind,source=packages/v3.24,target=/security,readonly \
-    ["/sbin/apk","add","--no-network","--no-scripts","/security/musl-1.2.6-r3.apk","/security/zlib-1.4-r0.apk"]
+    ["/sbin/apk","add","--no-network","--no-scripts","/security/musl-1.2.6-r3.apk","/security/musl-utils-1.2.6-r3.apk","/security/zlib-1.4-r0.apk"]
 # Go 依赖编入 weed 静态程序，必须同步替换经模块与摘要核验的新二进制。
 COPY --chown=0:0 weed /usr/bin/weed
 USER 1000:1000
@@ -39,6 +40,6 @@ USER 1000:1000
 FROM ${SCANNER_BASE} AS scanner-fixed
 USER 0:0
 RUN --mount=type=bind,source=packages/v3.24,target=/security,readonly \
-    ["/sbin/apk","add","--no-network","--no-scripts","/security/musl-1.2.6-r3.apk","/security/zlib-1.4-r0.apk"]
-# 只修补 libc 与 zlib，原病毒引擎、签名库入口及 libxml2 已验证回补字节保持不变。
+    ["/sbin/apk","add","--no-network","--no-scripts","/security/musl-1.2.6-r3.apk","/security/musl-utils-1.2.6-r3.apk","/security/zlib-1.4-r0.apk"]
+# 只修补 libc、同源工具与 zlib，原病毒引擎、签名库入口及 libxml2 已验证回补字节保持不变。
 USER 65532:65532
