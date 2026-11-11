@@ -7,6 +7,7 @@ const envelope=(data:unknown)=>({code:"OK",data});
 async function prepare(page:Page, roles=["SYSTEM_ADMIN"], permissions=["workspace:view","project:read","project:manage","resource:read","resource:manage"]){
  await page.route("**/api/v1/auth/me",r=>r.fulfill({json:envelope({id:"admin",username:"admin",displayName:"管理员",roles,permissions,passwordChangeRequired:false})}));
  await page.route("**/api/v1/auth/csrf",r=>r.fulfill({json:envelope({headerName:"X-XSRF-TOKEN",token:"resource-csrf"})}));
+ await page.route("**/api/v1/common-text/**",r=>r.fulfill({json:envelope({items:[],canShare:false})}));
  await page.route("**/api/v1/resources/resource-1/courseware/**",r=>r.fulfill({json:envelope([])}));
  await page.route("**/api/v1/resources/resource-1/history",r=>r.fulfill({json:envelope([])}));
  await page.route("**/api/v1/resource-files/policy",r=>r.fulfill({json:envelope({available:true,maxBytes:1048576,extensions:["png","pdf","docx"]})}));
@@ -19,7 +20,7 @@ test("project member can edit resources and add files without enterprise merge",
  await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([])}));
  await page.goto("/resources");
  await expect(page.getByRole("button",{name:"新增企业"})).toBeVisible();
- await page.getByRole("button",{name:"查看测试企业详情"}).click();
+ await page.getByRole("button",{name:"测试企业",exact:true}).click();
  await expect(page.getByRole("button",{name:"编辑资料"})).toBeVisible();
  await expect(page.getByRole("button",{name:"合并企业"})).toHaveCount(0);
  await page.getByRole("button",{name:"图片与资料"}).click();
@@ -31,7 +32,7 @@ test("resource read permission does not expose write actions even for system adm
  await page.goto("/resources");
  await expect(page.getByRole("button",{name:"新增企业"})).toHaveCount(0);
  await expect(page.getByRole("button",{name:"Excel 导入企业"})).toHaveCount(0);
- await page.getByRole("button",{name:"查看测试讲师详情"}).click();
+ await page.getByRole("button",{name:"测试讲师",exact:true}).click();
  await expect(page.getByRole("button",{name:"编辑资料"})).toHaveCount(0);
  await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();
  await expect(page.getByRole('button',{name:'管理课件与照片',exact:true})).toHaveCount(0);
@@ -49,14 +50,15 @@ test("lecturer image upload preserves multipart and refreshes private gallery",a
   return r.fulfill({json:envelope(uploaded?[{id:"file-1",name:"讲师.png",category:"讲师照片",filename:"讲师.png",content_type:"image/png",size_bytes:80,uploaded_at:"2026-09-30T00:00:00Z",description:""}]:[])});
  });
  await page.route("**/api/v1/resources/resource-1/files/file-1/preview",r=>r.fulfill({json:envelope({url:`data:image/png;base64,${png}`})}));
- await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"查看测试讲师详情"}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
+ await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"测试讲师",exact:true}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
  await dialog.locator("input[type=file]").setInputFiles({name:"讲师.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
  // 新队列直接显示选中的文件，并提供图片裁剪，文件仍由显式保存提交。
  await expect(dialog.getByRole("button",{name:"裁剪图片",exact:true})).toBeVisible();
- await chooseOption(dialog.getByRole("combobox",{name:"分类",exact:true}), "讲师照片");
+ // 文件分类支持自由输入与预设，使用当前自动补全浮层选择，不能按固定值下拉的内部结构操作。
+ await dialog.getByRole('button',{name:'展开分类预设选项',exact:true}).click();await page.getByRole('option',{name:'讲师照片',exact:true}).click();
  await dialog.getByRole("button",{name:"开始保存",exact:true}).click();
  // 上传反馈位于全局浮层，附件刷新和本地预览释放仍由下方断言验证。
- await expect(dialog.locator(".upload-queue").getByRole("status")).toHaveText("已保存");
+ await expect(dialog.locator('.upload-file-info > span[role="status"]')).toHaveText("已保存");
  await expect(dialog.locator(".resource-gallery img")).toBeVisible();
  await expect(dialog.getByRole("button",{name:"裁剪图片",exact:true})).toHaveCount(0);
  // 文件保存后返回原详情，附件列表同步更新，不必关闭抽屉重新打开。
@@ -66,9 +68,9 @@ test("lecturer image upload preserves multipart and refreshes private gallery",a
 test("document selection defaults to courseware and retains failure for retry",async({page})=>{
  await prepare(page);
  await page.route("**/api/v1/resources/resource-1/files",r=>r.request().method()==="GET"?r.fulfill({json:envelope([])}):r.fulfill({status:503,json:{code:"FILES_UNAVAILABLE",message:"文件服务暂不可用"}}));
- await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"查看测试讲师详情"}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
+ await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"测试讲师",exact:true}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
  await dialog.locator("input[type=file]").setInputFiles({name:"课程资料.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-test")});
- await expect(dialog.locator(".upload-file-info .el-select__placeholder")).toHaveText("课件");
+ await expect(dialog.locator(".upload-file-info .art-input-select input")).toHaveValue("课件");
  await dialog.getByRole("button",{name:"开始保存",exact:true}).click();
  await expect(dialog.getByRole("alert")).toContainText("文件服务暂不可用");
  await expect(dialog.getByLabel("资料名称",{exact:true})).toHaveValue("课程资料.pdf");
@@ -106,6 +108,8 @@ test("resource details slide from the right and preserve keyboard focus and real
  await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([{id:"real-file",name:"企业管理课程.pdf",category:"课件",content_type:"application/pdf",size_bytes:3200,uploaded_at:"2026-10-01T00:00:00Z"}])}));
  await page.route("**/api/v1/resources/resource-1/history",r=>r.fulfill({json:envelope([{id:"history-1",projectId:"project-1",projectName:"企业管理培训项目",agendaId:"agenda-1",activityId:"activity-1",activityName:"企业管理专题课",agendaName:"课程已执行",startsAt:"2026-10-01T00:00:00Z"}])}));
  await page.goto("/resources?kind=LECTURER");
+ // 默认列表与卡片共用详情，卡片专属外观断言先通过真实切换按钮进入对应排列。
+ await page.getByRole('button',{name:'卡片视图',exact:true}).click();
  const card=page.locator(".resource-card"), trigger=page.getByRole("button",{name:"查看测试讲师详情"});
  await expect(card.locator(".resource-card-top svg")).toHaveCount(1);
  await expect(card.locator(".resource-lines svg")).toHaveCount(3);
@@ -126,7 +130,7 @@ test("failed detail sections can retry without replacing errors with empty resul
  await prepare(page);let attempts=0;
  await page.route("**/api/v1/resources/resource-1/files",r=>r.fulfill({json:envelope([])}));
  await page.route("**/api/v1/resources/resource-1/history",r=>{attempts++;return attempts===1?r.fulfill({status:403,json:{code:"FORBIDDEN",message:"当前账号无权读取使用记录"}}):r.fulfill({json:envelope([])});});
- await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"查看测试讲师详情"}).click();
+ await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"测试讲师",exact:true}).click();
  const drawer=page.getByRole("dialog",{name:"讲师详情"}), alert=drawer.getByRole("alert");
  await drawer.getByRole("button",{name:"活动记录",exact:true}).click();
  await expect(alert).toContainText("当前账号无权读取使用记录");await expect(drawer.getByText("暂无可查看的活动记录。",{exact:true})).toHaveCount(0);

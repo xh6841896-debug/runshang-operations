@@ -17,3 +17,11 @@ export async function chooseOption(control:Locator,value:string):Promise<string[
  const option=control.page().locator(`[id="${listId}"]`).getByRole('option',{name:label,exact:true});await expect(option).toBeVisible();await option.click();
  return [value];
 }
+
+/** Element 输入框只接收键盘焦点；同时验证业务值与可见选中文案，不把空搜索框误判为未选择。 */
+export async function expectSelection(control:Locator,value:string):Promise<void>{
+ const proxy=control.locator('xpath=ancestor::span[contains(concat(" ",normalize-space(@class)," ")," art-select ")][1]');
+ const native=proxy.locator('select.art-select-constraint');await expect(native).toHaveValue(value);
+ const label=await native.evaluate((node,expected)=>Array.from((node as HTMLSelectElement).options).find(option=>option.value===expected)?.label.trim(),value);
+ await expect(proxy.locator('.el-select__placeholder')).toHaveText(label!);
+}

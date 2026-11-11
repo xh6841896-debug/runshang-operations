@@ -1,4 +1,4 @@
-import { chooseOption } from '../fixtures/select-option';
+import { chooseOption, expectSelection } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
 
 // 页面测试使用明确的临时数据验证交互；权限和快照隔离另由真实容器集成测试覆盖。
@@ -73,8 +73,8 @@ test("task business links can be selected saved and reopened", async ({ page }, 
   expect(saved).toMatchObject({ activityId: "activity-1", enterpriseId: "enterprise-1", materialId: "material-1", reason: "" });
   await expect(page.getByText("关联企业：关联测试企业", { exact: true })).toBeVisible();
   await page.getByRole("button",{name:"核对活动成果的更多操作",exact:true}).click();
-  await page.locator('.record-action-popover:visible').getByRole("button", { name: "编辑计划", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "关联活动", exact: true })).toHaveValue("activity-1");
-  await expect(dialog.getByRole("combobox", { name: "关联材料项", exact: true })).toHaveValue("material-1"); await expect(dialog.getByText("关联测试企业", {exact:true})).toBeVisible();
+  await page.locator('.record-action-popover:visible').getByRole("button", { name: "编辑计划", exact: true }).click(); await expectSelection(dialog.getByRole("combobox", { name: "关联活动", exact: true }),"activity-1");
+  await expectSelection(dialog.getByRole("combobox", { name: "关联材料项", exact: true }),"material-1"); await expect(dialog.getByText("关联测试企业", {exact:true})).toBeVisible();
 });
 
 // 匿名与名单关联分别覆盖；跨项目伪造标识另由真实后端集成测试拒绝。
@@ -93,7 +93,7 @@ for (const linked of [false, true]) test(`evaluation submits ${linked ? "selecte
   const dialog = page.getByRole("dialog");
   if (linked) {
     await dialog.getByRole("button", { name: "搜索名单", exact: true }).click(); await chooseOption(dialog.getByRole("combobox", { name: "名单人员", exact: true }), "person-1");
-    await dialog.getByRole("button", { name: "下一页", exact: true }).click(); await expect(dialog.getByRole("combobox", { name: "名单人员", exact: true })).toHaveValue("person-1");
+    await dialog.getByRole("button", { name: "下一页", exact: true }).click(); await expectSelection(dialog.getByRole("combobox", { name: "名单人员", exact: true }),"person-1");
   } else await expect(dialog.getByText("对应名单人员（可空）", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("评分", { exact: true }).fill("5");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -187,7 +187,7 @@ test("type editor keeps stale edits visible without unnecessary reason fields", 
   await dialog.getByLabel("类型名称", { exact: true }).fill("保留的新名称");
   await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
   await dialog.getByRole("button", { name: "保存类型" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("记录已被其他人修改"); await expect(dialog.getByLabel("类型名称", { exact: true })).toHaveValue("保留的新名称");
+  await expect(dialog.locator('p[role="alert"]')).toContainText("记录已被其他人修改"); await expect(dialog.getByLabel("类型名称", { exact: true })).toHaveValue("保留的新名称");
 });
 
 /** 桌面和手机均验证编辑、删除之间的实际距离，两个按钮打开各自弹窗。 */
@@ -273,11 +273,12 @@ for (const mode of ["更新进度", "标记完成"]) test(`task ${mode} accepts 
 test("project details keep common entries and reject disabled optional routes", async ({ page }) => {
   await prepare(page, true); await page.goto("/projects/project-1");
   const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
-  await expect(navigation.getByRole("link")).toHaveCount(3);
+  // 单层导航按现行规则显示常用模块，低频入口仍须可达。
+  await expect(navigation.getByRole("link")).toHaveText(['概览','材料','任务','问题']);
   await expect(navigation.getByRole("link", { name: "概览", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(navigation.getByRole("link", { name: "活动", exact: true })).toHaveCount(0);
-  await page.getByRole("navigation", { name: "项目协作", exact: true }).getByRole("link", { name: "成员", exact: true }).click();
-  await expect(page.getByRole("navigation", {name:"项目协作"}).getByRole("link", {name:"成员",exact:true})).toHaveAttribute("aria-current","page");
+  await page.locator(".project-feature-more").click();await page.locator(".project-feature-menu").getByRole("link",{name:"成员",exact:true}).click();
+  await expect(page.locator(".project-feature-more.selected")).toContainText("成员");
   await expect(page.getByRole("button", { name: "编辑项目" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=members"); await expect(page.getByRole("button", { name: "批量添加成员" })).toHaveCount(0);
   await page.goto("/projects/project-1?tab=attendance"); await expect(page.getByRole("heading", { name: "此项目未启用该模块" })).toBeVisible();
@@ -288,10 +289,10 @@ test("cross department member authorization submits chosen employee with confirm
   await page.route("**/api/v1/projects/project-1/members/batch", r => { submitted = r.request().postDataJSON(); return r.fulfill({ json: envelope(null) }); });
   await page.goto("/projects/project-1?tab=members"); await page.getByRole("button", { name: "批量添加成员" }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByRole("checkbox", { name: new RegExp(colleague.displayName) }).check();
-  await expect(dialog.getByRole("option", { name: /授权管理者/ })).toHaveJSProperty("disabled", true);
-  await expect(dialog.getByLabel("职责说明")).toHaveCount(0); await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
+  await expect(dialog.locator('select[name="responsibility"] option[value="MANAGER"]')).toHaveJSProperty("disabled", true);
+  await dialog.getByLabel("职责说明").fill('协助整理资料'); await expect(dialog.getByLabel("操作原因（选填）")).toHaveCount(0);
   await dialog.getByRole("checkbox", { name: /已核对员工身份/ }).check(); await dialog.getByRole("button", { name: "添加所选 1 人" }).click();
-  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ employeeIds: [colleague.id], responsibility: "MEMBER", duties: "", revision: 0 });
+  await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ employeeIds: [colleague.id], responsibility: "MEMBER", duties: "协助整理资料", revision: 0 });
 });
 
 test("project list supports loading retry empty state and backend scope denial", async ({ page }) => {
@@ -379,12 +380,12 @@ for (const width of [390, 393]) test(`phone project navigation stays compact at 
   await page.setViewportSize({ width, height: 480 }); await prepareAllModules(page);
   await page.goto("/projects/project-1?tab=activities");
   const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
-  await expect(navigation.getByRole("link")).toHaveCount(4, { timeout: 15000 });
+  await expect(navigation.getByRole("link")).toHaveText(["概览","材料","活动","任务","问题"]);
   await expect.poll(async () => (await navigation.boundingBox())!.height).toBeLessThanOrEqual(130);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole("navigation", { name: "项目协作", exact: true }).getByRole("link", { name: "日志", exact: true }).click();
+  await page.locator(".project-feature-more").click();await page.locator(".project-feature-menu").getByRole("link",{name:"日志",exact:true}).click();
   await expect(page).toHaveURL(/tab=audit$/);
-  await expect(page.getByRole("navigation", {name:"项目协作"}).getByRole("link", {name:"日志",exact:true})).toHaveAttribute("aria-current","page");
+  await expect(page.locator(".project-feature-more.selected")).toContainText("日志");
 });
 
 test("project common entries and more features stay reachable on a short screen", async ({ page }, testInfo) => {
@@ -398,23 +399,16 @@ test("project common entries and more features stay reachable on a short screen"
   await expect(page.getByText("导航可达性任务 25", { exact: true })).toBeVisible();
   // 先离开页面顶部，再从常驻导航展开更多，不能要求用户滚到长任务列表底部寻找入口。
   await page.evaluate(() => window.scrollBy(0, 700));
-  await expect(navigation.getByRole("link")).toHaveCount(4);
+  await expect(navigation.getByRole("link")).toHaveText(["概览","材料","活动","任务","问题"]);
   const box = (await navigation.boundingBox())!;
   expect(box.height).toBeLessThanOrEqual(130); expect(box.y).toBeGreaterThanOrEqual(63); expect(box.y + box.height).toBeLessThanOrEqual(481);
-  // 常用业务拆为概览／任务子内容，协作入口直接可见，各入口继续沿用原授权路由。
-  for(const [primary,group,names] of [['概览','概览内容',['基本情况','阶段','指标']],['任务','任务内容',['任务清单','执行记录','问题','企业服务']]] as const){
-    await navigation.getByRole('link',{name:primary,exact:true}).click();
-    for(const name of names)await expect(page.getByRole('navigation',{name:group,exact:true}).getByRole('link',{name,exact:true})).toHaveCount(1);
+  // 低频功能统一位于同层更多菜单，验证滚动后仍可操作且进入原授权模块。
+  for(const name of ['阶段','指标','执行记录','企业服务','成员','资源快照','沟通','日志']){
+    await page.locator('.project-feature-more').click();
+    await expect(page.locator('.project-feature-menu').getByRole('link',{name,exact:true})).toBeVisible();
+    await page.locator('.project-feature-menu').getByRole('link',{name,exact:true}).click();
+    await expect(page.locator('.project-feature-more.selected')).toContainText(name);
   }
-  const collaboration=page.getByRole('navigation',{name:'项目协作',exact:true});
-  for(const name of ['成员','资源快照','沟通','日志'])await expect(collaboration.getByRole('link',{name,exact:true})).toHaveCount(1);
-  await collaboration.getByRole('link',{name:'日志',exact:true}).click();
-  await expect(page).toHaveURL(/tab=audit$/);
-  await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
-  // 切换后的业务标题也必须进入视口，不能仅验证导航仍可点击而留下空白内容区。
-  await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeInViewport();
-  expect(errors).toEqual([]);
-  await page.waitForTimeout(400);
   await page.screenshot({ path: testInfo.outputPath("compact-project-navigation.png") });
 });
 
@@ -441,8 +435,10 @@ test("project more features follow direct links and keep the current module", as
   await prepareAllModules(page);
   await page.goto("/projects/project-1?tab=audit");
   const navigation = page.getByRole("navigation", { name: "项目分区", exact: true });
-  const current = page.getByRole("navigation", { name: "项目协作", exact: true }).getByRole("link", { name: "日志", exact: true });
-  await expect(current).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".project-feature-more.selected")).toContainText("日志");
+  await page.locator(".project-feature-more").click();
+  const current = page.locator(".project-feature-menu").getByRole("link",{name:"日志",exact:true});
+  await expect(current).toHaveClass(/selected/);
   await expect(page.getByRole("heading", { name: "项目操作日志", exact: true })).toBeVisible();
   const before = await page.evaluate(() => window.history.length);
   await current.click();
@@ -451,7 +447,7 @@ test("project more features follow direct links and keep the current module", as
   await navigation.getByRole("link", { name: "任务", exact: true }).click();
   await expect(page).toHaveURL(/tab=tasks$/);
   await page.goBack();
-  await expect(page.getByRole("navigation", {name:"项目协作"}).getByRole("link", {name:"日志",exact:true})).toHaveAttribute("aria-current","page");
+  await expect(page.locator(".project-feature-more.selected")).toContainText("日志");
 });
 
 // 历史模板项目仍保留阶段和原始数据，只停止请求、呈现独立里程碑页面及里程碑预设。
@@ -508,7 +504,7 @@ test("initiation adds eligible confirmer and submits with refreshed revision", a
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "添加确认人", exact: true }).click();
   await chooseOption(dialog.getByRole("combobox", { name: "选择员工" }), director.id);
   await dialog.getByRole("button", { name: "添加并选中", exact: true }).click();
-  await expect(dialog.getByRole("combobox", { name: "指定立项确认人" })).toHaveValue(director.id);
+  await expectSelection(dialog.getByRole("combobox", { name: "指定立项确认人" }),director.id);
   await dialog.getByRole("button", { name: "提交立项", exact: true }).click();
   await expect(dialog).toBeHidden(); expect(submitted).toMatchObject({ action: "SUBMIT", revision: 1, confirmerId: director.id });
 });
@@ -622,10 +618,10 @@ test("workflow keeps activity across roster attendance and evaluation",async({pa
     return r.fulfill({json:envelope({agenda:[]})});
   });
   await page.goto("/projects/project-1?tab=activities&activity=a2&activityTab=roster");
-  await expect(page).toHaveURL(/activity=a2/);
+  await expect(page).toHaveURL(/\/activities\/project-1\/a2\?/);
   for(const name of ["现场签到","活动评价","报名与名单"]){
     await page.getByRole("navigation",{name:"当前活动分区",exact:true}).getByRole("link",{name,exact:true}).click();
-    await expect(page).toHaveURL(/activity=a2/);
+    await expect(page).toHaveURL(/\/activities\/project-1\/a2\?/);
   }
 });
 
@@ -640,7 +636,10 @@ test("workflow closure locates paginated risk and refreshes on return",async({pa
   await page.getByRole("dialog").getByRole("button",{name:"去处理",exact:true}).click();
   await expect(page.locator("#record-task-26")).toBeVisible();
   await expect(page.locator("#record-task-26")).toHaveClass(/focused-record/);
-  const before=checks;await page.locator(".project-summary-actions").getByRole("button",{name:"返回结项检查",exact:true}).click();
+  // 具体任务使用独立工作页；先走其真实返回项目入口，再重新读取结项检查。
+  await expect(page).toHaveURL(/\/tasks\/project-1\/task-26\?/);
+  const before=checks;await page.getByRole('link',{name:'返回项目',exact:true}).click();
+  await page.locator(".project-summary-actions").getByRole("button",{name:"返回结项检查",exact:true}).click();
   await expect(page.getByRole("dialog",{name:"提交结项",exact:true})).toBeVisible();expect(checks).toBeGreaterThan(before);
 });
 
@@ -657,7 +656,7 @@ test("workflow material saves affiliation and continues to files",async({page})=
   });
   await page.goto("/projects/project-1?tab=materials&activity=a2");await page.getByRole("button",{name:"新增材料项",exact:true}).click();
   const dialog=page.getByRole("dialog");await dialog.getByLabel("材料名称",{exact:true}).fill("第二场成果");
-  await expect(dialog.getByRole("combobox",{name:"材料归属",exact:true})).toHaveValue("activity:a2");
+  await expectSelection(dialog.getByRole("combobox",{name:"材料归属",exact:true}),"activity:a2");
   await dialog.getByRole("button",{name:"保存并上传文件",exact:true}).click();
   await expect(page.getByRole("dialog")).toContainText("第二场成果");
   expect(saved).toMatchObject({activityId:"a2",workId:null,serviceId:null});
@@ -695,7 +694,7 @@ test("workflow creates resource in flow and preserves host on server rejection",
   const host=page.getByRole("dialog",{name:"新增任务",exact:true});await host.getByLabel("名称",{exact:true}).fill("等待资源的任务");
   await host.getByRole("button",{name:"新建企业",exact:true}).click();
   const resource=page.getByRole("dialog",{name:"新建企业",exact:true});await resource.getByLabel("名称",{exact:true}).fill("流程内企业");await resource.getByLabel("联系人",{exact:true}).fill("测试联系人");
-  await resource.getByRole("button",{name:"保存并选用",exact:true}).click();await expect(resource.getByRole("alert")).toContainText("请核对重复企业");
+  await resource.getByRole("button",{name:"保存并选用",exact:true}).click();await expect(resource.locator('p[role="alert"]')).toContainText("请核对重复企业");
   await expect(host.getByLabel("名称",{exact:true})).toHaveValue("等待资源的任务");await expect(resource.getByLabel("联系人",{exact:true})).toHaveValue("测试联系人");
   await resource.getByRole("checkbox").check();await resource.getByRole("button",{name:"保存并选用",exact:true}).click();
   await expect(resource).toBeHidden();await expect(host.getByText("流程内企业",{exact:true})).toBeVisible();

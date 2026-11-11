@@ -99,14 +99,16 @@ test('材料中心先汇总再进入活动分类，并可直接转到相同位�
  const overflow=await page.locator('.file-directory').evaluate(element=>element.scrollWidth>element.clientWidth+2);expect(overflow).toBe(false);
 });
 test('失败可重试，空目录有提示，只有查看权限时不提供删除',async({page})=>{
- await fixture(page);await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope({id:'reader',username:'reader',displayName:'只读员工',departmentId:'department',roles:['PROJECT_MEMBER'],permissions:['project:read'],passwordChangeRequired:false})}));
+ const {actions}=await fixture(page);await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope({id:'reader',username:'reader',displayName:'只读员工',departmentId:'department',roles:['PROJECT_MEMBER'],permissions:['project:read'],passwordChangeRequired:false})}));
  let failed=true;
  await page.route('**/api/v1/files/browse?**',route=>{
   if(failed){failed=false;return route.fulfill({status:503,json:{code:'TEST_OFFLINE',message:'隔离网络失败'}});}
-  const empty=!!new URL(route.request().url()).searchParams.get('search');return route.fulfill({json:envelope({items:empty?[]:[file],total:empty?0:1,folders:false,breadcrumbs:[trail[0]]})});
+  // 文件动作由服务端逐对象授权，列表只读用户不能收到管理员夹具的删除与原件读取能力。
+  const empty=!!new URL(route.request().url()).searchParams.get('search');return route.fulfill({json:envelope({items:empty?[]:[{...file,canDownload:false,canExport:false,canTrash:false,canRestore:false,canPurge:false}],total:empty?0:1,folders:false,breadcrumbs:[trail[0]]})});
  });
  await page.goto('/files');await expect(page.getByRole('alert')).toContainText('隔离网络失败');await page.getByRole('button',{name:'重试',exact:true}).click();await expect(page.getByRole('checkbox',{name:'选择活动议程.docx'})).toBeVisible();await expect(page.getByRole('button',{name:'删除',exact:true})).toHaveCount(0);
  await page.getByRole('searchbox',{name:'搜索文件',exact:true}).fill('不存在');await page.getByRole('button',{name:'搜索',exact:true}).click();await expect(page.getByText('没有符合条件的文件或目录',{exact:true})).toBeVisible();
+ expect(actions).toEqual([]);
 });
 test('直接选择文件夹时上传本名并独立保留原路径，格式说明始终显示',async({page},info)=>{
  await prepareArtPage(page);const name='【会议议程】“离境即退税”政策解读与实操辅导会(1).txt',directory=info.outputPath('2025资料');

@@ -8,7 +8,7 @@ for(const width of [390,1440]){
   test(`报名二维码居中且活动标题不显示系统页脚 ${width}`,async({page},info)=>{
     await page.setViewportSize({width,height:1000});await prepareArtPage(page);
     await page.route('**/api/v1/projects/*/activities/*/registration',route=>route.fulfill({json:envelope({enabled:true,accepting:true,addressConfigured:true,url:`https://h5.example.invalid/hwpx/registration/${token}`,registrations:0})}));
-    await page.goto(`/projects/${project.id}?tab=activities`);
+    await page.goto(`/activities/${project.id}/${activity.id}?activityTab=agenda`);
     await page.getByRole('button',{name:'报名码',exact:true}).first().click();
     const dialog=page.getByRole('dialog',{name:'企业报名码',exact:true}),qr=dialog.getByRole('img',{name:'本活动的企业报名二维码'});
     await expect(qr.locator('svg')).toBeVisible();const box=await qr.boundingBox(),body=await dialog.locator('.el-dialog__body').boundingBox();

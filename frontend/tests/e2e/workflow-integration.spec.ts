@@ -14,6 +14,7 @@ async function fixture(page: Page) {
     let data: unknown = [];
     if (path === "/auth/me") data = { id: "operator", username: "test-operator", displayName: "测试运营", departmentId: "d", roles: ["SYSTEM_ADMIN"], permissions: ["project:read", "project:manage", "resource:read", "race:read"], passwordChangeRequired: false };
     else if (path === "/auth/csrf") data = { headerName: "X-XSRF-TOKEN", token: "fixture-csrf" };
+    else if (path.startsWith('/common-text/')) data={items:[],canShare:false};
     else if (path.startsWith("/form-drafts/")) {
       if (request.method() === "PUT") {
         const payload = request.postDataJSON();
@@ -81,7 +82,8 @@ test("任务批量完成显示部分失败且只提交所选修订号", async ({
 
 test("活动草稿关闭后可在同一员工重新进入时明确恢复", async ({ page }) => {
   const { drafts } = await fixture(page);
-  await page.goto("/activities/p?create=1");
+  // 当前新建入口位于项目内部，刷新后从同一真实入口重新打开，验证账号隔离草稿恢复。
+  await page.goto("/projects/p?tab=activities");await page.getByRole('button',{name:'新建活动',exact:true}).click();
   const dialog = page.getByRole("dialog", { name: "新建活动", exact: true });
   await dialog.locator("input[name=name]").fill("尚未提交的培训计划");
   await expect(dialog.getByText("草稿已保存", { exact: false })).toBeVisible();
@@ -89,6 +91,7 @@ test("活动草稿关闭后可在同一员工重新进入时明确恢复", async
   await expect(dialog).toHaveCount(0);
   expect(drafts.size).toBe(1);
   await page.reload();
+  await page.getByRole('button',{name:'新建活动',exact:true}).click();
   const reopened = page.getByRole("dialog", { name: "新建活动", exact: true });
   await reopened.getByRole("button", { name: "恢复填写", exact: true }).click();
   await expect(reopened.locator("input[name=name]")).toHaveValue("尚未提交的培训计划");

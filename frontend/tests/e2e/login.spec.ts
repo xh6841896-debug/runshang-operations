@@ -39,7 +39,7 @@ test("unknown pages show 404 and return through the login guard",async({page})=>
 test("login branding preserves authentication input and keyboard order",async({page})=>{
  await page.setViewportSize({width:1440,height:900});await page.goto("/login");await page.getByRole("heading",{name:"登录工作空间",exact:true}).waitFor();
  const brand=page.locator(".business-brand");
- await expect(brand).toHaveAttribute("aria-label","润商网络项目管理系统");
+ await expect(brand).toHaveAttribute("aria-label","润商网络 · 培训及会展项目管理系统");
  // 完整原版标识必须保留图形、中文和域名的横向比例，不能再被方形图标尺寸压缩。
  const logo=brand.locator(".business-brand-mark");
  await expect(logo).toHaveAttribute("src",/company-logo/);

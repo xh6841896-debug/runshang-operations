@@ -14,6 +14,8 @@ async function prepare(page: Page, options: { forcedPassword?: boolean; permissi
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: envelope({ ...user, ...options, passwordChangeRequired: options.forcedPassword ?? false }) }));
   await page.route("**/api/v1/auth/csrf", route => route.fulfill({ json: envelope({ headerName: "X-XSRF-TOKEN", parameterName: "_csrf", token: "browser-csrf" }) }));
   await page.route("**/api/v1/admin/identity", route => route.fulfill({ json: envelope(overview) }));
+  // 权限调整必须先经过服务端预览，夹具只隔离传输，不能跳过确认前的真实请求。
+  await page.route("**/api/v1/admin/identity/permission-preview", route => route.fulfill({json:envelope({readableProjects:0,manageableProjects:0,roles:[],projects:[],operations:[]})}));
 }
 
 // 四种要求宽度均校验页面与表单；只保存无真实员工数据的测试截图。
@@ -75,8 +77,8 @@ test("stale department edit preserves form and displays a conflict", async ({ pa
   await page.getByRole("button", { name: "编辑项目运营部" }).click();
   const dialog = page.getByRole("dialog"); await dialog.getByLabel("部门名称", { exact: true }).fill("新部门名称");
   await dialog.getByRole("button", { name: "检查并保存" }).click(); await dialog.getByRole("button", { name: "确认保存" }).click();
-  await expect(dialog.getByRole("alert")).toHaveText("记录已被更新，请刷新后重新编辑");
-  await expect(dialog.getByRole("alert")).toBeFocused();
+  await expect(dialog.locator('p[role="alert"]')).toHaveText("记录已被更新，请刷新后重新编辑");
+  await expect(dialog.locator('p[role="alert"]')).toBeFocused();
   await expect(dialog.getByLabel("部门名称", { exact: true })).toHaveValue("新部门名称");
 });
 
@@ -103,7 +105,7 @@ test("temporary password redirects directly to personal security", async ({ page
   await page.getByLabel(/^新密码/).fill("Personal-password-2026");
   await page.getByLabel("确认新密码", { exact: true }).fill("Different-password-2026");
   await page.getByRole("button", { name: "保存并重新登录" }).click();
-  await expect(page.getByRole("alert")).toHaveText("两次输入的新密码不一致。");
+  await expect(page.locator('.field-error-message[role="alert"]')).toHaveText("两次输入的新密码不一致。");
 });
 
 // 高风险动作仍核对员工与影响；密码与日常原因不会重复出现在确认页面。
@@ -145,6 +147,7 @@ test("custom role editor excludes identity administration and submits chosen per
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("管理员工、角色与授权")).toHaveCount(0);
   await dialog.getByLabel("角色名称", { exact: true }).fill("业务协调员");
+  await dialog.getByRole('button',{name:'调整具体操作',exact:true}).click();
   await dialog.getByLabel(/^角色编码/).fill("BUSINESS_COORDINATOR");
   await dialog.getByLabel("访问内部工作空间", { exact: true }).check();
   await dialog.getByRole("button", { name: "检查并保存" }).click(); await dialog.getByRole("button", { name: "确认保存" }).click();
@@ -196,6 +199,7 @@ test("organization role detail displays actual grants and allows predefined role
   await page.goto("/admin/identity");
   await page.goto("/admin/roles");
   const detail = page.locator(".org-role-detail");
+  await page.locator('.org-role-list').getByRole('button',{name:/^业务观察员/}).click();
   await expect(detail.getByRole("heading", { name: "业务观察员", exact: true })).toBeVisible();
   await expect(detail.locator(".org-permission-row").filter({ hasText: "访问内部工作空间" })).toContainText("已授予");
   await expect(detail.locator(".org-permission-row").filter({ hasText: "管理员工、角色与授权" })).toContainText("未授予");
@@ -208,6 +212,7 @@ test("organization role detail displays actual grants and allows predefined role
   await page.screenshot({ path: testInfo.outputPath("organization-role-permissions.png"), fullPage: true, animations: "disabled" });
   await detail.getByRole("button", { name: "编辑系统管理员" }).click();
   const dialog=page.getByRole("dialog");
+  await dialog.getByRole('button',{name:'调整具体操作',exact:true}).click();
   await expect(dialog.getByRole("checkbox", { name: "管理员工、角色与授权" })).toBeChecked();
   await expect(dialog.getByLabel(/^角色编码/)).toBeDisabled();
 });
