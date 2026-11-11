@@ -18,6 +18,14 @@ $required = @('postgres','redis','storage','backend','web','clamav')
 if ((@($manifest.images.PSObject.Properties.Name | Sort-Object) -join ',') -ne (($required | Sort-Object) -join ',')) {
     throw '正式清单必须完整包含数据库、缓存、存储、后端、网关和扫描器六个镜像。'
 }
+# Scanner 的 musl 修复版本可能晚于发行商数据库；仅用当次官方记录和精确已签名补丁字节纠正这一条告警。
+$alpineSecurityUrl = 'https://secdb.alpinelinux.org/v3.24/main.json'
+$alpineSecurityPath = Join-Path $OutputDirectory 'alpine-v3.24-main-secdb.json'
+Invoke-WebRequest -Uri $alpineSecurityUrl -OutFile $alpineSecurityPath -UseBasicParsing -TimeoutSec 45
+$alpineSecurity = Get-Content -LiteralPath $alpineSecurityPath -Raw | ConvertFrom-Json
+if ($alpineSecurity.distroversion -ne 'v3.24' -or $alpineSecurity.reponame -ne 'main') { throw '发行商安全数据库范围不符。' }
+$muslSecurity = @($alpineSecurity.packages | Where-Object { $_.pkg.name -eq 'musl' })
+$vendorMuslFixed = $muslSecurity.Count -eq 1 -and 'CVE-2026-107891' -in $muslSecurity[0].pkg.secfixes.'1.2.6-r3'
 $reports = @()
 $unresolved = 0
 foreach ($name in $required) {
@@ -68,13 +76,17 @@ foreach ($name in $required) {
     $verifiedBackport = (Test-Path -LiteralPath $libraryPath -PathType Leaf) -and
         (Get-FileHash -LiteralPath $libraryPath).Hash.ToLowerInvariant() -eq '596a325cc288fee2e1ccb1262d45746abebe80298ab9ffca192e8a2cbcd0f895' -and
         (Get-FileHash -LiteralPath $patchPath).Hash.ToLowerInvariant() -eq '5e51f8dcadfe3294a15d9e8644d61e8d92bd5b9e72c10cf13ef010eccfbfa4df'
-    # v3 无官方修复版；仅认可已完成修补前复现及五包全量测试的精确网关，原版本和原始告警均保留。
+    # v3 无官方修复版；只认可原复现验证或本轮重新通过五包测试的精确二进制，版本与原始告警保留。
     $caddyPath = Join-Path $filesystem 'usr/bin/caddy'
     $josePatchPath = Join-Path $PSScriptRoot '../deploy/server-trial/go-jose-v3-patch/CVE-2026-116587.patch'
     $verifiedJoseBackport = $name -eq 'web' -and (Test-Path -LiteralPath $caddyPath -PathType Leaf) -and
         (Test-Path -LiteralPath $josePatchPath -PathType Leaf) -and
-        (Get-FileHash -LiteralPath $caddyPath).Hash.ToLowerInvariant() -eq '1ce9f6231dbfc3f2f0e65cfcb7ecfd432b427bc764f3c969c5848c953f417a8b' -and
+        (Get-FileHash -LiteralPath $caddyPath).Hash.ToLowerInvariant() -in @('1ce9f6231dbfc3f2f0e65cfcb7ecfd432b427bc764f3c969c5848c953f417a8b','18b88d2e7040aecba0d05a78ad2cffe9c3e3120c1de3e7859f8c4e4486f35a80') -and
         (Get-FileHash -LiteralPath $josePatchPath).Hash.ToLowerInvariant() -eq '51e3634b0977d8b5db214cb6619b2cea62160945784bb8e22778ef9d7af3e0c0'
+    # 此摘要来自官方 musl-1.2.6-r3.apk 的实体库；只改库存版本、不同架构或不同库字节均不能放行。
+    $muslPath = Join-Path $filesystem 'lib/ld-musl-x86_64.so.1'
+    $verifiedMuslPatch = $vendorMuslFixed -and (Test-Path -LiteralPath $muslPath -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $muslPath).Hash.ToLowerInvariant() -eq '095b047c631447e4fa50401fa7ffce01f678587040d65ba18c574981dc630de5'
     $decisions = @()
     foreach ($rule in $high) {
         $remaining = @($rule.properties.purls)
@@ -85,10 +97,13 @@ foreach ($name in $required) {
         }
         $patchedPurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:apk/alpine/libxml2@2\.13\.9-r2(?:\?|$)' })
         $patchedJosePurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:golang/github\.com/go-jose/go-jose/v3@v?3\.0\.5(?:\?|$)' })
+        $patchedMuslPurls = @($rule.properties.purls | Where-Object { $_ -match '^pkg:apk/alpine/musl@1\.2\.6-r3\?(?:[^#]*&)?distro=alpine-3\.24(?:&|$)' })
         $decision = if ($verifiedBackport -and $rule.id -eq 'CVE-2026-86140' -and $patchedPurls.Count -gt 0 -and $patchedPurls.Count -eq @($rule.properties.purls).Count) {
             'VERIFIED_BINARY_BACKPORT'
         } elseif ($verifiedJoseBackport -and $rule.id -eq 'CVE-2026-116587' -and $patchedJosePurls.Count -gt 0 -and $patchedJosePurls.Count -eq @($rule.properties.purls).Count) {
             'VERIFIED_BINARY_BACKPORT'
+        } elseif ($verifiedMuslPatch -and $rule.id -eq 'CVE-2026-107891' -and $patchedMuslPurls.Count -gt 0 -and $patchedMuslPurls.Count -eq @($rule.properties.purls).Count) {
+            'VENDOR_FIXED_EXACT_BINARY'
         } elseif ($null -ne $vex -and @($rule.properties.purls).Count -gt 0 -and $remaining.Count -eq 0) { 'VENDOR_VERIFIED_NOT_AFFECTED' } else { 'BLOCK' }
         if ($decision -eq 'BLOCK') { $unresolved++ }
         $decisions += @{cve=$rule.id;severity=$rule.properties.cvssV3_severity;disposition=$decision}
@@ -100,7 +115,7 @@ foreach ($name in $required) {
     $reports += @{name=$name;image=$entry.tag;imageId=$entry.id;platform=$identity.platform;filesystemSha256=$identity.filesystemSha256;packages=@($sbom.packages).Count;rawFindings=$rules.Count;rawHighCritical=$high.Count;highCriticalDecisions=$decisions;sbomSha256=(Get-FileHash -LiteralPath $sbomPath).Hash.ToLowerInvariant();reportSha256=(Get-FileHash -LiteralPath $sarifPath).Hash.ToLowerInvariant()}
     Write-Output ('已扫描正式镜像：' + $name)
 }
-@{status=if($unresolved){'BLOCKED'}else{'PASS'};checkedAt=(Get-Date -Format o);unresolvedHighCritical=$unresolved;images=$reports} |
+@{status=if($unresolved){'BLOCKED'}else{'PASS'};checkedAt=(Get-Date -Format o);unresolvedHighCritical=$unresolved;images=$reports;vendorSecurityDatabase=@{url=$alpineSecurityUrl;sha256=(Get-FileHash -LiteralPath $alpineSecurityPath).Hash.ToLowerInvariant()}} |
     ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resultPath -Encoding utf8
 if ($unresolved) { throw '仍有未完成处置的高危告警，正式镜像门禁阻断；原始证据已保存。' }
 Write-Output 'PASS: 六个正式镜像均已完成审计。'
