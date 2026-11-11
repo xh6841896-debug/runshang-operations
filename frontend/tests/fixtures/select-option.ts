@@ -12,6 +12,8 @@ export async function chooseOption(control:Locator,value:string):Promise<string[
  },value);
  if(label===undefined)throw new Error('实际下拉缺少目标业务值 '+value);
  const combobox=proxy.getByRole('combobox');await combobox.focus();await combobox.press('Enter');
- const option=control.page().getByRole('option',{name:label,exact:true});await expect(option).toBeVisible();await option.click();
+ // 多人表单会保留多个同名选项，按当前控件的无障碍关联定位浮层，避免误选上一人的列表。
+ const listId=await combobox.getAttribute('aria-controls');expect(listId).toBeTruthy();
+ const option=control.page().locator(`[id="${listId}"]`).getByRole('option',{name:label,exact:true});await expect(option).toBeVisible();await option.click();
  return [value];
 }
