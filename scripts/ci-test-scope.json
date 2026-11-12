@@ -11,12 +11,14 @@
     "frontend/tests/venue-camera.spec.ts": "e207d4830952bd5e6ef988f277058cae083172f1e78adecd8af2d9653cbf50fa",
     "frontend/tests/VenueRenderPanel.spec.ts": "bb671a926fcd5494c7ba99c738c7fae1f9d3e47957609cb48c08b358cbcc8ffa",
     "frontend/tests/e2e/venue-export.spec.ts": "81d00caf0a7d1ef103cc84a9db94a5421c5ff618044a6dd0851825e9fdc53a28",
-    "docs/场地图纸建模与机位说明.md": "c2442f9f41a5d806f8339266d8f7510345e0d7ffbdad4725d7c12f1c675c7985",
+    "docs/场地图纸建模与机位说明.md": "bd69527f7e4d94c251a7fef5c5fe474fe549800822dc951d4fa15d31b1eaa9ac",
     "scripts/ci-test-scope.py": "45ea962a825dd1bee1541e693ceb927570e5ce607ffee9490d27037df6d5286b",
     "backend/src/main/java/com/runshang/ops/project/VenueRenderController.java": "2f4b56f0777e3dd4c591528e31be9c996face570ff85a0af3d16f7933e4dcdd0",
     "backend/src/main/java/com/runshang/ops/project/VenueRenderService.java": "492dee7253c5ad6839abd3e06ecb64eab61bd655044146d7c673541a86cf9fa8",
     "backend/src/test/java/com/runshang/ops/project/VenueRenderAvailabilityTest.java": "394e913e7ace1e20a2732f35b7981b5a5d2e3d0b1f7e4c6d955bb26fc6f402bd",
     "deploy/server-trial/compose.yml": "0fca36f171254ce8c46526adec375b5ae0c283384ae446a2fbeeefb099d34622",
-    "deploy/server-trial/backup.sh": "9c01fd8baa7a9eebb92579cc1302feab234f0a68817d2c5b1bc29fc2e3582eec"
+    "deploy/server-trial/backup.sh": "9c01fd8baa7a9eebb92579cc1302feab234f0a68817d2c5b1bc29fc2e3582eec",
+    "docs/发布记录-20261112-场地工作流与图片保存.md": "d5f185029ac07b9a4e7b970d6bf081aa07020515d312ee77a3ed00cb24cf4ba5",
+    "deploy/server-trial/README.md": "1cd6bb634c7926463efa0529771a5fe7e0d183b90660232caabfa10fce9d4162"
   }
 }
