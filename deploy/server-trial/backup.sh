@@ -162,6 +162,11 @@ case "${1:-}" in
     done
     [[ -s "$ROOT/postgres-init/01-create-production-roles.sh" ]]
     cp -R -- "$ROOT/postgres-init" "$work/config/postgres-init"
+    # 未完成安全扫描的收费返回图仍属私有恢复数据，随完整包加密备份，不能暴露为静态资源。
+    if [[ -d "$ROOT/venue-render-pending" ]]; then
+      [[ ! -L "$ROOT/venue-render-pending" ]] || { echo "暂存目录不能是符号链接" >&2; exit 1; }
+      cp -RP -- "$ROOT/venue-render-pending" "$work/config/venue-render-pending"
+    fi
     # 监控配置与独立 SMTP 授权码只进入加密备份；不复制状态缓存，也不把 backup.key 放进归档。
     if [[ -d "$ROOT/monitoring" ]]; then
       install -d -m 700 "$work/config/monitoring"

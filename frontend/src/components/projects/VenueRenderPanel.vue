@@ -2,14 +2,20 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { apiRequest } from "../../api/http";
 import type { VenueDocument } from "../../venue/layout";
+import VenueCameraPicker from "./VenueCameraPicker.vue";
+import { cameraIssue, initialCamera, type VenueCamera } from "../../venue/camera";
 
 /** 渲染提交当前米制快照；浏览器只轮询持久化任务，FC地址、令牌和私有对象键均留在后端。 */
 const props=withDefaults(defineProps<{document:VenueDocument;venueId:string|null;project:string;activity:string;editable:boolean;disabled:boolean;active?:boolean}>(),{active:true});
-const emit=defineEmits<{model:[]}>();
+const emit=defineEmits<{model:[];camera:[value:VenueCamera|null]}>();
 interface Job {id:string;status:"QUEUED"|"RUNNING"|"SUCCEEDED"|"FAILED";message:string;createdAt:string;imageAvailable:boolean;canResume?:boolean;metadata:Record<string,unknown>|null}
 interface Availability {available:boolean;message:string}
 const availability=ref<Availability>({available:false,message:"正在检查云端渲染状态…"}),jobs=ref<Job[]>([]),error=ref(""),busy=ref(false),image=ref("");
-const automatic=ref(true),x=ref(1),y=ref(1),targetX=ref(6),targetY=ref(8),eyeHeight=ref(1.6);
+const downloading=ref(""),imageJob=ref("");
+const automatic=ref(false),camera=ref(initialCamera(props.document));
+const cameraError=computed(()=>automatic.value?"":cameraIssue(camera.value,props.document));
+watch(()=>props.venueId,()=>{camera.value=initialCamera(props.document);});
+watch([camera,automatic,cameraError,()=>props.active],()=>emit("camera",props.active!==false&&!automatic.value&&!cameraError.value?camera.value:null),{deep:true,immediate:true});
 // 离开渲染页停止浏览器轮询；重新进入时读取最新状态，服务端任务独立继续。
 const localRuntime=["localhost","127.0.0.1","[::1]"].includes(window.location.hostname);
 let timer:ReturnType<typeof setTimeout>|undefined,disposed=false,version=0;
@@ -18,7 +24,7 @@ const statusNames={QUEUED:"等待渲染",RUNNING:"正在云端渲染",SUCCEEDED:
 const modelIncomplete=computed(()=>props.disabled||props.document.room.estimated||!props.document.room.geometry);
 const submissionReason=computed(()=>!props.editable?"当前方案只读，不能提交渲染。":jobs.value.some(job=>job.canResume)?"有图片等待扫描保存，请先处理该任务，无需再次渲染。":!availability.value.available?availability.value.message:
   props.disabled?"请先应用或取消建模草稿，再提交渲染。":props.document.room.estimated?"请先在建模阶段校准实际尺寸。":
-  !props.document.room.geometry?"请先在建模阶段完成场地轮廓。":jobs.value.some(job=>job.status==='QUEUED'||job.status==='RUNNING')?"已有任务处理中，完成后可查看结果。":"");
+  !props.document.room.geometry?"请先在建模阶段完成场地轮廓。":cameraError.value|| (jobs.value.some(job=>job.status==='QUEUED'||job.status==='RUNNING')?"已有任务处理中，完成后可查看结果。":""));
 async function load() {
   clearTimeout(timer);const current=version;
   if(!props.venueId || props.active===false)return;
@@ -37,8 +43,7 @@ async function submit() {
   busy.value=true;error.value="";
   const current=version;
   try {
-    const camera=automatic.value?null:{x:x.value,y:y.value,targetX:targetX.value,targetY:targetY.value,eyeHeight:eyeHeight.value};
-    await apiRequest("/venue-render/jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),venueId:props.venueId,project:props.project||null,activity:props.activity||null,document:props.document,camera})});
+    await apiRequest("/venue-render/jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),venueId:props.venueId,project:props.project||null,activity:props.activity||null,document:props.document,camera:automatic.value?null:camera.value})});
     if(current===version)await load();
   }catch(cause){if(current===version)error.value=cause instanceof Error?cause.message:"任务提交结果未确认，请先刷新任务列表，不要重复点击。";}
   finally{busy.value=false;}
@@ -53,8 +58,17 @@ async function resume(job:Job) {
 }
 async function show(job:Job) {
   const current=version;
-  try{const url=await apiRequest<string>(`/venue-render/jobs/${job.id}/image`);if(current===version)image.value=url;}
+  try{const url=await apiRequest<string>(`/venue-render/jobs/${job.id}/image`);if(current===version){image.value=url;imageJob.value=job.id;}}
   catch{if(current===version)error.value="图片读取失败，请刷新后重试。";}
+}
+/** 服务端附件响应让浏览器保存原始PNG，无需跨域读取图片或重新渲染。 */
+async function saveImage(id:string) {
+  if(downloading.value)return;downloading.value=id;error.value="";const current=version;
+  try {
+    const url=await apiRequest<string>(`/venue-render/jobs/${id}/download`);if(disposed||current!==version)return;
+    const anchor=document.createElement('a');anchor.href=url;anchor.download=`场地效果图-${id}.png`;anchor.referrerPolicy='no-referrer';document.body.append(anchor);anchor.click();anchor.remove();
+  }catch(cause){if(current===version)error.value=cause instanceof Error?cause.message:"图片下载未完成，请重试。";}
+  finally{downloading.value="";}
 }
 </script>
 
@@ -62,24 +76,23 @@ async function show(job:Job) {
   <section class="venue-render" :aria-label="$t('云端写实效果图')">
     <div class="render-result">
       <div v-show="!image" class="render-live-preview"><slot name="preview" /></div>
-      <section v-if="image" class="render-saved-image"><header><h2>{{ $t('云端效果图') }}</h2><button class="secondary-action" type="button" @click="image=''">{{ $t('返回三维预览') }}</button></header><img :src="image" :alt="$t('当前方案的云端写实效果图')" referrerpolicy="no-referrer" /></section>
+      <section v-if="image" class="render-saved-image"><header><h2>{{ $t('云端效果图') }}</h2><button class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(imageJob)">{{ $t(downloading?'正在准备下载…':'保存图片（PNG）') }}</button><button class="secondary-action" type="button" @click="image=''">{{ $t('返回三维预览') }}</button></header><img :src="image" :alt="$t('当前方案的云端写实效果图')" referrerpolicy="no-referrer" /></section>
       <section class="render-history" :aria-label="$t('渲染记录')"><header><h2>{{ $t('渲染记录') }}</h2><button class="secondary-action" type="button" @click="load">{{ $t('刷新渲染任务') }}</button></header>
         <p v-if="!jobs.length" class="render-empty">{{ $t('暂无渲染记录，提交后在这里查看进度与结果。') }}</p>
-        <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button></div><p v-if="job.message">{{ job.message }}</p><button v-if="job.canResume && editable" class="secondary-action" type="button" :disabled="busy" @click="resume(job)">{{ $t('重新扫描并保存') }}</button><small v-if="job.canResume">{{ $t('使用已返回图片，不会再次调用云端渲染。') }}</small><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
+        <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button><button v-if="job.imageAvailable" class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(job.id)">{{ $t(downloading===job.id?'正在准备下载…':'保存图片（PNG）') }}</button></div><p v-if="job.message">{{ job.message }}</p><button v-if="job.canResume && editable" class="secondary-action" type="button" :disabled="busy" @click="resume(job)">{{ $t('重新扫描并保存') }}</button><small v-if="job.canResume">{{ $t('使用已返回图片，不会再次调用云端渲染。') }}</small><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
       </section>
     </div>
     <aside class="render-settings" :aria-label="$t('渲染设置')">
-      <h2>{{ $t('渲染设置') }}</h2><p class="render-intro">{{ $t('确认当前场地与机位，生成一张写实效果图。') }}</p>
-      <dl class="render-scene-facts"><div><dt>{{ $t('当前方案') }}</dt><dd>{{ document.name }}</dd></div><div><dt>{{ $t('层高') }}</dt><dd>{{ document.room.height }} m</dd></div><div><dt>{{ $t('物品') }}</dt><dd>{{ document.objects.length }}</dd></div></dl>
-      <fieldset v-if="editable" :disabled="busy"><legend>{{ $t('拍摄机位') }}</legend><label class="editor-check"><input v-model="automatic" type="checkbox" />{{ $t('自动选择人眼机位（1.6米）') }}</label>
-        <div v-if="!automatic" class="render-camera"><label>{{ $t('镜头X(m)') }}<input v-model.number="x" type="number" min="0" step=".1" /></label><label>{{ $t('镜头Y(m)') }}<input v-model.number="y" type="number" min="0" step=".1" /></label><label>{{ $t('目标X(m)') }}<input v-model.number="targetX" type="number" min="0" step=".1" /></label><label>{{ $t('目标Y(m)') }}<input v-model.number="targetY" type="number" min="0" step=".1" /></label><label>{{ $t('人眼高度(m)') }}<input v-model.number="eyeHeight" type="number" min="1.2" max="2" step=".1" /></label></div>
+      <h2>{{ $t('渲染设置') }}</h2><p class="render-scene-summary">{{ document.name }} · {{ document.room.height }} m · {{ $t('{0}件物品',[document.objects.length]) }}</p>
+      <fieldset v-if="editable" :disabled="busy"><legend>{{ $t('拍摄机位') }}</legend><label class="editor-check"><input v-model="automatic" type="checkbox" />{{ $t('自动选择机位') }}</label>
+        <template v-if="!automatic"><VenueCameraPicker v-model="camera" :document="document" :disabled="busy" /><label class="camera-height">{{ $t('人眼高度(m)') }}<input v-model.number="camera.eyeHeight" type="number" min="1.2" :max="Math.min(2,document.room.height-.1)" step=".1" /></label><details><summary>{{ $t('精确坐标') }}</summary><div class="render-camera"><label v-for="(title,key) in {x:'镜头X(m)',y:'镜头Y(m)',targetX:'目标X(m)',targetY:'目标Y(m)'}" :key="key">{{ $t(title) }}<input v-model.number="camera[key]" type="number" min="0" step=".1" /></label></div></details><p v-if="cameraError" class="editor-error" role="alert">{{ $t(cameraError) }}</p></template>
       </fieldset>
       <div class="render-submit"><button class="primary-action" type="button" :disabled="busy||!!submissionReason" @click="submit">{{ $t(busy?'正在提交…':'提交云端渲染') }}</button>
-        <p v-if="submissionReason" role="status">{{ $t(submissionReason) }}</p><p v-else>{{ $t('渲染在后台继续，可稍后返回查看。') }}</p>
+        <p v-if="submissionReason && submissionReason!==cameraError" role="status">{{ $t(submissionReason) }}</p><p v-else-if="!submissionReason">{{ $t('渲染在后台继续，可稍后返回查看。') }}</p>
         <button v-if="editable && modelIncomplete" class="secondary-action" type="button" @click="emit('model')">{{ $t('返回建模完善场地') }}</button>
       </div>
       <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}</p><small v-if="localRuntime">{{ $t('本机提交的渲染记录与图片保存在本机系统。') }}</small>
-      <small>{{ $t('每次生成一张，实际云端用量以服务账单为准。') }}</small>
+      <small>{{ $t('每次生成一张。换一个位置或朝向，可拍摄场景的其他区域；每次提交分别计费。') }}</small><small>{{ $t('当前为结构与布置效果。墙面、地面和灯光使用通用材质，真实装修需补充现场照片与材质。') }}</small>
     </aside>
   </section>
 </template>
@@ -88,9 +101,10 @@ async function show(job:Job) {
 /* 效果与历史占主栏，机位和提交占独立设置栏；任务状态只显示一次，窄屏按操作顺序排列。 */
 .venue-render{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;font-size:var(--rs-font-size-body);align-items:start}
 .render-result,.render-settings{min-width:0}.render-settings{padding:24px;border:1px solid var(--rs-border);border-radius:8px;background:var(--rs-surface,#fff)}
-.venue-render h2{margin:0;font-size:17px}.render-intro{color:var(--rs-text-secondary);line-height:1.8;margin:12px 0 24px}.render-scene-facts{margin:0 0 24px}.render-scene-facts>div{display:flex;justify-content:space-between;gap:16px;margin:12px 0}.render-scene-facts dt{color:var(--rs-text-secondary)}.render-scene-facts dd{margin:0;overflow-wrap:anywhere;text-align:right}
+.venue-render h2{margin:0;font-size:17px}.render-scene-summary{color:var(--rs-text-secondary);line-height:1.8;margin:12px 0 24px;overflow-wrap:anywhere;font-size:13px}
 .render-settings fieldset{border:0;border-top:1px solid var(--rs-border);margin:0;padding:20px 0}.render-settings legend{padding:0 8px 0 0;font-weight:600}.render-settings .editor-check{margin:0;line-height:1.8}.render-camera{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}.render-camera label{min-width:0;color:var(--rs-text-secondary)}.render-camera input{box-sizing:border-box;width:100%;display:block;margin-top:6px;padding:8px;border:1px solid var(--rs-border);border-radius:5px;font:inherit;color:var(--rs-text);background:var(--rs-surface,#fff)}
 .render-submit{padding:20px 0;border-top:1px solid var(--rs-border)}.render-submit>.primary-action{width:100%;padding:12px}.render-submit p{font-size:13px;line-height:1.8;margin:12px 0;color:var(--rs-text-secondary)}.render-settings>small{display:block;font-size:12px;color:var(--rs-text-secondary);line-height:1.8;margin-top:8px}
+.camera-height{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin:16px 0}.camera-height input{width:70px;padding:7px;border:1px solid var(--rs-border);border-radius:5px;font:inherit}.render-settings details{font-size:13px}.render-settings summary{cursor:pointer}
 .render-live-preview,.render-saved-image,.render-history{border:1px solid var(--rs-border);border-radius:8px;overflow:hidden;background:var(--rs-surface,#fff)}.render-saved-image header,.render-history>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px}.render-saved-image img{display:block;width:100%;height:auto}.render-history{margin-top:24px}.render-empty{padding:12px 20px 28px;color:var(--rs-text-secondary);margin:0;line-height:1.8}.render-history ul{list-style:none;padding:0;margin:0}.render-history li{padding:16px 20px;border-top:1px solid var(--rs-border)}.render-history li p,.render-history details{font-size:13px;line-height:1.8;color:var(--rs-text-secondary);margin:10px 0 0}.render-job-main{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.render-job-main time{color:var(--rs-text-secondary);font-size:12px;flex:1}.render-job-main [data-status=FAILED]{color:var(--rs-danger)}
 @media(max-width:1000px){.venue-render{grid-template-columns:minmax(0,1fr) 280px;gap:16px}.render-settings{padding:20px}}
 @media(max-width:700px){.venue-render{grid-template-columns:minmax(0,1fr)}.render-settings{order:-1}.render-camera{grid-template-columns:1fr 1fr}}

@@ -2,10 +2,21 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { newDocument } from "../src/venue/layout";
 import VenueRenderPanel from "../src/components/projects/VenueRenderPanel.vue";
+import VenueCameraPicker from "../src/components/projects/VenueCameraPicker.vue";
 
 const request=vi.hoisted(()=>vi.fn());
 vi.mock("../src/api/http",()=>({apiRequest:request}));
 afterEach(()=>vi.clearAllMocks());
+
+/** 浏览器直接接管附件下载，拿取链接本身不创建新任务。 */
+it("已有图片可以保存PNG，下载失败可重试，不调用付费接口",async()=>{
+  let failed=false;
+  request.mockImplementation(async(path:string)=>{if(path.endsWith('/download')){if(failed)throw Error('图片下载暂不可用');return 'https://private.example/render.png';}return path.endsWith('status')?{available:false,message:'已暂停'}:[{id:'saved',status:'SUCCEEDED',createdAt:'2026-11-12T00:00:00Z',imageAvailable:true,message:''}];});
+  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  const wrapper=mount(VenueRenderPanel,{props:{document:newDocument(),venueId:'venue',project:'',activity:'',editable:false,disabled:false},global:{mocks:{$t:(s:string)=>s}}});await flushPromises();
+  const save=wrapper.findAll('button').find(b=>b.text()==='保存图片（PNG）')!;await save.trigger('click');await flushPromises();expect(click).toHaveBeenCalledOnce();expect(request).toHaveBeenCalledWith('/venue-render/jobs/saved/download');
+  failed=true;await save.trigger('click');await flushPromises();expect(wrapper.text()).toContain('图片下载暂不可用');expect(save.attributes('disabled')).toBeUndefined();expect(request.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false);wrapper.unmount();click.mockRestore();
+});
 
 /** 只替代HTTP边界，验证用户提交的是当前几何快照，估算底图和未应用草稿不会产生收费任务。 */
 it("校准后才允许提交，并携带当前层高、家具转角和场地范围",async()=>{
@@ -18,8 +29,20 @@ it("校准后才允许提交，并携带当前层高、家具转角和场地范�
   const calibrated=structuredClone(document);calibrated.room.estimated=false;calibrated.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
   await wrapper.setProps({document:calibrated});await submit.trigger("click");await flushPromises();
   const sent=request.mock.calls.find(([path])=>path==="/venue-render/jobs");
-  const body=JSON.parse(sent![1].body);expect(body.venueId).toBe("venue");expect(body.document.room.height).toBe(8);expect(body.camera).toBeNull();
+  const body=JSON.parse(sent![1].body);expect(body.venueId).toBe("venue");expect(body.document.room.height).toBe(8);expect(body.camera.eyeHeight).toBe(1.6);
   wrapper.unmount();
+});
+
+/** 机位预览与付费提交使用同一组坐标；换位置本身不产生请求。 */
+it("图上选择的机位用于当前取景和云端快照，无效朝向阻止提交",async()=>{
+  request.mockImplementation(async(path:string)=>path.endsWith('status')?{available:true,message:'就绪'}:[]);
+  const document=newDocument();document.room.estimated=false;document.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
+  const wrapper=mount(VenueRenderPanel,{props:{document,venueId:'venue',project:'',activity:'',editable:true,disabled:false},global:{mocks:{$t:(s:string)=>s}}});await flushPromises();
+  const camera={x:3,y:14,targetX:8,targetY:4,eyeHeight:1.7};wrapper.getComponent(VenueCameraPicker).vm.$emit('update:modelValue',camera);await flushPromises();
+  expect(wrapper.emitted('camera')?.at(-1)).toEqual([camera]);expect(request.mock.calls.some(([,options])=>options?.method==='POST')).toBe(false);
+  const submit=wrapper.findAll('button').find(b=>b.text()==='提交云端渲染')!;await submit.trigger('click');await flushPromises();
+  expect(JSON.parse(request.mock.calls.find(([,options])=>options?.method==='POST')![1].body).camera).toEqual(camera);
+  wrapper.getComponent(VenueCameraPicker).vm.$emit('update:modelValue',{...camera,targetX:3,targetY:14});await flushPromises();expect(submit.attributes('disabled')).toBeDefined();wrapper.unmount();
 });
 
 it("离开场地后停止跟踪，仍可从服务器历史任务取回已保存图片",async()=>{

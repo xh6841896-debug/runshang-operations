@@ -26,6 +26,19 @@ async function fixture(page:Page, editable=false, configure?:()=>Promise<void>){
   await expect(page.locator('.three-host canvas')).toBeAttached({timeout:20000});
   return () => document;
 }
+/** 用真实描图完成最小矩形；后续步骤必须经过确认和保存，不能直接点击未来阶段。 */
+async function pickPlan(page:Page,x:number,y:number){
+ const svg=page.locator('svg.blueprint-svg');await svg.scrollIntoViewIfNeeded();
+ const p=await svg.evaluate((e:SVGSVGElement,[x,y])=>{const p=e.createSVGPoint();p.x=x!;p.y=y!;const c=p.matrixTransform(e.getScreenCTM()!);return {x:c.x,y:c.y};},[x,y]);await page.mouse.click(p.x,p.y);
+}
+async function confirmRectangle(page:Page){
+ await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
+ for(const [x,y] of [[.5,.5],[11.5,.5],[11.5,8.5],[.5,8.5]])await pickPlan(page,x!,y!);
+ await page.getByRole('button',{name:'闭合轮廓',exact:true}).click();await page.getByRole('button',{name:'确认轮廓 → 校准尺寸',exact:true}).click();
+ await page.getByRole('button',{name:'尺寸已核对 → 校对结构',exact:true}).click();await page.getByRole('button',{name:'结构已校对 → 确认模型',exact:true}).click();
+ await page.getByRole('button',{name:'确认模型并保存 → 摆放',exact:true}).click();
+}
+async function enterRender(page:Page){await page.getByRole('button',{name:'保存摆放 → 渲染',exact:true}).click();}
 // 窄屏在原位置切换视图，保持真实 Three.js 实例和建模草稿，不恢复上下堆叠。
 async function showThree(page:Page){if((page.viewportSize()?.width||0)<=650)await page.getByRole('navigation',{name:'切换场地视图'}).getByRole('button',{name:'三维预览',exact:true}).click();}
 async function showPlan(page:Page){if((page.viewportSize()?.width||0)<=650)await page.getByRole('navigation',{name:'切换场地视图'}).getByRole('button',{name:'二维编辑',exact:true}).click();}
@@ -82,11 +95,12 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   const editor=page.getByRole('region',{name:'图纸建模'});
   const canvas=editor.locator('svg.blueprint-svg');
   const file=editor.getByLabel('导入平面图');
-  const apply=editor.getByRole('button',{name:'应用识别模型'});
+  const apply=editor.getByRole('button',{name:'采用草稿并细调'});
+  const confirmOutline=editor.getByRole('button',{name:'确认轮廓 → 校准尺寸'});
   await file.setInputFiles({name:'矢量图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
   await expect(editor.getByText('矢量图纸.pdf')).toBeVisible();
   await expect(canvas.locator('image')).toHaveCount(1);
-  await expect(apply).toBeEnabled();
+  await expect(confirmOutline).toBeEnabled();
   const drawing=await page.evaluate(()=>{
     const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=900;
     const context=canvas.getContext('2d')!;
@@ -101,10 +115,10 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   });
   await file.setInputFiles({name:'凹角平面图.png',mimeType:'image/png',buffer:Buffer.from(drawing,'base64')});
   await expect(editor.getByText('凹角平面图.png')).toBeVisible();
-  await expect(apply).toBeEnabled();
+  await expect(confirmOutline).toBeEnabled();
   await showThree(page);await expect(page.getByRole('button',{name:'剖切查看室内'})).toBeVisible();await showPlan(page);
   expect(saved().room.geometry).toBeUndefined();
-  await editor.getByRole('button',{name:'校准实际尺寸'}).click();
+  await confirmOutline.click();
   // 自动草稿在校准时按图上两点缩放，校准本身不写入原场地方案。
   const pick=async(x:number,y:number)=>{
     await canvas.scrollIntoViewIfNeeded();
@@ -118,12 +132,12 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   await pick(100,100);await pick(1100,100);
   // 距离框在有校准点时仍须清楚可填，避免空值被提交后只出现泛化错误。
   const metres=editor.getByLabel('两点实际距离（米）');
-  const calibrate=editor.getByRole('button',{name:'校准比例'});
+  const calibrate=editor.getByRole('button',{name:'校准比例并继续'});
   await expect(metres).toBeVisible();
   await expect(calibrate).toBeDisabled();
   await metres.fill('10');
   await calibrate.click();
-  await expect(editor.getByText(/比例已校准/)).toBeVisible();
+  await expect(editor.locator('.model-steps [aria-current=step]')).toContainText('校对结构');
   await apply.click();
   await expect(editor.getByRole('button',{name:'留门洞'})).toBeEnabled();
   await page.getByRole('button',{name:'保存场地底图'}).click();
@@ -142,7 +156,7 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   expect(JSON.stringify(saved())).not.toMatch(/blob:|凹角平面图/);
   await page.reload();
   await expect(page.locator('.plan-svg polygon')).toHaveCount(2);
-  await page.locator('.venue-workflow').getByRole('button',{name:/检查导出/}).click();
+  await page.getByRole('button',{name:'使用已有底图摆放',exact:true}).click();await enterRender(page);await page.getByRole('button',{name:'检查导出（可跳过渲染）',exact:true}).click();
   await showThree(page);await page.getByRole('button',{name:'剖切查看室内'}).click();
   await expect(page.getByRole('button',{name:'显示完整墙体'})).toBeVisible();
   const downloaded=page.waitForEvent('download');
@@ -163,57 +177,25 @@ test('PNG 编码失败可重试，三维导出失败不隐藏或改尺寸的正�
   await expect(page.locator('.venue-three [role="alert"]')).toHaveCount(0);
 });
 
-test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持原方案',async({page})=>{
-  test.setTimeout(90000);
-  const result={geometry:{outline:[{x:5,y:10},{x:95,y:10},{x:95,y:90},{x:5,y:90}],walls:[
-    {start:{x:5,y:10},end:{x:45,y:10},thickness:.4},
-    {start:{x:55,y:10},end:{x:95,y:10},thickness:.4},
-    {start:{x:95,y:10},end:{x:95,y:90},thickness:.4},
-  ]},dimensions:[
-    {start:{x:5,y:5},end:{x:95,y:5},metres:54,text:'54米',scope:'主体总跨度'},
-    {start:{x:98,y:10},end:{x:98,y:90},metres:36,text:'36米',scope:'主体进深'},
-  ],height:{metres:8.9,text:'层高8.9米'},columns:[{center:{x:20,y:40},width:1,length:1.5}],uncertain:[{start:{x:45,y:10},end:{x:45,y:90},label:'疑似活动隔断'}]};
-  let uploads=0;
-  // 这里只替代模型 HTTP 响应，实际导入、选择、三维生成和保存仍由页面处理。
-  const saved=await fixture(page,true,async()=>{
-    await page.route('**/api/v1/venue-layout/deepseek*',route=>{
-      const request=route.request();
-      if(request.method()==='GET') return route.fulfill({json:envelope(true)});
-      uploads++;
-      expect(new URL(request.url()).searchParams.get('venueId')).toBe(resource.id);
-      expect(request.postDataBuffer()?.includes(Buffer.from('filename="drawing.png"'))).toBe(true);
-      return route.fulfill({json:envelope(result)});
-    });
-  });
-  await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
-  const editor=page.getByRole('region',{name:'图纸建模'});
-  await editor.getByLabel('导入平面图').setInputFiles({name:'验收图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
-  const model=editor.getByRole('button',{name:'用 DeepSeek 识图'});
-  await expect(editor.getByText('验收图纸.pdf',{exact:true})).toBeVisible({timeout:30000});
-  await expect(model).toBeEnabled({timeout:20000});
-  expect(uploads).toBe(0);
-  await model.click();
-  await expect(editor.getByText('比例已校准',{exact:true})).toBeVisible();
-  await editor.locator('.blueprint-review>summary').click();
-  await expect(editor.getByText('层高：8.9 米',{exact:true})).toBeVisible();
-  await editor.getByRole('button',{name:'1. 疑似活动隔断',exact:true}).click();
-  await expect(editor.locator('.blueprint-uncertain')).toHaveAttribute('stroke','#df7b13');
-  await editor.getByRole('button',{name:'确认是墙，加入模型',exact:true}).click();
-  await expect(editor.locator('.blueprint-uncertain')).toHaveCount(0);
-  // 校对节点用真实 SVG 键盘操作，草稿改动在应用前仍不写原方案。
-  await editor.getByRole('button',{name:'调整节点',exact:true}).click();
-  await editor.getByRole('button',{name:'轮廓节点1',exact:true}).press('ArrowRight');
-  expect(uploads).toBe(1);
-  expect(saved().room.geometry).toBeUndefined();
-  await editor.getByRole('button',{name:'应用识别模型'}).click();
-  await page.getByRole('button',{name:'保存场地底图'}).click();
-  await expect.poll(()=>saved().room.geometry?.walls.length).toBe(4);
-  expect(saved().objects.filter(item=>item.definitionName==='图纸识别固定柱')).toHaveLength(1);
-  expect(saved().room.geometry?.outline[0]?.x).toBeCloseTo(3.1);
-  expect(saved().room.height).toBe(8.9);
-  expect(saved().room.width).toBe(60);
-  expect(saved().room.length).toBe(45);
-  expect(saved().room.estimated).toBe(false);
+test('DeepSeek 辅助读图保留本机凹形轮廓，尺寸仍需手动校准',async({page})=>{
+ test.setTimeout(90000);let uploads=0;
+ const result={geometry:{outline:[{x:5,y:10},{x:95,y:10},{x:95,y:90},{x:5,y:90}],walls:[]},dimensions:[{start:{x:5,y:5},end:{x:95,y:5},metres:54,text:'54米',scope:'主体总跨度'},{start:{x:98,y:10},end:{x:98,y:90},metres:36,text:'36米',scope:'主体进深'}],height:{metres:8.9,text:'层高8.9米'},columns:[{center:{x:20,y:40},width:1,length:1.5}],uncertain:[{start:{x:80,y:10},end:{x:80,y:80},label:'待核对墙线'}]};
+ const saved=await fixture(page,true,async()=>{await page.route('**/api/v1/venue-layout/deepseek*',route=>{if(route.request().method()==='GET')return route.fulfill({json:envelope(true)});uploads++;return route.fulfill({json:envelope(result)});});});
+ await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();const editor=page.getByRole('region',{name:'图纸建模'});
+ await editor.getByLabel('导入平面图').setInputFiles({name:'验收图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
+ await expect(editor.getByRole('button',{name:'确认轮廓 → 校准尺寸'})).toBeEnabled({timeout:30000});expect(uploads).toBe(0);
+ const outline=editor.locator('svg.blueprint-svg>polygon');await expect(outline).toBeAttached();const count=(await outline.getAttribute('points'))!.split(' ').length;expect(count).toBe(6);
+ await editor.getByRole('button',{name:'DeepSeek 辅助读图',exact:true}).click();await expect.poll(()=>uploads).toBe(1);await expect(editor.locator('.blueprint-review')).toBeAttached();
+ expect((await outline.getAttribute('points'))!.split(' ').length).toBe(count);expect(saved().room.geometry).toBeUndefined();
+ await editor.getByRole('button',{name:'确认轮廓 → 校准尺寸'}).click();await pickPlan(page,200,200);await pickPlan(page,2200,200);await editor.getByLabel('两点实际距离（米）').fill('10');await editor.getByRole('button',{name:'校准比例并继续'}).click();
+ // 模型百分比标注叠到本机像素几何上，确认墙段必须落在同一米制位置。
+ await editor.locator('.blueprint-review>summary').click();await editor.getByRole('button',{name:'1. 待核对墙线',exact:true}).click();await editor.getByRole('button',{name:'确认是墙，加入模型',exact:true}).click();
+ await editor.getByRole('button',{name:'结构已校对 → 确认模型'}).click();await page.getByRole('button',{name:'确认模型并保存 → 摆放'}).click();
+ expect(saved().room.geometry?.outline).toHaveLength(count);expect(saved().room.height).toBe(8.9);expect(saved().room.estimated).toBe(false);expect(saved().objects.some(o=>o.definitionName==='图纸识别固定柱')).toBe(false);
+ const added=saved().room.geometry!.walls.at(-1)!;expect(added.start.x).toBeCloseTo(9.6,1);expect(added.end.y).toBeCloseTo(7.2,1);
+ await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();await editor.getByRole('button',{name:'重新校对',exact:true}).click();
+ const appliedPoints=await outline.getAttribute('points');await editor.getByRole('button',{name:'DeepSeek 辅助读图',exact:true}).click();await expect.poll(()=>uploads).toBe(2);await expect(editor.getByRole('button',{name:'DeepSeek 辅助读图',exact:true})).toBeEnabled();
+ expect(await outline.getAttribute('points')).toBe(appliedPoints);await expect(editor.getByRole('button',{name:'采用草稿并细调',exact:true})).toHaveCount(0);
 });
 
 /** 真实工作台的阶段切换、同步视图和暂停入口；云端请求全部由既有隔离夹具承接。 */
@@ -228,24 +210,25 @@ test('五阶段场地工作台并排预览，窄屏原位切换，渲染暂停�
   await expect(page.locator('.plan-svg')).toBeHidden();
   await expect(page.locator('.three-host canvas')).toBeVisible();
   await flow.getByRole('button',{name:/建模/}).click();
-  await expect(page.getByRole('region',{name:'图纸建模',exact:true}).getByRole('button',{name:'用 DeepSeek 识图'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'确认轮廓 → 校准尺寸',exact:true})).toBeDisabled();
+  await expect(flow.getByRole('button',{name:/摆放/})).toBeDisabled();
   if(!mobile){
     const plan=await page.locator('.venue-view-plan').boundingBox(),three=await page.locator('.venue-view-three').boundingBox();
     expect(three!.x).toBeGreaterThanOrEqual(plan!.x+plan!.width-1);expect(Math.abs(three!.y-plan!.y)).toBeLessThan(2);
   }
-  await flow.getByRole('button',{name:/摆放/}).click();
+  await confirmRectangle(page);
   await page.getByRole('button',{name:'添加物品',exact:true}).click();
   await expect(page.getByLabel('名称 / 桌签文字')).toHaveValue('长桌');
   if(mobile){await showThree(page);await expect(page.locator('.three-host canvas')).toBeVisible();await expect(page.locator('.plan-svg')).toBeHidden();await showPlan(page);await expect(page.locator('.plan-svg')).toBeVisible();}
   else {const canvas=await page.locator('.three-host canvas').boundingBox();expect(canvas!.y+canvas!.height).toBeLessThanOrEqual(page.viewportSize()!.height);await page.screenshot({path:info.outputPath('venue-workflow-desktop.png'),fullPage:false});}
-  await flow.getByRole('button',{name:/渲染/}).click();
+  await enterRender(page);
   await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeVisible();
   await expect(page.locator('.venue-render .three-host canvas')).toBeVisible();
   await expect(page.locator('.plan-svg')).toBeHidden();
   if(!mobile)await page.screenshot({path:info.outputPath('venue-render-desktop.png'),fullPage:false});
   await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeDisabled();
   await expect(page.getByText('云端渲染已暂停，请管理员核对实际用量后开放任务额度。',{exact:true}).first()).toBeVisible();
-  await flow.getByRole('button',{name:/检查导出/}).click();
+  await page.getByRole('button',{name:'检查导出（可跳过渲染）',exact:true}).click();
   await expect(page.getByRole('button',{name:'导出平面SVG',exact:true})).toBeVisible();
   await expect(page.getByRole('region',{name:'检查与物料'}).getByRole('table')).toBeVisible();
   if(!mobile)await page.screenshot({path:info.outputPath('venue-export-desktop.png'),fullPage:false});
@@ -254,6 +237,35 @@ test('五阶段场地工作台并排预览，窄屏原位切换，渲染暂停�
 
 
 /** 已付费返回的图只重扫保存，真实页面点击也不会创建第二个渲染任务。 */
+test('点选机位与朝向同步人眼预览，提交当前坐标且切换机位不收费',async({page})=>{
+ let sent:{camera:{x:number;y:number;targetX:number;targetY:number;eyeHeight:number}}|undefined;
+ await fixture(page,true,async()=>{
+  await page.route('**/api/v1/venue-render/status',route=>route.fulfill({json:envelope({available:true,message:'就绪'})}));
+  await page.route('**/api/v1/venue-render/jobs?*',route=>route.fulfill({json:envelope([])}));
+  await page.route('**/api/v1/venue-render/jobs',route=>{sent=route.request().postDataJSON();return route.fulfill({json:envelope({})});});
+ });
+ await confirmRectangle(page);await enterRender(page);
+ const svg=page.getByRole('img',{name:'拍摄机位平面图'});const pick=async(x:number,y:number)=>{await svg.scrollIntoViewIfNeeded();const c=await svg.evaluate((e:SVGSVGElement,[x,y])=>{const p=e.createSVGPoint();p.x=x!;p.y=y!;const c=p.matrixTransform(e.getScreenCTM()!);return {x:c.x,y:c.y};},[x,y]);await page.mouse.click(c.x,c.y);};
+ await pick(3,7);await page.getByRole('button',{name:'设置朝向',exact:true}).click();await pick(8,2);await page.getByLabel('人眼高度(m)',{exact:true}).fill('1.7');
+ await expect(page.getByText('当前机位预览',{exact:true})).toBeVisible();expect(sent).toBeUndefined();
+ await page.getByRole('button',{name:'提交云端渲染',exact:true}).click();await expect.poll(()=>sent?.camera).toEqual({x:3,y:7,targetX:8,targetY:2,eyeHeight:1.7});
+});
+
+/** 跨域私有附件由浏览器直接保存，验证实际PNG字节而非仅确认按钮出现。 */
+test('已保存的渲染图片可以下载PNG，不创建收费任务',async({page})=>{
+ let paid=0;
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVEkAAAAASUVORK5CYII=','base64');
+ await fixture(page,false,async()=>{
+  await page.route('**/api/v1/venue-render/jobs?*',r=>r.fulfill({json:envelope([{id:'download-job',status:'SUCCEEDED',createdAt:'2026-11-12T00:00:00Z',message:'',imageAvailable:true}])}));
+  await page.route('**/api/v1/venue-render/jobs/download-job/download',r=>r.fulfill({json:envelope('https://storage.example.invalid/venue-result.png')}));
+  await page.route('https://storage.example.invalid/venue-result.png',r=>r.fulfill({body:bytes,headers:{'Content-Type':'image/png','Content-Disposition':'attachment; filename="venue-result.png"'}}));
+  await page.route('**/api/v1/venue-render/jobs',r=>{paid++;return r.abort();});
+ });
+ await page.locator('.venue-workflow').getByRole('button',{name:/渲染/}).click();
+ const download=page.waitForEvent('download');await page.getByRole('button',{name:'保存图片（PNG）',exact:true}).click();const file=await download;expect(file.suggestedFilename()).toBe('venue-result.png');expect(await readFile((await file.path())!)).toEqual(bytes);expect(paid).toBe(0);
+});
+
+/** 原有失败恢复与新增阶段推进联用，仍不能通过机位设置绕过扫描恢复。 */
 test('渲染失败保留图片后可本机恢复，不再提交云端',async({page})=>{
  let resumed=0,paid=0;let job={id:'retained-job',status:'FAILED',createdAt:'2026-11-12T04:45:00Z',message:'文件安全扫描未完成',imageAvailable:false,canResume:true};
  await fixture(page,true,async()=>{
@@ -262,7 +274,7 @@ test('渲染失败保留图片后可本机恢复，不再提交云端',async({pa
   await page.route('**/api/v1/venue-render/jobs',route=>{paid++;return route.fulfill({status:500,json:{message:'禁止重复收费'}});});
   await page.route('**/api/v1/venue-render/jobs/retained-job/resume',route=>{resumed++;expect(route.request().method()).toBe('POST');job={...job,status:'SUCCEEDED',message:'',imageAvailable:true,canResume:false};return route.fulfill({json:envelope(job)});});
  });
- await page.locator('.venue-workflow').getByRole('button',{name:/渲染/}).click();
+ await confirmRectangle(page);await enterRender(page);
  await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'重新扫描并保存',exact:true}).click();
  await expect(page.getByRole('button',{name:'查看已保存图片',exact:true})).toBeVisible();

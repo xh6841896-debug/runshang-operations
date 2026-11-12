@@ -140,6 +140,10 @@ services:
       APP_VENUE_RENDER_ENDPOINT: ${APP_VENUE_RENDER_ENDPOINT:-}
       APP_VENUE_RENDER_TOKEN: ${APP_VENUE_RENDER_TOKEN:-}
       APP_VENUE_RENDER_JOB_LIMIT: ${APP_VENUE_RENDER_JOB_LIMIT:-1}
+      # 图纸模型密钥仅由服务器环境注入，不随发布包或日志传输。
+      APP_VENUE_DEEPSEEK_API_KEY: ${APP_VENUE_DEEPSEEK_API_KEY:-}
+      # 已收费返回图先写入专用私有挂载，重启后仍可只重扫，不再次请求GPU。
+      APP_VENUE_RENDER_PENDING_DIRECTORY: /var/lib/runshang/render-pending
       # 凭证仅授予目标FC函数调用权限；临时STS凭证同时传入安全令牌。
       ALIBABA_CLOUD_ACCESS_KEY_ID: ${ALIBABA_CLOUD_ACCESS_KEY_ID:-}
       ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${ALIBABA_CLOUD_ACCESS_KEY_SECRET:-}
@@ -175,6 +179,7 @@ services:
     read_only: true
     # 临时文件在私有内存文件系统中处理，容量覆盖 200 MiB 课件及解析开销。
     tmpfs: ["/tmp:rw,noexec,nosuid,size=512m"]
+    volumes: ["./venue-render-pending:/var/lib/runshang/render-pending"]
     networks:
       data: {}
       edge: {ipv4_address: "${APP_BACKEND_IP:?set APP_BACKEND_IP}"}

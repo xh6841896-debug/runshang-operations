@@ -75,6 +75,12 @@ public class VenueRenderService {
         if(!"SUCCEEDED".equals(job.get("status")))throw new ApiException("VENUE_RENDER_PENDING","渲染图片尚未就绪",HttpStatus.CONFLICT);
         return store.preview(job.get("object_key").toString(),"场地效果图-"+id+".png","image/png");
     }
+    /** 每次保存重新鉴权并签发附件下载地址，只读取已扫描结果，不创建新任务或再次调用GPU。 */
+    public String download(UUID id) {
+        var job=require(id);
+        if(!"SUCCEEDED".equals(job.get("status")))throw new ApiException("VENUE_RENDER_PENDING","渲染图片尚未就绪",HttpStatus.CONFLICT);
+        return store.sign(job.get("object_key").toString(),"场地效果图-"+id+".png");
+    }
     private Map<String,Object> require(UUID id) {
         var rows=jdbc.queryForList("SELECT * FROM venue_render_job WHERE id=?",id);
         if(rows.isEmpty())throw new ApiException("VENUE_RENDER_NOT_FOUND","渲染任务不存在或无权访问",HttpStatus.NOT_FOUND);

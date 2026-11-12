@@ -19,9 +19,10 @@ class VenueRenderAvailabilityTest {
     private final VenueLayoutService layouts=mock(VenueLayoutService.class);
     private final VenueRenderPending pending=mock(VenueRenderPending.class);
     private final ProjectDirectory directory=mock(ProjectDirectory.class);
+    private final PrivateObjectStore store=mock(PrivateObjectStore.class);
     private VenueRenderService service(int limit) {
         return new VenueRenderService(jdbc,new ObjectMapper(),layouts,
-                directory,mock(ProjectAudit.class),client,safety,mock(PrivateObjectStore.class),limit,pending);
+                directory,mock(ProjectAudit.class),client,safety,store,limit,pending);
     }
 
     @Test void pausedBudgetIsVisibleWithoutCallingCloudOrDatabase() {
@@ -59,6 +60,21 @@ class VenueRenderAvailabilityTest {
         doThrow(new org.springframework.security.access.AccessDeniedException("denied")).when(layouts).authorizeModelAnalysis(venue,null,null);
         org.assertj.core.api.Assertions.assertThatThrownBy(()->service(10).resume(id)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         verifyNoInteractions(pending,client);verify(jdbc,never()).update(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(Object[].class));
+    }
+
+    /** 下载只签发已有安全图片，不受新任务额度影响，也不调用渲染客户端。 */
+    @Test void completedImageCanBeDownloadedWithoutAnotherRender() {
+        var id=java.util.UUID.randomUUID();var venue=java.util.UUID.randomUUID();
+        when(jdbc.queryForList("SELECT * FROM venue_render_job WHERE id=?",id)).thenReturn(java.util.List.of(java.util.Map.of("id",id,"venue_id",venue,"status","SUCCEEDED","object_key","venues/render/safe.png")));
+        when(store.sign("venues/render/safe.png","场地效果图-"+id+".png")).thenReturn("https://private.example/download");
+        assertThat(service(0).download(id)).isEqualTo("https://private.example/download");verify(layouts).get(venue);verifyNoInteractions(client);
+    }
+    @Test void unfinishedAndUnauthorizedImagesCannotGetDownloadLinks() {
+        var id=java.util.UUID.randomUUID();var venue=java.util.UUID.randomUUID();
+        when(jdbc.queryForList("SELECT * FROM venue_render_job WHERE id=?",id)).thenReturn(java.util.List.of(java.util.Map.of("id",id,"venue_id",venue,"status","RUNNING")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->service(1).download(id)).isInstanceOf(com.runshang.ops.common.exception.ApiException.class);
+        doThrow(new org.springframework.security.access.AccessDeniedException("denied")).when(layouts).get(venue);
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->service(1).download(id)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);verifyNoInteractions(store,client);
     }
 
 }

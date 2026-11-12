@@ -8,8 +8,9 @@ import { useArtTheme } from "../../composables/useArtTheme";
 import { downloadBlob, objectPresets } from "../../venue/layout";
 import { canvasPng, venueExportSize } from "../../venue/export";
 import { tableclothGeometry } from "../../venue/tablecloth";
+import type { VenueCamera } from "../../venue/camera";
 /** 三维只投影同一份编辑文档，不另存模型；延迟加载并在离开预览时释放 WebGL 资源。 */
-const props = defineProps<{ document: VenueDocument; exportable?:boolean }>();
+const props = defineProps<{ document: VenueDocument; exportable?:boolean; camera?:VenueCamera|null }>();
 const {resolvedTheme}=useArtTheme();
 const dark=()=>resolvedTheme.value==="dark";
 const host = ref<HTMLDivElement>(), error = ref("");
@@ -76,6 +77,9 @@ function buildRoom() {
   const floor = mesh(new THREE.ExtrudeGeometry(outline,{depth:.12,bevelEnabled:false}),floorColor,0,-.12,0);
   floor.rotation.x=-Math.PI/2;
   floor.castShadow=false;
+  if(props.camera) {
+    const ceiling=mesh(new THREE.ShapeGeometry(outline),wallColor,0,h,0);ceiling.rotation.x=-Math.PI/2;ceiling.material.side=THREE.DoubleSide;
+  }
   // 剖切只改变观察方式，文档和完整墙体的实测高度保持原值。
   const wallHeight = cutaway.value ? Math.min(h,.55) : h;
   for (const {start,end,thickness} of geometry.walls) {
@@ -108,6 +112,8 @@ function rebuild() {
   if(lastRoom!==room) { lastRoom=room; fit(); }
 }
 function fit() {
+  if(props.camera){applyCamera();return;}
+  camera.fov=45;if(controls)controls.enabled=true;
   const {x,z,span}=framing(), {width,length,height,geometry}=props.document.room;
   const ground = geometry?.outline ?? [{x:0,y:0},{x:width,y:0},{x:width,y:length},{x:0,y:length}];
   const top = cutaway.value && geometry ? Math.max(.55,...props.document.objects.map(o=>o.height)) : height;
@@ -129,13 +135,21 @@ function fit() {
   camera.updateProjectionMatrix();
   controls?.update();
 }
+/** 相机坐标与提交值一致，采用云端20mm镜头；手动机位下禁止轨道旋转悄悄改变取景。 */
+function applyCamera() {
+  const c=props.camera;if(!c)return;
+  if(controls)controls.enabled=false;
+  camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(36/(2*20*camera.aspect)));
+  camera.position.set(c.x,c.eyeHeight,c.y);camera.lookAt(c.targetX,c.eyeHeight+.25,c.targetY);
+  camera.far=1000;camera.updateProjectionMatrix();renderPending=true;
+}
 // 屏幕预览和 4K 导出使用相同的色调和投影；只在文档改动时更新阴影贴图。
 function configureRendering(target: THREE.WebGLRenderer) {
   target.toneMapping = THREE.ACESFilmicToneMapping;
   target.shadowMap.enabled = true;
   target.shadowMap.type = THREE.PCFShadowMap;
 }
-function animate() { if(disposed) return; frame=requestAnimationFrame(animate); if(renderer && document.visibilityState!=='hidden') { const changed=controls?.update(); if(changed || renderPending) {renderer.render(scene,camera);renderPending=false;} } }
+function animate() { if(disposed) return; frame=requestAnimationFrame(animate); if(renderer && document.visibilityState!=='hidden') { const changed=props.camera?false:controls?.update(); if(changed || renderPending) {renderer.render(scene,camera);renderPending=false;} } }
 function lost(event: Event) { event.preventDefault(); error.value="三维画布暂时不可用，可继续二维编辑。关闭再开启三维可重新载入。"; }
 /** 离屏画布单独渲染 4K，不截取屏幕像素，也不改变当前视角、交互画布或设备像素比。 */
 async function exportImage() {
@@ -165,15 +179,18 @@ async function exportImage() {
 onMounted(() => { try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false}); configureRendering(renderer); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setClearColor("#f5f7f9"); renderer.domElement.setAttribute("aria-label","场地三维同步预览，可拖动旋转、滚轮缩放、右键平移"); renderer.domElement.setAttribute("role","img"); host.value!.appendChild(renderer.domElement); renderer.domElement.addEventListener("webglcontextlost",lost); controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.addEventListener("change",()=>{renderPending=true;}); controls.maxPolarAngle=Math.PI/2-.02; scene.add(new THREE.HemisphereLight("#e4eeff","#92836e",1.4)); light.castShadow=true; light.shadow.mapSize.set(2048,2048); light.shadow.autoUpdate=false; light.shadow.bias=-.0001; scene.add(light,light.target,content); observer=new ResizeObserver(()=> { if(!host.value || !renderer) return; const w=host.value.clientWidth,h=host.value.clientHeight; if(!w || !h)return; renderer.setSize(w,h); renderPending=true; const previousAspect=camera.aspect; camera.aspect=w/h; camera.updateProjectionMatrix(); if(!sized || previousAspect!==camera.aspect){sized=true;fit();} }); observer.observe(host.value!); rebuild(); animate(); } catch { error.value="此浏览器未提供可用的 WebGL。二维编辑和方案保存仍可使用，请在支持三维的浏览器中预览。"; } });
 watch(resolvedTheme,rebuild);
 watch(cutaway,()=>{ rebuild(); fit(); });
+watch(()=>props.camera,()=>{cutaway.value=false;rebuild();fit();},{deep:true});
 // 限频而非等待拖动结束，持续拖动时三维仍会跟随；静止时不重复绘制整场物品。
 watch(()=>props.document,()=> { if(!timer) timer=setTimeout(()=>{timer=undefined;rebuild();},90); },{deep:true});
 onBeforeUnmount(()=> { disposed=true; if(timer) clearTimeout(timer); cancelAnimationFrame(frame); observer?.disconnect(); controls?.dispose(); light.shadow.dispose(); clean(); renderer?.domElement.removeEventListener("webglcontextlost",lost); renderer?.dispose(); renderer?.forceContextLoss(); });
 // 工作台把导出动作集中到检查导出区，仍复用本组件的真实离屏渲染与失败恢复。
 defineExpose({exportImage});
 </script>
-<template><section class="venue-three"><div class="three-heading"><strong>{{ $t("三维同步预览") }}</strong><span v-if="document.room.geometry" class="three-mode">{{ $t(cutaway?"剖切":"完整墙体") }} · {{ document.room.height }} m</span><div><button v-if="exportable!==false" type="button" :aria-label="$t('导出三维图（4K）')" :disabled="!!error||exporting" @click="exportImage">{{ exporting?$t("正在导出…"):$t("导出4K") }}</button><button v-if="document.room.geometry" type="button" :aria-pressed="cutaway" :aria-label="$t(cutaway?'显示完整墙体':'剖切查看室内')" @click="cutaway=!cutaway">{{ cutaway?$t("完整墙体"):$t("剖切") }}</button><button type="button" :aria-label="$t('重置视角')" @click="fit">{{ $t("重置") }}</button></div></div><p v-if="error" role="status">{{ $t(error) }}</p><p v-if="exportError" role="alert">{{ $t(exportError) }}</p><div v-show="!error" ref="host" class="three-host" /><small>{{ $t("拖动旋转 · 滚轮缩放 · 右键平移") }}</small></section></template>
+<template><section class="venue-three" :class="{'camera-view':props.camera}"><div class="three-heading"><strong>{{ $t(props.camera?'当前机位预览':'三维同步预览') }}</strong><span v-if="document.room.geometry" class="three-mode">{{ $t(cutaway?"剖切":"完整墙体") }} · {{ document.room.height }} m</span><div><button v-if="exportable!==false" type="button" :aria-label="$t('导出三维图（4K）')" :disabled="!!error||exporting" @click="exportImage">{{ exporting?$t("正在导出…"):$t("导出4K") }}</button><button v-if="document.room.geometry && !props.camera" type="button" :aria-pressed="cutaway" :aria-label="$t(cutaway?'显示完整墙体':'剖切查看室内')" @click="cutaway=!cutaway">{{ cutaway?$t("完整墙体"):$t("剖切") }}</button><button type="button" :aria-label="$t('重置视角')" @click="fit">{{ $t("重置") }}</button></div></div><p v-if="error" role="status">{{ $t(error) }}</p><p v-if="exportError" role="alert">{{ $t(exportError) }}</p><div v-show="!error" ref="host" class="three-host" /><small>{{ $t(props.camera?'在右侧平面图设置位置与朝向，云端使用这组机位；材质和光照以渲染结果为准。':'拖动旋转 · 滚轮缩放 · 右键平移') }}</small></section></template>
 <style scoped>
 /* 预览高度固定，编辑属性时不引发布局跳动；失败提示不阻止二维工作流。 */
 .three-mode{font-size:12px;color:var(--rs-text-secondary)}.three-heading{align-items:center;flex-wrap:wrap}.three-heading>div{display:flex;gap:8px;flex-wrap:wrap}.venue-three>[role="alert"]{color:var(--rs-danger)}
+/* Three的XZ地面与Blender的XY地面左右手性不同；仅人眼展示镜像对齐云端，业务坐标始终不变。 */
+.camera-view .three-host{height:auto;aspect-ratio:16/9}.camera-view .three-host :deep(canvas){transform:scaleX(-1)}
 .venue-three { border-top:1px solid var(--rs-border); background:#f5f7f9; }.three-heading { display:flex; justify-content:space-between; gap:12px; padding:12px 16px; font-size:var(--rs-font-size-body); }.three-heading button { border:1px solid var(--rs-border); padding:5px 9px; background:white; border-radius:5px; font:inherit; cursor:pointer; }.three-host { height:380px; min-width:0; overflow:hidden; }.three-host :deep(canvas) { display:block; width:100%; height:100%; }.venue-three small,.venue-three>p { display:block; padding:12px 16px; color:var(--rs-text-secondary); font-size:var(--rs-font-size-body); line-height:1.8; }
 </style>

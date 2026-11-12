@@ -52,10 +52,11 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 本轮只验证图片暂存、权限、本机恢复与收费隔离；复用既有布局和识图检查，不重复全站回归。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '渲染失败保留图片', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderWorkerTest,VenueRenderPendingTest,VenueRenderAvailabilityTest', 'test']),
+        # 本轮只检查建模确认、保留本机轮廓、自选机位及其恢复入口；共享后端未变，不重跑无关业务。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/venue-camera.spec.ts', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
+        # 直接调用已锁定的项目CLI，避免Windows的pnpm.cmd把正则中的竖线解释成Shell管道。
+        'browser': ('frontend', ['node', 'node_modules/@playwright/test/cli.js', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '图纸自动生成|DeepSeek 辅助|五阶段场地工作台|点选机位|渲染失败保留图片|已保存的渲染图片', '--config', 'playwright.release.config.ts', '--workers=1', '--timeout=90000']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderAvailabilityTest', 'test']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

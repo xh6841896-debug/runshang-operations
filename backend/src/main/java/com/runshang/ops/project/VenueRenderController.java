@@ -22,5 +22,6 @@ public class VenueRenderController {
     @GetMapping("/jobs/{id}")public ApiResponse<Map<String,Object>> get(@PathVariable UUID id){return ok(service.get(id));}
     @PostMapping("/jobs/{id}/resume")@ResponseStatus(HttpStatus.ACCEPTED)public ApiResponse<Map<String,Object>> resume(@PathVariable UUID id){return ok(service.resume(id));}
     @GetMapping("/jobs/{id}/image")public ApiResponse<String> image(@PathVariable UUID id){return ok(service.image(id));}
+    @GetMapping("/jobs/{id}/download")public ApiResponse<String> download(@PathVariable UUID id){return ok(service.download(id));}
     private <T>ApiResponse<T> ok(T value){return ApiResponse.success(value,RequestIdFilter.current(request));}
 }
