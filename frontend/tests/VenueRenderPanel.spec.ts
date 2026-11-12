@@ -50,3 +50,18 @@ it("状态读取失败时阻止提交，刷新成功后恢复",async()=>{
   failed=false;await wrapper.findAll("button").find(button=>button.text()==="刷新渲染任务")!.trigger("click");await flushPromises();
   expect(submit.attributes("disabled")).toBeUndefined();wrapper.unmount();
 });
+
+
+/** 渲染页按进入时刷新服务能力，避免本机启用配置后仍缓存旧的暂停状态。 */
+it("离开时停止读取，重新进入后刷新能力并允许提交",async()=>{
+  let available=false;
+  request.mockImplementation(async(path:string)=>path.endsWith("status")?{available,message:available?"已就绪":"云端渲染已暂停"}:[]);
+  const document=newDocument();document.room.estimated=false;document.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
+  const wrapper=mount(VenueRenderPanel,{props:{active:false,document,venueId:"venue",project:"",activity:"",editable:true,disabled:false},global:{mocks:{$t:(value:string)=>value}}});
+  await flushPromises();expect(request).not.toHaveBeenCalled();
+  await wrapper.setProps({active:true});await flushPromises();
+  const submit=wrapper.findAll("button").find(button=>button.text()==="提交云端渲染")!;expect(submit.attributes("disabled")).toBeDefined();
+  await wrapper.setProps({active:false});available=true;await wrapper.setProps({active:true});await flushPromises();
+  expect(submit.attributes("disabled")).toBeUndefined();await submit.trigger("click");await flushPromises();
+  expect(request.mock.calls.some(([path,options])=>path==="/venue-render/jobs"&&options?.method==="POST")).toBe(true);wrapper.unmount();
+});

@@ -52,10 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 本轮只验证字段提示、建模布局/节点/固定柱；不因共用指令或启动配置变化扩大到全站回归。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/form-feedback.spec.ts', 'tests/FormFeedbackAdapters.spec.ts', 'tests/blueprint-model.spec.ts', '--maxWorkers=1']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', 'tests/e2e/activity-resource-usability.spec.ts', '--grep', 'DeepSeek 识图只|五阶段场地|图纸自动生成|活动地区必填', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueDeepSeekServiceTest', 'test']),
+        # 本轮只验证五阶段场地布局、渲染状态切换及失败阶段，不扩展到无关表单或识图回归。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderWorkerTest', 'test']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

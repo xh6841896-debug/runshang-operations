@@ -37,20 +37,30 @@ public class VenueRenderWorker {
         });
         if(job==null)return;
         UUID id=(UUID)job.get("id");
+        String phase="CLOUD";var evidence=new LinkedHashMap<String,Object>();
         try {
             if(jdbc.queryForObject("SELECT count(*) FROM iam_employee e JOIN iam_department d ON d.id=e.department_id WHERE e.id=? AND e.status='ACTIVE' AND d.status='ACTIVE'",Long.class,job.get("created_by"))!=1)throw new IllegalStateException("提交者已停用，未调用云端渲染");
             var result=client.render(mapper.readTree(job.get("scene").toString()));
+            evidence.putAll(result.metadata());phase="SCAN";
             var clean=safety.prepare(new GeneratedPng(result.png()));
             String key="resources/venue-renders/"+id+".png";
-            store.put(key,clean.bytes(),clean.type());
+            phase="STORE";store.put(key,clean.bytes(),clean.type());
             String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(clean.bytes()));
-            transaction.executeWithoutResult(status->{
+            phase="SAVE";transaction.executeWithoutResult(status->{
                 jdbc.update("UPDATE venue_render_job SET status='SUCCEEDED',object_key=?,image_sha256=?,metadata=?::jsonb,finished_at=now() WHERE id=? AND status='RUNNING'",key,hash,json(result.metadata()),id);
                 audit(id,"VENUE_RENDER_COMPLETE","后台完成渲染并保存私有图片",json(Map.of("imageSha256",hash)));
             });
         }catch(Exception failure){
-            // 只保存可供用户操作的固定信息，第三方响应、存储凭据和底层异常不进入页面。
-            transaction.executeWithoutResult(status->{jdbc.update("UPDATE venue_render_job SET status='FAILED',message='结果未确认，请核对FC调用记录、GPU兼容性和实际用量后再重试',finished_at=now() WHERE id=? AND status='RUNNING'",id);audit(id,"VENUE_RENDER_FAILED","渲染未确认，未自动重试","{}");});
+            // 区分已发生的云端、扫描和存储失败；仅保留白名单元数据，不把异常正文、凭据或场地内容暴露给员工。
+            String message=switch(phase) {
+                case "SCAN" -> "云端已返回图片，文件安全扫描未完成；请检查本机扫描服务，勿重复提交渲染。";
+                case "STORE" -> "云端已返回图片，私有图片保存失败；请检查文件存储服务，勿重复提交渲染。";
+                case "SAVE" -> "图片处理后任务状态保存失败；请联系管理员核对记录，勿重复提交渲染。";
+                default -> "云端未返回可用图片，请核对FC调用记录、GPU兼容性和实际用量后再重试。";
+            };
+            String failedPhase=phase;
+            log.warn("场地渲染失败 job={} phase={} type={}",id,phase,failure.getClass().getSimpleName());
+            transaction.executeWithoutResult(status->{jdbc.update("UPDATE venue_render_job SET status='FAILED',message=?,metadata=?::jsonb,finished_at=now() WHERE id=? AND status='RUNNING'",message,json(evidence),id);audit(id,"VENUE_RENDER_FAILED","渲染未完成，未自动重试",json(Map.of("phase",failedPhase)));});
         }
     }
     private String json(Object value){try{return mapper.writeValueAsString(value);}catch(java.io.IOException failure){throw new IllegalStateException("渲染元数据无效",failure);}}
