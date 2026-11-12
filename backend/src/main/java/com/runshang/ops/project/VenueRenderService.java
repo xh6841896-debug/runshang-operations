@@ -16,12 +16,22 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class VenueRenderService {
     public record Input(UUID id,UUID venueId,UUID project,UUID activity,JsonNode document,JsonNode camera) {}
+    public record Availability(boolean available,String message) {}
     private final JdbcTemplate jdbc;private final ObjectMapper mapper;private final VenueLayoutService layouts;private final ProjectDirectory directory;
     private final ProjectAudit audit;private final VenueRenderClient client;private final FileSafety safety;private final PrivateObjectStore store;private final int limit;
     public VenueRenderService(JdbcTemplate jdbc,ObjectMapper mapper,VenueLayoutService layouts,ProjectDirectory directory,ProjectAudit audit,VenueRenderClient client,FileSafety safety,PrivateObjectStore store,@Value("${APP_VENUE_RENDER_JOB_LIMIT:1}") int limit) {
         this.jdbc=jdbc;this.mapper=mapper;this.layouts=layouts;this.directory=directory;this.audit=audit;this.client=client;this.safety=safety;this.store=store;this.limit=limit;
     }
     public boolean available(){return client.available() && safety.available() && limit>0;}
+    /** 前端始终保留渲染入口，只返回可操作原因；密钥、云地址与内部配置不对员工暴露。 */
+    public Availability availability() {
+        if(limit<=0)return new Availability(false,"云端渲染已暂停，请管理员核对实际用量后开放任务额度。");
+        if(!client.available())return new Availability(false,"云端渲染尚未配置，请联系管理员。");
+        if(!safety.available())return new Availability(false,"文件安全服务暂未就绪，请稍后刷新。");
+        if(jdbc.queryForObject("SELECT count(*) FROM venue_render_job",Long.class)>=limit)
+            return new Availability(false,"当前渲染额度已用完，请管理员核对实际用量后调整额度。");
+        return new Availability(true,"已就绪，可提交当前方案生成一张写实效果图。");
+    }
     private void read(UUID venue,UUID project,UUID activity) {
         if(venue==null || (project==null)!=(activity==null))throw new ApiException("VENUE_RENDER_SCOPE","场地与活动范围无效",HttpStatus.BAD_REQUEST);
         if(project==null)layouts.get(venue);else layouts.activity(project,activity,venue);

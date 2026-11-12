@@ -23,9 +23,12 @@ async function fixture(page:Page, editable=false, configure?:()=>Promise<void>){
   await configure?.();
   const loaded=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/v1/resources/${resource.id}/layout`);
   await page.goto(`/resources/${resource.id}/layout`);expect((await loaded).status()).toBe(200);await expect(page.locator('.plan-svg')).toBeVisible();
-  await expect(page.locator('.three-host canvas')).toBeVisible();
+  await expect(page.locator('.three-host canvas')).toBeAttached();
   return () => document;
 }
+// 窄屏在原位置切换视图，保持真实 Three.js 实例和建模草稿，不恢复上下堆叠。
+async function showThree(page:Page){if((page.viewportSize()?.width||0)<=650)await page.getByRole('navigation',{name:'切换场地视图'}).getByRole('button',{name:'三维预览',exact:true}).click();}
+async function showPlan(page:Page){if((page.viewportSize()?.width||0)<=650)await page.getByRole('navigation',{name:'切换场地视图'}).getByRole('button',{name:'二维编辑',exact:true}).click();}
 async function pngSize(download:Download){
   const path=await download.path();expect(path).not.toBeNull();const bytes=await readFile(path!);
   expect(bytes.subarray(0,8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
@@ -61,9 +64,10 @@ function planPdf() {
 }
 test('只读场地的平面和三维导出真实 4K PNG，导出后预览仍可操作',async({page},info)=>{
   test.setTimeout(90000);await fixture(page);
-  await page.getByRole('button',{name:'清单',exact:true}).click();
+  await page.locator('.venue-workflow').getByRole('button',{name:/检查导出/}).click();
   let downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'导出平面PNG（4K）',exact:true}).click();const plan=await pngSize(await downloaded);
   expect(plan.width).toBe(2688);expect(plan.height).toBe(3840);await expectPainted(page,plan.path);await copyFile(plan.path,info.outputPath('venue-plan-4k.png'));
+  await showThree(page);
   const before=await page.locator('.three-host canvas').evaluate((canvas:HTMLCanvasElement)=>({width:canvas.width,height:canvas.height}));
   downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'导出三维图（4K）',exact:true}).click();const three=await pngSize(await downloaded);
   expect(Math.max(three.width,three.height)).toBe(3840);expect(three.width/three.height).toBeCloseTo(before.width/before.height,2);await expectPainted(page,three.path);await copyFile(three.path,info.outputPath('venue-three-4k.png'));
@@ -74,7 +78,7 @@ test('只读场地的平面和三维导出真实 4K PNG，导出后预览仍可�
 test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开口',async({page},info)=>{
   test.setTimeout(90000);
   const saved=await fixture(page,true);
-  await page.getByRole('button',{name:'图纸建模',exact:true}).click();
+  await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
   const editor=page.getByRole('region',{name:'图纸建模'});
   const canvas=editor.locator('svg');
   const file=editor.getByLabel('导入平面图');
@@ -98,7 +102,7 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   await file.setInputFiles({name:'凹角平面图.png',mimeType:'image/png',buffer:Buffer.from(drawing,'base64')});
   await expect(editor.getByText('凹角平面图.png')).toBeVisible();
   await expect(apply).toBeEnabled();
-  await expect(page.getByRole('button',{name:'剖切查看室内'})).toBeVisible();
+  await showThree(page);await expect(page.getByRole('button',{name:'剖切查看室内'})).toBeVisible();await showPlan(page);
   expect(saved().room.geometry).toBeUndefined();
   await editor.getByRole('button',{name:'校准实际尺寸'}).click();
   // 自动草稿在校准时按图上两点缩放，校准本身不写入原场地方案。
@@ -138,7 +142,7 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   expect(JSON.stringify(saved())).not.toMatch(/blob:|凹角平面图/);
   await page.reload();
   await expect(page.locator('.plan-svg polygon')).toHaveCount(2);
-  await page.getByRole('button',{name:'剖切查看室内'}).click();
+  await showThree(page);await page.getByRole('button',{name:'剖切查看室内'}).click();
   await expect(page.getByRole('button',{name:'显示完整墙体'})).toBeVisible();
   const downloaded=page.waitForEvent('download');
   await page.getByRole('button',{name:'导出三维图（4K）',exact:true}).click();
@@ -147,7 +151,7 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   await copyFile(rendered.path,info.outputPath('venue-blueprint-render.png'));
 });
 test('PNG 编码失败可重试，三维导出失败不隐藏或改尺寸的正常预览',async({page})=>{
-  test.setTimeout(90000);await fixture(page);
+  test.setTimeout(90000);await fixture(page);await showThree(page);
   // 仅让下一次 4K 画布编码失败；仍执行真实离屏 WebGL 渲染和原组件的恢复逻辑。
   await page.evaluate(()=>{
     const original=HTMLCanvasElement.prototype.toBlob;let fail=true;
@@ -179,7 +183,7 @@ test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持�
       return route.fulfill({json:envelope(result)});
     });
   });
-  await page.getByRole('button',{name:'图纸建模',exact:true}).click();
+  await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
   const editor=page.getByRole('region',{name:'图纸建模'});
   await editor.getByLabel('导入平面图').setInputFiles({name:'验收图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
   const model=editor.getByRole('button',{name:'用 DeepSeek 识图'});
@@ -198,4 +202,32 @@ test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持�
   expect(saved().room.width).toBe(60);
   expect(saved().room.length).toBe(45);
   expect(saved().room.estimated).toBe(false);
+});
+
+/** 真实工作台的阶段切换、同步视图和暂停入口；云端请求全部由既有隔离夹具承接。 */
+test('五阶段场地工作台并排预览，窄屏原位切换，渲染暂停原因可见',async({page},info)=>{
+  const mobile=info.project.name==='mobile-chromium';
+  if(!mobile)await page.setViewportSize({width:1440,height:1000});
+  await fixture(page,true);
+  const flow=page.getByRole('navigation',{name:'场地设计流程'});
+  await expect(flow.getByRole('button')).toHaveCount(5);
+  await expect(flow.getByRole('button',{name:/选场地/})).toHaveAttribute('aria-current','step');
+  await flow.getByRole('button',{name:/建模/}).click();
+  await expect(page.getByRole('region',{name:'图纸建模'}).getByRole('button',{name:'用 DeepSeek 识图'})).toBeVisible();
+  if(!mobile){
+    const plan=await page.locator('.venue-view-plan').boundingBox(),three=await page.locator('.venue-view-three').boundingBox();
+    expect(three!.x).toBeGreaterThanOrEqual(plan!.x+plan!.width-1);expect(Math.abs(three!.y-plan!.y)).toBeLessThan(2);
+  }
+  await flow.getByRole('button',{name:/摆放/}).click();
+  await page.getByRole('button',{name:'添加物品',exact:true}).click();
+  await expect(page.getByLabel('名称 / 桌签文字')).toHaveValue('长桌');
+  if(mobile){await showThree(page);await expect(page.locator('.three-host canvas')).toBeVisible();await expect(page.locator('.plan-svg')).toBeHidden();await showPlan(page);await expect(page.locator('.plan-svg')).toBeVisible();}
+  else {const canvas=await page.locator('.three-host canvas').boundingBox();expect(canvas!.y+canvas!.height).toBeLessThanOrEqual(page.viewportSize()!.height);await page.screenshot({path:info.outputPath('venue-workflow-desktop.png'),fullPage:false});}
+  await flow.getByRole('button',{name:/渲染/}).click();
+  await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeDisabled();
+  await expect(page.getByText('云端渲染已暂停，请管理员核对实际用量后开放任务额度。',{exact:true}).first()).toBeVisible();
+  await flow.getByRole('button',{name:/检查导出/}).click();
+  await expect(page.getByRole('button',{name:'导出平面SVG',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

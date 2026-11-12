@@ -4,11 +4,13 @@ import { calibrateBlueprint, distance, maxOutlinePoints, maxPlanWalls, outlineEd
 import { scaleRecognizedBlueprint, type BlueprintRecognition } from "../../venue/blueprint-recognition";
 import { resolveBlueprintScale, type ModelBlueprint } from "../../venue/blueprint-model";
 import { round, type VenueDocument } from "../../venue/layout";
+import { ApiError } from "../../api/http";
 
 // 本机识别不传原图；仅在用户选择 DeepSeek 时提交当前预览，确认后才把米制几何写入编辑文档。
 const props = defineProps<{
   room: VenueDocument["room"]; hasObjects: boolean; disabled: boolean;
   recognizeWithDeepSeek?: (drawing:Blob,signal:AbortSignal) => Promise<ModelBlueprint>;
+  deepSeekMessage?: string;
 }>();
 const emit = defineEmits<{ apply: [room: VenueDocument["room"]]; preview: [room?: VenueDocument["room"]] }>();
 type Tool = "scale" | "outline" | "wall" | "opening" | "erase";
@@ -27,7 +29,7 @@ const image = ref<{ url: string; name: string; width: number; length: number }>(
 const scaled = ref<{ width: number; length: number }>();
 const recognition = shallowRef<BlueprintRecognition>();
 const drawingBlob = shallowRef<Blob>();
-const deepSeekWorking = ref(false), deepSeekDraft = ref(false);
+const deepSeekWorking = ref(false), deepSeekDraft = ref(false), modelRequestId = ref("");
 // 识别依据保留在当前草稿中，用户确认前不修改方案、家具或共享底图。
 const modelResult = shallowRef<ModelBlueprint>();
 const scaleSource = ref<"model" | "manual">();
@@ -155,7 +157,7 @@ async function analyzeWithDeepSeek() {
   if (!props.recognizeWithDeepSeek || !drawingBlob.value || !image.value || deepSeekWorking.value || props.disabled) return;
   const {width,length}=image.value;
   const controller=new AbortController();
-  modelRequest=controller; deepSeekWorking.value=true; error.value="";
+  modelRequest=controller; deepSeekWorking.value=true; error.value="";modelRequestId.value="";
   try {
     const analysis=await props.recognizeWithDeepSeek(drawingBlob.value,controller.signal);
     if (disposed || controller.signal.aborted) return;
@@ -171,6 +173,8 @@ async function analyzeWithDeepSeek() {
     pending.value=true; fit(); useTool("wall");
   } catch (cause) {
     if (!controller.signal.aborted) error.value=cause instanceof Error?cause.message:"DeepSeek 识图失败。";
+    // 请求编号只用于管理员关联本次失败；不展示模型原文、图纸内容或内部推理。
+    if(cause instanceof ApiError)modelRequestId.value=cause.requestId||"";
   } finally {
     modelRequest=undefined; deepSeekWorking.value=false;
   }
@@ -275,9 +279,9 @@ function pick(event: MouseEvent) {
         </label>
         <small aria-live="polite">{{ reading ? $t("正在识别图纸…") : image?.name || $t("导入 PDF 首页、PNG 或 JPG 后自动生成三维草稿") }}</small>
       </div>
-      <div v-if="recognizeWithDeepSeek && image" class="blueprint-actions blueprint-file">
-        <button class="secondary-action" type="button" @click="analyzeWithDeepSeek">{{ $t("用 DeepSeek 识图") }}</button>
-        <small role="status">{{ deepSeekWorking ? $t("DeepSeek 正在识图…") : $t("点击后将当前图纸预览发送给 DeepSeek。") }}</small>
+      <div class="blueprint-actions blueprint-file">
+        <button class="primary-action" type="button" :disabled="!recognizeWithDeepSeek || !image" @click="analyzeWithDeepSeek">{{ $t(deepSeekWorking?'DeepSeek 正在识图…':'用 DeepSeek 识图') }}</button>
+        <small role="status">{{ $t(deepSeekWorking ? '复杂图纸可能需要数分钟，请保持页面打开，完成后会生成待核对草稿。' : !recognizeWithDeepSeek ? deepSeekMessage||'DeepSeek 识图尚未配置，请联系管理员。' : !image ? '先导入平面图，再点击识图。' : '点击后将当前图纸预览发送给 DeepSeek，核对草稿后再应用。') }}</small>
       </div>
       <div v-if="awaitingScale" class="blueprint-actions">
         <label class="editor-label">
@@ -325,6 +329,7 @@ function pick(event: MouseEvent) {
         <small>{{ $t('蓝色为实体墙，橙色虚线为尺寸依据，紫色虚线为待确认构件；核对后再应用。') }}</small>
       </section>
       <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}</p>
+      <small v-if="error && modelRequestId">{{ $t('请求编号：') }}{{ modelRequestId }}</small>
     </fieldset>
     <svg ref="svg" class="blueprint-svg" :viewBox="viewBox" :aria-label="$t('场地图纸描绘画布')" role="img" @click="pick" @wheel.prevent="zoomAt">
       <rect :width="bounds.width" :height="bounds.length" fill="white" />

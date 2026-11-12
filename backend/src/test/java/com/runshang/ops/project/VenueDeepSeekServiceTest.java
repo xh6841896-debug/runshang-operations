@@ -32,6 +32,35 @@ class VenueDeepSeekServiceTest {
         """;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient client = mock(HttpClient.class);
+    private HttpRequest lastRequest;
+
+    @Test
+    void complexFloorplanKeepsEnoughOutputBudgetForReasoningAndGeometry() throws Exception {
+        // 真实合成密集图在旧10000预算处被截断；推理与几何共用输出预算，不能靠放宽轮廓校验接受残缺结果。
+        respond(OUTLINE);
+        new VenueDeepSeekService(mapper,"test-token",client).analyze(png());
+        var subscriber=HttpResponse.BodySubscribers.ofString(java.nio.charset.StandardCharsets.UTF_8);
+        lastRequest.bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+            public void onSubscribe(java.util.concurrent.Flow.Subscription value) {subscriber.onSubscribe(value);}
+            public void onNext(java.nio.ByteBuffer value) {subscriber.onNext(java.util.List.of(value));}
+            public void onError(Throwable failure) {subscriber.onError(failure);}
+            public void onComplete() {subscriber.onComplete();}
+        });
+        var body=mapper.readTree(subscriber.getBody().toCompletableFuture().get());
+        assertThat(body.path("max_tokens").asInt()).isEqualTo(24000);
+        assertThat(lastRequest.timeout()).contains(java.time.Duration.ofSeconds(180));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void truncatedOutputHasActionableReasonWithoutAcceptingPartialGeometry() throws Exception {
+        HttpResponse<String> response=mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"{\\\"outline\\\":[\"}}]}");
+        when(client.send(any(HttpRequest.class),any(HttpResponse.BodyHandler.class))).thenReturn(response);
+        assertThatThrownBy(()->new VenueDeepSeekService(mapper,"test-token",client).analyze(png()))
+                .isInstanceOf(ApiException.class).hasMessageContaining("结果被截断");
+    }
 
     @Test
     void validatesModelGeometryAndKeepsOpening() throws Exception {
@@ -98,6 +127,7 @@ class VenueDeepSeekServiceTest {
         when(response.body()).thenReturn(body.toString());
         doAnswer(invocation -> {
             HttpRequest request = invocation.getArgument(0);
+            lastRequest=request;
             assertThat(request.uri().toString()).isEqualTo("https://api.deepseek.com/chat/completions");
             assertThat(request.headers().firstValue("Authorization")).contains("Bearer test-token");
             return response;

@@ -79,7 +79,7 @@ public class VenueDeepSeekService {
         if (!slots.tryAcquire()) throw new ApiException("VENUE_MODEL_BUSY", "识图请求较多，请稍后再试", HttpStatus.TOO_MANY_REQUESTS);
         try {
             byte[] png = cleanPng(drawing);
-            var request = HttpRequest.newBuilder(ENDPOINT).timeout(Duration.ofSeconds(55))
+            var request = HttpRequest.newBuilder(ENDPOINT).timeout(Duration.ofSeconds(180))
                     .header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(requestBody(png)))).build();
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -100,9 +100,9 @@ public class VenueDeepSeekService {
         var size = ImageIO.read(new ByteArrayInputStream(png));
         String task = "读取这张平面图，按约定输出 JSON。原图宽 %d 像素、高 %d 像素；x百分比=像素x/宽*100，y百分比=像素y/高*100。先核对标注方向与端点，再输出尺寸和墙体。"
                 .formatted(size.getWidth(), size.getHeight());
-        // 首轮实图暴露出端点定位错误，启用模型的推理模式复核坐标；不保存或返回内部推理内容。
+        // 推理与几何共用输出预算；密集合成图在旧10000预算处被截断，保留推理并提高有界预算，不放宽几何校验。
         return Map.of("model", "deepseek-flash", "response_format", Map.of("type", "json_object"),
-                "thinking", Map.of("type", "enabled"), "reasoning_effort", "high", "max_tokens", 10000,
+                "thinking", Map.of("type", "enabled"), "reasoning_effort", "high", "max_tokens", 24000,
                 "messages", List.of(Map.of("role", "system", "content", INSTRUCTIONS),
                     Map.of("role", "user", "content", List.of(
                         Map.of("type", "text", "text", task),
@@ -134,8 +134,13 @@ public class VenueDeepSeekService {
     /** 模型输出不可信，沿用场地坐标、边界、自交与墙段限制，再返回数值几何。 */
     private JsonNode parseGeometry(String body) {
         if (body.length() > 200_000) throw invalidGeometry();
+        final JsonNode choice;
+        try {choice=mapper.readTree(body).path("choices").path(0);}
+        catch(IOException failure) {throw invalidGeometry();}
+        // 截断是输出额度不足，不能误报成图纸没有轮廓，也不能尝试接受残缺JSON或自动追加付费请求。
+        if("length".equals(choice.path("finish_reason").asText()))
+            throw new ApiException("VENUE_MODEL_TRUNCATED","DeepSeek 本次识图结果被截断，当前方案未改变。请裁剪到需要建模的场地区域后重试。",HttpStatus.BAD_GATEWAY);
         try {
-            var choice = mapper.readTree(body).path("choices").path(0);
             if (!"stop".equals(choice.path("finish_reason").asText())) throw invalidGeometry();
             String content = choice.path("message").path("content").asText();
             if (content.isBlank() || content.length() > 80_000) throw invalidGeometry();

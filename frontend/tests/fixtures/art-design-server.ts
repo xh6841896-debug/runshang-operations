@@ -22,6 +22,7 @@ export async function prepareArtPage(page: Page) {
     if (path.endsWith('/system/version')) return reply({revision:'isolated-art-review'});
     // 云端能力默认关闭；设计及场地用例不会向真实FC发起计费请求。
     if (path.endsWith('/venue-render/available')) return reply(false);
+    if (path.endsWith('/venue-render/status')) return reply({available:false,message:'云端渲染已暂停，请管理员核对实际用量后开放任务额度。'});
     if (path.endsWith('/venue-render/jobs')) return reply([]);
     if (path.startsWith("/api/v1/workflow/")) {
       const kind=path.split("/").at(-1);

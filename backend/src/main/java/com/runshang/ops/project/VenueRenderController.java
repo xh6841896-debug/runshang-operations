@@ -16,6 +16,7 @@ public class VenueRenderController {
     private final VenueRenderService service;private final HttpServletRequest request;
     public VenueRenderController(VenueRenderService service,HttpServletRequest request){this.service=service;this.request=request;}
     @GetMapping("/available")public ApiResponse<Boolean> available(){return ok(service.available());}
+    @GetMapping("/status")public ApiResponse<VenueRenderService.Availability> status(){return ok(service.availability());}
     @PostMapping("/jobs")@ResponseStatus(HttpStatus.ACCEPTED)public ApiResponse<Map<String,Object>> create(@RequestBody VenueRenderService.Input input){return ok(service.create(input));}
     @GetMapping("/jobs")public ApiResponse<List<Map<String,Object>>> list(@RequestParam UUID venueId,@RequestParam(required=false) UUID project,@RequestParam(required=false) UUID activity){return ok(service.list(venueId,project,activity));}
     @GetMapping("/jobs/{id}")public ApiResponse<Map<String,Object>> get(@PathVariable UUID id){return ok(service.get(id));}

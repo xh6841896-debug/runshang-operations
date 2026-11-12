@@ -46,11 +46,15 @@ FC必须设置`VENUE_RENDER_TOKEN`为至少32字符的随机令牌，并保留`R
 
 1. 按原部署流程执行新增Flyway V55，再更新当前源码构建的前后端镜像。已有识图、布局和私有文件功能不变。
 2. 后端设置`APP_VENUE_RENDER_ENDPOINT=https://<已配置的函数域名>/render`、`APP_VENUE_RENDER_TOKEN`和`APP_VENUE_RENDER_JOB_LIMIT=1`，并安全注入`ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET`；STS临时凭证还需`ALIBABA_CLOUD_SECURITY_TOKEN`。Compose已显式传入这些变量。凭证仅授予目标函数ARN的`fc:InvokeFunction`权限，不使用主账号密钥或函数管理全权限。后端通过阿里云官方签名SDK生成ACS3签名，包含实际JSON请求体的SHA256，不向浏览器公开任何调用密钥。
-3. 当前方案须先应用并校准，点击“生成一张写实图”。后台持久化几何快照后返回任务编号，独立单线程领取并调用FC，页面仅轮询状态。首次失败或网络结果不确定也占用试用次数，不自动重投。
+3. 当前方案须先应用并校准，进入“渲染”阶段，点击“提交云端渲染”。后台持久化几何快照后返回任务编号，独立单线程领取并调用FC，页面仅轮询状态。首次失败或网络结果不确定也占用试用次数，不自动重投。
 4. 返回图片沿用ClamAV扫描、图片重编码、加密私有对象存储，再标记任务成功。查看图片时重新检查场地/项目访问权限，签发短时私有预览链接；刷新或重开页面仍可查历史任务。
 5. 关闭用户电脑后仍可操作，要求管理系统后端、数据库和私有存储在线部署。`localhost`环境单独无法满足此要求；FC容器只负责计算。
 
-接口统一前缀`/api/v1/venue-render`：GET `/available`，POST `/jobs`（含客户端UUID id、venueId、可选project/activity、document、camera），GET `/jobs?venueId=...`，GET `/jobs/{id}`，GET `/jobs/{id}/image`。POST继续使用员工会话和CSRF，服务器复核原场地编辑权限。重复的同编号同快照返回原任务，不能使用新编号绕过累计试用上限。
+接口统一前缀`/api/v1/venue-render`：GET `/available`（保留布尔兼容接口），GET `/status`（返回 `available` 和员工可读的 `message`，区分暂停、未配置、文件服务未就绪及额度用完），POST `/jobs`（含客户端UUID id、venueId、可选project/activity、document、camera），GET `/jobs?venueId=...`，GET `/jobs/{id}`，GET `/jobs/{id}/image`。POST继续使用员工会话和CSRF，服务器复核原场地编辑权限。重复的同编号同快照返回原任务，不能使用新编号绕过累计试用上限。
+
+场地编辑器按“选场地 → 建模 → 摆放 → 渲染 → 检查导出”组织。桌面左侧二维与右侧三维同步显示；窄屏在同一位置切换视图。建模中导入图纸后，可主动选择 DeepSeek 识图，核对并应用草稿后再提交渲染。未配置或暂停时保留提交入口并显示原因，进入检查导出不要求先产生收费任务。
+
+复杂图纸的推理和几何共用模型输出预算；识图请求使用有界的 24000 token 预算和 180 秒超时，不自动重投。若结果仍被截断，会明确提示裁剪场地区域，并保留当前方案。图纸轮廓、墙段、比例和权限校验照常执行，不把成功返回 JSON 视为实际建筑识别准确性的验收。
 
 ## 一张图与CU核对
 

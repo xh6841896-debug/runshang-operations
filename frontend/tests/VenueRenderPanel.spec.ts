@@ -10,10 +10,10 @@ afterEach(()=>vi.clearAllMocks());
 /** 只替代HTTP边界，验证用户提交的是当前几何快照，估算底图和未应用草稿不会产生收费任务。 */
 it("校准后才允许提交，并携带当前层高、家具转角和场地范围",async()=>{
   const document=newDocument();document.room.height=8;
-  request.mockImplementation(async(path:string)=>path.endsWith("available")?true:[]);
+  request.mockImplementation(async(path:string)=>path.endsWith("status")?{available:true,message:"已就绪"}:[]);
   const wrapper=mount(VenueRenderPanel,{props:{document,venueId:"venue",project:"",activity:"",editable:true,disabled:false},global:{mocks:{$t:(value:string)=>value}}});
   await flushPromises();
-  const submit=wrapper.findAll("button").find(button=>button.text()==="生成一张写实图")!;
+  const submit=wrapper.findAll("button").find(button=>button.text()==="提交云端渲染")!;
   expect(submit.attributes("disabled")).toBeDefined();
   const calibrated=structuredClone(document);calibrated.room.estimated=false;calibrated.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
   await wrapper.setProps({document:calibrated});await submit.trigger("click");await flushPromises();
@@ -23,8 +23,30 @@ it("校准后才允许提交，并携带当前层高、家具转角和场地范�
 });
 
 it("离开场地后停止跟踪，仍可从服务器历史任务取回已保存图片",async()=>{
-  request.mockImplementation(async(path:string)=>path.endsWith("available")?true:path.endsWith("image")?"https://storage.example.invalid/image.png":[{id:"job",status:"SUCCEEDED",createdAt:"2026-11-11T12:00:00Z",imageAvailable:true,message:""}]);
+  request.mockImplementation(async(path:string)=>path.endsWith("status")?{available:true,message:"已就绪"}:path.endsWith("image")?"https://storage.example.invalid/image.png":[{id:"job",status:"SUCCEEDED",createdAt:"2026-11-11T12:00:00Z",imageAvailable:true,message:""}]);
   const wrapper=mount(VenueRenderPanel,{props:{document:newDocument(),venueId:"venue",project:"",activity:"",editable:false,disabled:false},global:{mocks:{$t:(value:string)=>value}}});
   await flushPromises();await wrapper.findAll("button").find(button=>button.text()==="查看已保存图片")!.trigger("click");await flushPromises();
   expect(wrapper.get("img").attributes("src")).toBe("https://storage.example.invalid/image.png");wrapper.unmount();
+});
+
+/** 暂停计费时入口仍须可发现，并且任何点击都不能提交收费任务。 */
+it("渲染暂停时显示提交入口和服务端原因",async()=>{
+  request.mockImplementation(async(path:string)=>path.endsWith("status")?{available:false,message:"云端渲染已暂停，请管理员核对实际用量后开放任务额度。"}:[]);
+  const wrapper=mount(VenueRenderPanel,{props:{document:newDocument(),venueId:"venue",project:"",activity:"",editable:true,disabled:false},global:{mocks:{$t:(value:string)=>value}}});
+  await flushPromises();
+  const submit=wrapper.findAll("button").find(button=>button.text()==="提交云端渲染")!;
+  expect(submit.exists()).toBe(true);expect(submit.attributes("disabled")).toBeDefined();expect(wrapper.text()).toContain("云端渲染已暂停");
+  await submit.trigger("click");expect(request.mock.calls.some(([,options])=>options?.method==="POST")).toBe(false);
+  wrapper.unmount();
+});
+
+it("状态读取失败时阻止提交，刷新成功后恢复",async()=>{
+  let failed=true;
+  request.mockImplementation(async(path:string)=>{if(path.endsWith("status")){if(failed)throw Error("network");return {available:true,message:"已就绪"};}return [];});
+  const document=newDocument();document.room.estimated=false;document.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
+  const wrapper=mount(VenueRenderPanel,{props:{document,venueId:"venue",project:"",activity:"",editable:true,disabled:false},global:{mocks:{$t:(value:string)=>value}}});
+  await flushPromises();const submit=wrapper.findAll("button").find(button=>button.text()==="提交云端渲染")!;
+  expect(submit.attributes("disabled")).toBeDefined();expect(wrapper.text()).toContain("暂时无法确认渲染状态");
+  failed=false;await wrapper.findAll("button").find(button=>button.text()==="刷新渲染任务")!.trigger("click");await flushPromises();
+  expect(submit.attributes("disabled")).toBeUndefined();wrapper.unmount();
 });
