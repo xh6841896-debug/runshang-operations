@@ -18,9 +18,9 @@ public class VenueRenderService {
     public record Input(UUID id,UUID venueId,UUID project,UUID activity,JsonNode document,JsonNode camera) {}
     public record Availability(boolean available,String message) {}
     private final JdbcTemplate jdbc;private final ObjectMapper mapper;private final VenueLayoutService layouts;private final ProjectDirectory directory;
-    private final ProjectAudit audit;private final VenueRenderClient client;private final FileSafety safety;private final PrivateObjectStore store;private final int limit;
-    public VenueRenderService(JdbcTemplate jdbc,ObjectMapper mapper,VenueLayoutService layouts,ProjectDirectory directory,ProjectAudit audit,VenueRenderClient client,FileSafety safety,PrivateObjectStore store,@Value("${APP_VENUE_RENDER_JOB_LIMIT:1}") int limit) {
-        this.jdbc=jdbc;this.mapper=mapper;this.layouts=layouts;this.directory=directory;this.audit=audit;this.client=client;this.safety=safety;this.store=store;this.limit=limit;
+    private final ProjectAudit audit;private final VenueRenderClient client;private final FileSafety safety;private final PrivateObjectStore store;private final int limit;private final VenueRenderPending pending;
+    public VenueRenderService(JdbcTemplate jdbc,ObjectMapper mapper,VenueLayoutService layouts,ProjectDirectory directory,ProjectAudit audit,VenueRenderClient client,FileSafety safety,PrivateObjectStore store,@Value("${APP_VENUE_RENDER_JOB_LIMIT:1}") int limit,VenueRenderPending pending) {
+        this.jdbc=jdbc;this.mapper=mapper;this.layouts=layouts;this.directory=directory;this.audit=audit;this.client=client;this.safety=safety;this.store=store;this.limit=limit;this.pending=pending;
     }
     public boolean available(){return client.available() && safety.available() && limit>0;}
     /** 前端始终保留渲染入口，只返回可操作原因；密钥、云地址与内部配置不对员工暴露。 */
@@ -53,6 +53,18 @@ public class VenueRenderService {
         audit.record("VENUE_RENDER_CREATE","venue_render_job",input.id(),input.project(),"提交一张场地写实渲染",null,Map.of("venueId",input.venueId(),"objects",scene.path("document").path("objects").size()));
         return get(input.id());
     }
+    /** 员工明确重试的仅是本机扫描保存；沿用原权限和任务编号，不新增收费任务或增加试用计数。 */
+    @Transactional
+    public Map<String,Object> resume(UUID id) {
+        directory.lockForWrite();jdbc.execute("SELECT pg_advisory_xact_lock(712091055)");
+        var job=require(id);layouts.authorizeModelAnalysis((UUID)job.get("venue_id"),(UUID)job.get("project_id"),(UUID)job.get("activity_id"));
+        if(!pending.has(id))throw new ApiException("VENUE_RENDER_PENDING_MISSING","该任务没有可恢复图片，请先联系管理员核对原任务",HttpStatus.CONFLICT);
+        if(!"FAILED".equals(job.get("status")))return get(id);
+        safety.requireAvailable();
+        jdbc.update("UPDATE venue_render_job SET status='QUEUED',metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object('localOnly',true),message='等待重新扫描并保存，不再次调用云端',started_at=NULL,finished_at=NULL WHERE id=?",id);
+        audit.record("VENUE_RENDER_RESUME","venue_render_job",id,(UUID)job.get("project_id"),"重新扫描已返回图片，不调用云端",null,Map.of("cloudInvoked",false));
+        return get(id);
+    }
     public List<Map<String,Object>> list(UUID venue,UUID project,UUID activity) {
         read(venue,project,activity);
         return jdbc.queryForList("SELECT id,status,message,created_at AS \"createdAt\",finished_at AS \"finishedAt\",metadata,(object_key IS NOT NULL) AS \"imageAvailable\" FROM venue_render_job WHERE venue_id=? AND project_id IS NOT DISTINCT FROM ?::uuid AND activity_id IS NOT DISTINCT FROM ?::uuid ORDER BY created_at DESC LIMIT 20",venue,project,activity).stream().map(this::view).toList();
@@ -72,6 +84,7 @@ public class VenueRenderService {
         var view=new LinkedHashMap<String,Object>();for(String key:List.of("id","status","message"))view.put(key,row.get(key));
         view.put("createdAt",row.containsKey("createdAt")?row.get("createdAt"):row.get("created_at"));view.put("finishedAt",row.containsKey("finishedAt")?row.get("finishedAt"):row.get("finished_at"));
         view.put("imageAvailable",row.containsKey("imageAvailable")?row.get("imageAvailable"):row.get("object_key")!=null);
+        view.put("canResume","FAILED".equals(row.get("status")) && pending.has((UUID)row.get("id")));
         view.put("metadata",row.get("metadata")==null?null:parse(row.get("metadata")));return view;
     }
     private JsonNode parse(Object value){try{return mapper.readTree(value.toString());}catch(java.io.IOException failure){throw new IllegalStateException("渲染任务记录损坏",failure);}}

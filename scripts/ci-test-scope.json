@@ -1,15 +1,19 @@
 {
-  "baseline": "0ca13d39833a3c93af64a368568678898e0fb4c7",
-  "reason": "五阶段场地工作台按功能重排、本机渲染状态刷新及失败阶段诊断；只验证场地相关组件和队列失败流程",
+  "baseline": "891398b1b88bb295e24f9c69d92453a2f74fa73c",
+  "reason": "渲染返回图私有暂存、本机重扫恢复及禁止再次调用GPU；仅检查渲染队列、暂存、授权与恢复入口",
   "files": {
-    "backend/src/main/java/com/runshang/ops/project/VenueRenderWorker.java": "e65d147ea8aaa5f11e4eaa5fdeda6b753bcae5e4ef746aeab0b5ae80206ec4cd",
-    "backend/src/test/java/com/runshang/ops/project/VenueRenderWorkerTest.java": "46ec87ebd2b4cefcd2bc0923e3c00707477f4a286e411c06698fd8b4927f07dd",
-    "deploy/venue-render/README.md": "98efdfb457f5ecfdd8e0bcb0d46555f88e7f47b15ebbcfed1abda5b7717e7fc1",
-    "frontend/src/components/projects/VenueRenderPanel.vue": "54e9cbfa61f9b3b6d6b47e3bbef049c5b240d26edfd5708a7f21bc44699ca7b9",
-    "frontend/src/components/projects/VenueThreePreview.vue": "330247831aec69ee92559a51286df0ace5e5470ed73472276aad24772c3fddda",
-    "frontend/src/views/VenueLayoutView.vue": "5ee89cdaac28dc147d59deae1193c9a47d5acaf67df28b8c144104c4fe4ce5b5",
-    "frontend/tests/VenueRenderPanel.spec.ts": "936beb1ffcb1dfd1e655981294779703b2500d0e8cff64b58e9273712e508782",
-    "frontend/tests/e2e/venue-export.spec.ts": "f379227cc6a1ab4359b0a8c84d37388334e52e031cb2f3f7457638c672a41598",
-    "scripts/ci-test-scope.py": "59bc0ea293e8234583fec766b5379bbfd76faf3f293ae83ea39ffcd25dca74ba"
+    "backend/src/main/java/com/runshang/ops/project/VenueRenderController.java": "c6808295fbfa5aa7037f27d5d2132a42fa1c56424d757be21251004586253205",
+    "backend/src/main/java/com/runshang/ops/project/VenueRenderPending.java": "1705e61ca12e0e09a96b8933db4fb97c33348978c3e2c58d0d2fb8cbe2eab5d0",
+    "backend/src/main/java/com/runshang/ops/project/VenueRenderService.java": "2ef82f9ee26465932d7cce2a797cac315167ec1933d9c4cc8d53ca853d434eed",
+    "backend/src/main/java/com/runshang/ops/project/VenueRenderWorker.java": "4b218c6acb28dbd018cad4df0d2d1eb6b52faad3d5d9cee7628bcbdff9c0326f",
+    "backend/src/test/java/com/runshang/ops/ProjectExecutionIntegrationTest.java": "44902c6ffa9cc70163977dd68bae4e33f3b095f42ae041612023d8b25d91fe91",
+    "backend/src/test/java/com/runshang/ops/project/VenueRenderAvailabilityTest.java": "2227ac828e53b47731d55d07dc114965571a7bde1dab7755857d274d03642f1c",
+    "backend/src/test/java/com/runshang/ops/project/VenueRenderPendingTest.java": "04ed727ddf5c376bf330a9cade2532e73387574a6c8f1c2c7cb45d57aba99dff",
+    "backend/src/test/java/com/runshang/ops/project/VenueRenderWorkerTest.java": "bd84617bc674d85285cf8ca8203f5020a4cf09c37df2bc74adfe5b03e7d738ec",
+    "deploy/venue-render/README.md": "56af328b90ad541cc60f84c27991481c09c637c338aedeeed2b5aab2135505c3",
+    "frontend/src/components/projects/VenueRenderPanel.vue": "f0d28b903651d23fe8198d912ea81ff4f8160a1da6b0e81714b35694b5f45592",
+    "frontend/tests/VenueRenderPanel.spec.ts": "c4952296ed7f7efde2f66c9b54a455ebb6c49f8f766280bbc3316f2fff79d9a1",
+    "frontend/tests/e2e/venue-export.spec.ts": "29575715bc82d803e7c9660d42636672d12c23755c29555b4af59099c979e520",
+    "scripts/ci-test-scope.py": "5dc2391f1ba74582e64bd36c1dcee770971e69a64e75e2df7e3435eee0eca1d2"
   }
 }

@@ -729,11 +729,11 @@ class ProjectExecutionIntegrationTest {
         getAs("/api/v1/venue-render/jobs/"+id,outsider).andExpect(status().isForbidden());
         write(post("/api/v1/venue-render/jobs"),Map.of("id",UUID.randomUUID(),"venueId",venue,"document",doc),admin).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VENUE_RENDER_TRIAL_LIMIT"));
         org.mockito.Mockito.verify(renderClient,org.mockito.Mockito.never()).render(org.mockito.ArgumentMatchers.any());
-        // 运行一次真实后台领取与完成流程，只隔离云网络、扫描器和对象存储，验证结果记录可在新请求恢复。
+        // 运行一次真实后台领取与完成流程，只隔离云网络、扫描器、私有暂存和对象存储，验证结果记录可在新请求恢复。
         var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8,8,java.awt.image.BufferedImage.TYPE_INT_RGB),"png",png);
         org.mockito.Mockito.doReturn(new com.runshang.ops.project.VenueRenderClient.Result(png.toByteArray(),Map.of("x-render-device","CUDA","x-fc-request-id","fc-fixture-1"))).when(renderClient).render(org.mockito.ArgumentMatchers.any());
         org.mockito.Mockito.when(fileSafety.prepare(org.mockito.ArgumentMatchers.any())).thenReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("render.png","image/png",png.toByteArray()));
-        var worker=new com.runshang.ops.project.VenueRenderWorker(jdbc,mapper,renderClient,fileSafety,objectStore,renderTransactions);
+        var worker=new com.runshang.ops.project.VenueRenderWorker(jdbc,mapper,renderClient,fileSafety,objectStore,renderTransactions,org.mockito.Mockito.mock(com.runshang.ops.project.VenueRenderPending.class));
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(worker,"tick");
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(worker,"stop");
         getAs("/api/v1/venue-render/jobs/"+id,admin).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("SUCCEEDED")).andExpect(jsonPath("$.data.metadata.x-fc-request-id").value("fc-fixture-1"));

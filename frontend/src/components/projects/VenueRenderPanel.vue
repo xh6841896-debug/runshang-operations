@@ -6,7 +6,7 @@ import type { VenueDocument } from "../../venue/layout";
 /** 渲染提交当前米制快照；浏览器只轮询持久化任务，FC地址、令牌和私有对象键均留在后端。 */
 const props=withDefaults(defineProps<{document:VenueDocument;venueId:string|null;project:string;activity:string;editable:boolean;disabled:boolean;active?:boolean}>(),{active:true});
 const emit=defineEmits<{model:[]}>();
-interface Job {id:string;status:"QUEUED"|"RUNNING"|"SUCCEEDED"|"FAILED";message:string;createdAt:string;imageAvailable:boolean;metadata:Record<string,unknown>|null}
+interface Job {id:string;status:"QUEUED"|"RUNNING"|"SUCCEEDED"|"FAILED";message:string;createdAt:string;imageAvailable:boolean;canResume?:boolean;metadata:Record<string,unknown>|null}
 interface Availability {available:boolean;message:string}
 const availability=ref<Availability>({available:false,message:"正在检查云端渲染状态…"}),jobs=ref<Job[]>([]),error=ref(""),busy=ref(false),image=ref("");
 const automatic=ref(true),x=ref(1),y=ref(1),targetX=ref(6),targetY=ref(8),eyeHeight=ref(1.6);
@@ -16,7 +16,7 @@ let timer:ReturnType<typeof setTimeout>|undefined,disposed=false,version=0;
 const statusNames={QUEUED:"等待渲染",RUNNING:"正在云端渲染",SUCCEEDED:"图片已保存",FAILED:"需核对云端记录"};
 // 入口保持可见，用具体条件解释不可提交的原因；服务端仍独立校验权限、比例和计费额度。
 const modelIncomplete=computed(()=>props.disabled||props.document.room.estimated||!props.document.room.geometry);
-const submissionReason=computed(()=>!props.editable?"当前方案只读，不能提交渲染。":!availability.value.available?availability.value.message:
+const submissionReason=computed(()=>!props.editable?"当前方案只读，不能提交渲染。":jobs.value.some(job=>job.canResume)?"有图片等待扫描保存，请先处理该任务，无需再次渲染。":!availability.value.available?availability.value.message:
   props.disabled?"请先应用或取消建模草稿，再提交渲染。":props.document.room.estimated?"请先在建模阶段校准实际尺寸。":
   !props.document.room.geometry?"请先在建模阶段完成场地轮廓。":jobs.value.some(job=>job.status==='QUEUED'||job.status==='RUNNING')?"已有任务处理中，完成后可查看结果。":"");
 async function load() {
@@ -43,6 +43,14 @@ async function submit() {
   }catch(cause){if(current===version)error.value=cause instanceof Error?cause.message:"任务提交结果未确认，请先刷新任务列表，不要重复点击。";}
   finally{busy.value=false;}
 }
+/** 只重排原任务的本机处理，不发送方案或创建新的云端渲染。 */
+async function resume(job:Job) {
+  if(busy.value || !props.editable)return;
+  busy.value=true;error.value="";const current=version;
+  try{await apiRequest(`/venue-render/jobs/${job.id}/resume`,{method:"POST"});if(current===version)await load();}
+  catch(cause){if(current===version)error.value=cause instanceof Error?cause.message:"本机处理未提交，请刷新任务状态。";}
+  finally{busy.value=false;}
+}
 async function show(job:Job) {
   const current=version;
   try{const url=await apiRequest<string>(`/venue-render/jobs/${job.id}/image`);if(current===version)image.value=url;}
@@ -57,7 +65,7 @@ async function show(job:Job) {
       <section v-if="image" class="render-saved-image"><header><h2>{{ $t('云端效果图') }}</h2><button class="secondary-action" type="button" @click="image=''">{{ $t('返回三维预览') }}</button></header><img :src="image" :alt="$t('当前方案的云端写实效果图')" referrerpolicy="no-referrer" /></section>
       <section class="render-history" :aria-label="$t('渲染记录')"><header><h2>{{ $t('渲染记录') }}</h2><button class="secondary-action" type="button" @click="load">{{ $t('刷新渲染任务') }}</button></header>
         <p v-if="!jobs.length" class="render-empty">{{ $t('暂无渲染记录，提交后在这里查看进度与结果。') }}</p>
-        <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button></div><p v-if="job.message">{{ job.message }}</p><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
+        <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button></div><p v-if="job.message">{{ job.message }}</p><button v-if="job.canResume && editable" class="secondary-action" type="button" :disabled="busy" @click="resume(job)">{{ $t('重新扫描并保存') }}</button><small v-if="job.canResume">{{ $t('使用已返回图片，不会再次调用云端渲染。') }}</small><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
       </section>
     </div>
     <aside class="render-settings" :aria-label="$t('渲染设置')">

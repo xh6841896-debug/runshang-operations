@@ -52,10 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 本轮只验证五阶段场地布局、渲染状态切换及失败阶段，不扩展到无关表单或识图回归。
+        # 本轮只验证图片暂存、权限、本机恢复与收费隔离；复用既有布局和识图检查，不重复全站回归。
         'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderWorkerTest', 'test']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '渲染失败保留图片', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderWorkerTest,VenueRenderPendingTest,VenueRenderAvailabilityTest', 'test']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

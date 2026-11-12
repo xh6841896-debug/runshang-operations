@@ -251,3 +251,20 @@ test('五阶段场地工作台并排预览，窄屏原位切换，渲染暂停�
   if(!mobile)await page.screenshot({path:info.outputPath('venue-export-desktop.png'),fullPage:false});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+
+
+/** 已付费返回的图只重扫保存，真实页面点击也不会创建第二个渲染任务。 */
+test('渲染失败保留图片后可本机恢复，不再提交云端',async({page})=>{
+ let resumed=0,paid=0;let job={id:'retained-job',status:'FAILED',createdAt:'2026-11-12T04:45:00Z',message:'文件安全扫描未完成',imageAvailable:false,canResume:true};
+ await fixture(page,true,async()=>{
+  await page.route('**/api/v1/venue-render/status',route=>route.fulfill({json:envelope({available:false,message:'云端渲染已暂停'})}));
+  await page.route('**/api/v1/venue-render/jobs?*',route=>route.fulfill({json:envelope([job])}));
+  await page.route('**/api/v1/venue-render/jobs',route=>{paid++;return route.fulfill({status:500,json:{message:'禁止重复收费'}});});
+  await page.route('**/api/v1/venue-render/jobs/retained-job/resume',route=>{resumed++;expect(route.request().method()).toBe('POST');job={...job,status:'SUCCEEDED',message:'',imageAvailable:true,canResume:false};return route.fulfill({json:envelope(job)});});
+ });
+ await page.locator('.venue-workflow').getByRole('button',{name:/渲染/}).click();
+ await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'重新扫描并保存',exact:true}).click();
+ await expect(page.getByRole('button',{name:'查看已保存图片',exact:true})).toBeVisible();
+ expect(resumed).toBe(1);expect(paid).toBe(0);
+});

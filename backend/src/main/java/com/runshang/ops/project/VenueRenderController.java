@@ -20,6 +20,7 @@ public class VenueRenderController {
     @PostMapping("/jobs")@ResponseStatus(HttpStatus.ACCEPTED)public ApiResponse<Map<String,Object>> create(@RequestBody VenueRenderService.Input input){return ok(service.create(input));}
     @GetMapping("/jobs")public ApiResponse<List<Map<String,Object>>> list(@RequestParam UUID venueId,@RequestParam(required=false) UUID project,@RequestParam(required=false) UUID activity){return ok(service.list(venueId,project,activity));}
     @GetMapping("/jobs/{id}")public ApiResponse<Map<String,Object>> get(@PathVariable UUID id){return ok(service.get(id));}
+    @PostMapping("/jobs/{id}/resume")@ResponseStatus(HttpStatus.ACCEPTED)public ApiResponse<Map<String,Object>> resume(@PathVariable UUID id){return ok(service.resume(id));}
     @GetMapping("/jobs/{id}/image")public ApiResponse<String> image(@PathVariable UUID id){return ok(service.image(id));}
     private <T>ApiResponse<T> ok(T value){return ApiResponse.success(value,RequestIdFilter.current(request));}
 }

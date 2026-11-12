@@ -65,3 +65,14 @@ it("离开时停止读取，重新进入后刷新能力并允许提交",async()=
   expect(submit.attributes("disabled")).toBeUndefined();await submit.trigger("click");await flushPromises();
   expect(request.mock.calls.some(([path,options])=>path==="/venue-render/jobs"&&options?.method==="POST")).toBe(true);wrapper.unmount();
 });
+
+
+/** 已返回的图片只重新扫描，不允许误点新渲染再次消耗额度。 */
+it("待扫描图片使用原任务恢复，不创建新的收费任务",async()=>{
+ request.mockImplementation(async(path:string)=>path.endsWith("status")?{available:true,message:"已就绪"}:path.endsWith("resume")?{}:[{id:"saved-image",status:"FAILED",createdAt:"2026-11-12T04:45:00Z",imageAvailable:false,canResume:true,message:"待扫描"}]);
+ const wrapper=mount(VenueRenderPanel,{props:{document:newDocument(),venueId:"venue",project:"",activity:"",editable:true,disabled:false},global:{mocks:{$t:(value:string)=>value}}});
+ await flushPromises();expect(wrapper.findAll("button").find(b=>b.text()==="提交云端渲染")!.attributes("disabled")).toBeDefined();
+ await wrapper.findAll("button").find(b=>b.text()==="重新扫描并保存")!.trigger("click");await flushPromises();
+ expect(request.mock.calls.some(([path,options])=>path==="/venue-render/jobs/saved-image/resume"&&options?.method==="POST")).toBe(true);
+ expect(request.mock.calls.some(([path,options])=>path==="/venue-render/jobs"&&options?.method==="POST")).toBe(false);wrapper.unmount();
+});
