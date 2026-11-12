@@ -52,10 +52,10 @@ if __name__ == '__main__':
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 本轮只验证场地五阶段交互、识图截断和渲染状态；未改变的几何算法与赛事预演复用既有结果。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/VenueRenderPanel.spec.ts']),
-        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueDeepSeekServiceTest,VenueRenderAvailabilityTest', 'verify']),
+        # 本轮只验证字段提示、建模布局/节点/固定柱；不因共用指令或启动配置变化扩大到全站回归。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/form-feedback.spec.ts', 'tests/FormFeedbackAdapters.spec.ts', 'tests/blueprint-model.spec.ts', '--maxWorkers=1']),
+        'browser': ('frontend', ['pnpm', 'exec', 'playwright', 'test', 'tests/e2e/venue-export.spec.ts', 'tests/e2e/activity-resource-usability.spec.ts', '--grep', 'DeepSeek 识图只|五阶段场地|图纸自动生成|活动地区必填', '--config', 'playwright.release.config.ts', '--project=chromium', '--workers=1']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueDeepSeekServiceTest', 'test']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

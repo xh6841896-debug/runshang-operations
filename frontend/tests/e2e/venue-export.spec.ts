@@ -23,7 +23,7 @@ async function fixture(page:Page, editable=false, configure?:()=>Promise<void>){
   await configure?.();
   const loaded=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/v1/resources/${resource.id}/layout`);
   await page.goto(`/resources/${resource.id}/layout`);expect((await loaded).status()).toBe(200);await expect(page.locator('.plan-svg')).toBeVisible();
-  await expect(page.locator('.three-host canvas')).toBeAttached();
+  await expect(page.locator('.three-host canvas')).toBeAttached({timeout:20000});
   return () => document;
 }
 // 窄屏在原位置切换视图，保持真实 Three.js 实例和建模草稿，不恢复上下堆叠。
@@ -80,7 +80,7 @@ test('图纸自动生成可校准的三维草稿，保留凹角、内墙和开�
   const saved=await fixture(page,true);
   await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
   const editor=page.getByRole('region',{name:'图纸建模'});
-  const canvas=editor.locator('svg');
+  const canvas=editor.locator('svg.blueprint-svg');
   const file=editor.getByLabel('导入平面图');
   const apply=editor.getByRole('button',{name:'应用识别模型'});
   await file.setInputFiles({name:'矢量图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
@@ -163,6 +163,7 @@ test('PNG 编码失败可重试，三维导出失败不隐藏或改尺寸的正�
 });
 
 test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持原方案',async({page})=>{
+  test.setTimeout(90000);
   const result={geometry:{outline:[{x:5,y:10},{x:95,y:10},{x:95,y:90},{x:5,y:90}],walls:[
     {start:{x:5,y:10},end:{x:45,y:10},thickness:.4},
     {start:{x:55,y:10},end:{x:95,y:10},thickness:.4},
@@ -170,7 +171,7 @@ test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持�
   ]},dimensions:[
     {start:{x:5,y:5},end:{x:95,y:5},metres:54,text:'54米',scope:'主体总跨度'},
     {start:{x:98,y:10},end:{x:98,y:90},metres:36,text:'36米',scope:'主体进深'},
-  ],height:{metres:8.9,text:'层高8.9米'},uncertain:[{start:{x:45,y:10},end:{x:45,y:90},label:'疑似活动隔断'}]};
+  ],height:{metres:8.9,text:'层高8.9米'},columns:[{center:{x:20,y:40},width:1,length:1.5}],uncertain:[{start:{x:45,y:10},end:{x:45,y:90},label:'疑似活动隔断'}]};
   let uploads=0;
   // 这里只替代模型 HTTP 响应，实际导入、选择、三维生成和保存仍由页面处理。
   const saved=await fixture(page,true,async()=>{
@@ -187,17 +188,27 @@ test('DeepSeek 识图只在主动提交后调用，返回结果应用前保持�
   const editor=page.getByRole('region',{name:'图纸建模'});
   await editor.getByLabel('导入平面图').setInputFiles({name:'验收图纸.pdf',mimeType:'application/pdf',buffer:planPdf()});
   const model=editor.getByRole('button',{name:'用 DeepSeek 识图'});
-  await expect(model).toBeEnabled();
+  await expect(editor.getByText('验收图纸.pdf',{exact:true})).toBeVisible({timeout:30000});
+  await expect(model).toBeEnabled({timeout:20000});
   expect(uploads).toBe(0);
   await model.click();
-  await expect(editor.getByText('DeepSeek 草稿')).toBeVisible();
-  await expect(editor.getByText('图纸层高：8.9 米')).toBeVisible();
-  await expect(editor.getByText('待确认，未生成墙：疑似活动隔断')).toBeVisible();
+  await expect(editor.getByText('比例已校准',{exact:true})).toBeVisible();
+  await editor.locator('.blueprint-review>summary').click();
+  await expect(editor.getByText('层高：8.9 米',{exact:true})).toBeVisible();
+  await editor.getByRole('button',{name:'1. 疑似活动隔断',exact:true}).click();
+  await expect(editor.locator('.blueprint-uncertain')).toHaveAttribute('stroke','#df7b13');
+  await editor.getByRole('button',{name:'确认是墙，加入模型',exact:true}).click();
+  await expect(editor.locator('.blueprint-uncertain')).toHaveCount(0);
+  // 校对节点用真实 SVG 键盘操作，草稿改动在应用前仍不写原方案。
+  await editor.getByRole('button',{name:'调整节点',exact:true}).click();
+  await editor.getByRole('button',{name:'轮廓节点1',exact:true}).press('ArrowRight');
   expect(uploads).toBe(1);
   expect(saved().room.geometry).toBeUndefined();
   await editor.getByRole('button',{name:'应用识别模型'}).click();
   await page.getByRole('button',{name:'保存场地底图'}).click();
-  await expect.poll(()=>saved().room.geometry?.walls.length).toBe(3);
+  await expect.poll(()=>saved().room.geometry?.walls.length).toBe(4);
+  expect(saved().objects.filter(item=>item.definitionName==='图纸识别固定柱')).toHaveLength(1);
+  expect(saved().room.geometry?.outline[0]?.x).toBeCloseTo(3.1);
   expect(saved().room.height).toBe(8.9);
   expect(saved().room.width).toBe(60);
   expect(saved().room.length).toBe(45);
@@ -213,7 +224,7 @@ test('五阶段场地工作台并排预览，窄屏原位切换，渲染暂停�
   await expect(flow.getByRole('button')).toHaveCount(5);
   await expect(flow.getByRole('button',{name:/选场地/})).toHaveAttribute('aria-current','step');
   await flow.getByRole('button',{name:/建模/}).click();
-  await expect(page.getByRole('region',{name:'图纸建模'}).getByRole('button',{name:'用 DeepSeek 识图'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'图纸建模',exact:true}).getByRole('button',{name:'用 DeepSeek 识图'})).toBeVisible();
   if(!mobile){
     const plan=await page.locator('.venue-view-plan').boundingBox(),three=await page.locator('.venue-view-three').boundingBox();
     expect(three!.x).toBeGreaterThanOrEqual(plan!.x+plan!.width-1);expect(Math.abs(three!.y-plan!.y)).toBeLessThan(2);

@@ -69,10 +69,18 @@ $env:REDIS_HOST='127.0.0.1'; $env:REDIS_PORT=$redisPort; $env:REDIS_PASSWORD=$co
 $env:SPRING_PROFILES_ACTIVE='local'; $env:APP_MFA_ENFORCEMENT_ENABLED='false'; $env:APP_MFA_ENCRYPTION_KEY=$config.mfaKey
 $env:APP_BOOTSTRAP_ADMIN_USERNAME=$config.username; $env:APP_BOOTSTRAP_ADMIN_PASSWORD=$config.password
 $env:APP_FILES_ENABLED='false'
+# 本机外部能力使用被 Git 忽略的私有配置；Spring JSON 覆盖默认关闭项，密钥不进入脚本或前端。
+$applicationConfig = Join-Path $trialRoot 'application.json'
+if (Test-Path -LiteralPath $applicationConfig) { $env:SPRING_APPLICATION_JSON = Get-Content -Raw -LiteralPath $applicationConfig }
 # 使用本机已配置的 JDK，避免迁移后仍依赖上一台电脑的工具路径。
 $java = (Get-Command java -CommandType Application).Source
 $jar = Join-Path $codeRoot 'backend\target\project-operations-0.1.0-SNAPSHOT.jar'
-$backend = Start-Process -FilePath $java -ArgumentList @('-Dfile.encoding=UTF-8','-jar',('"'+$jar+'"')) -WorkingDirectory (Join-Path $codeRoot 'backend') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $trialRoot 'backend.log') -RedirectStandardError (Join-Path $trialRoot 'backend-error.log')
+# 本机文件网关采用已核对的私有 CA；保留 HTTPS 校验，不为试用关闭 TLS 验证。
+$javaArguments = @('-Dfile.encoding=UTF-8')
+$trustStore = Join-Path $trialRoot 'cacerts'
+if (Test-Path -LiteralPath $trustStore) { $javaArguments += @(('-Djavax.net.ssl.trustStore="'+$trustStore+'"'),'-Djavax.net.ssl.trustStorePassword=changeit') }
+$javaArguments += @('-jar',('"'+$jar+'"'))
+$backend = Start-Process -FilePath $java -ArgumentList $javaArguments -WorkingDirectory (Join-Path $codeRoot 'backend') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $trialRoot 'backend.log') -RedirectStandardError (Join-Path $trialRoot 'backend-error.log')
 $env:VITE_TRIAL_MODE='true'
 $vite = Join-Path $codeRoot 'frontend\node_modules\vite\bin\vite.js'
 $frontend = Start-Process -FilePath (Get-Command node).Source -ArgumentList @(('"'+$vite+'"'),'--host','127.0.0.1') -WorkingDirectory (Join-Path $codeRoot 'frontend') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $trialRoot 'frontend.log') -RedirectStandardError (Join-Path $trialRoot 'frontend-error.log')
@@ -82,5 +90,5 @@ if ($registrationHost) {
     $trialState.registrationFrontendPid = $registrationFrontend.Id
 }
 $trialState | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $trialRoot 'state.json') -Encoding utf8
-@("试用地址：http://127.0.0.1:5173","账号：$($config.username)","密码：$($config.password)",'登录使用密码与滑动验证，文件上传保持禁用。请勿用于真实业务资料。') | Set-Content -LiteralPath (Join-Path $trialRoot '试用登录信息.txt') -Encoding utf8
+@("试用地址：http://127.0.0.1:5173","账号：$($config.username)","密码：$($config.password)",'登录使用密码与滑动验证，文件功能使用当前试用配置。') | Set-Content -LiteralPath (Join-Path $trialRoot '试用登录信息.txt') -Encoding utf8
 Write-Output '试用进程已启动，待检查就绪。地址 http://127.0.0.1:5173；登录信息在 .tools/trial/试用登录信息.txt。'

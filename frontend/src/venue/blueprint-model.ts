@@ -1,4 +1,5 @@
 import type { PlanPoint, VenueGeometry } from "./blueprint";
+import { createObject, type VenueObject } from "./layout";
 
 /** 模型只提供图上事实；尺寸依据和疑似构件不写入正式墙体，比例换算由本机完成。 */
 export interface BlueprintDimension { start: PlanPoint; end: PlanPoint; metres: number; text: string; scope: string }
@@ -7,6 +8,15 @@ export interface ModelBlueprint {
   dimensions: BlueprintDimension[];
   height: { metres: number; text: string } | null;
   uncertain: { start: PlanPoint; end: PlanPoint; label: string }[];
+  columns?: { center:PlanPoint; width:number; length:number }[];
+}
+
+/** 固定柱与轮廓共用同一图纸比例；只有用户应用草稿后才进入正式方案，避免漏柱后渲染成空厅。 */
+export function blueprintColumns(model:ModelBlueprint,width:number,length:number,height:number):VenueObject[] {
+  return (model.columns??[]).map((column,index)=>createObject("OBSTACLE",column.center.x*width/100,column.center.y*length/100,{
+    width:column.width*width/100,length:column.length*length/100,height,
+    label:`固定柱${index+1}`,definitionName:"图纸识别固定柱",locked:true,
+  }));
 }
 
 /** 百分比坐标先还原为图片像素，避免把非正方形图片的横纵坐标当成同一比例。 */

@@ -30,6 +30,3 @@
 :is(.el-input,.el-select,.el-textarea).has-field-error{box-shadow:none!important;border:0!important}
 .el-input.has-field-error .el-input__wrapper,.el-select.has-field-error .el-select__wrapper,.el-textarea.has-field-error .el-textarea__inner{box-shadow:0 0 0 1px var(--rs-danger) inset!important}
 /* 保存区的错误摘要始终与当前表单相邻，长弹窗滚动到底部也能看到失败原因。 */
-.form-feedback-summary:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;grid-column:1/-1;position:sticky;bottom:0;z-index:2;padding:12px 14px;border:1px solid var(--rs-danger);border-radius:6px;background:var(--rs-surface);color:var(--rs-danger);font-size:var(--rs-font-size-body);line-height:1.6;box-shadow:0 -4px 12px #172b4210}
-.form-feedback-summary[hidden],.form-feedback-summary button[hidden]{display:none}
-.form-feedback-summary .identity-link{font-size:inherit;white-space:nowrap}

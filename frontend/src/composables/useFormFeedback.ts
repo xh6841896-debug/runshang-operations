@@ -5,7 +5,6 @@ import { ApiError } from "../api/http";
 type FieldErrors = Record<string, string>;
 interface FormFeedback {
   errors: Ref<FieldErrors>;
-  summary: Ref<string>;
   form: HTMLFormElement | null;
   focus: boolean;
   message: (cause: unknown, fallback: string) => string;
@@ -29,12 +28,12 @@ function findControl(form: HTMLFormElement, name: string): Control | undefined {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-/** 业务表单只保存字段提示，不保存输入值；权限、网络等非字段错误保留原有提示，并同步显示在当前表单保存区。 */
+/** 业务表单只保存字段提示，不保存输入值；权限、网络等非字段错误交给调用页面原有的错误提示显示一次。 */
 export function useFormFeedback(): FormFeedback {
   const feedback: FormFeedback = {
-    errors: ref({}), summary: ref(""), form: null, focus: true,
+    errors: ref({}), form: null, focus: true,
     message(cause, fallback) {
-      if (!(cause instanceof ApiError)) { feedback.summary.value=fallback; return fallback; }
+      if (!(cause instanceof ApiError)) return fallback;
       let errors: FieldErrors = {};
       if (cause.details && typeof cause.details === "object" && !Array.isArray(cause.details)) {
         errors = Object.fromEntries(Object.entries(cause.details).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
@@ -48,7 +47,6 @@ export function useFormFeedback(): FormFeedback {
       feedback.focus = true; feedback.errors.value = errors;
       const unmatched = Object.entries(errors).filter(([name]) => !feedback.form || !findControl(feedback.form, name));
       const message=Object.keys(errors).length ? unmatched.map(([, text]) => text).join("；") : cause.message;
-      feedback.summary.value=message;
       return message;
     },
   };
@@ -87,18 +85,7 @@ export const fieldErrorsDirective: ObjectDirective<HTMLFormElement, FormFeedback
       shown.delete(field);
     }
     function reset() { Array.from(shown.keys()).forEach(clear); }
-    // 长表单在保存区再次显示失败原因，字段错误仍就地标注；不让用户反复回到顶部找提示。
-    const summary=document.createElement("div");summary.className="form-feedback-summary";summary.setAttribute("role","alert");summary.hidden=true;
-    const summaryText=document.createElement("span"),locate=document.createElement("button");locate.type="button";locate.className="identity-link";
-    locate.onclick=()=>{const first=Array.from(shown.keys())[0];first?.focus({preventScroll:true});first?.scrollIntoView?.({block:"center",behavior:"smooth"});};
-    summary.append(summaryText,locate);form.append(summary);
-    const stopSummary=watch([feedback.errors,feedback.summary,uiLanguage],()=>{
-      if(feedback.form!==form){summary.hidden=true;return;}
-      const count=Object.keys(feedback.errors.value).length;
-      summaryText.textContent=translateUi(feedback.summary.value || (count?"请检查标红的字段后再保存":""));
-      locate.textContent=translateUi("查看首个错误");locate.hidden=!Object.keys(feedback.errors.value).some(name=>findControl(form,name));
-      summary.hidden=!summaryText.textContent;
-    },{flush:"post"});
+    // 字段错误只就地显示并聚焦首项，不再向保存区插入第二份汇总。
     const stop = watch([feedback.errors, uiLanguage], async ([errors], [previousErrors]) => {
       reset(); if (feedback.form !== form) return;
       let first: Control | undefined;
@@ -129,7 +116,7 @@ export const fieldErrorsDirective: ObjectDirective<HTMLFormElement, FormFeedback
         if (first.isConnected && feedback.form === form) { first.focus({ preventScroll: true }); first.scrollIntoView?.({ block: "center", behavior: "smooth" }); }
       }
     }, { flush: "post" });
-    function submit() { feedback.form = form; feedback.errors.value = {}; feedback.summary.value=""; reset(); }
+    function submit() { feedback.form = form; feedback.errors.value = {}; reset(); }
     function invalid(event: Event) {
       const field = event.target as Control; if (!field.name) return;
       event.preventDefault(); feedback.form = form; feedback.focus = true;
@@ -149,7 +136,7 @@ export const fieldErrorsDirective: ObjectDirective<HTMLFormElement, FormFeedback
     form.addEventListener("submit", submit, true); form.addEventListener("invalid", invalid, true);
     form.addEventListener("input", edited); form.addEventListener("change", edited);
     cleanup.set(form, () => {
-      stop(); stopSummary(); summary.remove(); reset(); if (feedback.form === form) feedback.form = null;
+      stop(); reset(); if (feedback.form === form) feedback.form = null;
       form.removeEventListener("submit", submit, true); form.removeEventListener("invalid", invalid, true);
       form.removeEventListener("input", edited); form.removeEventListener("change", edited);
     });

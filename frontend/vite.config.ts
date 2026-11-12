@@ -44,8 +44,8 @@ export default defineConfig(({ mode }) => ({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
-    // 产物与静态许可证不需要热更新；复制时 Windows 短暂占用文件，不能使开发监听器退出。
-    watch: { ignored: ["**/dist-hwpx/**", "**/public/licenses/**"] },
+    // 产物、测试下载和静态许可证不需要热更新；Windows临时文件占用不能使开发监听器退出。
+    watch: { ignored: ["**/dist-hwpx/**", "**/public/licenses/**", "**/test-results*/**", "**/playwright-report/**"] },
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8080",

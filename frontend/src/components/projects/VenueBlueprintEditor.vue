@@ -2,8 +2,8 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { calibrateBlueprint, distance, maxOutlinePoints, maxPlanWalls, outlineEdges, projectOnWall, validOutline, type PlanPoint, type VenueGeometry } from "../../venue/blueprint";
 import { scaleRecognizedBlueprint, type BlueprintRecognition } from "../../venue/blueprint-recognition";
-import { resolveBlueprintScale, type ModelBlueprint } from "../../venue/blueprint-model";
-import { round, type VenueDocument } from "../../venue/layout";
+import { blueprintColumns, resolveBlueprintScale, type ModelBlueprint } from "../../venue/blueprint-model";
+import { copyDocument, round, type VenueDocument, type VenueObject } from "../../venue/layout";
 import { ApiError } from "../../api/http";
 
 // 本机识别不传原图；仅在用户选择 DeepSeek 时提交当前预览，确认后才把米制几何写入编辑文档。
@@ -11,8 +11,9 @@ const props = defineProps<{
   room: VenueDocument["room"]; hasObjects: boolean; disabled: boolean;
   recognizeWithDeepSeek?: (drawing:Blob,signal:AbortSignal) => Promise<ModelBlueprint>;
   deepSeekMessage?: string;
+  controlsTarget?: HTMLElement;
 }>();
-const emit = defineEmits<{ apply: [room: VenueDocument["room"]]; preview: [room?: VenueDocument["room"]] }>();
+const emit = defineEmits<{ apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]] }>();
 type Tool = "scale" | "outline" | "wall" | "opening" | "erase";
 const tools = { outline:"描场地轮廓", wall:"画墙段", opening:"留门洞", erase:"移除墙段" } as const;
 const hints = {
@@ -32,19 +33,25 @@ const drawingBlob = shallowRef<Blob>();
 const deepSeekWorking = ref(false), deepSeekDraft = ref(false), modelRequestId = ref("");
 // 识别依据保留在当前草稿中，用户确认前不修改方案、家具或共享底图。
 const modelResult = shallowRef<ModelBlueprint>();
+const reviewOpen=ref(false),selectedUncertain=ref<number>();
+// 柱子复用正式物品契约，坐标和层高跟随同一比例，应用前仅在三维草稿中预览。
+const columns=computed(()=>modelResult.value && scaled.value ? blueprintColumns(modelResult.value,scaled.value.width,scaled.value.length,modelResult.value.height?.metres??props.room.height):[]);
 const scaleSource = ref<"model" | "manual">();
 const scaleReview = computed(() => modelResult.value && image.value
   ? resolveBlueprintScale(modelResult.value.dimensions, image.value.width, image.value.length) : undefined);
 let modelRequest:AbortController|undefined;
-const pending = ref(false), verifiedScale = ref(false);
+const pending = ref(false), verifiedScale = ref(false),nodesVisible=ref(false);
+const workingGeometry=shallowRef<VenueGeometry>();
+let nodeDrag:{kind:"outline"|"start"|"end";index:number;base:VenueGeometry;origin:PlanPoint}|undefined;
 let disposed = false;
 const awaitingScale = computed(() => Boolean(image.value && tool.value === "scale"));
 const previewRoom = computed(() => {
+  if(workingGeometry.value)return modelRoom(workingGeometry.value,bounds.value);
   if (!pending.value || !recognition.value || !scaled.value) return;
   const geometry = scaleRecognizedBlueprint(recognition.value, scaled.value.width, scaled.value.length);
   if (geometry) return modelRoom(geometry, scaled.value);
 });
-watch(previewRoom, room => emit("preview", room));
+watch([previewRoom,columns],([room,items])=>emit("preview",room,room && modelResult.value?items:undefined));
 const bounds = computed(() => {
   if (awaitingScale.value) return image.value!;
   if (scaled.value && !props.hasObjects && !props.room.geometry) return scaled.value;
@@ -137,7 +144,7 @@ async function readDrawing(event: Event) {
     if (disposed) return;
     if (image.value) URL.revokeObjectURL(image.value.url);
     image.value = {url:URL.createObjectURL(preview),name:file.name,width:canvas.width,length:canvas.height};
-    drawingBlob.value=preview; deepSeekDraft.value=false; modelResult.value=undefined; scaleSource.value=undefined;
+    drawingBlob.value=preview; selectedUncertain.value=undefined;deepSeekDraft.value=false; modelResult.value=undefined; scaleSource.value=undefined;
     recognition.value=undefined; pending.value=false; verifiedScale.value=false;
     scaled.value=undefined; actual.value=undefined; fit(); useTool("scale");
     const detected=await recognize(canvas);
@@ -168,7 +175,7 @@ async function analyzeWithDeepSeek() {
     const size=automatic ? {width:review.width!,length:review.length!} : scaled.value??{width:width*factor,length:length*factor};
     const result:BlueprintRecognition={width:100,length:100,metresPerPixel:size.width/100,geometry:analysis.geometry};
     if(!scaleRecognizedBlueprint(result,size.width,size.length)) throw Error("DeepSeek 未返回可预览的场地轮廓。");
-    recognition.value=result; scaled.value=size; deepSeekDraft.value=true; modelResult.value=analysis;
+    recognition.value=result; scaled.value=size;selectedUncertain.value=undefined; deepSeekDraft.value=true; modelResult.value=analysis;
     if(scaleSource.value!=="manual") { verifiedScale.value=automatic && review.rejected.length===0; scaleSource.value=automatic?"model":undefined; }
     pending.value=true; fit(); useTool("wall");
   } catch (cause) {
@@ -210,8 +217,58 @@ function annotationPoint(point:PlanPoint) {
 }
 function confirmRecognition() {
   if (!previewRoom.value) return;
-  emit("apply",previewRoom.value);
+  emit("apply",previewRoom.value,modelResult.value?columns.value:undefined);
   pending.value=false; useTool("wall");
+}
+/** 待确认线可直接定位并处理；只有员工明确确认的墙才进入模型，不把不确定文字当作已完成建模。 */
+function resolveUncertain(asWall:boolean) {
+  const index=selectedUncertain.value,item=index===undefined?undefined:modelResult.value?.uncertain[index];
+  if(!item || !modelResult.value)return;
+  if(asWall) {
+    if(!scaled.value || !verifiedScale.value) {error.value="请先校准实际尺寸，再确认墙段。";return;}
+    const start={x:item.start.x*scaled.value.width/100,y:item.start.y*scaled.value.length/100};
+    const end={x:item.end.x*scaled.value.width/100,y:item.end.y*scaled.value.length/100};
+    if(distance(start,end)<.05) {error.value="这段标记过短，无法生成墙，请在原图上重新描绘。";return;}
+    if(pending.value && recognition.value) {
+      recognition.value={...recognition.value,geometry:{...recognition.value.geometry,walls:[...recognition.value.geometry.walls,{start:item.start,end:item.end,thickness:thickness.value/scaled.value.width*100}]}};
+    } else if(geometry.value) apply({...geometry.value,walls:[...geometry.value.walls,{start,end,thickness:thickness.value}]});
+  }
+  modelResult.value={...modelResult.value,uncertain:modelResult.value.uncertain.filter((_,i)=>i!==index)};
+  selectedUncertain.value=undefined;
+}
+function locateUncertain(index:number) {selectedUncertain.value=index;reviewOpen.value=true;fit();}
+/** 拖动只更新当前预览，结束时一次提交；已应用方案进入共用撤销栈，关联墙端点随轮廓角移动。 */
+function beginNode(kind:"outline"|"start"|"end",index:number) {
+  if(!geometry.value || props.disabled || deepSeekWorking.value)return;
+  const base=copyDocument(geometry.value),origin=kind==="outline"?base.outline[index]!:base.walls[index]![kind];
+  nodeDrag={kind,index,base,origin};workingGeometry.value=base;
+}
+function moveNode(point:PlanPoint) {
+  if(!nodeDrag)return;
+  const next=copyDocument(nodeDrag.base),position={x:round(Math.max(0,Math.min(bounds.value.width,point.x))),y:round(Math.max(0,Math.min(bounds.value.length,point.y)))};
+  if(nodeDrag.kind==="outline") {
+    next.outline[nodeDrag.index]=position;
+    for(const wall of next.walls) for(const end of ["start","end"] as const) if(distance(wall[end],nodeDrag.origin)<.001)wall[end]=position;
+  } else next.walls[nodeDrag.index]![nodeDrag.kind]=position;
+  workingGeometry.value=next;
+}
+function finishNode() {
+  const next=workingGeometry.value;if(!nodeDrag || !next)return;
+  nodeDrag=undefined;
+  if(!validOutline(next.outline) || next.walls.some(wall=>distance(wall.start,wall.end)<.05)) {workingGeometry.value=undefined;error.value="轮廓不能交叉，墙段不能短于0.05米。";return;}
+  if(pending.value && recognition.value && scaled.value) {
+    const x=recognition.value.width/scaled.value.width,y=recognition.value.length/scaled.value.length;
+    const point=(p:PlanPoint)=>({x:p.x*x,y:p.y*y});
+    recognition.value={...recognition.value,geometry:{outline:next.outline.map(point),walls:next.walls.map(wall=>({start:point(wall.start),end:point(wall.end),thickness:wall.thickness*x}))}};
+  } else emit("apply",modelRoom(next,bounds.value));
+  workingGeometry.value=undefined;
+}
+function pointerNode(event:PointerEvent,kind:"outline"|"start"|"end",index:number) {event.preventDefault();beginNode(kind,index);if(nodeDrag)(event.currentTarget as SVGElement).setPointerCapture(event.pointerId);}
+function keyNode(event:KeyboardEvent,kind:"outline"|"start"|"end",index:number) {
+  if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))return;
+  event.preventDefault();beginNode(kind,index);if(!nodeDrag)return;
+  const step=event.shiftKey?1:.1;
+  moveNode({x:nodeDrag.origin.x+(event.key==="ArrowLeft"?-step:event.key==="ArrowRight"?step:0),y:nodeDrag.origin.y+(event.key==="ArrowUp"?-step:event.key==="ArrowDown"?step:0)});finishNode();
 }
 function useManual() {
   pending.value=false; useTool("outline");
@@ -269,103 +326,80 @@ function pick(event: MouseEvent) {
 </script>
 
 <template>
-  <section class="blueprint" :aria-label="$t('图纸建模')">
-    <fieldset class="blueprint-controls" :disabled="disabled || reading || deepSeekWorking">
-      <div class="blueprint-file">
-        <!-- 文件选择器会重置以支持重复选择，当前图纸名称由已解码的本机预览状态提供。 -->
-        <label class="secondary-action blueprint-upload">
-          {{ image ? $t("更换图纸") : $t("导入平面图") }}
-          <input type="file" :aria-label="$t('导入平面图')" accept=".pdf,.png,.jpg,.jpeg" @change="readDrawing" />
-        </label>
-        <small aria-live="polite">{{ reading ? $t("正在识别图纸…") : image?.name || $t("导入 PDF 首页、PNG 或 JPG 后自动生成三维草稿") }}</small>
-      </div>
-      <div class="blueprint-actions blueprint-file">
-        <button class="primary-action" type="button" :disabled="!recognizeWithDeepSeek || !image" @click="analyzeWithDeepSeek">{{ $t(deepSeekWorking?'DeepSeek 正在识图…':'用 DeepSeek 识图') }}</button>
-        <small role="status">{{ $t(deepSeekWorking ? '复杂图纸可能需要数分钟，请保持页面打开，完成后会生成待核对草稿。' : !recognizeWithDeepSeek ? deepSeekMessage||'DeepSeek 识图尚未配置，请联系管理员。' : !image ? '先导入平面图，再点击识图。' : '点击后将当前图纸预览发送给 DeepSeek，核对草稿后再应用。') }}</small>
-      </div>
-      <div v-if="awaitingScale" class="blueprint-actions">
-        <label class="editor-label">
-          {{ $t("两点实际距离（米）") }}
-          <input v-model.number="actual" type="number" min=".01" max="300" step=".01" :placeholder="$t('例如 28')" @input="error = ''" />
-        </label>
-        <button class="primary-action" type="button" :disabled="draft.length !== 2 || !(Number(actual) >= .01 && Number(actual) <= 300)" @click="calibrate">{{ $t("校准比例") }}</button>
-        <button v-if="pending" class="secondary-action" type="button" @click="fit(); useTool('wall')">{{ $t("返回识别结果") }}</button>
-      </div>
-      <div v-else-if="pending" class="blueprint-actions">
-        <button class="primary-action" type="button" :disabled="!previewRoom" @click="confirmRecognition">{{ $t("应用识别模型") }}</button>
-        <button class="secondary-action" type="button" @click="fit(); useTool('scale')">{{ $t("校准实际尺寸") }}</button>
-        <button class="secondary-action" type="button" @click="useManual">{{ $t("改为手动描图") }}</button>
-      </div>
-      <template v-else>
-        <div class="blueprint-actions">
-          <button v-for="(label, name) in tools" :key="name" class="secondary-action" type="button" :aria-pressed="tool === name" :disabled="name !== 'outline' && !geometry" @click="useTool(name)">{{ $t(label) }}</button>
-          <button v-if="scaled" class="secondary-action" type="button" @click="fit(); useTool('scale')">{{ $t("重新校准") }}</button>
+  <section class="blueprint" :aria-label="$t('图纸描绘区')">
+    <Teleport :to="controlsTarget || 'body'" :disabled="!controlsTarget">
+      <fieldset class="blueprint-controls" :disabled="disabled || reading || deepSeekWorking">
+        <div class="blueprint-mainbar">
+          <label class="secondary-action blueprint-upload">{{ $t(image?'更换图纸':'导入平面图') }}<input type="file" :aria-label="$t('导入平面图')" accept=".pdf,.png,.jpg,.jpeg" @change="readDrawing" /></label>
+          <button class="primary-action" type="button" :disabled="!recognizeWithDeepSeek || !image" @click="analyzeWithDeepSeek">{{ $t(deepSeekWorking?'正在识图…':'用 DeepSeek 识图') }}</button>
+          <template v-if="pending && !awaitingScale"><button class="primary-action" type="button" :disabled="!previewRoom" @click="confirmRecognition">{{ $t('应用识别模型') }}</button><button class="secondary-action" type="button" @click="useManual">{{ $t('改为手动描图') }}</button></template>
+          <button v-if="image" class="secondary-action" type="button" @click="fit();useTool('scale')">{{ $t('校准实际尺寸') }}</button>
+          <button v-if="geometry && !awaitingScale" class="secondary-action" type="button" :aria-pressed="nodesVisible" @click="nodesVisible=!nodesVisible">{{ $t('调整节点') }}</button><span v-if="pending" class="blueprint-draft-state">{{ $t(verifiedScale?'比例已校准':'需要校准尺寸') }}</span><span class="blueprint-spacer" /><slot name="history" />
         </div>
-        <div class="blueprint-actions" v-if="tool === 'outline' || tool === 'wall'">
-          <label class="editor-label">{{ $t("墙厚（米）") }}<input v-model.number="thickness" type="number" min=".02" max="2" step=".01" /></label>
-          <button v-if="tool === 'outline'" class="primary-action" type="button" :disabled="draft.length < 3" @click="finishOutline">{{ $t("完成轮廓") }}</button>
+        <p v-if="deepSeekWorking || !recognizeWithDeepSeek" class="blueprint-service" role="status">{{ $t(deepSeekWorking?'识图中，复杂图纸需要稍等，完成后会显示草稿。':deepSeekMessage||'DeepSeek 识图尚未配置，请联系管理员。') }}</p>
+        <div v-if="awaitingScale" class="blueprint-toolrow">
+          <span>{{ $t(draft.length===2?'已选两点，填写实际距离':'点击已知尺寸线的两个端点') }}</span><label>{{ $t('两点实际距离（米）') }}<input v-model.number="actual" type="number" min=".01" max="300" step=".01" :placeholder="$t('例如 28')" @input="error=''" /></label>
+          <button class="primary-action" type="button" :disabled="draft.length!==2 || !(Number(actual)>=.01 && Number(actual)<=300)" @click="calibrate">{{ $t('校准比例') }}</button>
+          <button v-if="pending" class="secondary-action" type="button" @click="fit();useTool('wall')">{{ $t('返回识别结果') }}</button>
         </div>
-      </template>
-      <div class="blueprint-status">
-        <small aria-live="polite" v-if="pending && !awaitingScale">
-          <strong v-if="deepSeekDraft">{{ $t("DeepSeek 草稿") }} · </strong>
-          {{ verifiedScale ? $t("比例已校准，请对照原图核对轮廓、墙段和开口。") : $t("已生成识别草稿，当前使用估算比例。可先校准实际尺寸，再应用模型。") }}
-          <template v-if="recognition?.inferredBoundary">{{ $t("大开口处的地面边界根据相邻墙线补全，请核对。") }}</template>
-        </small>
-        <small aria-live="polite" v-else>{{ awaitingScale && draft.length === 2 ? $t("已选两点，请填写这段尺寸线标注的实际米数。") : $t(hints[tool === 'scale' && !image ? 'outline' : tool]) }}</small>
-        <button v-if="draft.length" class="secondary-action" type="button" @click="draft.pop(); openingWall = undefined">{{ $t("撤回上一点") }}</button>
-        <button class="secondary-action" type="button" @click="fit">{{ $t("适合画布") }}</button>
-      </div>
-      <section v-if="modelResult" class="blueprint-review" :aria-label="$t('识图校对')">
-        <p>{{ $t(scaleSource==='manual'?'已手动校准':scaleSource==='model'?'已按主要标注换算':'尺寸尚未校准') }} · {{ $t('画布范围包含图纸留白，不等于厅内净尺寸。') }}</p>
-        <p>{{ modelResult.height ? $t('图纸层高：{0} 米',[modelResult.height.metres]) : $t('未识别到明确层高，沿用当前输入，请核对。') }}</p>
-        <p v-if="scaleReview?.issue" role="status">{{ $t(scaleReview.issue) }}</p>
-        <ul>
-          <li v-for="(dimension,index) in modelResult.dimensions" :key="index" :data-dimension-status="scaleReview?.matched.includes(index)?'matched':'review'">
-            {{ dimension.scope }}：{{ dimension.text }} · {{ dimension.metres }} m · {{ $t(scaleReview?.matched.includes(index)?'比例一致':'待核对') }}
-          </li>
-          <li v-for="(item,index) in modelResult.uncertain" :key="`uncertain-${index}`">{{ $t('待确认，未生成墙：') }}{{ item.label }}</li>
-        </ul>
-        <small>{{ $t('蓝色为实体墙，橙色虚线为尺寸依据，紫色虚线为待确认构件；核对后再应用。') }}</small>
-      </section>
-      <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}</p>
-      <small v-if="error && modelRequestId">{{ $t('请求编号：') }}{{ modelRequestId }}</small>
-    </fieldset>
-    <svg ref="svg" class="blueprint-svg" :viewBox="viewBox" :aria-label="$t('场地图纸描绘画布')" role="img" @click="pick" @wheel.prevent="zoomAt">
+        <div v-else-if="!pending" class="blueprint-toolrow">
+          <button v-for="(label,name) in tools" :key="name" class="secondary-action" type="button" :aria-pressed="tool===name" :disabled="name!=='outline' && !geometry" @click="useTool(name)">{{ $t(label) }}</button>
+          <label v-if="tool==='outline'||tool==='wall'">{{ $t('墙厚（米）') }}<input v-model.number="thickness" type="number" min=".02" max="2" step=".01" /></label>
+          <button v-if="tool==='outline'" class="primary-action" type="button" :disabled="draft.length<3" @click="finishOutline">{{ $t('完成轮廓') }}</button>
+          <button v-if="draft.length" class="secondary-action" type="button" @click="draft.pop();openingWall=undefined">{{ $t('撤回上一点') }}</button>
+        </div>
+        <details v-if="modelResult" class="blueprint-review" :open="reviewOpen" @toggle="reviewOpen=($event.target as HTMLDetailsElement).open">
+          <summary>{{ $t('校对识别结果') }} · {{ $t('{0}根固定柱',[columns.length]) }} · {{ $t('{0}处待确认',[modelResult.uncertain.length]) }}</summary>
+          <div class="blueprint-review-content">
+            <section :aria-label="$t('待确认位置')">
+              <p v-if="!modelResult.uncertain.length">{{ $t('没有待确认标记。请对照原图核对模型。') }}</p>
+              <button v-for="(item,index) in modelResult.uncertain" :key="index" class="blueprint-candidate" :aria-pressed="selectedUncertain===index" type="button" @click="locateUncertain(index)">{{ index+1 }}. {{ item.label }}</button>
+              <div v-if="selectedUncertain!==undefined" class="blueprint-toolrow"><button class="primary-action" type="button" :disabled="!verifiedScale" @click="resolveUncertain(true)">{{ $t('确认是墙，加入模型') }}</button><button class="secondary-action" type="button" @click="resolveUncertain(false)">{{ $t('只是标注，忽略') }}</button></div>
+            </section>
+            <section :aria-label="$t('识图尺寸依据')"><p>{{ modelResult.height?$t('层高：{0} 米',[modelResult.height.metres]):$t('层高使用场地设置') }}</p><p v-if="scaleReview?.issue">{{ $t(scaleReview.issue) }}</p><ul><li v-for="(dimension,index) in modelResult.dimensions" :key="index" :data-dimension-status="scaleReview?.matched.includes(index)?'matched':'review'">{{ dimension.scope }} · {{ dimension.metres }} m · {{ $t(scaleReview?.matched.includes(index)?'比例一致':'待核对') }}</li></ul></section>
+          </div>
+        </details>
+        <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}<small v-if="modelRequestId">{{ $t('请求编号：') }}{{ modelRequestId }}</small></p>
+      </fieldset>
+    </Teleport>
+    <div class="blueprint-heading"><strong>{{ $t('原图与建模') }}</strong><span :title="image?.name">{{ image?.name || $t('可导入 PDF、PNG、JPG，或直接描图') }}</span><button class="secondary-action" type="button" @click="fit">{{ $t('适合画布') }}</button></div>
+    <svg ref="svg" class="blueprint-svg" :viewBox="viewBox" :aria-label="$t('场地图纸描绘画布')" role="img" @click="pick" @pointermove="nodeDrag && moveNode(cursor($event))" @pointerup="finishNode" @pointercancel="nodeDrag=undefined;workingGeometry=undefined" @wheel.prevent="zoomAt">
       <rect :width="bounds.width" :height="bounds.length" fill="white" />
       <image v-if="image && imageSize" :href="image.url" :width="imageSize.width" :height="imageSize.length" opacity=".85" />
       <polygon v-if="geometry" :points="points(geometry.outline)" fill="#4e82a119" stroke="#0073d4" stroke-width="1" vector-effect="non-scaling-stroke" />
-      <line v-for="(wall, index) in geometry?.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y"
-        :stroke="openingWall === index ? '#e28c23' : '#235171'" :stroke-width="wall.thickness" opacity=".78" />
+      <line v-for="(wall,index) in geometry?.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" :stroke="openingWall===index?'#e28c23':'#235171'" :stroke-width="wall.thickness" opacity=".78" />
       <template v-if="modelResult">
-        <line v-for="(dimension,index) in modelResult.dimensions" :key="`dimension-${index}`" :x1="annotationPoint(dimension.start).x" :y1="annotationPoint(dimension.start).y" :x2="annotationPoint(dimension.end).x" :y2="annotationPoint(dimension.end).y" stroke="#b96312" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"><title>{{ dimension.scope }}：{{ dimension.text }}</title></line>
-        <line v-for="(item,index) in modelResult.uncertain" :key="`uncertain-${index}`" :x1="annotationPoint(item.start).x" :y1="annotationPoint(item.start).y" :x2="annotationPoint(item.end).x" :y2="annotationPoint(item.end).y" stroke="#8545a3" stroke-width="2" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"><title>{{ item.label }}</title></line>
+        <line v-for="(dimension,index) in modelResult.dimensions" :key="'dimension-'+index" :x1="annotationPoint(dimension.start).x" :y1="annotationPoint(dimension.start).y" :x2="annotationPoint(dimension.end).x" :y2="annotationPoint(dimension.end).y" stroke="#b96312" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"><title>{{ dimension.scope }}：{{ dimension.text }}</title></line>
+        <line v-for="(item,index) in modelResult.uncertain" :key="'uncertain-'+index" class="blueprint-uncertain" :x1="annotationPoint(item.start).x" :y1="annotationPoint(item.start).y" :x2="annotationPoint(item.end).x" :y2="annotationPoint(item.end).y" :stroke="selectedUncertain===index?'#df7b13':'#8545a3'" :stroke-width="selectedUncertain===index?6:3" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" @click.stop="locateUncertain(index)"><title>{{ index+1 }}. {{ item.label }}</title></line>
+      </template>
+      <rect v-for="column in pending?columns:[]" :key="column.id" :x="column.x-column.width/2" :y="column.y-column.length/2" :width="column.width" :height="column.length" fill="#1267a7" opacity=".75"><title>{{ column.label }}</title></rect>
+      <template v-if="nodesVisible && geometry && !awaitingScale">
+        <circle v-for="(point,index) in geometry.outline" :key="'node-'+index" class="blueprint-node" :cx="point.x" :cy="point.y" :r="marker*1.4" role="button" tabindex="0" :aria-label="$t('轮廓节点{0}',[index+1])" @click.stop @pointerdown.stop="pointerNode($event,'outline',index)" @keydown.stop="keyNode($event,'outline',index)" />
+        <template v-for="(wall,index) in geometry.walls" :key="'wall-node-'+index"><circle v-for="end in ['start','end'] as const" :key="end" class="blueprint-node wall-node" :cx="wall[end].x" :cy="wall[end].y" :r="marker" role="button" tabindex="0" :aria-label="$t('墙段{0}端点{1}',[index+1,end])" @click.stop @pointerdown.stop="pointerNode($event,end,index)" @keydown.stop="keyNode($event,end,index)" /></template>
       </template>
       <polyline :points="points(draft)" fill="none" stroke="#0073d4" stroke-width="2" vector-effect="non-scaling-stroke" />
-      <circle v-for="(point, i) in draft" :key="i" :cx="point.x" :cy="point.y" :r="marker" fill="#0073d4" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+      <circle v-for="(point,i) in draft" :key="i" :cx="point.x" :cy="point.y" :r="marker" fill="#0073d4" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke" />
     </svg>
+    <small v-if="nodesVisible" class="blueprint-canvas-hint">{{ $t('拖动节点贴合原图，方向键微调；修改会同步到三维。') }}</small><small v-else-if="!pending" class="blueprint-canvas-hint">{{ $t(hints[tool==='scale'&&!image?'outline':tool]) }}</small>
   </section>
 </template>
 
 <style scoped>
-/* 参考图保持等比例；滚轮对准指针放大尺寸线和小门洞。 */
-.blueprint { min-width:0; background:var(--rs-surface, #fff); }
-.blueprint-controls { padding:12px 16px; margin:0; border:0; display:grid; gap:10px; }
-.blueprint-review { padding:10px;border:1px solid var(--rs-border,#d9e1ec);font-size:var(--rs-font-size-body); }
-.blueprint-review p { margin:0 0 6px; }
-.blueprint-review ul { margin:6px 0;padding-left:20px;max-height:150px;overflow:auto; }
-.blueprint-review [data-dimension-status=review] { color:var(--rs-text-secondary,#506375); }
-.blueprint-file,.blueprint-actions,.blueprint-status { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; }
-.blueprint-controls .editor-label { margin:0; max-width:100%; }
-.blueprint-controls input[type=number] { width:148px; max-width:100%; border:1px solid var(--rs-border-strong,#9cabb9); }
-.blueprint-controls input[type=number]::placeholder { color:var(--rs-text-secondary,#506375); opacity:1; }
-.blueprint-upload { position:relative; cursor:pointer; font-size:var(--rs-font-size-body); padding:6px 10px; }
-.blueprint-upload input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-.blueprint-upload:focus-within { outline:2px solid var(--rs-primary,#0073d4); outline-offset:2px; }
-.blueprint-file { align-items:center; }
-.blueprint-controls button { font-size:var(--rs-font-size-body); padding:6px 10px; }
-.blueprint-controls button[aria-pressed=true] { border-color:#0073d4; color:#005d9c; }
-.blueprint-status { align-items:center; }
-.blueprint-controls small { color:var(--rs-text-secondary); overflow-wrap:anywhere; }
-.blueprint-svg { display:block; width:100%; height:clamp(420px,62vh,680px); background:#e7edf2; cursor:crosshair; }
+/* 工具在整幅工作区上方展开，原图与三维同排；没有限高的工具滚动框，校对细节按需展开。 */
+.blueprint{min-width:0;background:var(--rs-surface,#fff)}
+.blueprint-controls{padding:12px 16px;margin:0;border:0;min-width:0;display:grid;gap:10px}
+.blueprint-mainbar,.blueprint-toolrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.blueprint-spacer{flex:1}.blueprint-upload{position:relative;cursor:pointer}.blueprint-upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.blueprint-upload:focus-within{outline:2px solid var(--rs-primary);outline-offset:2px}
+.blueprint-toolrow label{display:flex;align-items:center;gap:8px;font-size:13px}.blueprint-toolrow input{width:100px;padding:7px;border:1px solid var(--rs-border-strong);border-radius:5px;font:inherit}
+.blueprint-toolrow button[aria-pressed=true],.blueprint-candidate[aria-pressed=true]{color:var(--rs-primary);border-color:var(--rs-primary);background:var(--rs-primary-soft)}
+.blueprint-controls button,.blueprint-upload{font-size:13px;padding:7px 10px}.blueprint-service{margin:0;color:var(--rs-text-secondary);font-size:13px}
+.blueprint-review{border-top:1px solid var(--rs-border);padding-top:10px;font-size:13px}.blueprint-review summary{cursor:pointer;color:var(--rs-text);font-weight:600}
+.blueprint-review-content{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding-top:10px}
+.blueprint-review-content p{margin:4px 0 8px}.blueprint-review-content ul{margin:0;padding-left:18px;line-height:1.9}.blueprint-candidate{display:block;width:100%;margin:0 0 6px;text-align:left;border:1px solid var(--rs-border);border-radius:5px;background:var(--rs-surface,#fff);color:var(--rs-text);font:inherit;cursor:pointer}
+.blueprint-heading{display:flex;gap:12px;align-items:center;min-height:74px;box-sizing:border-box;padding:10px 12px;font-size:13px}
+.blueprint-heading>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--rs-text-secondary)}.blueprint-heading button{flex-shrink:0;font-size:12px}
+.blueprint-node{fill:#fff;stroke:#1267a7;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:move}.wall-node{fill:#1267a7;stroke:#fff}.blueprint-svg{touch-action:none;display:block;width:100%;height:clamp(420px,62vh,680px);background:#edf1f5;cursor:crosshair}.blueprint-uncertain{cursor:pointer}
+.blueprint-canvas-hint{display:block;padding:8px 12px;color:var(--rs-text-secondary);font-size:12px;line-height:1.6}.editor-error small{display:block}
+@media(max-width:650px){.blueprint-review-content{grid-template-columns:minmax(0,1fr)}.blueprint-spacer{display:none}.blueprint-heading{min-height:70px}.blueprint-heading>span{display:none}}
 </style>

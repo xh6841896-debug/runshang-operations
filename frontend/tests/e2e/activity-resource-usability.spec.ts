@@ -122,7 +122,7 @@ test('活动地区必填且长表单保存区能看到系统错误',async({page}
  const region=dialog.locator('input[name="region"]');await expect(region).toHaveAttribute('aria-invalid','true');await expect(region).toBeFocused();expect(posts).toBe(0);
  await region.click();await page.getByRole('button',{name:'福建省',exact:true}).click();await page.getByRole('button',{name:'福州市',exact:true}).click();await page.getByRole('button',{name:'选择此地区',exact:true}).click();await expect(region).not.toHaveAttribute('aria-invalid','true');
  await dialog.getByRole('button',{name:'保存并安排议程',exact:true}).click();
- await expect(dialog.locator('.form-feedback-summary')).toContainText('保存暂时失败，请稍后重试');expect(posts).toBe(1);
- await dialog.getByRole('button',{name:'保存并安排议程',exact:true}).scrollIntoViewIfNeeded();await expect(dialog.locator('.form-feedback-summary')).toBeInViewport();
+ await expect(dialog.getByRole('alert').filter({hasText:'保存暂时失败，请稍后重试'})).toHaveCount(1);expect(posts).toBe(1);
+ await dialog.getByRole('button',{name:'保存并安排议程',exact:true}).scrollIntoViewIfNeeded();await expect(dialog.locator('.form-feedback-summary')).toHaveCount(0);
  if(info.project.name==='chromium')await page.screenshot({path:info.outputPath('form-error-footer.png')});
 });

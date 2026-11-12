@@ -70,3 +70,10 @@ mvn -f backend/pom.xml '-Dtest=VenueRenderClientTest,ProjectExecutionIntegration
 # 组件只替代HTTP边界，未调用真实FC或消耗CU。
 pnpm --dir frontend exec vitest run tests/VenueRenderPanel.spec.ts
 ```
+
+
+### 2026-11-12 人工试用开放
+
+经用户明确要求，正式环境与本机试用将应用任务上限从 0 调为 10；这不是阿里云 CU 余额，也不触发自动提交。渲染仍须校准并应用底图，由员工手动提交，失败和结果不确定的任务仍计入上限。本次仅核对配置、服务健康及文件服务就绪，未额外提交收费 GPU 任务。
+
+DeepSeek 草稿新增固定柱并支持叠图校对、节点调整及逐处确认。实际复杂图纸实测仍有门洞遗漏、轮廓或尺寸端点偏差，不能把“比例已校准”视为模型已准确还原；需对照原图修改后再渲染。

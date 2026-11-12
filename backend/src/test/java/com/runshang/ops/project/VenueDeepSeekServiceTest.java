@@ -35,6 +35,21 @@ class VenueDeepSeekServiceTest {
     private HttpRequest lastRequest;
 
     @Test
+    void fixedColumnsAreValidatedAndMissingColumnsStayCompatible() throws Exception {
+        var drawing=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(OUTLINE);
+        var column=drawing.putArray("columns").addObject().put("width",.8).put("length",1.2);
+        column.set("center",mapper.readTree("{\"x\":20,\"y\":40}"));
+        respond(drawing.toString());
+        var result=new VenueDeepSeekService(mapper,"test-token",client).analyze(png());
+        assertThat(result.path("columns").size()).isEqualTo(1);
+        assertThat(result.path("columns").path(0).path("center").path("y").asDouble()).isEqualTo(40);
+        // 不接受模型返回负尺寸；旧响应没有柱字段时也不凭空编造柱子。
+        column.put("width",-1);respond(drawing.toString());
+        assertThatThrownBy(()->new VenueDeepSeekService(mapper,"test-token",client).analyze(png())).isInstanceOf(ApiException.class);
+        respond(OUTLINE);assertThat(new VenueDeepSeekService(mapper,"test-token",client).analyze(png()).path("columns").isEmpty()).isTrue();
+    }
+
+    @Test
     void complexFloorplanKeepsEnoughOutputBudgetForReasoningAndGeometry() throws Exception {
         // 真实合成密集图在旧10000预算处被截断；推理与几何共用输出预算，不能靠放宽轮廓校验接受残缺结果。
         respond(OUTLINE);

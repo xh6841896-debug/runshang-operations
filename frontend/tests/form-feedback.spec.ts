@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { defineComponent } from "vue";
+import { defineComponent, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api/http";
 import { fieldErrorsDirective, useFormFeedback } from "../src/composables/useFormFeedback";
@@ -9,8 +9,8 @@ describe("表单字段反馈", () => {
   const wrappers: ReturnType<typeof mount>[] = [];
   function prepare() {
     const component = defineComponent({
-      setup() { return { feedback: useFormFeedback() }; },
-      template: `<div><form v-field-errors="feedback" @submit.prevent><label>名称<input name="name" required /></label><details><summary>更多资料</summary><label>结束时间<input name="endDate" /></label></details><fieldset><legend>角色</legend><label><input name="roleIds" type="checkbox" value="a" />甲</label><label><input name="roleIds" type="checkbox" value="b" />乙</label></fieldset><button>保存</button></form><form v-field-errors="feedback" @submit.prevent><input name="name" /></form></div>`,
+      setup() { return { feedback: useFormFeedback(), error:ref("") }; },
+      template: `<div><p v-if="error" role="alert">{{error}}</p><form v-field-errors="feedback" @submit.prevent><label>名称<input name="name" required /></label><details><summary>更多资料</summary><label>结束时间<input name="endDate" /></label></details><fieldset><legend>角色</legend><label><input name="roleIds" type="checkbox" value="a" />甲</label><label><input name="roleIds" type="checkbox" value="b" />乙</label></fieldset><button>保存</button></form><form v-field-errors="feedback" @submit.prevent><input name="name" /></form></div>`,
     });
     const wrapper = mount(component, { attachTo: document.body, global: { directives: { "field-errors": fieldErrorsDirective } } });
     wrappers.push(wrapper);
@@ -24,6 +24,7 @@ describe("表单字段反馈", () => {
     expect(input.attributes("aria-invalid")).toBe("true");
     expect(wrapper.get(".field-error-message").text()).toBe("请填写此项");
     expect(document.activeElement).toBe(input.element);
+    expect(wrapper.find(".form-feedback-summary").exists()).toBe(false);
     expect(wrapper.findAll("form")[1]!.find(".field-error-message").exists()).toBe(false);
     await input.setValue("已填写");
     expect(input.attributes("aria-invalid")).toBeUndefined();
@@ -48,10 +49,12 @@ describe("表单字段反馈", () => {
     expect(wrapper.vm.feedback.message(new ApiError(400, "VALIDATION_FAILED", "请检查输入内容", undefined, { hidden: "需要补齐隐藏资料" }), "保存失败")).toBe("需要补齐隐藏资料");
     expect(wrapper.vm.feedback.message(new Error("内部堆栈"), "连接失败，请重试")).toBe("连接失败，请重试");
     await flushPromises();
-    // 通用错误也在当前表单保存区显示，另一张表单不能出现同一错误。
-    expect(wrapper.findAll("form")[0]!.get(".form-feedback-summary").text()).toContain("连接失败，请重试");
-    expect(wrapper.findAll("form")[0]!.get(".form-feedback-summary").attributes("hidden")).toBeUndefined();
-    expect(wrapper.findAll("form")[1]!.get(".form-feedback-summary").attributes("hidden")).toBeDefined();
+    // 调用页面保留一次通用错误，字段指令不再生成底部副本或定位按钮。
+    wrapper.vm.error=wrapper.vm.feedback.message(new Error("内部堆栈"),"连接失败，请重试");
+    await flushPromises();
+    expect(wrapper.get('p[role="alert"]').text()).toBe("连接失败，请重试");
+    expect(wrapper.find(".form-feedback-summary").exists()).toBe(false);
+
   });
 
   it("更正一项时不跳到其他错误；选择复选框组第二项也能清除组提示", async () => {

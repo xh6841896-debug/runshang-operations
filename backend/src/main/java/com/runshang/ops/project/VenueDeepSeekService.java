@@ -36,7 +36,8 @@ public class VenueDeepSeekService {
         {"outline":[{"x":5,"y":10},{"x":95,"y":10},{"x":95,"y":90},{"x":5,"y":90}],
         "walls":[{"kind":"WALL","start":{"x":5,"y":10},"end":{"x":45,"y":10},"thickness":0.4}],
         "dimensions":[{"start":{"x":5,"y":5},"end":{"x":95,"y":5},"metres":40,"text":"40米","scope":"主体横向总跨度"}],
-        "height":{"metres":8,"text":"层高8米"},"uncertain":[{"start":{"x":45,"y":10},"end":{"x":45,"y":90},"label":"疑似活动隔断，墙体性质不明"}]}。
+        "height":{"metres":8,"text":"层高8米"},"columns":[{"center":{"x":30,"y":25},"width":0.8,"length":1.2}],
+        "uncertain":[{"start":{"x":45,"y":10},"end":{"x":45,"y":90},"label":"疑似活动隔断，墙体性质不明"}]}。
         示例数值仅说明结构，绝不能套用；没有尺寸时 dimensions 返回 []，没有明确层高时 height 返回 null。
         坐标以整张输入图片左上角为原点，x 向右、y 向下，每轴用 0 至 100 的图片百分比；不要用米或像素。
         outline 沿整个场地连续外边界依次给点，保留真实凹角，末点不重复首点，不自交，最多 120 点。
@@ -51,6 +52,12 @@ public class VenueDeepSeekService {
         scope 说明尺寸所属区域及方向，text 保留原始标注；长度和面积不允许相互推算。层高只读取明确层高文字。
         uncertain 最多 80 条，保留疑似隔断、无法确认的墙或开口及其位置，不把它们当成固定墙。
         不清楚的局部可以缺省，不编造柱子、门洞、尺寸或层高。标题、文字和设备标注不进入墙体。
+        蓝色或彩色的LED尺寸文字框是说明标注，不是建筑边界，outline不能沿文字框绕行。
+        沿建筑实际外墙中线追踪外轮廓；门洞只切开walls，不能在outline上制造向内的缺口或台阶。
+        黑色实心矩形固定柱必须单独识别到columns，最多80个。center为图片百分比中心，width为图片宽百分比，length为图片高百分比；只取实心柱体，不含标注框。
+        底部一排门扇圆弧、双扇门和短墙要逐组检查；门扇不是墙，明确门口必须在walls中断开，不能把整排入口概括成一条不明线。
+        带三角箭头的长线是尺寸线，只有箭头不能作为隔断证据。确定是尺寸标注的线不进入uncertain。
+        uncertain仅保留确实影响场地建模且图上无法确认的局部，label说明具体哪一段、缺什么证据，不重复输出整条墙都不明。
         输出前复核每条线在原图的位置，特别是厅内带箭头的长线；不要把尺寸箭头或一排门洞补成连续墙。
         若不能可靠确定场地，outline 和 walls 返回空数组。不要附加任何字段或说明。
         """;
@@ -148,6 +155,7 @@ public class VenueDeepSeekService {
             // 尺寸及疑似构件只作为校对依据，不允许混入持久化墙体或直接执行模型文本。
             var dimensions = mapper.createArrayNode();
             var uncertain = mapper.createArrayNode();
+            var columns = mapper.createArrayNode();
             if (!geometry.path("dimensions").isArray() || geometry.path("dimensions").size() > 40
                     || !geometry.path("uncertain").isArray() || geometry.path("uncertain").size() > 80
                     || !geometry.path("walls").isArray() || geometry.path("walls").size() > 120) throw invalidGeometry();
@@ -160,6 +168,14 @@ public class VenueDeepSeekService {
                 item.put("scope", text(dimension, "scope"));
             }
             for (var candidate : geometry.path("uncertain")) addUncertain(uncertain, candidate, text(candidate, "label"));
+            // 固定柱仍是不可信外部数值，只接受有界图上矩形，不接受模型生成物品类型、代码或对象标识。
+            if(geometry.has("columns")) {
+                if(!geometry.path("columns").isArray() || geometry.path("columns").size()>80)throw invalidGeometry();
+                for(var column:geometry.path("columns")) {
+                    var item=columns.addObject();item.set("center",point(column.path("center")));
+                    item.put("width",number(column,"width",.02,5));item.put("length",number(column,"length",.02,5));
+                }
+            }
             var walls = mapper.createArrayNode();
             for (var wall : geometry.path("walls")) {
                 point(wall.path("start")); point(wall.path("end"));
@@ -179,7 +195,7 @@ public class VenueDeepSeekService {
             ((ObjectNode) draft.path("room")).put("width", 100).put("length", 100).set("geometry", clean);
             var result = mapper.createObjectNode();
             result.set("geometry", VenueLayoutDocument.validate(draft).path("room").path("geometry"));
-            result.set("dimensions", dimensions); result.set("uncertain", uncertain);
+            result.set("dimensions", dimensions); result.set("uncertain", uncertain); result.set("columns",columns);
             result.putNull("height");
             if (!geometry.path("height").isNull() && !geometry.path("height").isMissingNode()) {
                 var height = result.putObject("height");
