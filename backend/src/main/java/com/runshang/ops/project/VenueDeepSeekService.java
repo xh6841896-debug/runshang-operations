@@ -37,6 +37,7 @@ public class VenueDeepSeekService {
         "walls":[{"kind":"WALL","start":{"x":5,"y":10},"end":{"x":45,"y":10},"thickness":0.4}],
         "dimensions":[{"start":{"x":5,"y":5},"end":{"x":95,"y":5},"metres":40,"text":"40米","scope":"主体横向总跨度"}],
         "height":{"metres":8,"text":"层高8米"},"columns":[{"center":{"x":30,"y":25},"width":0.8,"length":1.2}],
+        "openings":[{"kind":"door","start":{"x":10,"y":90},"end":{"x":14,"y":90},"height":null,"bottom":null}],
         "uncertain":[{"start":{"x":45,"y":10},"end":{"x":45,"y":90},"label":"疑似活动隔断，墙体性质不明"}]}。
         示例数值仅说明结构，绝不能套用；没有尺寸时 dimensions 返回 []，没有明确层高时 height 返回 null。
         坐标以整张输入图片左上角为原点，x 向右、y 向下，每轴用 0 至 100 的图片百分比；不要用米或像素。
@@ -44,7 +45,10 @@ public class VenueDeepSeekService {
         walls 最多 120 段。用墙体中线，双线只画一面墙；thickness 用图片宽度百分比，介于 0.02 和 2。
         walls 只收录有明确实体墙线证据的 WALL。房间名称或分区不代表实体隔墙。
         严格区分尺寸线、引线、门扇开启线与墙线；带箭头或尺寸端标的线，位于厅内也不能生成墙。
-        门、宽入口和传菜口在墙上留空。outline 是地面边界，不能把每条轮廓边自动补成墙。
+        门窗单独放入openings，kind只用door或window，start/end是开口沿墙的两端；最多80处。
+        有门窗的同一墙线在walls中保持连续，应用程序会按openings切出门窗、窗台和上墙，避免整面墙挡住入口。
+        height和bottom仅在明确标注时用米，没有标高就用null，不能把层高当门高。底部双扇门逐组输出，不能合并成一条未知区域。
+        outline 是地面边界，不能把每条轮廓边自动补成墙；工作间等独立附属区域须遵照本次建模范围。
         dimensions 最多 40 条，只收录清楚的平面距离，数值换算为米；不能把面积、层高、LED或家具尺寸用于平面比例。
         每条尺寸的 start/end 必须是该标注实际测量的两个端点，不是数字文字的包围框。
         水平尺寸必须沿水平方向取两个端点，垂直尺寸必须沿垂直方向；不能因为数字写在某处就从那里猜测端点。
@@ -55,7 +59,7 @@ public class VenueDeepSeekService {
         蓝色或彩色的LED尺寸文字框是说明标注，不是建筑边界，outline不能沿文字框绕行。
         沿建筑实际外墙中线追踪外轮廓；门洞只切开walls，不能在outline上制造向内的缺口或台阶。
         黑色实心矩形固定柱必须单独识别到columns，最多80个。center为图片百分比中心，width为图片宽百分比，length为图片高百分比；只取实心柱体，不含标注框。
-        底部一排门扇圆弧、双扇门和短墙要逐组检查；门扇不是墙，明确门口必须在walls中断开，不能把整排入口概括成一条不明线。
+        底部一排门扇圆弧、双扇门和短墙要逐组检查；门扇不是墙，明确门口必须记录到openings，不能把整排入口概括成一条不明线。
         带三角箭头的长线是尺寸线，只有箭头不能作为隔断证据。确定是尺寸标注的线不进入uncertain。
         uncertain仅保留确实影响场地建模且图上无法确认的局部，label说明具体哪一段、缺什么证据，不重复输出整条墙都不明。
         输出前复核每条线在原图的位置，特别是厅内带箭头的长线；不要把尺寸箭头或一排门洞补成连续墙。
@@ -156,6 +160,7 @@ public class VenueDeepSeekService {
             var dimensions = mapper.createArrayNode();
             var uncertain = mapper.createArrayNode();
             var columns = mapper.createArrayNode();
+            var openings = mapper.createArrayNode();
             if (!geometry.path("dimensions").isArray() || geometry.path("dimensions").size() > 40
                     || !geometry.path("uncertain").isArray() || geometry.path("uncertain").size() > 80
                     || !geometry.path("walls").isArray() || geometry.path("walls").size() > 120) throw invalidGeometry();
@@ -177,6 +182,15 @@ public class VenueDeepSeekService {
                 }
             }
             var walls = mapper.createArrayNode();
+            // 图上开口也是不可信输入；只保留有限坐标和标高，绝不透传模型代码、路径或任意物品类型。
+            if(geometry.has("openings")) {
+                if(!geometry.path("openings").isArray()||geometry.path("openings").size()>80)throw invalidGeometry();
+                for(var opening:geometry.path("openings")) {
+                    String kind=opening.path("kind").asText();if(!List.of("door","window").contains(kind))throw invalidGeometry();
+                    var item=openings.addObject();item.put("kind",kind);item.set("start",point(opening.path("start")));item.set("end",point(opening.path("end")));
+                    for(String key:List.of("height","bottom")) {if(opening.path(key).isNull()||opening.path(key).isMissingNode())item.putNull(key);else item.put(key,number(opening,key,key.equals("height")?.3:0,50));}
+                }
+            }
             for (var wall : geometry.path("walls")) {
                 point(wall.path("start")); point(wall.path("end"));
                 // 即便模型把同一尺寸线放进墙段，也按尺寸依据排除，避免长箭头变成贯通实体墙。
@@ -195,7 +209,7 @@ public class VenueDeepSeekService {
             ((ObjectNode) draft.path("room")).put("width", 100).put("length", 100).set("geometry", clean);
             var result = mapper.createObjectNode();
             result.set("geometry", VenueLayoutDocument.validate(draft).path("room").path("geometry"));
-            result.set("dimensions", dimensions); result.set("uncertain", uncertain); result.set("columns",columns);
+            result.set("dimensions", dimensions); result.set("uncertain", uncertain); result.set("columns",columns);result.set("openings",openings);
             result.putNull("height");
             if (!geometry.path("height").isNull() && !geometry.path("height").isMissingNode()) {
                 var height = result.putObject("height");

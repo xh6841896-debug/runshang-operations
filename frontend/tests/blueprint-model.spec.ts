@@ -37,3 +37,8 @@ it("固定柱按图纸双轴比例换算，保留层高和固定属性",()=>{
   const result=blueprintColumns({geometry:{outline:[],walls:[]},dimensions:[],height:null,uncertain:[],columns:[{center:{x:25,y:50},width:1,length:2}]},80,40,8.9);
   expect(result).toHaveLength(1);expect(result[0]).toMatchObject({type:"OBSTACLE",x:20,y:20,width:.8,length:.8,height:8.9,locked:true});
 });
+it('识别门窗沿图上端点生成原生构件，缺少标高使用可修改的示意值',()=>{
+  const result=blueprintColumns({geometry:{outline:[],walls:[]},dimensions:[],height:null,uncertain:[],openings:[{kind:'door',start:{x:10,y:50},end:{x:20,y:50},height:null,bottom:null},{kind:'window',start:{x:40,y:20},end:{x:40,y:40},height:2.2,bottom:1}]},50,30,8.9);
+  expect(result[0]).toMatchObject({type:'DOOR',x:7.5,y:15,width:5,height:3,opening:{kind:'double',angle:0},role:'structure'});
+  expect(result[1]).toMatchObject({type:'WINDOW',x:20,y:9,width:6,height:2.2,bottom:1,rotation:90});
+});

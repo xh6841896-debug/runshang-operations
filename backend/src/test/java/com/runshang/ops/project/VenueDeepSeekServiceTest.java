@@ -34,6 +34,15 @@ class VenueDeepSeekServiceTest {
     private final HttpClient client = mock(HttpClient.class);
     private HttpRequest lastRequest;
 
+    @Test void nativeOpeningsKeepEndpointsAndDoNotInventHeights() throws Exception {
+        var drawing=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(OUTLINE);
+        var opening=drawing.putArray("openings").addObject().put("kind","door").putNull("height").putNull("bottom");
+        opening.set("start",mapper.readTree("{\"x\":45,\"y\":10}"));opening.set("end",mapper.readTree("{\"x\":55,\"y\":10}"));respond(drawing.toString());
+        var result=new VenueDeepSeekService(mapper,"test-token",client).analyze(png()).path("openings").get(0);
+        assertThat(result.path("kind").asText()).isEqualTo("door");assertThat(result.path("height").isNull()).isTrue();assertThat(result.path("end").path("x").asDouble()).isEqualTo(55);
+        opening.put("kind","script");respond(drawing.toString());assertThatThrownBy(()->new VenueDeepSeekService(mapper,"test-token",client).analyze(png())).isInstanceOf(ApiException.class);
+    }
+
     @Test
     void fixedColumnsAreValidatedAndMissingColumnsStayCompatible() throws Exception {
         var drawing=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(OUTLINE);

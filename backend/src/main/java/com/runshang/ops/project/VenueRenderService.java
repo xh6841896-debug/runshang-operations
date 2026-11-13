@@ -83,6 +83,14 @@ public class VenueRenderService {
         return jdbc.queryForList("SELECT id,status,message,created_at AS \"createdAt\",finished_at AS \"finishedAt\",metadata,(object_key IS NOT NULL) AS \"imageAvailable\" FROM venue_render_job WHERE venue_id=? AND project_id IS NOT DISTINCT FROM ?::uuid AND activity_id IS NOT DISTINCT FROM ?::uuid ORDER BY created_at DESC LIMIT 20",venue,project,activity).stream().map(this::view).toList();
     }
     public Map<String,Object> get(UUID id) {return view(require(id));}
+    /** 统计仅限已授权场地/活动，图片按私有对象键去重计量；历史未记大小的图片单独计数。 */
+    public Map<String,Object> storage(UUID venue,UUID project,UUID activity){
+        read(venue,project,activity);
+        var result=new LinkedHashMap<String,Object>();
+        result.putAll(jdbc.queryForMap("SELECT count(*) AS \"assets\",COALESCE(sum(size_bytes),0) AS \"assetBytes\" FROM venue_visual_asset WHERE venue_id=? AND retired_at IS NULL AND (project_id IS NULL OR (project_id=? AND activity_id=?))",venue,project,activity));
+        result.putAll(jdbc.queryForMap("SELECT count(*) AS \"images\",COALESCE(sum(bytes),0) AS \"imageBytes\",count(*) FILTER(WHERE bytes IS NULL) AS \"unknownImages\" FROM (SELECT object_key,max((metadata->>'imageBytes')::bigint) AS bytes FROM venue_render_job WHERE venue_id=? AND project_id IS NOT DISTINCT FROM ?::uuid AND activity_id IS NOT DISTINCT FROM ?::uuid AND status='SUCCEEDED' GROUP BY object_key) images",venue,project,activity));
+        return result;
+    }
     public String image(UUID id) {
         var job=require(id);
         if(!"SUCCEEDED".equals(job.get("status")))throw new ApiException("VENUE_RENDER_PENDING","渲染图片尚未就绪",HttpStatus.CONFLICT);

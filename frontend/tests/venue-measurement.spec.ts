@@ -21,6 +21,14 @@ it('异形场地不将画布留白当墙，吸附整组保持内部间距',()=>{
   const target=createObject('TABLE',6,3);
   expect(snapMovement([a,b],[target],2.96,.01,.1,.08)).toEqual({x:3,y:0});
 });
+it('斜墙净距包含墙厚，修改距离沿垂直于斜墙的方向移动',()=>{
+  const doc=newDocument(),item=createObject('TABLE',5,5,{width:2,length:2});
+  doc.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18}],walls:[{start:{x:0,y:0},end:{x:10,y:10},thickness:.2}]};
+  expect(distanceGuides(doc,item).some(g=>g.axis==='normal')).toBe(false);
+  item.y=9;
+  const guide=distanceGuides(doc,item).find(g=>g.axis==='normal')!;
+  expect(guide.distance).toBeCloseTo(Math.SQRT2-.1,2);expect(guide.normal?.[0]).toBeCloseTo(Math.SQRT1_2);expect(guide.normal?.[1]).toBeCloseTo(-Math.SQRT1_2);
+});
 it('窗户安装到边界墙时保留窗台、上墙且不超出画布',()=>{
   const doc=newDocument(),wall={start:{x:0,y:0},end:{x:12,y:0},thickness:.2};
   doc.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[wall]};

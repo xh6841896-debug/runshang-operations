@@ -20,6 +20,7 @@ async function fixture(page:Page, editable=false, configure?:()=>Promise<void>){
     return route.fulfill({json:envelope({venueId:resource.id,venueName:editable?'图纸建模场地':'只读场地',revision,document,templates:[],activitySnapshot:false})});
   });
   await page.route('**/api/v1/venue-layout/deepseek',route=>route.fulfill({json:envelope(false)}));
+  await page.route('**/api/v1/venue-layout/visuals?*',route=>route.fulfill({json:envelope({id:'f0000000-0000-4000-8000-000000000001',url:''})}));
   await configure?.();
   const loaded=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/v1/resources/${resource.id}/layout`);
   await page.goto(`/resources/${resource.id}/layout`);expect((await loaded).status()).toBe(200);await expect(page.locator('.plan-svg')).toBeAttached();
@@ -35,7 +36,7 @@ async function confirmRectangle(page:Page){
  await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
  for(const [x,y] of [[.5,.5],[11.5,.5],[11.5,8.5],[.5,8.5]])await pickPlan(page,x!,y!);
  await page.getByRole('button',{name:'闭合轮廓',exact:true}).click();await page.getByRole('button',{name:'确认轮廓 → 校准尺寸',exact:true}).click();
- await page.getByRole('button',{name:'尺寸已核对 → 校对结构',exact:true}).click();await page.getByRole('button',{name:'结构已校对 → 确认模型',exact:true}).click();
+ await page.getByRole('button',{name:'尺寸已核对 → 校对结构',exact:true}).click();
  await page.getByRole('button',{name:'确认模型并保存 → 摆放',exact:true}).click();await expect(page.getByRole('button',{name:'保存摆放 → 渲染',exact:true})).toBeVisible();
 }
 async function enterRender(page:Page){await page.getByRole('button',{name:'保存摆放 → 渲染',exact:true}).click();}
@@ -130,6 +131,27 @@ function planPdf() {
   pdf+=`xref\n0 5\n0000000000 65535 f \n${offsets.map(value=>`${String(value).padStart(10,'0')} 00000 n \n`).join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(pdf,'ascii');
 }
+/** 未闭合轮廓、私有图纸与校准阶段跨刷新恢复，正式方案不能误保存成半成品。 */
+test('未完成描图刷新后恢复原图、三个轮廓点和当前步骤',async({page})=>{
+  test.setTimeout(90000);let drawing='';
+  await fixture(page,true,async()=>{
+    await page.route('**/api/v1/venue-layout/visuals/*?*',route=>route.fulfill({json:envelope({url:drawing})}));
+  });
+  drawing=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=400;const x=c.getContext('2d')!;x.fillStyle='#fff';x.fillRect(0,0,600,400);x.strokeStyle='#000';x.lineWidth=5;x.strokeRect(50,50,500,300);return c.toDataURL('image/png');});
+  await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
+  await page.getByLabel('导入平面图',{exact:true}).setInputFiles({name:'恢复用底图.png',mimeType:'image/png',buffer:Buffer.from(drawing.split(',')[1]!,'base64')});
+  await expect(page.getByRole('button',{name:'轮廓不对，重新描绘',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'轮廓不对，重新描绘',exact:true}).click();
+  for(const [x,y] of [[1,1],[8,1],[8,4]])await pickPlan(page,x!,y!);
+  await expect(page.locator('.blueprint-svg>circle')).toHaveCount(3);
+  await expect(page.getByRole('button',{name:'保存场地底图',exact:true})).toBeDisabled();
+  await expect(page.locator('.venue-draft-status')).toContainText('草稿已保存');
+  page.on('dialog',dialog=>dialog.accept());await page.reload();await page.getByRole('button',{name:'恢复填写',exact:true}).click();
+  await expect(page.locator('.blueprint-svg image')).toHaveCount(1);await expect(page.locator('.blueprint-svg>circle')).toHaveCount(3);
+  await expect(page.locator('.model-steps [aria-current=step]')).toContainText('确认轮廓');
+  await expect(page.getByRole('button',{name:'闭合轮廓',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'保存场地底图',exact:true})).toBeDisabled();
+});
 test('只读场地的平面和三维导出真实 4K PNG，导出后预览仍可操作',async({page},info)=>{
   test.setTimeout(90000);await fixture(page);
   await page.locator('.venue-workflow').getByRole('button',{name:/检查导出/}).click();

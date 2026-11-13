@@ -47,6 +47,13 @@ public class FormDraftService {
         directory.lockForProjectWrite();
         authorize(key);
         validateContent(input.content(),key.startsWith("venue-layout:")?2_000_000:65536);
+        // 草稿与正式方案共用素材引用边界，回收完成的旧标识不能再次写成可恢复草稿。
+        if(key.startsWith("venue-layout:")){
+            String[] scope=key.split(":");UUID venue=id(scope[1]),project=scope.length==4?id(scope[2]):null,activity=scope.length==4?id(scope[3]):null;
+            VenueVisualAssetService.requireReferences(jdbc,VenueLayoutDocument.validate(input.content().path("document")),venue,project,activity);
+            var image=input.content().path("modeling").path("image");
+            if(image.has("id"))VenueVisualAssetService.reference(jdbc,id(image.path("id").asText()),venue,project,activity);
+        }
         int changed;
         if (input.revision()==0) {
             changed=jdbc.update("INSERT INTO employee_form_draft(employee_id,draft_key,content) VALUES (?,?,?::jsonb) ON CONFLICT DO NOTHING", directory.actor().employeeId(), key, input.content().toString());

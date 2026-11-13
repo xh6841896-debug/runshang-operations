@@ -52,9 +52,12 @@ public class VenueRenderWorker {
             } else evidence.putAll(result.metadata());
             phase="SCAN";
             var clean=safety.prepare(new GeneratedPng(result.png()));
-            String key="resources/venue-renders/"+id+".png";
-            phase="STORE";store.put(key,clean.bytes(),clean.type());
             String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(clean.bytes()));
+            // 仅在同一场地/活动范围内复用已扫描的相同图片，历史任务和成功图片继续保留。
+            var duplicate=jdbc.queryForList("SELECT old.object_key FROM venue_render_job old JOIN venue_render_job submitted ON submitted.id=? AND old.venue_id=submitted.venue_id AND old.project_id IS NOT DISTINCT FROM submitted.project_id AND old.activity_id IS NOT DISTINCT FROM submitted.activity_id WHERE old.status='SUCCEEDED' AND old.image_sha256=? ORDER BY old.created_at,old.id LIMIT 1",id,hash);
+            String key=duplicate.isEmpty()?"resources/venue-renders/"+id+".png":duplicate.getFirst().get("object_key").toString();
+            phase="STORE";if(duplicate.isEmpty())store.put(key,clean.bytes(),clean.type());
+            evidence.put("imageBytes",clean.bytes().length);
             phase="SAVE";transaction.executeWithoutResult(status->{
                 jdbc.update("UPDATE venue_render_job SET status='SUCCEEDED',message='',object_key=?,image_sha256=?,metadata=?::jsonb,finished_at=now() WHERE id=? AND status='RUNNING'",key,hash,json(evidence),id);
                 audit(id,"VENUE_RENDER_COMPLETE","后台完成渲染并保存私有图片",json(Map.of("imageSha256",hash)));

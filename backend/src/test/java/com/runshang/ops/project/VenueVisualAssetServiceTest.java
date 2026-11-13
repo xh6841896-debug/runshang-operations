@@ -47,4 +47,10 @@ class VenueVisualAssetServiceTest {
         assertThat(service().upload(venue,project,activity,image).get("url")).isEqualTo("data:image/png;base64,AQID");
         verify(layouts,times(2)).authorizeModelAnalysis(venue,project,activity);verify(store).put(startsWith("resources/venue-visuals/"),aryEq(new byte[]{1,2,3}),eq("image/png"));
     }
+    @Test void sameScopedContentReusesAssetAndRemovesUnusedObject(){
+        var image=new MockMultipartFile("image","visual.png","image/png",new byte[]{1,2,3});when(safety.prepare(image)).thenReturn(new FileSafety.CleanFile("visual.png","image/png",new byte[]{1,2,3}));
+        when(jdbc.queryForList(contains("content_sha256=?"),eq(venue),eq(project),eq(activity),anyString())).thenReturn(List.of(Map.of("id",id)));
+        assertThat(service().upload(venue,project,activity,image).get("id")).isEqualTo(id);
+        verify(store).remove(startsWith("resources/venue-visuals/"));verify(jdbc).update("UPDATE venue_visual_asset SET last_used_at=now() WHERE id=?",id);
+    }
 }

@@ -187,6 +187,11 @@ def render(scene_data, output):
             "cloth":material("暖白桌布（方案设定）",(.78,.74,.65),.85,160),"dark":material("设备深色面",(.025,.03,.04)),
             "screen":material("屏幕示意",(.18,.28,.34)),"metal":material("支架金属",(.5,.55,.6),.28),"glass":material("门窗玻璃",(.75,.88,.94),.12)}
     glass=mats["glass"].node_tree.nodes.get("Principled BSDF");glass.inputs["Transmission Weight"].default_value=.92;glass.inputs["IOR"].default_value=1.45
+    # 中性酒店仅为方案装修：统一墙裙、金属收边与吊顶灯盘，不能称为酒店实景复刻。
+    trim=material("香槟金收边（示意装修）",(.32,.25,.16),.32)
+    trim.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value=.65
+    luminous=material("灯盘柔光罩",(.85,.8,.7),.4)
+    bulb=luminous.node_tree.nodes.get("Principled BSDF");bulb.inputs["Emission Color"].default_value=(1,.86,.68,1);bulb.inputs["Emission Strength"].default_value=2
     # Blender 4.4返回原顶点索引，凹多边形按真实边界三角化，不能用外接矩形填地面。
     polygon = [Vector((p["x"],p["y"],0)) for p in outline]
     faces = tessellate_polygon([polygon])
@@ -201,6 +206,10 @@ def render(scene_data, output):
             box("实际墙段",(x,y,bottom+h/2),(w,wall["thickness"],h),mats["wall"],angle,.008)
             skirt=min(h,max(0,.7-bottom))
             if skirt>0:box("木质墙裙（方案设定）",(x,y,bottom+skirt/2),(w,wall["thickness"]+.03,skirt),mats["wood"],angle,.008)
+            if bottom<.7<bottom+h:
+                box("墙裙金属压条",(x,y,.71),(w,wall["thickness"]+.045,.025),trim,angle,.006)
+            if bottom<height-.55<bottom+h:
+                box("顶墙阴角线",(x,y,height-.55),(w,wall["thickness"]+.07,.045),mats["ceiling"],angle,.008)
     # 未实测的室外使用中性地面和环境光，不伪造酒店外景，也不让门窗外落入黑色虚空。
     box("中性室外地面",(room["width"]/2,room["length"]/2,-.12),(1000,1000,.1),material("室外中性地面",(.35,.39,.44),.9))
     for item in objects:
@@ -213,14 +222,17 @@ def render(scene_data, output):
             x,y = minimum_x+(ix+.5)*(maximum_x-minimum_x)/nx,minimum_y+(iy+.5)*(maximum_y-minimum_y)/ny
             if not inside((x,y),outline):
                 continue
+            # 灯盘与面光分离：灯具可见而采样面积较大，避免只有均匀白顶、看不到光源的空模型感。
+            box("吊顶灯盘底框（示意）",(x,y,height-.14),(1.6,1.6,.14),trim,bevel=.035)
+            box("吊顶柔光罩（示意）",(x,y,height-.225),(1.43,1.43,.035),luminous,bevel=.018)
             lamp = bpy.data.lights.new("室内面光（方案设定）","AREA")
-            lamp.energy = 100*(height/3.5)**1.6
+            lamp.energy = 180*(height/3.5)**1.6
             lamp.color = (1,.84,.66) if appearance.get("light","warm")=="warm" else ((.84,.92,1) if appearance.get("light")=="daylight" else (1,1,1))
             lamp.shape = "DISK"
             lamp.size = 2.5
             obj = bpy.data.objects.new(lamp.name,lamp)
             scene.collection.objects.link(obj)
-            obj.location = (x,y,height-.12)
+            obj.location = (x,y,height-.26)
     camera = scene_data["camera"]
     if camera is None:
         triangle = max(triangles,key=lambda t:(t[1]-t[0]).cross(t[2]-t[0]).length)
@@ -252,12 +264,14 @@ def render(scene_data, output):
     if device == "CPU" and os.environ.get("RENDER_REQUIRE_GPU","1") == "1":
         raise RuntimeError("GPU not available; refusing paid CPU fallback")
     draft = os.environ.get("RENDER_DRAFT") == "1"
-    scene.cycles.samples = 8 if draft else 32
+    scene.cycles.samples = 8 if draft else 64
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = .035
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 6
     scene.render.threads_mode = "FIXED"
     scene.render.threads = 4
-    scene.render.resolution_x,scene.render.resolution_y = (640,360) if draft else (1280,720)
+    scene.render.resolution_x,scene.render.resolution_y = (640,360) if draft else (1920,1080)
     scene.render.resolution_percentage = 100
     scene.world = bpy.data.worlds.new("环境光")
     scene.world.use_nodes = True
@@ -269,7 +283,7 @@ def render(scene_data, output):
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(output)
     bpy.ops.render.render(write_still=True)
-    metadata = {"device":device,"blender":bpy.app.version_string,"sceneHash":digest(scene_data),"height":height,"walls":len(walls),"objects":len(objects),"camera":camera,"resolution":[scene.render.resolution_x,scene.render.resolution_y]}
+    metadata = {"device":device,"blender":bpy.app.version_string,"decoration":"neutral-hotel-v1","sceneHash":digest(scene_data),"height":height,"walls":len(walls),"objects":len(objects),"camera":camera,"resolution":[scene.render.resolution_x,scene.render.resolution_y]}
     # 元数据追加后缀，避免输入scene.json与输出scene.png同名时覆盖原始场地快照。
     output.with_name(output.name+".json").write_text(json.dumps(metadata),encoding="utf-8")
     print(json.dumps(metadata),flush=True)

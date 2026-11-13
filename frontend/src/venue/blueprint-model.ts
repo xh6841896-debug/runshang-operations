@@ -9,14 +9,29 @@ export interface ModelBlueprint {
   height: { metres: number; text: string } | null;
   uncertain: { start: PlanPoint; end: PlanPoint; label: string }[];
   columns?: { center:PlanPoint; width:number; length:number }[];
+  openings?: {kind:'door'|'window';start:PlanPoint;end:PlanPoint;height:number|null;bottom:number|null}[];
 }
 
 /** 固定柱与轮廓共用同一图纸比例；只有用户应用草稿后才进入正式方案，避免漏柱后渲染成空厅。 */
 export function blueprintColumns(model:ModelBlueprint,width:number,length:number,height:number):VenueObject[] {
-  return (model.columns??[]).map((column,index)=>createObject("OBSTACLE",column.center.x*width/100,column.center.y*length/100,{
+  const columns=(model.columns??[]).map((column,index)=>createObject("OBSTACLE",column.center.x*width/100,column.center.y*length/100,{
     width:column.width*width/100,length:column.length*length/100,height,
     label:`固定柱${index+1}`,definitionName:"图纸识别固定柱",locked:true,
   }));
+  // 门窗端点共用图纸比例；未标高时使用明确的示意值，员工可在结构属性里校对。
+  const openings=(model.openings??[]).flatMap((opening,index)=>{
+    const dx=(opening.end.x-opening.start.x)*width/100,dy=(opening.end.y-opening.start.y)*length/100,span=Math.hypot(dx,dy);
+    if(span<.4)return [];
+    const window=opening.kind==='window',bottom=opening.bottom??(window?.9:0),h=Math.min(opening.height??(window?2:3),height-bottom);
+    if(h<.3)return [];
+    const rotation=Math.atan2(dy,dx)*180/Math.PI,ex=(Math.abs(dx)+Math.abs(dy/span)*.22)/2,ey=(Math.abs(dy)+Math.abs(dx/span)*.22)/2;
+    if(ex*2>width||ey*2>length)return [];
+    return [createObject(window?'WINDOW':'DOOR',Math.max(ex,Math.min(width-ex,(opening.start.x+opening.end.x)*width/200)),Math.max(ey,Math.min(length-ey,(opening.start.y+opening.end.y)*length/200)),{
+      width:span,length:.22,height:h,bottom,rotation,role:'structure',locked:true,
+      label:`识别${window?'窗':'门'}${index+1}${opening.height===null?'（高度示意）':''}`,definitionName:'图纸识别门窗',opening:{kind:window?'window':span>1.4?'double':'single',angle:0},
+    })];
+  });
+  return [...columns,...openings];
 }
 
 /** 百分比坐标先还原为图片像素，避免把非正方形图片的横纵坐标当成同一比例。 */

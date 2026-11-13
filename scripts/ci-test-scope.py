@@ -54,10 +54,10 @@ if __name__ == '__main__':
         raise SystemExit(0)
     commands = {
         # 只检查场地工作台、测距摆放、机位和主视觉；共享业务模块不做无关回归。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/venue-camera.spec.ts', 'tests/venue-measurement.spec.ts', 'tests/venue-layout.spec.ts', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/venue-camera.spec.ts', 'tests/venue-measurement.spec.ts', 'tests/blueprint-model.spec.ts', 'tests/venue-layout.spec.ts', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
         # 直接调用已锁定的项目CLI，避免Windows的pnpm.cmd把正则中的竖线解释成Shell管道。
-        'browser': ('frontend', ['node', 'node_modules/@playwright/test/cli.js', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '专业工作台|主视觉与命名机位|建模可直接安装窗户|图纸自动生成|只读场地的平面', '--config', 'playwright.release.config.ts', '--workers=1', '--timeout=90000']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderAvailabilityTest,VenueLayoutDocumentTest,VenueVisualAssetServiceTest,VenueDraftTest,VenueRenderClientTest,VenueRenderWorkerTest', 'test']),
+        'browser': ('frontend', ['node', 'node_modules/@playwright/test/cli.js', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '专业工作台|主视觉与命名机位|未完成描图|建模可直接安装窗户|图纸自动生成|只读场地的平面', '--config', 'playwright.release.config.ts', '--workers=1', '--timeout=90000']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueDeepSeekServiceTest,VenueRenderAvailabilityTest,VenueLayoutDocumentTest,VenueVisualAssetServiceTest,VenueDraftTest,VenueRenderClientTest,VenueRenderWorkerTest', 'test']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')

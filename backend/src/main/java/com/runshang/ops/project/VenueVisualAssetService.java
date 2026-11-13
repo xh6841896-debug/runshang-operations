@@ -28,9 +28,19 @@ public class VenueVisualAssetService {
         // 一张素材限制1MB，场景最多4MB图片；限制明确显示在上传处，不在后台自动改变客户设计稿。
         if(clean.bytes().length>1_000_000)throw invalid("主视觉处理后超过1MB，请压缩图片后上传");
         UUID id=UUID.randomUUID();String key="resources/venue-visuals/"+id;
+        final String hash;
+        try{hash=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(clean.bytes()));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
         store.put(key,clean.bytes(),clean.type());
-        transaction.executeWithoutResult(tx->{directory.lockForWrite();layouts.authorizeModelAnalysis(venue,project,activity);jdbc.update("INSERT INTO venue_visual_asset(id,venue_id,project_id,activity_id,object_key,content_type,size_bytes,created_by) VALUES (?,?,?,?,?,?,?,?)",id,venue,project,activity,key,clean.type(),clean.bytes().length,directory.actor().employeeId());audit.record("VENUE_VISUAL_UPLOAD","venue_visual_asset",id,project,"上传场地主视觉",null,Map.of("venueId",venue,"bytes",clean.bytes().length));});
-        return Map.of("id",id,"url","data:"+clean.type()+";base64,"+Base64.getEncoder().encodeToString(clean.bytes()));
+        UUID kept=null;
+        try{
+            // 短事务与素材回收共用身份写锁；相同图片仅在完全相同范围复用，不暴露跨活动素材是否存在。
+            kept=transaction.execute(tx->{directory.lockForWrite();layouts.authorizeModelAnalysis(venue,project,activity);
+                var existing=jdbc.queryForList("SELECT id FROM venue_visual_asset WHERE venue_id=? AND project_id IS NOT DISTINCT FROM ?::uuid AND activity_id IS NOT DISTINCT FROM ?::uuid AND content_sha256=? AND retired_at IS NULL",venue,project,activity,hash);
+                if(!existing.isEmpty()){UUID reused=(UUID)existing.getFirst().get("id");jdbc.update("UPDATE venue_visual_asset SET last_used_at=now() WHERE id=?",reused);return reused;}
+                jdbc.update("INSERT INTO venue_visual_asset(id,venue_id,project_id,activity_id,object_key,content_type,size_bytes,created_by,content_sha256) VALUES (?,?,?,?,?,?,?,?,?)",id,venue,project,activity,key,clean.type(),clean.bytes().length,directory.actor().employeeId(),hash);
+                audit.record("VENUE_VISUAL_UPLOAD","venue_visual_asset",id,project,"上传场地主视觉",null,Map.of("venueId",venue,"bytes",clean.bytes().length));return id;});
+        }finally{if(!id.equals(kept))store.remove(key);}
+        return Map.of("id",kept,"url","data:"+clean.type()+";base64,"+Base64.getEncoder().encodeToString(clean.bytes()));
     }
     public Map<String,Object> preview(UUID venue,UUID project,UUID activity,UUID id) {
         read(venue,project,activity);var row=reference(jdbc,id,venue,project,activity);
@@ -47,7 +57,7 @@ public class VenueVisualAssetService {
         for(var item:doc.path("objects"))if(item.has("visual"))reference(jdbc,UUID.fromString(item.path("visual").path("assetId").asText()),venue,project,activity);
     }
     static Map<String,Object> reference(JdbcTemplate jdbc,UUID id,UUID venue,UUID project,UUID activity){
-        var rows=jdbc.queryForList("SELECT object_key,content_type,size_bytes FROM venue_visual_asset WHERE id=? AND venue_id=? AND (project_id IS NULL OR (project_id=? AND activity_id=?))",id,venue,project,activity);
+        var rows=jdbc.queryForList("SELECT object_key,content_type,size_bytes FROM venue_visual_asset WHERE id=? AND venue_id=? AND retired_at IS NULL AND (project_id IS NULL OR (project_id=? AND activity_id=?))",id,venue,project,activity);
         if(rows.isEmpty())throw missing();return rows.getFirst();
     }
     /** 收费任务固定保存已授权图片字节，后续签名过期或员工换图不会改变已提交场景。 */

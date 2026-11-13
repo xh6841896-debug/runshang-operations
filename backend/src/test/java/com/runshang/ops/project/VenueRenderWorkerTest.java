@@ -37,7 +37,7 @@ class VenueRenderWorkerTest {
         var worker=new VenueRenderWorker(jdbc,new ObjectMapper(),client,safety,store,manager,pending);worker.tick();worker.stop();
         if(phase.equals("SUCCESS")) {
             verify(client,never()).render(any());verify(pending,never()).save(any(),any());verify(pending).remove(id);
-            verify(jdbc).update(contains("SET status='SUCCEEDED',message=''"),eq("resources/venue-renders/"+id+".png"),anyString(),eq("{\"x-fc-request-id\":\"test-fc-request\"}"),eq(id));return;
+            verify(jdbc).update(contains("SET status='SUCCEEDED',message=''"),eq("resources/venue-renders/"+id+".png"),anyString(),eq("{\"x-fc-request-id\":\"test-fc-request\",\"imageBytes\":3}"),eq(id));return;
         }
         if(phase.equals("SCAN")) {
             var order=inOrder(client,pending,safety);order.verify(pending).read(id);order.verify(pending).checkReady();order.verify(client).render(any());order.verify(pending).save(eq(id),any());order.verify(safety).prepare(any());

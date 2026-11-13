@@ -1,6 +1,6 @@
 import { corners, round, type VenueDocument, type VenueObject } from "./layout";
 
-export interface DistanceGuide { id:string; axis:"x"|"y"; from:[number,number]; to:[number,number]; distance:number; direction:1|-1; label:string }
+export interface DistanceGuide { id:string; axis:"x"|"y"|"normal"; from:[number,number]; to:[number,number]; distance:number; direction:1|-1; label:string; normal?:[number,number] }
 export function bounds(item:VenueObject) {
   const points=corners(item),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
   return {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)};
@@ -19,6 +19,19 @@ export function distanceGuides(doc:VenueDocument,item:VenueObject):DistanceGuide
   ];
   for(const [i,w] of walls.entries()) {
     const t=('thickness' in w?Number(w.thickness):0)/2;
+    // 斜墙取旋转矩形与有限墙段的最短净距，包含墙厚；移动沿测距法线，避免误用横向投影。
+    if(Math.abs(w.start.x-w.end.x)>.001&&Math.abs(w.start.y-w.end.y)>.001){
+      const polygon=corners(item),a:[number,number]=[w.start.x,w.start.y],z:[number,number]=[w.end.x,w.end.y];
+      const project=(p:[number,number],s:[number,number],e:[number,number]):[number,number]=>{const dx=e[0]-s[0],dy=e[1]-s[1],r=Math.max(0,Math.min(1,((p[0]-s[0])*dx+(p[1]-s[1])*dy)/(dx*dx+dy*dy)));return [s[0]+r*dx,s[1]+r*dy];};
+      const pairs=polygon.flatMap((p,j)=>{const q=polygon[(j+1)%polygon.length]!;return [[p,project(p,a,z)],[project(a,p,q),a],[project(z,p,q),z]] as [number[],number[]][];});
+      pairs.sort(([p,q],[r,s])=>Math.hypot(p[0]!-q[0]!,p[1]!-q[1]!)-Math.hypot(r[0]!-s[0]!,r[1]!-s[1]!));
+      const [p,q]=pairs[0]!,length=Math.hypot(q[0]!-p[0]!,q[1]!-p[1]!);
+      const side=(v:number[])=> (z[0]-a[0])*(v[1]!-a[1])-(z[1]-a[1])*(v[0]!-a[0]);
+      if(length>t&&polygon.every(p=>side(p)*side([item.x,item.y])>0)){
+        const normal:[number,number]=[(q[0]!-p[0]!)/length,(q[1]!-p[1]!)/length];
+        candidates.push({id:`wall-${i}`,axis:'normal',direction:1,from:[p[0]!,p[1]!],to:[q[0]!-normal[0]*t,q[1]!-normal[1]*t],normal,distance:round(length-t),label:'距斜墙'});
+      }
+    }
     if(Math.abs(w.start.x-w.end.x)<.001 && item.y>=Math.min(w.start.y,w.end.y)&&item.y<=Math.max(w.start.y,w.end.y)) {
       const x=w.start.x;if(x<=b.left)add(`wall-${i}`,'x',[b.left,item.y],[x+t,item.y],-1,'距墙');
       if(x>=b.right)add(`wall-${i}`,'x',[b.right,item.y],[x-t,item.y],1,'距墙');
@@ -40,7 +53,7 @@ export function distanceGuides(doc:VenueDocument,item:VenueObject):DistanceGuide
       if(c.top>=b.bottom)add(other.id,'y',[item.x,b.bottom],[item.x,c.top],1,`距${other.label}`);
     }
   }
-  return (['x','y'] as const).flatMap(axis=>([-1,1] as const).flatMap(direction=>candidates.filter(c=>c.axis===axis&&c.direction===direction).sort((a,b)=>a.distance-b.distance).slice(0,1)));
+  return (['x','y','normal'] as const).flatMap(axis=>([-1,1] as const).flatMap(direction=>candidates.filter(c=>c.axis===axis&&c.direction===direction).sort((a,b)=>a.distance-b.distance).slice(0,1)));
 }
 /** 智能吸附以屏幕像素容差换算为米，整组采用同一偏移；按 Alt 临时跳过吸附。 */
 export function snapMovement(items:VenueObject[],others:VenueObject[],dx:number,dy:number,grid:number,tolerance:number) {

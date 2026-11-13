@@ -1,0 +1,3 @@
+# 使用已部署镜像的精确摘要，保留既有Blender、系统依赖、运行身份及GPU边界，仅替换场地渲染程序。
+FROM crpi-svz9yyqmz15hu3ag.cn-hangzhou.personal.cr.aliyuncs.com/runshang-ops/venue-render@sha256:69b87d08aca297b87eef9a40dbc3e71785d9ac403e38d1d87ca059886ce6c360
+COPY --chown=65532:65532 contract.py render.py server.py /app/

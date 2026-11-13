@@ -13,6 +13,14 @@ interface Job {id:string;status:"QUEUED"|"RUNNING"|"SUCCEEDED"|"FAILED";message:
 interface Availability {available:boolean;message:string}
 const availability=ref<Availability>({available:false,message:"正在检查云端渲染状态…"}),jobs=ref<Job[]>([]),error=ref(""),busy=ref(false),image=ref("");
 const downloading=ref(""),imageJob=ref("");
+const storage=ref<{assets:number;assetBytes:number;images:number;imageBytes:number;unknownImages:number}>(),storageError=ref('');
+/** 空间信息按需读取，保持场地/活动授权范围；统计失败不阻断已有图片的查看与下载。 */
+async function loadStorage(){
+  if(!props.venueId)return;const current=version;storageError.value='';
+  const query=new URLSearchParams({venueId:props.venueId,...(props.project?{project:props.project,activity:props.activity}:{})});
+  try{const result=await apiRequest<NonNullable<typeof storage.value>>(`/venue-render/storage?${query}`);if(current===version)storage.value=result;}
+  catch{if(current===version)storageError.value='空间统计暂不可用，请重新展开重试。';}
+}
 const automatic=ref(false),camera=ref(initialCamera(props.document));
 const cameraName=ref('机位 1'),chosenCamera=ref('');
 function rememberCamera(){
@@ -90,6 +98,7 @@ async function saveImage(id:string) {
       <div v-show="!image" class="render-live-preview"><slot name="preview" /></div>
       <section v-if="image" class="render-saved-image"><header><h2>{{ $t('云端效果图') }}</h2><button class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(imageJob)">{{ $t(downloading?'正在准备下载…':'保存图片（PNG）') }}</button><button class="secondary-action" type="button" @click="image=''">{{ $t('返回三维预览') }}</button></header><img :src="image" :alt="$t('当前方案的云端写实效果图')" referrerpolicy="no-referrer" /></section>
       <section class="render-history" :aria-label="$t('渲染记录')"><header><h2>{{ $t('渲染记录') }}</h2><button class="secondary-action" type="button" @click="load">{{ $t('刷新渲染任务') }}</button></header>
+        <details @toggle="($event.target as HTMLDetailsElement).open&&loadStorage()"><summary>图片空间与保留规则</summary><p v-if="storage">素材 {{ storage.assets }} 张 · {{ (storage.assetBytes/1048576).toFixed(2) }} MB；效果图 {{ storage.images }} 张 · 已知大小 {{ (storage.imageBytes/1048576).toFixed(2) }} MB<span v-if="storage.unknownImages">（{{ storage.unknownImages }} 张历史图大小尚未计入）</span></p><p>成功图片保留；失败暂存保留30天，未引用素材保留7天。正式方案、模板及个人草稿引用的素材不会自动删除。</p><p v-if="storageError" role="status">{{ storageError }}</p></details>
         <p v-if="!jobs.length" class="render-empty">{{ $t('暂无渲染记录，提交后在这里查看进度与结果。') }}</p>
         <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><small v-if="job.metadata?.cameraName">{{ job.metadata.cameraName }}</small><small v-if="job.metadata?.sceneHash">{{ $t("场景版本") }} {{ String(job.metadata.sceneHash).slice(0,8) }}</small><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button><button v-if="job.imageAvailable" class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(job.id)">{{ $t(downloading===job.id?'正在准备下载…':'保存图片（PNG）') }}</button></div><p v-if="job.message">{{ job.message }}</p><button v-if="job.canResume && editable" class="secondary-action" type="button" :disabled="busy" @click="resume(job)">{{ $t('重新扫描并保存') }}</button><small v-if="job.canResume">{{ $t('使用已返回图片，不会再次调用云端渲染。') }}</small><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
       </section>
