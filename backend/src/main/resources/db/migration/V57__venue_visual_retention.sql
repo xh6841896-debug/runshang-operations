@@ -7,6 +7,8 @@ CREATE UNIQUE INDEX venue_visual_asset_content ON venue_visual_asset
   WHERE content_sha256 IS NOT NULL AND retired_at IS NULL;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='runshang_runtime') THEN
+        -- 迁移角色默认授予整表UPDATE；先撤回，素材范围、内容与存储键必须保持不可变。
+        REVOKE UPDATE ON venue_visual_asset FROM runshang_runtime;
         GRANT UPDATE(retired_at,last_used_at),DELETE ON venue_visual_asset TO runshang_runtime;
     END IF;
 END $$;

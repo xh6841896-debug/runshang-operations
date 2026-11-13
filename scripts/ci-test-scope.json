@@ -44,8 +44,8 @@
     "frontend/src/venue/blueprint-model.ts": "3b67171f4dc1f5a28af78700d9459f0500d6527805905a6487460802d661b077",
     "frontend/tests/blueprint-model.spec.ts": "0598cebcb4813a626d3acf08ec39f293e918ac9310fc1c8d491e182f0beb650f",
     "backend/src/main/java/com/runshang/ops/project/VenueStorageRetention.java": "1eef96a81bb5c57a9552f17b2f17ebd19b17ec6686be1b530d2859d15f9ae879",
-    "backend/src/main/resources/db/migration/V57__venue_visual_retention.sql": "3809822e55bff95aaaad022fd862c2415863f1a510251c66d115713652d98250",
-    "docs/场地编辑器完善-20261113.md": "bbc2160d4e6212b7bb7349034804159f298cc5532b45d6976bd35fa12e64d15d",
+    "backend/src/main/resources/db/migration/V57__venue_visual_retention.sql": "ccfb9422afde94f2de5f239c72566d5fb61f83626337ef32ab7b48c16e326972",
+    "docs/场地编辑器完善-20261113.md": "f236e624a9e4cbb38055219bfbab82a439ed60a12dcc57534894acb6ad906ee2",
     "frontend/src/venue/model-draft.ts": "ab6e74520d3dd85551a1a755bf4cb800f6dd5a5c4417c5e5bf04876f9b643f1d",
     "render/venue/Dockerfile.upgrade": "08b630d15cdb780bf6e40fd8e3358387d4c983455878938f27232de693c97125",
     "render/venue/publish-image.sh": "828d9e4778d688593c751cb89f75f3b5b82a1312389b3fa63d970c5dbcff676c"
