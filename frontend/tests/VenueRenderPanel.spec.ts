@@ -8,6 +8,18 @@ const request=vi.hoisted(()=>vi.fn());
 vi.mock("../src/api/http",()=>({apiRequest:request}));
 afterEach(()=>vi.clearAllMocks());
 
+/** 命名机位写回当前方案，选择或保存机位不触发云端计费。 */
+it('机位和材质作为方案内容保存并可复用',async()=>{
+  request.mockImplementation(async(path:string)=>path.endsWith('status')?{available:true,message:'就绪'}:[]);
+  const document=newDocument();document.room.estimated=false;document.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
+  const wrapper=mount(VenueRenderPanel,{props:{document,venueId:'venue',project:'',activity:'',editable:true,disabled:false}});await flushPromises();
+  const name=wrapper.findAll('label').find(l=>l.text().startsWith('机位名称'))!.get('input');await name.setValue('舞台正面');
+  await wrapper.findAll('button').find(b=>b.text()==='保存机位到方案')!.trigger('click');const saved=wrapper.emitted('change')![0]![0] as typeof document;
+  expect(saved.cameras?.[0]?.name).toBe('舞台正面');expect(saved.cameras?.[0]?.camera.eyeHeight).toBe(1.6);expect(document.cameras).toBeUndefined();
+  await wrapper.setProps({document:saved});await wrapper.findAll('label').find(l=>l.text().startsWith('室内光照'))!.get('select').setValue('neutral');
+  expect((wrapper.emitted('change')!.at(-1)![0] as typeof document).room.appearance?.light).toBe('neutral');expect(request.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false);wrapper.unmount();
+});
+
 /** 浏览器直接接管附件下载，拿取链接本身不创建新任务。 */
 it("已有图片可以保存PNG，下载失败可重试，不调用付费接口",async()=>{
   let failed=false;

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,21 +46,24 @@ if __name__ == '__main__':
     if args.mode=='impacts':
         # 先通过路径及字节守卫，再按实际受影响模块调度 CI；仅前端修复不重复后端容器回归。
         names=subprocess.check_output(['git','diff','--name-only',scope['baseline'],'HEAD'],cwd=ROOT).decode().splitlines()
-        flags={'frontend':any(name.startswith('frontend/') for name in names),'backend':any(name.startswith(('backend/','deploy/')) for name in names)}
+        flags={'frontend':any(name.startswith('frontend/') for name in names),'backend':any(name.startswith(('backend/','deploy/','render/')) for name in names)}
         output=''.join(f'{name}={str(value).lower()}\n' for name,value in flags.items())
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as stream:stream.write(output)
         print(output,end='')
         raise SystemExit(0)
     commands = {
-        # 本轮只检查建模确认、保留本机轮廓、自选机位及其恢复入口；共享后端未变，不重跑无关业务。
-        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/venue-camera.spec.ts', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
+        # 只检查场地工作台、测距摆放、机位和主视觉；共享业务模块不做无关回归。
+        'unit': ('frontend', ['pnpm', 'exec', 'vitest', 'run', 'tests/venue-camera.spec.ts', 'tests/venue-measurement.spec.ts', 'tests/venue-layout.spec.ts', 'tests/VenueRenderPanel.spec.ts', '--maxWorkers=1']),
         # 直接调用已锁定的项目CLI，避免Windows的pnpm.cmd把正则中的竖线解释成Shell管道。
-        'browser': ('frontend', ['node', 'node_modules/@playwright/test/cli.js', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '图纸自动生成|DeepSeek 辅助|五阶段场地工作台|点选机位|渲染失败保留图片|已保存的渲染图片', '--config', 'playwright.release.config.ts', '--workers=1', '--timeout=90000']),
-        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderAvailabilityTest', 'test']),
+        'browser': ('frontend', ['node', 'node_modules/@playwright/test/cli.js', 'test', 'tests/e2e/venue-export.spec.ts', '--grep', '专业工作台|主视觉与命名机位|建模可直接安装窗户|图纸自动生成|只读场地的平面', '--config', 'playwright.release.config.ts', '--workers=1', '--timeout=90000']),
+        'backend': ('backend', ['mvn', '--batch-mode', '--no-transfer-progress', '-Dtest=VenueRenderAvailabilityTest,VenueLayoutDocumentTest,VenueVisualAssetServiceTest,VenueDraftTest,VenueRenderClientTest,VenueRenderWorkerTest', 'test']),
     }
     if args.mode == 'validate':
         print('PASS: reviewed source scope')
     else:
+        # 渲染输入边界只用标准库检查，不启动Blender或收费GPU；失败即阻断后续构建。
+        if args.mode == 'backend':
+            subprocess.run([sys.executable,'-m','unittest','test_contract','test_server'],cwd=ROOT/'render/venue',check=True)
         folder, command = commands[args.mode]
         raise SystemExit(subprocess.call(command, cwd=ROOT / folder))

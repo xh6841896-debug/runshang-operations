@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { calibrateBlueprint, distance, maxOutlinePoints, maxPlanWalls, outlineEdges, projectOnWall, validOutline, type PlanPoint, type VenueGeometry } from "../../venue/blueprint";
 import { scaleRecognizedBlueprint, type BlueprintRecognition } from "../../venue/blueprint-recognition";
 import { blueprintColumns, resolveBlueprintScale, type ModelBlueprint } from "../../venue/blueprint-model";
-import { copyDocument, round, type VenueDocument, type VenueObject } from "../../venue/layout";
+import { copyDocument, isStructure, round, type VenueDocument, type VenueObject } from "../../venue/layout";
 import { ApiError } from "../../api/http";
 
 // 本机识别不传原图；仅在用户选择 DeepSeek 时提交当前预览，确认后才把米制几何写入编辑文档。
@@ -13,17 +13,19 @@ const props = defineProps<{
   deepSeekMessage?: string;
   controlsTarget?: HTMLElement;
   objects?:VenueObject[];
+  placing?:VenueObject;
 }>();
-const emit = defineEmits<{ apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]];ready:[value:boolean] }>();
+const emit = defineEmits<{ apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]];ready:[value:boolean];select:[ids:string[]];place:[x:number,y:number] }>();
 // 只显示当前步骤需要的动作；识别出的闭合线必须经过员工确认，尺寸文字不等于已校准几何。
 const modelSteps=['确认轮廓','校准尺寸','校对结构','确认模型'];
 const modelStep=ref(props.room.geometry&&!props.room.estimated?3:0),completedStep=ref(modelStep.value);
-function goStep(index:number){modelStep.value=index;if(index===1&&image.value){fit();useTool('scale');}else useTool(index===0?'outline':'wall');nodesVisible.value=index===2;}
+function goStep(index:number){modelStep.value=index;if(index===1&&image.value){fit();useTool('scale');}else useTool(index===0?'outline':'inspect');nodesVisible.value=false;}
 function nextModelStep(){if(modelStep.value===2&&pending.value)confirmRecognition();completedStep.value=Math.max(completedStep.value,modelStep.value+1);goStep(modelStep.value+1);}
 watch(modelStep,step=>emit('ready',step===3),{immediate:true});
-type Tool = "scale" | "outline" | "wall" | "opening" | "erase";
-const tools = { outline:"描场地轮廓", wall:"画墙段", opening:"留门洞", erase:"移除墙段" } as const;
+type Tool = "scale" | "outline" | "wall" | "opening" | "erase" | "inspect";
+const tools = { inspect:'选择墙与构件',outline:"描场地轮廓", wall:"画墙段", opening:"留门洞", erase:"移除墙段" } as const;
 const hints = {
+  inspect:'点击墙段可输入长度与墙厚，点击固定构件可修改尺寸。',
   scale:"在图纸上点击一段已知长度的两端，再填写实际距离。",
   outline:"沿地面边界依次点击各个拐点，完成后自动生成外围墙。重描轮廓会重建墙段。",
   wall:"点击墙段的起点和终点。墙高取底图中的层高。",
@@ -31,6 +33,16 @@ const hints = {
   erase:"点击要移除的墙段。"
 };
 const svg = ref<SVGSVGElement>(), tool = ref<Tool>("outline"), draft = ref<PlanPoint[]>([]);
+const pickedWall=ref<number>(),wallLength=ref(0),wallThickness=ref(.2);
+/** 选中墙后直接按米输入，几何仍由原有应用与撤销流程保存，不建立另一套建筑数据。 */
+function updateWall(){
+  if(pickedWall.value===undefined||!geometry.value)return;
+  if(!Number.isFinite(wallLength.value)||wallLength.value<.05||!Number.isFinite(wallThickness.value)||wallThickness.value<.02||wallThickness.value>2){error.value='请填写有效的墙长和墙厚。';return;}
+  const next=copyDocument(geometry.value),wall=next.walls[pickedWall.value]!;const ratio=wallLength.value/distance(wall.start,wall.end);
+  wall.end={x:round(wall.start.x+(wall.end.x-wall.start.x)*ratio),y:round(wall.start.y+(wall.end.y-wall.start.y)*ratio)};wall.thickness=wallThickness.value;
+  if(wall.end.x<0||wall.end.y<0||wall.end.x>bounds.value.width||wall.end.y>bounds.value.length){error.value='墙段不能超出场地范围。';return;}
+  apply(next);
+}
 const actual = ref<number>(), thickness = ref(.2), openingWall = ref<number>();
 const reading = ref(false), error = ref(""), zoom = ref(1), anchor = ref<PlanPoint>();
 const image = ref<{ url: string; name: string; width: number; length: number }>();
@@ -308,6 +320,7 @@ function finishOutline() {
   useTool("wall");
 }
 function pick(event: MouseEvent) {
+  if(props.placing&&!props.disabled&&!pending.value){const point=cursor(event);emit('place',round(point.x),round(point.y));return;}
   if (props.disabled || reading.value || deepSeekWorking.value || modelStep.value===3 || (pending.value && !awaitingScale.value)) return;
   const position = cursor(event), {width,length} = bounds.value;
   if (position.x < 0 || position.y < 0 || position.x > width || position.y > length) return;
@@ -336,6 +349,7 @@ function pick(event: MouseEvent) {
   });
   const wall = current.walls[index];
   if (!wall) { error.value = "请点击要操作的墙段。"; return; }
+  if(tool.value==='inspect'){pickedWall.value=index;wallLength.value=round(distance(wall.start,wall.end));wallThickness.value=wall.thickness;return;}
   if (tool.value === "erase") { apply({...current,walls:current.walls.filter((_,i) => i !== index)}); return; }
   const end = projectOnWall(point,wall), start = draft.value[0];
   if (distance(point,end) > Math.max(wall.thickness/2,marker.value*2)) { error.value = "请沿同一墙段选取门洞的另一端。"; return; }
@@ -369,6 +383,7 @@ function pick(event: MouseEvent) {
           <button v-if="modelStep===0" class="secondary-action" :aria-pressed="tool==='outline'" @click="useTool('outline')">{{ $t('描场地轮廓') }}</button><template v-if="modelStep===2"><button v-for="(label,name) in tools" v-show="name!=='outline'" :key="name" class="secondary-action" type="button" :aria-pressed="tool===name" :disabled="!geometry" @click="useTool(name)">{{ $t(label) }}</button></template>
           <label v-if="tool==='outline'||tool==='wall'">{{ $t('墙厚（米）') }}<input v-model.number="thickness" type="number" min=".02" max="2" step=".01" /></label><button v-if="tool==='outline'" class="primary-action" type="button" :disabled="draft.length<3" @click="finishOutline">{{ $t('闭合轮廓') }}</button><button v-if="draft.length" class="secondary-action" type="button" @click="draft.pop();openingWall=undefined">{{ $t('撤回上一点') }}</button>
         </div>
+        <div v-if="modelStep===2&&pickedWall!==undefined&&tool==='inspect'" class="blueprint-toolrow"><strong>墙段 {{ pickedWall+1 }}</strong><label>墙长(m)<input v-model.number="wallLength" type="number" min=".05" max="300" step=".05" @change="updateWall" /></label><label>墙厚(m)<input v-model.number="wallThickness" type="number" min=".02" max="2" step=".01" @change="updateWall" /></label></div>
         <details v-if="modelResult && modelStep<3" class="blueprint-review" :open="reviewOpen" @toggle="reviewOpen=($event.target as HTMLDetailsElement).open">
           <summary>{{ $t('校对识别结果') }} · {{ $t('{0}根固定柱',[columns.length]) }} · {{ $t('{0}处待确认',[modelResult.uncertain.length]) }}</summary>
           <div class="blueprint-review-content">
@@ -388,13 +403,13 @@ function pick(event: MouseEvent) {
       <rect :width="bounds.width" :height="bounds.length" fill="white" />
       <image v-if="image && imageSize" :href="image.url" :width="imageSize.width" :height="imageSize.length" opacity=".85" />
       <polygon v-if="geometry" :points="points(geometry.outline)" fill="#4e82a119" stroke="#0073d4" stroke-width="1" vector-effect="non-scaling-stroke" />
-      <line v-for="(wall,index) in geometry?.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" :stroke="openingWall===index?'#e28c23':'#235171'" :stroke-width="wall.thickness" opacity=".78" />
+      <line v-for="(wall,index) in geometry?.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" :stroke="openingWall===index||pickedWall===index?'#e28c23':'#235171'" :stroke-width="wall.thickness" opacity=".78" />
       <template v-if="modelResult">
         <line v-for="(dimension,index) in modelResult.dimensions" :key="'dimension-'+index" :x1="annotationPoint(dimension.start).x" :y1="annotationPoint(dimension.start).y" :x2="annotationPoint(dimension.end).x" :y2="annotationPoint(dimension.end).y" stroke="#b96312" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"><title>{{ dimension.scope }}：{{ dimension.text }}</title></line>
         <line v-for="(item,index) in modelResult.uncertain" :key="'uncertain-'+index" class="blueprint-uncertain" :x1="annotationPoint(item.start).x" :y1="annotationPoint(item.start).y" :x2="annotationPoint(item.end).x" :y2="annotationPoint(item.end).y" :stroke="selectedUncertain===index?'#df7b13':'#8545a3'" :stroke-width="selectedUncertain===index?6:3" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" @click.stop="locateUncertain(index)"><title>{{ index+1 }}. {{ item.label }}</title></line>
       </template>
       <rect v-for="column in pending?columns:[]" :key="column.id" :x="column.x-column.width/2" :y="column.y-column.length/2" :width="column.width" :height="column.length" fill="#1267a7" opacity=".75"><title>{{ column.label }}</title></rect>
-      <g v-for="o in awaitingScale?[]:(objects??[])" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`"><rect :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#6fa68c':o.color" opacity=".8"><title>{{ o.label }}</title></rect></g>
+      <g v-for="o in awaitingScale?[]:(objects??[]).filter(isStructure)" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`" role="button" tabindex="0" :aria-label="o.label" @click.stop="emit('select',[o.id])" @keydown.enter.stop="emit('select',[o.id])"><rect :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#6fa68c':o.color" opacity=".8"><title>{{ o.label }}</title></rect></g>
       <template v-if="nodesVisible && geometry && !awaitingScale">
         <circle v-for="(point,index) in geometry.outline" :key="'node-'+index" class="blueprint-node" :cx="point.x" :cy="point.y" :r="marker*1.4" role="button" tabindex="0" :aria-label="$t('轮廓节点{0}',[index+1])" @click.stop @pointerdown.stop="pointerNode($event,'outline',index)" @keydown.stop="keyNode($event,'outline',index)" />
         <template v-for="(wall,index) in geometry.walls" :key="'wall-node-'+index"><circle v-for="end in ['start','end'] as const" :key="end" class="blueprint-node wall-node" :cx="wall[end].x" :cy="wall[end].y" :r="marker" role="button" tabindex="0" :aria-label="$t('墙段{0}端点{1}',[index+1,end])" @click.stop @pointerdown.stop="pointerNode($event,end,index)" @keydown.stop="keyNode($event,end,index)" /></template>

@@ -4,15 +4,27 @@ import { apiRequest } from "../../api/http";
 import type { VenueDocument } from "../../venue/layout";
 import VenueCameraPicker from "./VenueCameraPicker.vue";
 import { cameraIssue, initialCamera, type VenueCamera } from "../../venue/camera";
+import { copyDocument, newId } from "../../venue/layout";
 
 /** 渲染提交当前米制快照；浏览器只轮询持久化任务，FC地址、令牌和私有对象键均留在后端。 */
 const props=withDefaults(defineProps<{document:VenueDocument;venueId:string|null;project:string;activity:string;editable:boolean;disabled:boolean;active?:boolean}>(),{active:true});
-const emit=defineEmits<{model:[];camera:[value:VenueCamera|null]}>();
+const emit=defineEmits<{model:[];camera:[value:VenueCamera|null];change:[document:VenueDocument]}>();
 interface Job {id:string;status:"QUEUED"|"RUNNING"|"SUCCEEDED"|"FAILED";message:string;createdAt:string;imageAvailable:boolean;canResume?:boolean;metadata:Record<string,unknown>|null}
 interface Availability {available:boolean;message:string}
 const availability=ref<Availability>({available:false,message:"正在检查云端渲染状态…"}),jobs=ref<Job[]>([]),error=ref(""),busy=ref(false),image=ref("");
 const downloading=ref(""),imageJob=ref("");
 const automatic=ref(false),camera=ref(initialCamera(props.document));
+const cameraName=ref('机位 1'),chosenCamera=ref('');
+function rememberCamera(){
+  if(cameraError.value||!cameraName.value.trim()||!props.editable||props.disabled)return;
+  const doc=copyDocument(props.document),views=doc.cameras??[];
+  if(views.length>=20&&!views.some(v=>v.id===chosenCamera.value)){error.value='最多保存20个机位';return;}
+  const value={id:chosenCamera.value||newId(),name:cameraName.value.trim().slice(0,60),camera:copyDocument(camera.value)},index=views.findIndex(v=>v.id===value.id);
+  if(index>=0)views[index]=value;else views.push(value);doc.cameras=views;chosenCamera.value=value.id;emit('change',doc);
+}
+function useCamera(){const view=props.document.cameras?.find(v=>v.id===chosenCamera.value);if(view){camera.value=copyDocument(view.camera);cameraName.value=view.name;automatic.value=false;}}
+function removeCamera(){const doc=copyDocument(props.document);doc.cameras=doc.cameras?.filter(v=>v.id!==chosenCamera.value);chosenCamera.value='';emit('change',doc);}
+function setAppearance(value:Partial<NonNullable<VenueDocument["room"]["appearance"]>>){const doc=copyDocument(props.document);doc.room.appearance={floor:"#b6a999",wall:"#e6dfd2",light:"warm",exterior:"neutral",...doc.room.appearance,...value};emit("change",doc);}
 const cameraError=computed(()=>automatic.value?"":cameraIssue(camera.value,props.document));
 watch(()=>props.venueId,()=>{camera.value=initialCamera(props.document);});
 watch([camera,automatic,cameraError,()=>props.active],()=>emit("camera",props.active!==false&&!automatic.value&&!cameraError.value?camera.value:null),{deep:true,immediate:true});
@@ -43,7 +55,7 @@ async function submit() {
   busy.value=true;error.value="";
   const current=version;
   try {
-    await apiRequest("/venue-render/jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),venueId:props.venueId,project:props.project||null,activity:props.activity||null,document:props.document,camera:automatic.value?null:camera.value})});
+    await apiRequest("/venue-render/jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),venueId:props.venueId,project:props.project||null,activity:props.activity||null,document:props.document,camera:automatic.value?null:camera.value,cameraName:automatic.value?'自动机位':cameraName.value})});
     if(current===version)await load();
   }catch(cause){if(current===version)error.value=cause instanceof Error?cause.message:"任务提交结果未确认，请先刷新任务列表，不要重复点击。";}
   finally{busy.value=false;}
@@ -79,14 +91,15 @@ async function saveImage(id:string) {
       <section v-if="image" class="render-saved-image"><header><h2>{{ $t('云端效果图') }}</h2><button class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(imageJob)">{{ $t(downloading?'正在准备下载…':'保存图片（PNG）') }}</button><button class="secondary-action" type="button" @click="image=''">{{ $t('返回三维预览') }}</button></header><img :src="image" :alt="$t('当前方案的云端写实效果图')" referrerpolicy="no-referrer" /></section>
       <section class="render-history" :aria-label="$t('渲染记录')"><header><h2>{{ $t('渲染记录') }}</h2><button class="secondary-action" type="button" @click="load">{{ $t('刷新渲染任务') }}</button></header>
         <p v-if="!jobs.length" class="render-empty">{{ $t('暂无渲染记录，提交后在这里查看进度与结果。') }}</p>
-        <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button><button v-if="job.imageAvailable" class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(job.id)">{{ $t(downloading===job.id?'正在准备下载…':'保存图片（PNG）') }}</button></div><p v-if="job.message">{{ job.message }}</p><button v-if="job.canResume && editable" class="secondary-action" type="button" :disabled="busy" @click="resume(job)">{{ $t('重新扫描并保存') }}</button><small v-if="job.canResume">{{ $t('使用已返回图片，不会再次调用云端渲染。') }}</small><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
+        <ul v-else><li v-for="job in jobs" :key="job.id"><div class="render-job-main"><strong :data-status="job.status">{{ $t(statusNames[job.status]) }}</strong><time>{{ new Date(job.createdAt).toLocaleString() }}</time><small v-if="job.metadata?.cameraName">{{ job.metadata.cameraName }}</small><small v-if="job.metadata?.sceneHash">{{ $t("场景版本") }} {{ String(job.metadata.sceneHash).slice(0,8) }}</small><button v-if="job.imageAvailable" class="secondary-action" @click="show(job)">{{ $t('查看已保存图片') }}</button><button v-if="job.imageAvailable" class="secondary-action" type="button" :disabled="!!downloading" @click="saveImage(job.id)">{{ $t(downloading===job.id?'正在准备下载…':'保存图片（PNG）') }}</button></div><p v-if="job.message">{{ job.message }}</p><button v-if="job.canResume && editable" class="secondary-action" type="button" :disabled="busy" @click="resume(job)">{{ $t('重新扫描并保存') }}</button><small v-if="job.canResume">{{ $t('使用已返回图片，不会再次调用云端渲染。') }}</small><details v-if="job.metadata?.['x-fc-request-id']"><summary>{{ $t('任务排查信息') }}</summary><small>FC {{ job.metadata['x-fc-request-id'] }}</small></details></li></ul>
       </section>
     </div>
     <aside class="render-settings" :aria-label="$t('渲染设置')">
       <h2>{{ $t('渲染设置') }}</h2><p class="render-scene-summary">{{ document.name }} · {{ document.room.height }} m · {{ $t('{0}件物品',[document.objects.length]) }}</p>
       <fieldset v-if="editable" :disabled="busy"><legend>{{ $t('拍摄机位') }}</legend><label class="editor-check"><input v-model="automatic" type="checkbox" />{{ $t('自动选择机位') }}</label>
-        <template v-if="!automatic"><VenueCameraPicker v-model="camera" :document="document" :disabled="busy" /><label class="camera-height">{{ $t('人眼高度(m)') }}<input v-model.number="camera.eyeHeight" type="number" min="1.2" :max="Math.min(2,document.room.height-.1)" step=".1" /></label><details><summary>{{ $t('精确坐标') }}</summary><div class="render-camera"><label v-for="(title,key) in {x:'镜头X(m)',y:'镜头Y(m)',targetX:'目标X(m)',targetY:'目标Y(m)'}" :key="key">{{ $t(title) }}<input v-model.number="camera[key]" type="number" min="0" step=".1" /></label></div></details><p v-if="cameraError" class="editor-error" role="alert">{{ $t(cameraError) }}</p></template>
+        <template v-if="!automatic"><label class="camera-height">{{ $t('已保存机位') }}<select v-model="chosenCamera" @change="useCamera"><option value="">新机位</option><option v-for="view in document.cameras??[]" :key="view.id" :value="view.id">{{ view.name }}</option></select></label><label class="camera-height">{{ $t('机位名称') }}<input v-model="cameraName" maxlength="60" /></label><div class="render-camera-actions"><button class="secondary-action" type="button" :disabled="!!cameraError||!cameraName.trim()||disabled" @click="rememberCamera">{{ chosenCamera?$t('更新机位'):$t('保存机位到方案') }}</button><button v-if="chosenCamera" class="secondary-action" type="button" :disabled="disabled" @click="removeCamera">删除机位</button></div><VenueCameraPicker v-model="camera" :document="document" :disabled="busy" /><label class="camera-height">{{ $t('人眼高度(m)') }}<input v-model.number="camera.eyeHeight" type="number" min="1.2" :max="Math.min(2,document.room.height-.1)" step=".1" /></label><details><summary>{{ $t('精确坐标') }}</summary><div class="render-camera"><label v-for="(title,key) in {x:'镜头X(m)',y:'镜头Y(m)',targetX:'目标X(m)',targetY:'目标Y(m)'}" :key="key">{{ $t(title) }}<input v-model.number="camera[key]" type="number" min="0" step=".1" /></label></div></details><p v-if="cameraError" class="editor-error" role="alert">{{ $t(cameraError) }}</p></template>
       </fieldset>
+      <fieldset v-if="editable" :disabled="busy||disabled" class="render-appearance"><legend>{{ $t('材质与环境') }}</legend><label class="camera-height">{{ $t('地面颜色') }}<input type="color" :value="document.room.appearance?.floor||'#b6a999'" @change="setAppearance({floor:($event.target as HTMLInputElement).value})" /></label><label class="camera-height">{{ $t('墙面颜色') }}<input type="color" :value="document.room.appearance?.wall||'#e6dfd2'" @change="setAppearance({wall:($event.target as HTMLInputElement).value})" /></label><label class="camera-height">{{ $t('室内光照') }}<select :value="document.room.appearance?.light||'warm'" @change="setAppearance({light:($event.target as HTMLSelectElement).value as 'warm'|'neutral'|'daylight'})"><option value="warm">暖光宴会厅</option><option value="neutral">中性会议厅</option><option value="daylight">日光展厅</option></select></label><label class="camera-height">{{ $t('门窗外环境') }}<select :value="document.room.appearance?.exterior||'neutral'" @change="setAppearance({exterior:($event.target as HTMLSelectElement).value as 'neutral'|'daylight'})"><option value="neutral">中性示意环境</option><option value="daylight">日光天空</option></select></label></fieldset>
       <div class="render-submit"><button class="primary-action" type="button" :disabled="busy||!!submissionReason" @click="submit">{{ $t(busy?'正在提交…':'提交云端渲染') }}</button>
         <p v-if="submissionReason && submissionReason!==cameraError" role="status">{{ $t(submissionReason) }}</p><p v-else-if="!submissionReason">{{ $t('渲染在后台继续，可稍后返回查看。') }}</p>
         <button v-if="editable && modelIncomplete" class="secondary-action" type="button" @click="emit('model')">{{ $t('返回建模完善场地') }}</button>

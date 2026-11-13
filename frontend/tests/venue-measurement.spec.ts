@@ -1,0 +1,51 @@
+import { expect, it } from 'vitest';
+import { createObject, newDocument } from '../src/venue/layout';
+import { distanceGuides, snapMovement } from '../src/venue/measurement';
+import { mountOpening, wallSections } from '../src/venue/structure';
+import { generateBatch, inventory, transformSelection } from '../src/venue/layout';
+import { cameraIssue } from '../src/venue/camera';
+
+/** 真实米制净距与整组移动，确保尺寸提示可以直接用于现场布置。 */
+it('测量旋转物品边缘净距，忽略同组椅子并选择最近参照',()=>{
+  const doc=newDocument(),table=createObject('TABLE',4,4,{width:2,length:1,rotation:90,groupId:'desk'});
+  doc.objects=[table,createObject('CHAIR',4,5,{groupId:'desk'}),createObject('TABLE',7,4,{width:2})];
+  const guides=distanceGuides(doc,table);
+  expect(guides.find(g=>g.axis==='x'&&g.direction===1)?.distance).toBe(1.5);
+  expect(guides.find(g=>g.axis==='y'&&g.direction===-1)?.distance).toBe(3);
+  expect(guides.some(g=>g.id===doc.objects[1]!.id)).toBe(false);
+});
+it('异形场地不将画布留白当墙，吸附整组保持内部间距',()=>{
+  const doc=newDocument();doc.room.geometry={outline:[{x:2,y:2},{x:8,y:2},{x:8,y:7},{x:2,y:7}],walls:[]};
+  const a=createObject('TABLE',3,3),b=createObject('CHAIR',3,4);
+  expect(distanceGuides(doc,a)).toEqual([]);
+  const target=createObject('TABLE',6,3);
+  expect(snapMovement([a,b],[target],2.96,.01,.1,.08)).toEqual({x:3,y:0});
+});
+it('窗户安装到边界墙时保留窗台、上墙且不超出画布',()=>{
+  const doc=newDocument(),wall={start:{x:0,y:0},end:{x:12,y:0},thickness:.2};
+  doc.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[wall]};
+  const window=mountOpening(createObject('WINDOW',6,.3),doc)!;
+  expect(window.y).toBe(.1);expect(window.rotation).toBe(0);
+  const sections=wallSections(wall,[window],3.5).filter(s=>s.x===6);
+  expect(sections.map(s=>[s.bottom,s.height])).toEqual([[0,.9],[2.9,.6000000000000001]]);
+  expect(wallSections(wall,[window],.5).every(s=>s.height<=.5)).toBe(true);
+  doc.objects=[window,createObject('TABLE',4,4,{locked:true})];expect(inventory(doc).map(o=>o.label)).toEqual(['长桌']);
+  doc.objects=[createObject('BACKDROP',6,6)];expect(inventory(doc).find(o=>o.label==='签到墙灯布画面')).toMatchObject({width:5.7,height:2.75,quantity:1});
+});
+it('拖动第三件物品时可吸附到与前两件相同的净距',()=>{
+  const a=createObject('TABLE',2,3,{width:1}),b=createObject('TABLE',4,3,{width:1}),c=createObject('TABLE',5,3,{width:1});
+  expect(snapMovement([c],[a,b],.96,0,.1,.08).x).toBe(1);
+});
+it('三维旋转整组保持相对位置且不移动锁定项，悬挂屏幕不阻挡下方机位',()=>{
+  const table=createObject('TABLE',3,3),chair=createObject('CHAIR',6,3),locked=createObject('OBSTACLE',7,3);
+  const result=transformSelection([table,chair,locked],[table.id,chair.id,locked.id],table.id,{x:4,y:4,rotation:90});
+  expect(result.find(o=>o.id===chair.id)).toMatchObject({x:4,y:7,rotation:90});expect(result.some(o=>o.id===locked.id)).toBe(false);expect(chair.x).toBe(6);
+  const doc=newDocument();doc.room.height=6;doc.objects=[createObject('SCREEN',3,3,{bottom:3})];expect(cameraIssue({x:3,y:3,targetX:5,targetY:7,eyeHeight:1.6},doc)).toBe('');
+});
+it('按人数补足末组椅子，通道宽度叠加在含椅子的净距之外',()=>{
+  const objects=generateBatch({pattern:'CLASSROOM',rows:2,columns:2,startX:2,startY:3,gapX:1,gapY:1,width:1.8,length:.6,height:.75,chairs:3,people:10,gapMode:'seating',aisleWidth:1.2});
+  expect(objects.filter(o=>o.type==='CHAIR')).toHaveLength(10);
+  const tables=objects.filter(o=>o.type==='TABLE');expect(tables).toHaveLength(4);
+  expect(tables[1]!.x-tables[0]!.x-1.8).toBeCloseTo(2.2);
+  expect(tables[2]!.y-tables[0]!.y-.6).toBeCloseTo(1.605);
+});

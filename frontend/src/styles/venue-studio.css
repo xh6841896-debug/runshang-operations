@@ -1,0 +1,177 @@
+/* 专业工作台的色彩、布局和控件只在场地编辑器根节点内生效，不修改系统主题。 */
+#venue-studio {
+  --rs-surface:#292c32;--rs-text:#edf0f5;--rs-text-secondary:#afb7c4;--rs-border:#424750;--rs-border-strong:#59616f;
+  --rs-primary:#79b0ff;--rs-primary-soft:#31445d;--rs-danger:#ffb5ac;--venue-selected:#f4a75b;
+  background:#212429;color:var(--rs-text);border:1px solid #424750;border-radius:5px;padding:0;
+  display:flex;flex-direction:column;min-height:650px;position:relative;font-size:13px;isolation:isolate;
+}
+#venue-studio.venue-focus {position:fixed;inset:0;z-index:2200;width:100%;height:100dvh;min-height:0;margin:0;border:0;border-radius:0;overflow:auto}
+#venue-studio .editor-heading{padding:12px 18px;margin:0;gap:12px;background:#292c32;border-bottom:1px solid var(--rs-border);flex-wrap:wrap}
+#venue-studio .editor-heading h1{font-size:17px;margin:5px 0;line-height:1.5}
+#venue-studio .editor-heading a{font-size:12px;color:var(--rs-text-secondary)}
+#venue-studio .editor-heading p{font-size:12px}
+#venue-studio .editor-badge{font-size:11px;padding:2px 6px;background:#363d48;color:#c0d7f8}
+#venue-studio :is(button,input,textarea,select){font:inherit;color:inherit;border-radius:3px;box-sizing:border-box}
+#venue-studio button{cursor:pointer}
+#venue-studio button:disabled{cursor:default;opacity:.42}
+#venue-studio :is(.secondary-action,.plan-tools button,.three-heading button,.editor-tabs button,.editor-palette button){background:#343942;border:1px solid var(--rs-border);color:var(--rs-text);padding:7px 10px;min-height:32px;box-shadow:none}
+#venue-studio :is(.primary-action){background:#3975c8;border:1px solid #4d8be0;color:#fff;padding:8px 12px;min-height:34px;box-shadow:none}
+#venue-studio button:hover:not(:disabled){filter:brightness(1.13)}
+#venue-studio :is(input:not([type=checkbox]):not([type=color]),textarea,select){background:#202329;color:var(--rs-text);border:1px solid var(--rs-border-strong);border-radius:3px;min-width:0}
+#venue-studio .editor-label{gap:5px;margin-bottom:12px;font-size:13px}
+#venue-studio .editor-label :is(input,textarea,select){min-height:34px;padding:6px 8px}
+#venue-studio :is(input,textarea)::placeholder{color:#929cae}
+#venue-studio :is(button,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid #9cc6ff;outline-offset:2px}
+#venue-studio .venue-workflow{margin:0;padding:0 12px;gap:6px;background:#25282e;border-bottom:1px solid var(--rs-border);flex-shrink:0}
+#venue-studio .venue-workflow button{border-radius:0;min-width:90px;min-height:42px;flex:0 1 150px;font-size:13px}
+#venue-studio .venue-workflow button span{width:18px;height:18px;font-size:11px}
+#venue-studio .venue-workflow [aria-current=step]{background:#323b48;border-bottom:2px solid #79b0ff;color:#d1e3ff}
+#venue-studio .venue-stage-action{margin:0;padding:8px 14px;gap:12px;background:#292c32;border-bottom:1px solid var(--rs-border)}
+#venue-studio .venue-stage-action p{line-height:1.5;font-size:12px}
+#venue-studio .venue-stage-action button{font-size:12px;min-height:30px;padding:6px 10px}
+#venue-studio :is(.editor-error,.editor-message){margin:0;padding:7px 14px;border:0;border-bottom:1px solid var(--rs-border);border-radius:0;font-size:12px}
+#venue-studio .editor-error{background:#472f33;color:#ffc6bc}
+#venue-studio .editor-message{background:#293e36;color:#c1e6d3}
+#venue-studio .venue-workspace{border:0;border-radius:0;min-height:480px;flex:1;align-items:stretch;background:#25282e;position:relative}
+#venue-studio .venue-workspace>.venue-tools{background:#292c32;position:static;max-height:650px;min-height:0;padding:16px;border:0;overflow:auto}
+#venue-studio .stage-place.venue-workspace{grid-template-columns:50px minmax(0,1fr) 300px}
+#venue-studio .stage-place>.venue-tools{grid-column:3;grid-row:1;border-left:1px solid var(--rs-border)}
+#venue-studio .stage-place>.venue-center{grid-column:2;grid-row:1}
+#venue-studio .venue-center{min-width:0;display:flex;flex-direction:column;background:#24272d}
+#venue-studio .venue-tool-rail{grid-column:1;grid-row:1;background:#292c32;display:flex;flex-direction:column;border-right:1px solid var(--rs-border);padding:5px;gap:4px}
+#venue-studio .venue-tool-rail button{display:grid;place-items:center;gap:3px;width:40px;min-height:52px;border:0;background:transparent;padding:5px 0;color:#b8c0ce}
+#venue-studio .venue-tool-rail b{font-size:23px;font-weight:400;line-height:1}
+#venue-studio .venue-tool-rail span{font-size:11px}
+#venue-studio [aria-pressed=true]{background:#394453!important;color:#d9e8ff!important;border-color:#749bcf!important}
+#venue-studio .venue-toolbar{padding:8px 10px;gap:10px;background:#292c32;min-height:46px}
+#venue-studio .venue-toolbar .editor-check{font-size:12px;gap:4px;white-space:nowrap}
+#venue-studio .venue-toolbar input[type=checkbox]{width:14px;height:14px}
+#venue-studio .venue-toolbar select{padding:5px;width:75px}
+#venue-studio .venue-view-switch{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:5px 9px;border-bottom:1px solid var(--rs-border);background:#262a30;min-height:38px}
+#venue-studio .venue-view-switch button{background:transparent;border:0;padding:6px 10px;font-size:12px;min-height:28px}
+#venue-studio .venue-view-switch button:last-child{margin-left:auto}
+#venue-studio .venue-view-switch span{color:#f2bc82;font-size:12px}
+#venue-studio .venue-center .venue-views{display:grid;grid-template-columns:minmax(0,var(--venue-split)) 6px minmax(0,1fr);align-items:stretch;flex:1;--venue-view-height:clamp(340px,calc(100dvh - 430px),680px);min-height:0}
+#venue-studio.venue-focus .venue-center .venue-views{--venue-view-height:calc(100dvh - 300px)}
+#venue-studio .venue-view{min-width:0;overflow:hidden}
+#venue-studio .venue-view-three{border:0}
+#venue-studio .venue-view-divider{padding:0;border:0;border-left:1px solid #424750;border-right:1px solid #424750;background:#2d3139;color:#9aa3b1;cursor:col-resize;touch-action:none;border-radius:0;width:6px;min-width:0}
+#venue-studio .venue-views[data-layout=plan],#venue-studio .venue-views[data-layout=three]{grid-template-columns:minmax(0,1fr)}
+#venue-studio .venue-views[data-layout=plan]>.venue-view-three,#venue-studio .venue-views[data-layout=three]>.venue-view-plan,#venue-studio .venue-views:not([data-layout=both])>.venue-view-divider{display:none}
+#venue-studio .venue-three,#venue-studio .venue-plan{background:#32363e;border:0;color:var(--rs-text)}
+#venue-studio .plan-tools,#venue-studio .three-heading{padding:7px 10px;min-height:42px;border-bottom:1px solid var(--rs-border);background:#2c3037;font-size:12px;gap:6px}
+#venue-studio .plan-tools strong{white-space:nowrap}
+#venue-studio .plan-tools small{display:none}
+#venue-studio .plan-tools>div,#venue-studio .three-heading>div{gap:4px}
+#venue-studio .plan-tools button,#venue-studio .three-heading button{padding:4px 6px;min-height:28px;font-size:11px}
+#venue-studio .plan-svg{background:#c7ccd3}
+#venue-studio .plan-object.selected>:is(rect,ellipse){stroke:#ad5207;stroke-width:.045}
+#venue-studio .plan-help,#venue-studio .venue-three>small{font-size:11px;line-height:1.6;padding:7px 10px;margin:0;background:#2c3037;min-height:32px}
+#venue-studio .venue-scene-tree{border-bottom:1px solid var(--rs-border);padding-bottom:12px;margin-bottom:12px}
+#venue-studio .venue-scene-tree h2{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
+#venue-studio .venue-scene-tree>input{width:100%;padding:7px;margin-bottom:9px}
+#venue-studio .venue-scene-tree summary{font-size:12px;padding:6px 0;cursor:pointer;color:#c5ccd7}
+#venue-studio .venue-scene-tree small{color:#99a3b3;margin-left:5px}
+#venue-studio .venue-object-list{max-height:190px;gap:1px}
+#venue-studio .venue-object-list button{border:0;background:transparent;border-radius:2px;padding:7px 5px;font-size:12px;min-width:0;overflow-wrap:anywhere}
+#venue-studio .venue-object-list button.selected{background:#3c414b;color:#ffc58e;box-shadow:inset 2px 0 #f4a75b}
+#venue-studio .venue-object-list button small{font-size:10px;margin-left:auto;flex-shrink:0}
+#venue-studio .venue-tabs{margin:0 0 12px;gap:3px}
+#venue-studio .venue-tools fieldset{margin:14px 0}
+#venue-studio .venue-tools legend{font-size:13px}
+#venue-studio .venue-details{padding-top:12px;margin-top:14px}
+#venue-studio .venue-details summary{font-size:12px}
+#venue-studio .venue-operation-grid{gap:6px}
+#venue-studio .venue-operation-grid button{font-size:12px;padding:6px}
+#venue-studio .venue-mobile-views{display:none}
+#venue-studio .venue-asset-drawer{position:absolute;z-index:20;left:56px;top:175px;width:min(390px,calc(100% - 68px));max-height:min(650px,calc(100% - 205px));overflow:auto;padding:16px;background:#2b2f36;border:1px solid #59616f;box-shadow:0 12px 35px #0007;border-radius:4px;box-sizing:border-box}
+#venue-studio .venue-asset-drawer>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#venue-studio .venue-asset-drawer h2{font-size:15px;margin:0}
+#venue-studio .venue-asset-drawer fieldset{border:0;min-width:0;margin:0;padding:0}
+#venue-studio .venue-library-categories{grid-template-columns:repeat(4,1fr);gap:2px;margin-bottom:12px}
+#venue-studio .venue-library-categories button{font-size:11px;padding:7px 2px}
+#venue-studio .editor-palette{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
+#venue-studio .editor-palette button{padding:8px 5px;display:grid;place-items:center;gap:6px;font-size:12px;min-height:90px}
+#venue-studio .editor-palette svg{width:68px;height:51px;fill:#607d9e;stroke:#bccfe5;stroke-width:1.7;stroke-linejoin:round}
+#venue-studio .venue-add-button{position:sticky;bottom:0}
+#venue-studio .venue-statusbar{display:flex;gap:18px;flex-wrap:wrap;padding:7px 12px;border-top:1px solid var(--rs-border);background:#292c32;font-size:11px;color:#afb7c4;margin-top:auto}
+#venue-studio .venue-statusbar span:last-child{margin-left:auto}
+#venue-studio .stage-venue{grid-template-columns:300px minmax(0,1fr)}
+#venue-studio .stage-venue .venue-views,#venue-studio .stage-export .venue-views{grid-template-columns:minmax(0,1fr)}
+#venue-studio .venue-model-settings{background:#292c32}
+#venue-studio .venue-model-controls{background:#292c32}
+#venue-studio .stage-export{padding:14px;gap:14px;grid-template-columns:minmax(0,1fr) 360px}
+#venue-studio .venue-downloads{background:#292c32;border-radius:3px}
+#venue-studio .venue-render-layout{background:#25282e}
+#venue-studio .venue-render-panel :is(section,aside){background:#292c32;color:var(--rs-text)}
+/* 建模只展示当前任务；选中建筑时才占用右侧属性区。全屏时画布和属性各自滚动。 */
+#venue-studio .stage-model.inspecting-building{grid-template-columns:minmax(0,1fr) 300px}
+#venue-studio .stage-model.inspecting-building>.venue-center{grid-column:1;grid-row:1}
+#venue-studio .stage-model.inspecting-building>.venue-tools{grid-column:2;grid-row:1;border-left:1px solid var(--rs-border)}
+#venue-studio .blueprint-controls{padding:10px 12px;gap:8px;background:#292c32}
+#venue-studio .model-steps{gap:4px;padding-bottom:6px}
+#venue-studio .model-steps button{font-size:12px;min-height:28px;padding:4px 7px}
+#venue-studio .blueprint-heading{min-height:42px;background:#2c3037}
+#venue-studio .blueprint-service{font-size:12px;line-height:1.6}
+#venue-studio .blueprint-toolrow input{background:#202329}
+#venue-studio .blueprint-review-content{max-height:240px;overflow:auto}
+#venue-studio .venue-render{gap:0;background:#25282e;flex:1}
+#venue-studio .render-settings{border:0;border-left:1px solid var(--rs-border);border-radius:0;padding:18px;background:#292c32}
+#venue-studio :is(.render-live-preview,.render-saved-image,.render-history){border-radius:0;background:#292c32}
+#venue-studio .render-history{margin-top:0}
+#venue-studio .render-settings :is(input:not([type=color]),select){width:150px;max-width:62%;padding:6px}
+#venue-studio .render-settings input[type=color]{width:60px;height:30px;padding:2px;border:1px solid var(--rs-border)}
+#venue-studio .render-camera-actions{display:flex;gap:6px;flex-wrap:wrap}
+#venue-studio .render-camera-actions button{font-size:12px}
+#venue-studio .render-settings small{font-size:11px}
+#venue-studio .venue-visual-settings{border-top:1px solid var(--rs-border);margin:16px 0;padding-top:2px}
+#venue-studio .venue-visual-settings img{width:100%;max-height:130px;object-fit:contain;background:#1c1f24;margin:0 0 10px}
+#venue-studio .venue-visual-settings small{display:block;line-height:1.6;color:var(--rs-text-secondary);margin-bottom:12px}
+#venue-studio .form-draft-notice{padding:6px 14px;background:#2b3038;border-bottom:1px solid var(--rs-border);font-size:12px}
+#venue-studio .form-draft-notice button{border:0;background:transparent;color:#9cc6ff}
+#venue-studio.venue-focus .venue-workspace{min-height:0;overflow:hidden}
+#venue-studio.venue-focus .venue-workspace>.venue-tools{max-height:100%;height:100%;box-sizing:border-box}
+#venue-studio.venue-focus .venue-center,#venue-studio.venue-focus .venue-view{min-height:0}
+#venue-studio.venue-focus .venue-view{display:flex;flex-direction:column}
+#venue-studio.venue-focus .venue-view>:is(.venue-plan,.venue-three,.blueprint){display:flex;flex-direction:column;flex:1;min-height:0}
+#venue-studio.venue-focus .venue-center .venue-views :is(.plan-svg,.blueprint-svg,.three-host){height:0;min-height:180px;flex:1}
+#venue-studio.venue-focus .venue-render{min-height:0;overflow:hidden}
+#venue-studio.venue-focus .venue-render>:is(.render-result,.render-settings){min-height:0;height:100%;overflow:auto;box-sizing:border-box}
+#venue-studio.venue-focus .render-live-preview .three-host{width:min(100%,calc((100dvh - 295px)*16/9));height:auto;aspect-ratio:16/9;margin:auto}
+#venue-studio .editor-actions>span{color:#f2bc82}
+@media(max-width:1100px){
+  #venue-studio .stage-place.venue-workspace{grid-template-columns:46px minmax(0,1fr) 260px}
+  #venue-studio .venue-workspace>.venue-tools{padding:12px}
+  #venue-studio .venue-center .venue-views{grid-template-columns:minmax(0,1fr)}
+  #venue-studio :is(.stage-place,.stage-model) .venue-views[data-layout=both]>.venue-view-three,#venue-studio .venue-view-divider{display:none}
+  #venue-studio .venue-views[data-layout=three]>.venue-view-three{display:block}
+  #venue-studio .venue-view-switch [aria-pressed=true]{border-radius:3px}
+}
+@media(max-width:700px){
+  #venue-studio{min-height:600px}
+  #venue-studio .editor-heading{padding:10px}
+  #venue-studio .editor-heading h1{font-size:15px}
+  #venue-studio .editor-actions{gap:5px}
+  #venue-studio .editor-actions button{font-size:11px;padding:6px}
+  #venue-studio .venue-stage-action{align-items:stretch}
+  #venue-studio .venue-stage-action p{display:none}
+  #venue-studio .venue-workflow{padding:0 4px;gap:0}
+  #venue-studio .venue-workflow button{min-width:78px;padding:8px 5px}
+  #venue-studio .stage-place.venue-workspace{grid-template-columns:44px minmax(0,1fr)}
+  #venue-studio .stage-place>.venue-tools{grid-row:2;grid-column:1/-1;max-height:none;border-left:0;border-top:1px solid var(--rs-border)}
+  #venue-studio .venue-center .venue-views{--venue-view-height:420px}
+  #venue-studio .stage-venue,#venue-studio .stage-export{grid-template-columns:minmax(0,1fr)}
+  #venue-studio .stage-venue>.venue-tools{max-height:none}
+  #venue-studio .stage-venue .venue-views{min-height:340px}
+  #venue-studio .venue-asset-drawer{left:8px;top:180px;width:calc(100% - 16px);max-height:calc(100% - 220px)}
+  #venue-studio .venue-scene-tree .venue-object-list{max-height:140px}
+  #venue-studio .venue-statusbar{gap:10px}
+  #venue-studio .blueprint-heading>span{display:block}
+  #venue-studio .stage-model.inspecting-building{grid-template-columns:minmax(0,1fr)}
+  #venue-studio .stage-model.inspecting-building>.venue-tools{grid-column:1;grid-row:2;max-height:none;border-left:0}
+  #venue-studio.venue-focus .venue-workspace{flex:none;overflow:visible}
+  #venue-studio.venue-focus .venue-workspace>.venue-tools{height:auto;max-height:none}
+  #venue-studio.venue-focus .venue-center .venue-views :is(.plan-svg,.blueprint-svg,.three-host){height:420px;min-height:420px;flex:none}
+  #venue-studio.venue-focus .venue-render{flex:none;overflow:visible}
+  #venue-studio.venue-focus .venue-render>:is(.render-result,.render-settings){height:auto;overflow:visible}
+}

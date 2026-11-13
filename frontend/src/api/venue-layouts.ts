@@ -11,6 +11,12 @@ export const venueLayoutApi = {
   activity: (p: string, a: string, venueId?: string) => apiRequest<VenueLayoutView>(`/projects/${p}/activities/${a}/venue-layout${venueId ? `?venueId=${encodeURIComponent(venueId)}` : ""}`),
   saveActivity: (p: string, a: string, venueId: string, revision: number, document: VenueDocument) => apiRequest<VenueLayoutView>(`/projects/${p}/activities/${a}/venue-layout`, { method: "PUT", ...input({ venueId, revision, document }) }),
   deepSeekAvailable: () => apiRequest<boolean>("/venue-layout/deepseek"),
+  /** 素材只通过当前场地/活动范围读取；返回图片仅留内存，不将临时预览地址存进方案。 */
+  visual:(id:string,venueId:string,project:string,activity:string)=>apiRequest<{url:string}>(`/venue-layout/visuals/${encodeURIComponent(id)}?${new URLSearchParams({venueId,...(project?{project,activity}:{})})}`),
+  uploadVisual(venueId:string,project:string,activity:string,image:File){
+    const body=new FormData();body.append('image',image);
+    return apiRequest<{id:string;url:string}>(`/venue-layout/visuals?${new URLSearchParams({venueId,...(project?{project,activity}:{})})}`,{method:'POST',body});
+  },
   // 仅提交当前预览图，使用固定文件名，不传活动名单或原文件名。
   analyzeWithDeepSeek(venueId:string, project:string, activity:string, drawing:Blob, signal:AbortSignal) {
     const query=new URLSearchParams({venueId});
