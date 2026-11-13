@@ -218,6 +218,18 @@ async function analyzeWithDeepSeek() {
   const controller=new AbortController();
   modelRequest=controller; deepSeekWorking.value=true; error.value="";modelRequestId.value="";
   try {
+    // 恢复底图以JPEG压缩存储；识图接口只接受PNG，提交前转换真实字节而非仅修改文件名。
+    if(drawingBlob.value.type!=="image/png") {
+      const bitmap=await createImageBitmap(drawingBlob.value);
+      try {
+        const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;
+        canvas.getContext("2d")!.drawImage(bitmap,0,0);
+        const png=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+        if(!png)throw Error("底图转换失败，请重新导入图纸。");
+        drawingBlob.value=png;
+      } finally { bitmap.close(); }
+    }
+    if(disposed || controller.signal.aborted)return;
     const analysis=await props.recognizeWithDeepSeek(drawingBlob.value,controller.signal);
     if (disposed || controller.signal.aborted) return;
     if(!pending.value&&props.room.geometry) {

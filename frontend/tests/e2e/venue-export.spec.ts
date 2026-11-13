@@ -133,12 +133,15 @@ function planPdf() {
 }
 /** 未闭合轮廓、私有图纸与校准阶段跨刷新恢复，正式方案不能误保存成半成品。 */
 test('未完成描图刷新后恢复原图、三个轮廓点和当前步骤',async({page})=>{
-  test.setTimeout(90000);let drawing='';
+  test.setTimeout(90000);let drawing='',recoveredDrawing='',recognizedAsPng:boolean|undefined;
   await fixture(page,true,async()=>{
-    await page.route('**/api/v1/venue-layout/visuals/*?*',route=>route.fulfill({json:envelope({url:drawing})}));
+    await page.route('**/api/v1/venue-layout/visuals/*?*',route=>route.fulfill({json:envelope({url:recoveredDrawing})}));
+    await page.route('**/api/v1/venue-layout/deepseek',route=>route.fulfill({json:envelope(true)}));
+    await page.route('**/api/v1/venue-layout/deepseek?*',route=>{const body=route.request().postDataBuffer()!;recognizedAsPng=body.includes(Buffer.from('Content-Type: image/png'))&&body.includes(Buffer.from([137,80,78,71,13,10,26,10]));return route.fulfill({json:envelope({geometry:{outline:[],walls:[]},dimensions:[],height:null,uncertain:[]})});});
   });
   drawing=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=400;const x=c.getContext('2d')!;x.fillStyle='#fff';x.fillRect(0,0,600,400);x.strokeStyle='#000';x.lineWidth=5;x.strokeRect(50,50,500,300);return c.toDataURL('image/png');});
   await page.locator('.venue-workflow').getByRole('button',{name:/建模/}).click();
+  recoveredDrawing=await page.evaluate(async source=>{const image=new Image();image.src=source;await image.decode();const c=document.createElement('canvas');c.width=image.width;c.height=image.height;c.getContext('2d')!.drawImage(image,0,0);return c.toDataURL('image/jpeg',.88);},drawing);
   await page.getByLabel('导入平面图',{exact:true}).setInputFiles({name:'恢复用底图.png',mimeType:'image/png',buffer:Buffer.from(drawing.split(',')[1]!,'base64')});
   await expect(page.getByRole('button',{name:'轮廓不对，重新描绘',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'轮廓不对，重新描绘',exact:true}).click();
@@ -151,6 +154,8 @@ test('未完成描图刷新后恢复原图、三个轮廓点和当前步骤',asy
   await expect(page.locator('.model-steps [aria-current=step]')).toContainText('确认轮廓');
   await expect(page.getByRole('button',{name:'闭合轮廓',exact:true})).toBeEnabled();
   await expect(page.getByRole('button',{name:'保存场地底图',exact:true})).toBeDisabled();
+  // 私有底图使用JPEG压缩，恢复后再次识图必须发送PNG真实字节，而非只改文件名。
+  const sent=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/venue-layout/deepseek?'));await page.getByRole('button',{name:'DeepSeek 辅助读图',exact:true}).click();await sent;expect(recognizedAsPng).toBe(true);
 });
 test('只读场地的平面和三维导出真实 4K PNG，导出后预览仍可操作',async({page},info)=>{
   test.setTimeout(90000);await fixture(page);
