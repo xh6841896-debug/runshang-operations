@@ -15,7 +15,7 @@
     "backend/src/test/java/com/runshang/ops/project/VenueLayoutDocumentTest.java": "7b58f8ec571da545861eb658be98f6944294fde7c40bb08b2d8ea1a69a1b42de",
     "backend/src/test/java/com/runshang/ops/project/VenueRenderAvailabilityTest.java": "a33a08c28f8bed755af507c2bc30392ef1dadb155958b44b81fc1ea237766192",
     "backend/src/test/java/com/runshang/ops/project/VenueVisualAssetServiceTest.java": "8a5c43e61aeb2f0b7a011f0404195a8a293888514c60a55787361514ab4a314e",
-    "docs/场地编辑器工作台与主视觉.md": "06e59fc2888e9964e21e2a27c77cb566243656945e6d0d5a2859ccfb0f02c5ae",
+    "docs/场地编辑器工作台与主视觉.md": "1a3a9ecdbae97f5e1dc41256568cafa0f942bbe9531c18b0a02440b1901114a3",
     "frontend/src/api/venue-layouts.ts": "c51b09aac0bbad4e10ac2487640ea71918ce1cedaf4f8403e3b4d9e8d2470a54",
     "frontend/src/components/projects/VenueBlueprintEditor.vue": "515fc5fdbf4be7f081ac2e7b1671a410d6c4b3f88bdfc30985a4eb722d248395",
     "frontend/src/components/projects/VenuePlanCanvas.vue": "0fe349502013f772f69aa581ca623779bdf2dc4c1f25729372a625fbc260d03d",
@@ -48,6 +48,7 @@
     "docs/场地编辑器完善-20261113.md": "8833ae706aff058d4075e8f6b1ddfbd45d792ebe90cc20da9d2e008c27779510",
     "frontend/src/venue/model-draft.ts": "ab6e74520d3dd85551a1a755bf4cb800f6dd5a5c4417c5e5bf04876f9b643f1d",
     "render/venue/Dockerfile.upgrade": "08b630d15cdb780bf6e40fd8e3358387d4c983455878938f27232de693c97125",
-    "render/venue/publish-image.sh": "828d9e4778d688593c751cb89f75f3b5b82a1312389b3fa63d970c5dbcff676c"
+    "render/venue/publish-image.sh": "828d9e4778d688593c751cb89f75f3b5b82a1312389b3fa63d970c5dbcff676c",
+    "docs/发布记录-20261113-场地工作台完善.md": "7ff1d33ad6853da6eb9b1816da4d6d577611e88543948e608c28fbde055e1b59"
   }
 }
