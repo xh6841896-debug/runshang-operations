@@ -31,7 +31,7 @@
     "frontend/tests/e2e/venue-export.spec.ts": "2b65f544613d981d5628ecfb222bb72b2468c0108d9da765c3c6f37727426266",
     "frontend/tests/venue-measurement.spec.ts": "4579cae0327a6292d7fb233d9321a043b122324818bcf71cf7724cd061269a55",
     "render/venue/contract.py": "1147498e7638ba42d327beeddfa08a47929c420e558bfbbe17188099f4e7a365",
-    "render/venue/render.py": "20d7eec0637222ac504be1ae9a46c48dbb8dd12d9842d7cea367ffc649f1ecbd",
+    "render/venue/render.py": "d429a2947b7108cdbc3ad84e377b0a7a7e8d520ae66d27dbbde78443acdc2852",
     "render/venue/server.py": "fd19a13d89bd3c3f280aa4bedd90e0a82da2e954bdd746e78d8e53f27fd33332",
     "render/venue/test_contract.py": "fb4c5f9621c02a36401aa21e1248e71bab87d9a17300175433c94e6e510dc308",
     "render/venue/test_server.py": "ce3f9f17031c8f1de013d2560d9dad89bd1700a7231f2977a5eddc5791220885",
@@ -45,7 +45,7 @@
     "frontend/tests/blueprint-model.spec.ts": "0598cebcb4813a626d3acf08ec39f293e918ac9310fc1c8d491e182f0beb650f",
     "backend/src/main/java/com/runshang/ops/project/VenueStorageRetention.java": "1eef96a81bb5c57a9552f17b2f17ebd19b17ec6686be1b530d2859d15f9ae879",
     "backend/src/main/resources/db/migration/V57__venue_visual_retention.sql": "ccfb9422afde94f2de5f239c72566d5fb61f83626337ef32ab7b48c16e326972",
-    "docs/场地编辑器完善-20261113.md": "f236e624a9e4cbb38055219bfbab82a439ed60a12dcc57534894acb6ad906ee2",
+    "docs/场地编辑器完善-20261113.md": "8833ae706aff058d4075e8f6b1ddfbd45d792ebe90cc20da9d2e008c27779510",
     "frontend/src/venue/model-draft.ts": "ab6e74520d3dd85551a1a755bf4cb800f6dd5a5c4417c5e5bf04876f9b643f1d",
     "render/venue/Dockerfile.upgrade": "08b630d15cdb780bf6e40fd8e3358387d4c983455878938f27232de693c97125",
     "render/venue/publish-image.sh": "828d9e4778d688593c751cb89f75f3b5b82a1312389b3fa63d970c5dbcff676c"

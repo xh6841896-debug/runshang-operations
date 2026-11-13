@@ -166,7 +166,8 @@ def visual_surface(item):
     mat.node_tree.links.new(texture.outputs["Color"],shader.inputs["Base Color"])
     if screen:
         mat.node_tree.links.new(texture.outputs["Color"],shader.inputs["Emission Color"]);shader.inputs["Emission Strength"].default_value=visual["brightness"]
-    y=-item["length"]/2-.008;center=item["height"]/2
+    # 屏幕示意面的最前沿在-.01米，主视觉必须更靠前，避免云端被示意面遮住而预览正常。
+    y=-item["length"]/2-(.016 if screen else .008);center=item["height"]/2
     obj=mesh("主视觉正面",[(-width/2,y,center-height/2),(width/2,y,center-height/2),(width/2,y,center+height/2),(-width/2,y,center+height/2)],[(0,1,2,3)],mat)
     uv=obj.data.uv_layers.new(name="UVMap")
     for loop,coordinate in zip(uv.data,[((1-u)/2,(1-v)/2),((1+u)/2,(1-v)/2),((1+u)/2,(1+v)/2),((1-u)/2,(1+v)/2)]):loop.uv=coordinate
@@ -226,7 +227,7 @@ def render(scene_data, output):
             box("吊顶灯盘底框（示意）",(x,y,height-.14),(1.6,1.6,.14),trim,bevel=.035)
             box("吊顶柔光罩（示意）",(x,y,height-.225),(1.43,1.43,.035),luminous,bevel=.018)
             lamp = bpy.data.lights.new("室内面光（方案设定）","AREA")
-            lamp.energy = 180*(height/3.5)**1.6
+            lamp.energy = 60*(height/3.5)**1.4
             lamp.color = (1,.84,.66) if appearance.get("light","warm")=="warm" else ((.84,.92,1) if appearance.get("light")=="daylight" else (1,1,1))
             lamp.shape = "DISK"
             lamp.size = 2.5
@@ -279,7 +280,7 @@ def render(scene_data, output):
     scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = .55
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
-    scene.view_settings.exposure = .7
+    scene.view_settings.exposure = 0
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(output)
     bpy.ops.render.render(write_still=True)
