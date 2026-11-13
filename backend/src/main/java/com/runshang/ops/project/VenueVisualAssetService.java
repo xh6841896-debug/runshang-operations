@@ -1,0 +1,71 @@
+package com.runshang.ops.project;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.runshang.ops.common.exception.ApiException;
+import com.runshang.ops.identity.management.ProjectDirectory;
+import com.runshang.ops.project.files.FileSafety;
+import com.runshang.ops.project.files.PrivateObjectStore;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
+
+/** 主视觉复用现有扫描、EXIF清理和加密私有存储；只接受图片内容，不接受远程URL、路径或脚本。 */
+@Service
+public class VenueVisualAssetService {
+    private final JdbcTemplate jdbc;private final VenueLayoutService layouts;private final ProjectDirectory directory;
+    private final FileSafety safety;private final PrivateObjectStore store;private final ProjectAudit audit;private final TransactionTemplate transaction;
+    public VenueVisualAssetService(JdbcTemplate jdbc,VenueLayoutService layouts,ProjectDirectory directory,FileSafety safety,PrivateObjectStore store,ProjectAudit audit,PlatformTransactionManager manager){this.jdbc=jdbc;this.layouts=layouts;this.directory=directory;this.safety=safety;this.store=store;this.audit=audit;this.transaction=new TransactionTemplate(manager);}
+
+    public Map<String,Object> upload(UUID venue,UUID project,UUID activity,MultipartFile image) {
+        transaction.executeWithoutResult(tx->layouts.authorizeModelAnalysis(venue,project,activity));
+        if(image.getSize()>5_000_000||!Set.of("image/png","image/jpeg").contains(Objects.toString(image.getContentType(),"")))throw invalid("请选择不超过5MB的PNG或JPG主视觉");
+        var clean=safety.prepare(image);
+        // 一张素材限制1MB，场景最多4MB图片；限制明确显示在上传处，不在后台自动改变客户设计稿。
+        if(clean.bytes().length>1_000_000)throw invalid("主视觉处理后超过1MB，请压缩图片后上传");
+        UUID id=UUID.randomUUID();String key="resources/venue-visuals/"+id;
+        store.put(key,clean.bytes(),clean.type());
+        transaction.executeWithoutResult(tx->{directory.lockForWrite();layouts.authorizeModelAnalysis(venue,project,activity);jdbc.update("INSERT INTO venue_visual_asset(id,venue_id,project_id,activity_id,object_key,content_type,size_bytes,created_by) VALUES (?,?,?,?,?,?,?,?)",id,venue,project,activity,key,clean.type(),clean.bytes().length,directory.actor().employeeId());audit.record("VENUE_VISUAL_UPLOAD","venue_visual_asset",id,project,"上传场地主视觉",null,Map.of("venueId",venue,"bytes",clean.bytes().length));});
+        return Map.of("id",id,"url","data:"+clean.type()+";base64,"+Base64.getEncoder().encodeToString(clean.bytes()));
+    }
+    public Map<String,Object> preview(UUID venue,UUID project,UUID activity,UUID id) {
+        read(venue,project,activity);var row=reference(jdbc,id,venue,project,activity);
+        byte[] bytes=store.read((String)row.get("object_key"),1_000_000);read(venue,project,activity);reference(jdbc,id,venue,project,activity);
+        return Map.of("url","data:"+row.get("content_type")+";base64,"+Base64.getEncoder().encodeToString(bytes));
+    }
+    private void read(UUID venue,UUID project,UUID activity){
+        if((project==null)!=(activity==null))throw invalid("活动和项目须同时指定");
+        if(project==null){layouts.get(venue);return;}
+        if(!venue.equals(layouts.activity(project,activity,null).venueId()))throw missing();
+    }
+    /** 正式保存和模板复用均检查素材范围，不能通过粘贴ID把其他活动的主视觉带入当前方案。 */
+    static void requireReferences(JdbcTemplate jdbc,JsonNode doc,UUID venue,UUID project,UUID activity){
+        for(var item:doc.path("objects"))if(item.has("visual"))reference(jdbc,UUID.fromString(item.path("visual").path("assetId").asText()),venue,project,activity);
+    }
+    static Map<String,Object> reference(JdbcTemplate jdbc,UUID id,UUID venue,UUID project,UUID activity){
+        var rows=jdbc.queryForList("SELECT object_key,content_type,size_bytes FROM venue_visual_asset WHERE id=? AND venue_id=? AND (project_id IS NULL OR (project_id=? AND activity_id=?))",id,venue,project,activity);
+        if(rows.isEmpty())throw missing();return rows.getFirst();
+    }
+    /** 收费任务固定保存已授权图片字节，后续签名过期或员工换图不会改变已提交场景。 */
+    public void attach(ObjectNode scene,UUID venue,UUID project,UUID activity){
+        int total=0;var cached=new HashMap<String,JsonNode>();
+        for(var item:scene.path("document").path("objects"))if(item.has("visual")){
+            var visual=(ObjectNode)item.path("visual");String id=visual.path("assetId").asText();
+            if(!cached.containsKey(id)){
+                var row=reference(jdbc,UUID.fromString(id),venue,project,activity);byte[] bytes=store.read((String)row.get("object_key"),1_000_000);
+                var asset=scene.objectNode();asset.put("image",Base64.getEncoder().encodeToString(bytes));asset.put("mime",(String)row.get("content_type"));cached.put(id,asset);
+            }
+            total+=cached.get(id).path("image").asText().length()*3/4;
+            if(total>4_000_000)throw invalid("本次主视觉总大小超过4MB，请减少图片或压缩后再提交");
+            visual.remove("assetId");visual.setAll((ObjectNode)cached.get(id));
+        }
+        // 存储可能较慢，收费入队前再次校验当前员工、项目和活动编辑范围。
+        layouts.authorizeModelAnalysis(venue,project,activity);
+    }
+    private static ApiException invalid(String text){return new ApiException("VENUE_VISUAL_INVALID",text,HttpStatus.BAD_REQUEST);}
+    private static ApiException missing(){return new ApiException("VENUE_VISUAL_NOT_FOUND","主视觉不存在或不属于当前场地与活动",HttpStatus.NOT_FOUND);}
+}

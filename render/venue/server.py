@@ -39,8 +39,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401, b'{"code":"UNAUTHORIZED"}'); return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if self.headers.get_content_type() != "application/json" or not 1 <= size <= 2_000_000:
-                raise ValueError("仅接收不超过2MB的场地JSON")
+            # 2MB几何加最多4MB图片的Base64封装；图片另有独立总量限制，外部URL仍不接受。
+            if self.headers.get_content_type() != "application/json" or not 1 <= size <= 8_000_000:
+                raise ValueError("仅接收不超过8MB的场地与主视觉JSON")
             self.connection.settimeout(15)
             scene = validate(json.loads(self.rfile.read(size)))
         except (ValueError, KeyError, TypeError, OSError, RecursionError):

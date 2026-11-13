@@ -39,6 +39,8 @@ public class VenueRenderWorker {
         UUID id=(UUID)job.get("id");
         String phase="PREPARE";var evidence=new LinkedHashMap<String,Object>();
         try {
+            // 保留机位名和不可变场景版本，图片历史可区分拍摄位置与修改前后的方案。
+            if(job.get("metadata")!=null){var metadata=mapper.readTree(job.get("metadata").toString());for(String key:List.of("cameraName","sceneHash"))if(metadata.has(key))evidence.put(key,metadata.path(key).asText());}
             if(jdbc.queryForObject("SELECT count(*) FROM iam_employee e JOIN iam_department d ON d.id=e.department_id WHERE e.id=? AND e.status='ACTIVE' AND d.status='ACTIVE'",Long.class,job.get("created_by"))!=1)throw new IllegalStateException("提交者已停用，未调用云端渲染");
             boolean localOnly=job.get("metadata")!=null && mapper.readTree(job.get("metadata").toString()).path("localOnly").asBoolean();
             var result=pending.read(id);

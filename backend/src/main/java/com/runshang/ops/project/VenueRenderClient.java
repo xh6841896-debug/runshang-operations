@@ -15,7 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-/** 云端地址和令牌仅来自服务端配置；禁止跟随跳转，原图、名单和桌签文字不发送到渲染服务。 */
+/** 云端地址和令牌仅来自服务端配置；禁止跳转，不发送原始场地图纸、名单或桌签文字，主视觉由服务端授权后附入。 */
 @Component
 public class VenueRenderClient {
     private final ObjectMapper mapper;
@@ -38,12 +38,12 @@ public class VenueRenderClient {
         if(doc.path("room").path("estimated").asBoolean() || !doc.path("room").has("geometry")) throw invalid("请先校准并应用场地底图");
         if(doc.path("objects").size()>300)throw invalid("首轮写实渲染最多支持300件物品");
         var result=mapper.createObjectNode();var safe=result.putObject("document");safe.put("schemaVersion",1);
-        var room=safe.putObject("room");for(String key:List.of("width","length","height","estimated","geometry"))room.set(key,doc.path("room").path(key));
+        var room=safe.putObject("room");for(String key:List.of("width","length","height","estimated","geometry","appearance"))if(doc.path("room").has(key))room.set(key,doc.path("room").path(key));
         var objects=safe.putArray("objects");
         for(var item:doc.path("objects")) {
             if(item.path("type").asText().equals("NAMEPLATE"))continue;
             var target=objects.addObject();
-            for(String key:List.of("type","shape","model","x","y","width","length","height","rotation","color"))if(item.has(key))target.set(key,item.path(key));
+            for(String key:List.of("type","shape","model","x","y","width","length","height","rotation","color","bottom","opening","visual"))if(item.has(key))target.set(key,item.path(key));
         }
         result.putNull("camera");
         if(camera!=null && !camera.isNull()) {

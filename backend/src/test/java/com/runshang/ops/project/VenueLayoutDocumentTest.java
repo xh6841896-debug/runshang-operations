@@ -8,6 +8,14 @@ import org.junit.jupiter.api.Test;
 /** 覆盖真实尺寸边界、旋转越界及不可信组件，验证规则而非模拟三维输出。 */
 class VenueLayoutDocumentTest {
     private final ObjectMapper mapper=new ObjectMapper();
+    @Test void visualReferencesAndRaisedWindowsAreValidatedBeforeSaving()throws Exception{
+        var doc=VenueLayoutDocument.defaults(mapper,"主视觉方案");var item=object();item.put("type","SCREEN");((com.fasterxml.jackson.databind.node.ArrayNode)doc.path("objects")).add(item);
+        var visual=item.putObject("visual");visual.put("assetId",java.util.UUID.randomUUID().toString()).put("fit","cover").put("brightness",1);
+        assertThatCode(()->VenueLayoutDocument.validate(doc)).doesNotThrowAnyException();
+        visual.put("url","https://example.invalid/private.png");assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("主视觉");visual.remove("url");
+        item.remove("visual");item.put("type","WINDOW").put("bottom",3);item.putObject("opening").put("kind","window").put("angle",0);
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("层高");item.put("bottom",.9);assertThatCode(()->VenueLayoutDocument.validate(doc)).doesNotThrowAnyException();
+    }
     private ObjectNode object() throws Exception { return (ObjectNode)mapper.readTree("""
         {"id":"table1","type":"TABLE","x":3,"y":4,"width":2,"length":1,"height":0.75,"rotation":0,"label":"主桌","color":"#b8a48a","locked":false,"groupId":"","seats":0}
         """); }

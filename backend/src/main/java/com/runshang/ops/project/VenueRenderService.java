@@ -11,16 +11,21 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 按原场地/活动权限保存任务与快照；短事务入队，断开浏览器不会中止后台作业或丢失历史图片。 */
 @Service
 public class VenueRenderService {
-    public record Input(UUID id,UUID venueId,UUID project,UUID activity,JsonNode document,JsonNode camera) {}
+    public record Input(UUID id,UUID venueId,UUID project,UUID activity,JsonNode document,JsonNode camera,String cameraName) {}
     public record Availability(boolean available,String message) {}
+    private final VenueVisualAssetService visuals;
+    private final TransactionTemplate transaction;
     private final JdbcTemplate jdbc;private final ObjectMapper mapper;private final VenueLayoutService layouts;private final ProjectDirectory directory;
     private final ProjectAudit audit;private final VenueRenderClient client;private final FileSafety safety;private final PrivateObjectStore store;private final int limit;private final VenueRenderPending pending;
-    public VenueRenderService(JdbcTemplate jdbc,ObjectMapper mapper,VenueLayoutService layouts,ProjectDirectory directory,ProjectAudit audit,VenueRenderClient client,FileSafety safety,PrivateObjectStore store,@Value("${APP_VENUE_RENDER_JOB_LIMIT:1}") int limit,VenueRenderPending pending) {
-        this.jdbc=jdbc;this.mapper=mapper;this.layouts=layouts;this.directory=directory;this.audit=audit;this.client=client;this.safety=safety;this.store=store;this.limit=limit;this.pending=pending;
+    public VenueRenderService(JdbcTemplate jdbc,ObjectMapper mapper,VenueLayoutService layouts,ProjectDirectory directory,ProjectAudit audit,VenueRenderClient client,FileSafety safety,PrivateObjectStore store,@Value("${APP_VENUE_RENDER_JOB_LIMIT:1}") int limit,VenueRenderPending pending,VenueVisualAssetService visuals,PlatformTransactionManager manager) {
+        this.jdbc=jdbc;this.mapper=mapper;this.layouts=layouts;this.directory=directory;this.audit=audit;this.client=client;this.safety=safety;this.store=store;this.limit=limit;this.pending=pending;this.visuals=visuals;this.transaction=new TransactionTemplate(manager);
     }
     public boolean available(){return client.available() && safety.available() && limit>0;}
     /** 前端始终保留渲染入口，只返回可操作原因；密钥、云地址与内部配置不对员工暴露。 */
@@ -36,20 +41,28 @@ public class VenueRenderService {
         if(venue==null || (project==null)!=(activity==null))throw new ApiException("VENUE_RENDER_SCOPE","场地与活动范围无效",HttpStatus.BAD_REQUEST);
         if(project==null)layouts.get(venue);else layouts.activity(project,activity,venue);
     }
-    @Transactional
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public Map<String,Object> create(Input input) {
         if(input.id()==null || input.venueId()==null)throw new ApiException("VENUE_RENDER_INVALID","任务和场地编号不能为空",HttpStatus.BAD_REQUEST);
         layouts.authorizeModelAnalysis(input.venueId(),input.project(),input.activity());
         if(!available())throw new ApiException("VENUE_RENDER_UNAVAILABLE","云端渲染尚未配置或文件服务未就绪",HttpStatus.SERVICE_UNAVAILABLE);
         var scene=client.scene(input.document(),input.camera());
-        directory.lockForWrite();jdbc.execute("SELECT pg_advisory_xact_lock(712091055)");
+        if(input.document().path("objects").findValues("visual").size()>0)visuals.attach((com.fasterxml.jackson.databind.node.ObjectNode)scene,input.venueId(),input.project(),input.activity());
+        // 读取私有图片时不持有身份或项目锁；收费入队的短事务内重新核验授权和额度。
+        return transaction.execute(status->enqueue(input,scene));
+    }
+    private Map<String,Object> enqueue(Input input,JsonNode scene) {
+        directory.lockForWrite();layouts.authorizeModelAnalysis(input.venueId(),input.project(),input.activity());jdbc.execute("SELECT pg_advisory_xact_lock(712091055)");
         var old=jdbc.queryForList("SELECT created_by,scene::text FROM venue_render_job WHERE id=?",input.id());
         if(!old.isEmpty()) {
             if(!old.getFirst().get("created_by").equals(directory.actor().employeeId()) || !parse(old.getFirst().get("scene")).equals(scene))throw new ApiException("VENUE_RENDER_CONFLICT","任务编号已被使用，请重新读取状态",HttpStatus.CONFLICT);
             return get(input.id());
         }
         if(jdbc.queryForObject("SELECT count(*) FROM venue_render_job",Long.class)>=limit)throw new ApiException("VENUE_RENDER_TRIAL_LIMIT","首轮渲染任务额度已用，请先核对阿里云实际CU用量",HttpStatus.CONFLICT);
-        jdbc.update("INSERT INTO venue_render_job(id,venue_id,project_id,activity_id,created_by,status,scene) VALUES (?,?,?,?,?,'QUEUED',?::jsonb)",input.id(),input.venueId(),input.project(),input.activity(),directory.actor().employeeId(),scene.toString());
+        String cameraName=Objects.toString(input.cameraName(),"机位").strip();if(cameraName.length()>60)throw new ApiException("VENUE_RENDER_INVALID","机位名称最多60字",HttpStatus.BAD_REQUEST);
+        var metadata=mapper.createObjectNode();metadata.put("cameraName",cameraName);
+        try{metadata.put("sceneHash",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(scene.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+        jdbc.update("INSERT INTO venue_render_job(id,venue_id,project_id,activity_id,created_by,status,scene,metadata) VALUES (?,?,?,?,?,'QUEUED',?::jsonb,?::jsonb)",input.id(),input.venueId(),input.project(),input.activity(),directory.actor().employeeId(),scene.toString(),metadata.toString());
         audit.record("VENUE_RENDER_CREATE","venue_render_job",input.id(),input.project(),"提交一张场地写实渲染",null,Map.of("venueId",input.venueId(),"objects",scene.path("document").path("objects").size()));
         return get(input.id());
     }

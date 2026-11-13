@@ -24,7 +24,8 @@ class AuthenticationTest(unittest.TestCase):
                     # 无效场景在鉴权后停止，确认新头已通过且无需真正调用Blender。
                     connection = http.client.HTTPConnection("127.0.0.1", service.server_port, timeout=5)
                     try:
-                        connection.request("POST", "/render", b"{}", {"Content-Type": "application/json", **headers})
+                        # 无令牌请求无需请求体；避免Windows在服务端提前关闭未读body时重置测试连接。
+                        connection.request("POST", "/render", b"{}" if expected==400 else b"", {"Content-Type": "application/json", **headers})
                         response = connection.getresponse()
                         self.assertEqual(expected, response.status)
                         response.read()

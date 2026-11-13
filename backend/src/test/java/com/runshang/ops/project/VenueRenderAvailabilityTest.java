@@ -20,9 +20,20 @@ class VenueRenderAvailabilityTest {
     private final VenueRenderPending pending=mock(VenueRenderPending.class);
     private final ProjectDirectory directory=mock(ProjectDirectory.class);
     private final PrivateObjectStore store=mock(PrivateObjectStore.class);
+    private final VenueVisualAssetService visuals=mock(VenueVisualAssetService.class);
+    private final org.springframework.transaction.PlatformTransactionManager manager=mock(org.springframework.transaction.PlatformTransactionManager.class);
     private VenueRenderService service(int limit) {
+        when(manager.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
         return new VenueRenderService(jdbc,new ObjectMapper(),layouts,
-                directory,mock(ProjectAudit.class),client,safety,store,limit,pending);
+                directory,mock(ProjectAudit.class),client,safety,store,limit,pending,visuals,manager);
+    }
+    /** 图片读取结束后权限已撤销时，短事务必须拒绝入队，不能继续计费或写入任务。 */
+    @Test void revokedAccessAfterVisualFetchNeverCreatesPaidJob(){
+        var mapper=new ObjectMapper();var doc=mapper.createObjectNode();doc.putArray("objects").addObject().putObject("visual").put("assetId","asset");var scene=mapper.createObjectNode();scene.set("document",doc);
+        var venue=java.util.UUID.randomUUID();when(client.available()).thenReturn(true);when(safety.available()).thenReturn(true);when(client.scene(doc,null)).thenReturn(scene);
+        doAnswer(call->{doThrow(new org.springframework.security.access.AccessDeniedException("revoked")).when(layouts).authorizeModelAnalysis(venue,null,null);return null;}).when(visuals).attach(scene,venue,null,null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->service(10).create(new VenueRenderService.Input(java.util.UUID.randomUUID(),venue,null,null,doc,null,"主舞台"))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(layouts,times(2)).authorizeModelAnalysis(venue,null,null);verifyNoInteractions(jdbc);verify(client,never()).render(any());verify(manager).rollback(any());
     }
 
     @Test void pausedBudgetIsVisibleWithoutCallingCloudOrDatabase() {

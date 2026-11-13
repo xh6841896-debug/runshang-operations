@@ -15,8 +15,8 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1")
 public class VenueLayoutController {
-    private final VenueLayoutService layouts; private final VenueDeepSeekService deepSeek; private final HttpServletRequest request;
-    public VenueLayoutController(VenueLayoutService layouts,VenueDeepSeekService deepSeek,HttpServletRequest request) { this.layouts=layouts; this.deepSeek=deepSeek; this.request=request; }
+    private final VenueVisualAssetService visuals;private final VenueLayoutService layouts; private final VenueDeepSeekService deepSeek; private final HttpServletRequest request;
+    public VenueLayoutController(VenueLayoutService layouts,VenueDeepSeekService deepSeek,HttpServletRequest request,VenueVisualAssetService visuals) { this.visuals=visuals;this.layouts=layouts; this.deepSeek=deepSeek; this.request=request; }
     @GetMapping("/resources/{venue}/layout")
     public ApiResponse<VenueLayoutService.View> get(@PathVariable UUID venue) { return ok(layouts.get(venue)); }
     @PutMapping("/resources/{venue}/layout")
@@ -36,5 +36,10 @@ public class VenueLayoutController {
         layouts.authorizeModelAnalysis(venueId,project,activity);
         return ok(deepSeek.analyze(drawing));
     }
+    /** 素材与当前场地/活动同域授权，响应不包含存储键或永久公开地址。 */
+    @PostMapping(value="/venue-layout/visuals",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<java.util.Map<String,Object>> visualUpload(@RequestParam UUID venueId,@RequestParam(required=false) UUID project,@RequestParam(required=false) UUID activity,@RequestPart("image") MultipartFile image){return ok(visuals.upload(venueId,project,activity,image));}
+    @GetMapping("/venue-layout/visuals/{id}")
+    public ApiResponse<java.util.Map<String,Object>> visualPreview(@PathVariable UUID id,@RequestParam UUID venueId,@RequestParam(required=false) UUID project,@RequestParam(required=false) UUID activity){return ok(visuals.preview(venueId,project,activity,id));}
     private <T> ApiResponse<T> ok(T value) { return ApiResponse.success(value,RequestIdFilter.current(request)); }
 }

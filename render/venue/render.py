@@ -1,17 +1,19 @@
 """把当前VenueDocument生成Cycles室内效果图；饰面和灯光为方案设定，绝不读取华庭厅库存几何或图片。"""
 import argparse
+import base64
 import json
 import math
 import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import bpy
 from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from contract import digest, inside, validate
+from contract import digest, inside, validate, wall_sections
 
 
 def material(name, color, roughness=.7, grain=0):
@@ -119,16 +121,55 @@ def furniture(item, mats):
         obj = bpy.context.object
         obj.scale = (w,d,h)
         obj.data.materials.append(chosen)
+    elif kind in {"DOOR","WINDOW"} and "opening" in item:
+        box("门窗左框",(-w/2+.03,0,h/2),(.06,d,h),chosen);box("门窗右框",(w/2-.03,0,h/2),(.06,d,h),chosen);box("门窗上框",(0,0,h-.03),(w,d,.06),chosen)
+        opening=item["opening"]
+        if kind=="WINDOW":box("窗台",(0,0,.03),(w,d,.06),chosen)
+        if opening["kind"]!="open":
+            double=opening["kind"]=="double";width=(w-.12)/(2 if double else 1)
+            for i in range(2 if double else 1):
+                side=1 if i==0 else -1;hinge=-w/2+.06 if i==0 else w/2-.06;angle=side*math.radians(opening["angle"])
+                position=(hinge+side*width/2*math.cos(angle),side*width/2*math.sin(angle),h/2)
+                box("玻璃窗" if kind=="WINDOW" else "门扇",position,(width,.045,h-.12),mats["glass"] if kind=="WINDOW" or opening["kind"]=="glass" else mats["wood"],angle,.008)
+    elif kind in {"BACKDROP","TRUSS"}:
+        for x in (-w/2+.18,w/2-.18):
+            box("桁架立柱",(x,0,h/2),(.16,.16,h),mats["metal"],bevel=.008);box("支架底座",(x,0,.03),(.36,d,.06),mats["metal"])
+            for i in range(max(0,math.floor((h-.3)/.5))):box("桁架腹杆",(x,0,.3+i*.5),(.04,.1,.4),mats["metal"],bevel=.005)
+        box("桁架横梁",(0,0,h-.08),(w,.16,.16),mats["metal"],bevel=.008)
+        if kind=="BACKDROP":box("签到灯布",(0,-d/2+.03,h/2),(w-.3,.025,h-.25),chosen)
     elif kind not in {"DOOR","EXIT"}:
         # 出入口只是位置标识，不用实心家具堵住原墙段中保留的门洞。
         box("场地物品",(0,0,h/2),(w,d,h),mats["dark"] if kind in {"STAGE","SCREEN","SPEAKER"} else chosen,bevel=.02)
         if kind == "SCREEN":
             box("屏幕示意面",(0,-d/2-.005,h/2),(w*.98,.01,h*.97),mats["screen"])
+    if "visual" in item:
+        visual_surface(item)
     angle = math.radians(item["rotation"])
     for obj in set(bpy.context.scene.objects)-before:
         x,y,z = obj.location
-        obj.location = (item["x"]+math.cos(angle)*x-math.sin(angle)*y,item["y"]+math.sin(angle)*x+math.cos(angle)*y,z)
+        obj.location = (item["x"]+math.cos(angle)*x-math.sin(angle)*y,item["y"]+math.sin(angle)*x+math.cos(angle)*y,z+item.get("bottom",0))
         obj.rotation_euler.z += angle
+
+
+def visual_surface(item):
+    """图片从已鉴权的场景字节解码，不访问网络；灯布参与照明，屏幕可自行发光。"""
+    visual=item["visual"];screen=item["type"]=="SCREEN"
+    with TemporaryDirectory(prefix="venue-visual-") as directory:
+        path=Path(directory)/("visual.png" if visual["mime"]=="image/png" else "visual.jpg")
+        path.write_bytes(base64.b64decode(visual["image"],validate=True));image=bpy.data.images.load(str(path),check_existing=False);image.pack()
+    width,height=(item["width"]*.98,item["height"]*.97) if screen else (item["width"]-.3,item["height"]-.25)
+    ratio=image.size[0]/image.size[1];target=width/height;u=v=1
+    if visual["fit"]=="contain":width*=min(1,ratio/target);height*=min(1,target/ratio)
+    else:u=min(1,target/ratio);v=min(1,ratio/target)
+    mat=material("屏幕主视觉" if screen else "印刷主视觉",(1,1,1),.3 if screen else .95)
+    texture=mat.node_tree.nodes.new("ShaderNodeTexImage");texture.image=image;shader=mat.node_tree.nodes.get("Principled BSDF")
+    mat.node_tree.links.new(texture.outputs["Color"],shader.inputs["Base Color"])
+    if screen:
+        mat.node_tree.links.new(texture.outputs["Color"],shader.inputs["Emission Color"]);shader.inputs["Emission Strength"].default_value=visual["brightness"]
+    y=-item["length"]/2-.008;center=item["height"]/2
+    obj=mesh("主视觉正面",[(-width/2,y,center-height/2),(width/2,y,center-height/2),(width/2,y,center+height/2),(-width/2,y,center+height/2)],[(0,1,2,3)],mat)
+    uv=obj.data.uv_layers.new(name="UVMap")
+    for loop,coordinate in zip(uv.data,[((1-u)/2,(1-v)/2),((1+u)/2,(1-v)/2),((1+u)/2,(1+v)/2),((1-u)/2,(1+v)/2)]):loop.uv=coordinate
 
 
 def render(scene_data, output):
@@ -136,10 +177,16 @@ def render(scene_data, output):
     scene = bpy.context.scene
     room,objects = scene_data["document"]["room"],scene_data["document"]["objects"]
     outline,walls,height = room["geometry"]["outline"],room["geometry"]["walls"],room["height"]
-    mats = {"wall":material("米灰墙面（方案设定）",(.55,.49,.4),.8,30),"ceiling":material("暖白顶棚（方案设定）",(.75,.72,.65)),
-            "floor":material("地毯（方案设定）",(.19,.17,.14),.95,120),"wood":material("木饰面（方案设定）",(.12,.065,.03),.4,25),
+    appearance=room.get("appearance",{})
+    def color(value):
+        # UI颜色是sRGB；Cycles材质输入使用线性RGB，避免相同色号在预览与成图中明显偏亮。
+        values=[int(value[i:i+2],16)/255 for i in (1,3,5)]
+        return tuple(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in values)
+    mats = {"wall":material("米灰墙面（方案设定）",color(appearance.get("wall","#e6dfd2")),.8,30),"ceiling":material("暖白顶棚（方案设定）",(.75,.72,.65)),
+            "floor":material("地毯（方案设定）",color(appearance.get("floor","#b6a999")),.95,120),"wood":material("木饰面（方案设定）",(.12,.065,.03),.4,25),
             "cloth":material("暖白桌布（方案设定）",(.78,.74,.65),.85,160),"dark":material("设备深色面",(.025,.03,.04)),
-            "screen":material("屏幕示意",(.18,.28,.34))}
+            "screen":material("屏幕示意",(.18,.28,.34)),"metal":material("支架金属",(.5,.55,.6),.28),"glass":material("门窗玻璃",(.75,.88,.94),.12)}
+    glass=mats["glass"].node_tree.nodes.get("Principled BSDF");glass.inputs["Transmission Weight"].default_value=.92;glass.inputs["IOR"].default_value=1.45
     # Blender 4.4返回原顶点索引，凹多边形按真实边界三角化，不能用外接矩形填地面。
     polygon = [Vector((p["x"],p["y"],0)) for p in outline]
     faces = tessellate_polygon([polygon])
@@ -149,12 +196,13 @@ def render(scene_data, output):
     mesh("完整层高顶棚",[(x,y,height) for x,y,z in vertices],[tuple(reversed(f)) for f in faces],mats["ceiling"])
     for wall in walls:
         a,b = wall["start"],wall["end"]
-        span = math.hypot(b["x"]-a["x"],b["y"]-a["y"])
-        angle = math.atan2(b["y"]-a["y"],b["x"]-a["x"])
-        center = ((a["x"]+b["x"])/2,(a["y"]+b["y"])/2)
-        # 仅装饰当前墙段，不补轮廓边、不跨门洞，也不使用三维预览的剖切低墙高度。
-        box("实际墙段",(*center,height/2),(span,wall["thickness"],height),mats["wall"],angle,.008)
-        box("木质墙裙（方案设定）",(*center,.35),(span,wall["thickness"]+.03,.7),mats["wood"],angle,.008)
+        for section in wall_sections(wall,objects,height):
+            x,y,w,bottom,h,angle=(section[k] for k in ("x","y","width","bottom","height","angle"))
+            box("实际墙段",(x,y,bottom+h/2),(w,wall["thickness"],h),mats["wall"],angle,.008)
+            skirt=min(h,max(0,.7-bottom))
+            if skirt>0:box("木质墙裙（方案设定）",(x,y,bottom+skirt/2),(w,wall["thickness"]+.03,skirt),mats["wood"],angle,.008)
+    # 未实测的室外使用中性地面和环境光，不伪造酒店外景，也不让门窗外落入黑色虚空。
+    box("中性室外地面",(room["width"]/2,room["length"]/2,-.12),(1000,1000,.1),material("室外中性地面",(.35,.39,.44),.9))
     for item in objects:
         furniture(item,mats)
     minimum_x,maximum_x = min(p["x"] for p in outline),max(p["x"] for p in outline)
@@ -167,7 +215,7 @@ def render(scene_data, output):
                 continue
             lamp = bpy.data.lights.new("室内面光（方案设定）","AREA")
             lamp.energy = 100*(height/3.5)**1.6
-            lamp.color = (1,.84,.66)
+            lamp.color = (1,.84,.66) if appearance.get("light","warm")=="warm" else ((.84,.92,1) if appearance.get("light")=="daylight" else (1,1,1))
             lamp.shape = "DISK"
             lamp.size = 2.5
             obj = bpy.data.objects.new(lamp.name,lamp)
@@ -213,7 +261,8 @@ def render(scene_data, output):
     scene.render.resolution_percentage = 100
     scene.world = bpy.data.worlds.new("环境光")
     scene.world.use_nodes = True
-    scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = .12
+    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (.55,.67,.85,1) if appearance.get("exterior")=="daylight" else (.6,.63,.68,1)
+    scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = .55
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
     scene.view_settings.exposure = .7

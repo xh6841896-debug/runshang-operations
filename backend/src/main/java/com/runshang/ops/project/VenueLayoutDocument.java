@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 /** 二维与三维使用同一米制数据；模型只接受有限归一化三角网格，不存脚本或远程资源引用。 */
 final class VenueLayoutDocument {
     private VenueLayoutDocument() {}
-    static final Set<String> TYPES=Set.of("TABLE","ROUND_TABLE","CHAIR","STAGE","LECTERN","SCREEN","BOOTH","CHECKIN","NAMEPLATE","OBSTACLE","DOOR","EXIT","SOFA","COFFEE_TABLE","SPEAKER","CUSTOM");
+    static final Set<String> TYPES=Set.of("TABLE","ROUND_TABLE","CHAIR","STAGE","LECTERN","SCREEN","BOOTH","CHECKIN","NAMEPLATE","OBSTACLE","DOOR","EXIT","SOFA","COFFEE_TABLE","SPEAKER","CUSTOM","WINDOW","BACKDROP","TRUSS");
     static JsonNode defaults(ObjectMapper mapper,String name) {
         var doc=mapper.createObjectNode(); doc.put("schemaVersion",1); doc.put("name",name);
         var room=doc.putObject("room"); room.put("width",12); room.put("length",18); room.put("height",3.5); room.put("estimated",true); room.put("grid",0.1);
@@ -21,6 +21,18 @@ final class VenueLayoutDocument {
         text(doc,"name",160,false); var room=doc.path("room"); if(!room.isObject() || !room.path("estimated").isBoolean()) fail("请设置场地尺寸和尺寸来源");
         number(room,"width",1,300); number(room,"length",1,300); number(room,"height",1,50); number(room,"grid",0.01,1);
         if(room.has("geometry")) geometry(room);
+        if(room.has("appearance")) {
+            var appearance=room.path("appearance");
+            if(!appearance.isObject()||appearance.size()!=4||!appearance.path("floor").asText().matches("#[0-9a-fA-F]{6}")||!appearance.path("wall").asText().matches("#[0-9a-fA-F]{6}")||!Set.of("warm","neutral","daylight").contains(appearance.path("light").asText())||!Set.of("neutral","daylight").contains(appearance.path("exterior").asText()))fail("场地材质与环境设置无效");
+        }
+        if(doc.has("cameras")) {
+            if(!doc.path("cameras").isArray()||doc.path("cameras").size()>20)fail("最多保存20个机位");
+            var cameraIds=new HashSet<String>();
+            for(var view:doc.path("cameras")) {
+                text(view,"id",64,false);text(view,"name",60,false);if(!cameraIds.add(view.path("id").asText()))fail("机位编号重复");
+                var camera=view.path("camera");for(String key:List.of("x","targetX"))number(camera,key,0,room.path("width").asDouble());for(String key:List.of("y","targetY"))number(camera,key,0,room.path("length").asDouble());number(camera,"eyeHeight",1.2,Math.min(2,room.path("height").asDouble()-.1));
+            }
+        }
         var objects=doc.path("objects"); if(!objects.isArray() || objects.size()>2000) fail("场地最多容纳2000个物品");
         var ids=new HashSet<String>();
         for(var item:objects) {
@@ -30,19 +42,33 @@ final class VenueLayoutDocument {
             if(item.has("definitionName"))text(item,"definitionName",100,false);
             if(item.has("shape") && !Set.of("box","cylinder","ellipsoid").contains(item.path("shape").asText()))fail("物品基本外形无效");
             if(item.has("model"))model(item.path("model"));
+            // 图片只可引用已扫描的私有素材ID；发布范围由场地服务另外校验，绝不接受内嵌图片或外部URL。
+            if(item.has("role")&&!Set.of("structure","event").contains(item.path("role").asText()))fail("物品归属无效");
+            if(item.has("bottom"))number(item,"bottom",0,room.path("height").asDouble());
+            if(item.has("visual")) {
+                var visual=item.path("visual");if(!Set.of("SCREEN","BACKDROP").contains(item.path("type").asText())||!visual.isObject()||visual.size()!=3||!Set.of("contain","cover").contains(visual.path("fit").asText()))fail("主视觉设置无效");
+                try{UUID.fromString(visual.path("assetId").asText());}catch(IllegalArgumentException failure){fail("主视觉编号无效");}
+                number(visual,"brightness",0,3);
+            }
+            if(item.has("opening")) {
+                var opening=item.path("opening");String kind=opening.path("kind").asText();
+                if(!opening.isObject()||opening.size()!=2||!(item.path("type").asText().equals("WINDOW")?kind.equals("window"):item.path("type").asText().equals("DOOR")&&Set.of("single","double","glass","open").contains(kind)))fail("门窗形式无效");
+                number(opening,"angle",0,110);
+            }
             for(String key:List.of("tableId","seatId","rosterId"))if(item.has(key)) {
                 text(item,key,64,false);
                 if(!"NAMEPLATE".equals(item.path("type").asText()))fail("只有桌签可关联桌位、座位或名单");
             }
             if(!item.path("locked").isBoolean() || !item.path("color").asText().matches("#[0-9a-fA-F]{6}")) fail("物品属性无效");
             number(item,"x",0,300); number(item,"y",0,300); number(item,"width",0.02,300); number(item,"length",0.02,300); number(item,"height",0.01,50); number(item,"rotation",-360,360);
+            if(!item.has("model")&&Set.of("DOOR","WINDOW","BACKDROP","TRUSS").contains(item.path("type").asText())&&(item.path("width").asDouble()<.4||item.path("height").asDouble()<.3))fail("框架宽度至少0.4米，高度至少0.3米");
             if(!item.path("seats").isIntegralNumber() || item.path("seats").asInt()<0 || item.path("seats").asInt()>100) fail("座位数应为0至100");
             double radians=Math.toRadians(item.path("rotation").asDouble());
             double halfX=(Math.abs(Math.cos(radians))*item.path("width").asDouble()+Math.abs(Math.sin(radians))*item.path("length").asDouble())/2;
             double halfY=(Math.abs(Math.sin(radians))*item.path("width").asDouble()+Math.abs(Math.cos(radians))*item.path("length").asDouble())/2;
             double x=item.path("x").asDouble(),y=item.path("y").asDouble();
             if(x-halfX<-.001 || y-halfY<-.001 || x+halfX>room.path("width").asDouble()+.001 || y+halfY>room.path("length").asDouble()+.001) fail("物品“"+item.path("label").asText()+"”超出场地，请调整位置或尺寸");
-            if(item.path("height").asDouble()>room.path("height").asDouble()) fail("物品高度超过层高");
+            if(item.path("height").asDouble()+item.path("bottom").asDouble()>room.path("height").asDouble()) fail("物品高度超过层高");
         }
         for(var item:objects)for(String key:List.of("tableId","seatId"))if(item.has(key)) {
             JsonNode target=null;for(var candidate:objects)if(candidate.path("id").asText().equals(item.path(key).asText()))target=candidate;

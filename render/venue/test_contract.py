@@ -1,7 +1,8 @@
 """验证跨平台渲染的数据边界和图纸隔离，不依赖GPU，也不复制渲染实现。"""
 import copy
 import unittest
-from contract import digest, validate
+import base64
+from contract import digest, validate, wall_sections
 
 
 def sample():
@@ -11,6 +12,18 @@ def sample():
 
 
 class ContractTest(unittest.TestCase):
+    def test_visual_bytes_are_bounded_and_door_window_openings_keep_solid_headers(self):
+        # 只使用合成1像素PNG，拒绝把URL或伪造大尺寸图片交给Blender解码。
+        png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=')
+        source=sample();item={"type":"SCREEN","x":3,"y":4,"width":2,"length":.1,"height":1,"rotation":0,"color":"#abcdef","visual":{"image":base64.b64encode(png).decode(),"mime":"image/png","fit":"contain","brightness":1}}
+        source['document']['objects']=[item];self.assertEqual(validate(source)['document']['objects'][0]['visual']['fit'],'contain')
+        item['visual']['image']='https://example.invalid/image.png'
+        with self.assertRaises(ValueError):validate(source)
+        wall={"start":{"x":0,"y":0},"end":{"x":12,"y":0},"thickness":.2}
+        sections=wall_sections(wall,[{"type":"WINDOW","x":6,"y":.1,"width":3,"height":2,"bottom":.9,"rotation":0,"opening":{"kind":"window","angle":0}}],3.5)
+        center=[s for s in sections if s['x']==6]
+        self.assertEqual([s['bottom'] for s in center],[0,2.9]);self.assertAlmostEqual(center[1]['height'],.6)
+
     def test_openings_and_current_height_are_preserved(self):
         result=validate(sample())
         self.assertEqual(len(result["document"]["room"]["geometry"]["walls"]),2)

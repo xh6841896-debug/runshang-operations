@@ -27,9 +27,10 @@ public class FormDraftService {
     private final ObjectMapper mapper;
     private final ProjectDirectory directory;
     private final ProjectService projects;
+    private final VenueLayoutService layouts;
 
-    public FormDraftService(JdbcTemplate jdbc, ObjectMapper mapper, ProjectDirectory directory, ProjectService projects) {
-        this.jdbc=jdbc; this.mapper=mapper; this.directory=directory; this.projects=projects;
+    public FormDraftService(JdbcTemplate jdbc, ObjectMapper mapper, ProjectDirectory directory, ProjectService projects,VenueLayoutService layouts) {
+        this.jdbc=jdbc; this.mapper=mapper; this.directory=directory; this.projects=projects;this.layouts=layouts;
     }
 
     public View get(String key) {
@@ -45,7 +46,7 @@ public class FormDraftService {
     public View save(String key, Input input) {
         directory.lockForProjectWrite();
         authorize(key);
-        validateContent(input.content());
+        validateContent(input.content(),key.startsWith("venue-layout:")?2_000_000:65536);
         int changed;
         if (input.revision()==0) {
             changed=jdbc.update("INSERT INTO employee_form_draft(employee_id,draft_key,content) VALUES (?,?,?::jsonb) ON CONFLICT DO NOTHING", directory.actor().employeeId(), key, input.content().toString());
@@ -65,13 +66,21 @@ public class FormDraftService {
     }
 
     static void validateContent(JsonNode content) {
-        if (content==null || !content.isObject() || content.toString().getBytes(StandardCharsets.UTF_8).length>65536)
+        validateContent(content,65536);
+    }
+    private static void validateContent(JsonNode content,int maximum) {
+        if (content==null || !content.isObject() || content.toString().getBytes(StandardCharsets.UTF_8).length>maximum)
             throw new ApiException("DRAFT_INVALID", "草稿内容过长或格式不正确", HttpStatus.BAD_REQUEST);
     }
 
     private void authorize(String key) {
         String[] parts=key.split(":", -1);
         String kind=parts[0];
+        // 场地草稿继续归员工本人；每次恢复和保存都使用正式场地/活动的编辑授权，不能借草稿绕过项目范围。
+        if(kind.equals("venue-layout")&&(parts.length==2||parts.length==4)) {
+            layouts.authorizeModelAnalysis(id(parts[1]),parts.length==4?id(parts[2]):null,parts.length==4?id(parts[3]):null);
+            return;
+        }
         if (kind.equals("project-create") && parts.length==1) {
             requirePermission("project:read");
             if (!directory.canManage()) denied();

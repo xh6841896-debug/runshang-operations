@@ -38,7 +38,7 @@ public class VenueLayoutService {
     public View get(UUID venue) { var resource=resources.require(venue); venue(resource,false); return base(venue,(String)resource.get("name")); }
     @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
     public View save(UUID venue,SaveInput input) {
-        directory.lockForWrite(); var resource=resources.require(venue); venue(resource,true); var old=row("venue_layout","venue_id",venue); revision(old,input.revision()); var doc=VenueLayoutDocument.validate(input.document());
+        directory.lockForWrite(); var resource=resources.require(venue); venue(resource,true); var old=row("venue_layout","venue_id",venue); revision(old,input.revision()); var doc=VenueLayoutDocument.validate(input.document());VenueVisualAssetService.requireReferences(jdbc,doc,venue,null,null);
         jdbc.update("""
             INSERT INTO venue_layout(venue_id,document,updated_by) VALUES (?,?::jsonb,?)
             ON CONFLICT(venue_id) DO UPDATE SET document=excluded.document,revision=venue_layout.revision+1,updated_by=excluded.updated_by,updated_at=now()
@@ -47,7 +47,7 @@ public class VenueLayoutService {
     }
     @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
     public UUID template(UUID venue,TemplateInput input) {
-        directory.lockForWrite(); venue(resources.require(venue),true); var doc=VenueLayoutDocument.validate(input.document()); UUID id=UUID.randomUUID();
+        directory.lockForWrite(); venue(resources.require(venue),true); var doc=VenueLayoutDocument.validate(input.document());VenueVisualAssetService.requireReferences(jdbc,doc,venue,null,null); UUID id=UUID.randomUUID();
         // 共享模板只复用位置与样式，不传播某场活动的真实参会人姓名。
         int index=1; for(var object:doc.path("objects")) if("NAMEPLATE".equals(object.path("type").asText())) {var value=(com.fasterxml.jackson.databind.node.ObjectNode)object;value.put("label","桌签"+index++);value.remove("rosterId");}
         jdbc.update("INSERT INTO venue_layout_template(id,venue_id,name,document,created_by) VALUES (?,?,?,?::jsonb,?)",id,venue,input.name().trim(),json(doc),directory.actor().employeeId());
@@ -69,7 +69,7 @@ public class VenueLayoutService {
     @PreAuthorize("hasAuthority('project:read')")
     public View saveActivity(UUID project,UUID activity,ActivityInput input) {
         access.write(project,"activities"); access.activeActivity(project,activity); var old=row("activity_venue_layout","activity_id",activity); revision(old,input.revision());
-        venue(resources.requireForProject(project,input.venueId()),true); var doc=VenueLayoutDocument.validate(input.document());
+        venue(resources.requireForProject(project,input.venueId()),true); var doc=VenueLayoutDocument.validate(input.document());VenueVisualAssetService.requireReferences(jdbc,doc,input.venueId(),project,activity);
         // 名单关联必须来自当前活动且显式启用名单模块，不能把跨项目人员标识写入活动快照。
         for(var object:doc.path("objects"))if(object.has("rosterId")) {
             access.read(project,"roster");UUID roster;
