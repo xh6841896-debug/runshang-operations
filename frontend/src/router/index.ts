@@ -64,12 +64,9 @@ export const routes: RouteRecordRaw[] = [
       { path: "resources/:resource/activities/:project/:activity", name: "resource-activity-detail", component: () => import("../views/WorkflowRecordView.vue"), props: { kind: "activities" }, meta: { section: "resources", title: "历史活动", permission: "project:read" } },
       ...["activities/:project/:activity", "resources/:resource/activities/:project/:activity"].flatMap((path, index) => [
         { path: `${path}/registration-design`, name: `workspace-registration-design-${index}`, component: () => import("../views/RegistrationDesignerView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { section: index ? "resources" : "activities", title: "报名页面设计", permission: "project:read" } },
-        { path: `${path}/venue-layout`, name: `workspace-venue-layout-${index}`, component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { section: index ? "resources" : "activities", title: "场地布置", permission: "project:read" } },
       ]),
       // 页面设计与场地方案单独进入；路径作为实例键，切换活动时不会复用未保存的编辑器状态。
       { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
-      { path: "projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },
-      { path: "resources/:id/layout", name: "venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "场地底图与布置", permission: "resource:read" } },
       // 场次入口与控制台在工作区内，独立播放路由使用同样的员工权限但不加载后台外壳。
       { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
       { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },
@@ -111,6 +108,12 @@ export const routes: RouteRecordRaw[] = [
       { path: "forbidden", name: "forbidden", component: () => import("../views/ForbiddenView.vue"), meta: { title: "无访问权限" } },
     ],
   },
+  // 独立场地工作页保留原深链接、返回上下文和员工权限守卫，不加载管理系统导航外壳。
+  ...["/activities/:project/:activity", "/resources/:resource/activities/:project/:activity"].map((path, index) => ({
+    path: `${path}/venue-layout`, name: `workspace-venue-layout-${index}`, component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { section: index ? "resources" : "activities", title: "场地布置", permission: "project:read" },
+  })),
+  { path: "/projects/:project/activities/:activity/venue-layout", name: "activity-venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "活动场地布置", permission: "project:read" } },
+  { path: "/resources/:id/layout", name: "venue-layout", component: () => import("../views/VenueLayoutView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { section: "resources", title: "场地底图与布置", permission: "resource:read" } },
   { path: "/race-display/:id", name: "race-display", component: () => import("../views/RaceDisplayView.vue"), meta: { title: "赛事播放", permission: "race:read" } },
   // 未知地址保留原路径并明确提示，避免静默跳转掩盖失效链接；页面不包含业务数据。
   { path: "/:pathMatch(.*)*", name: "not-found", component: () => import("../views/NotFoundView.vue"), meta: { public: true, title: "页面不存在" } },

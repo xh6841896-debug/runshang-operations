@@ -31,6 +31,16 @@ function routerFor(records: RouteRecordRaw[] = routes) { return createRouter({ h
 const Host = defineComponent({ setup() { provideWorkspaceTrail(); return () => h("div", [h(WorkspaceBreadcrumbs), h(RouterView)]); } });
 
 describe("模块导航与页面层级", () => {
+  // 独立工作页沿用原链接与权限，避免只修共享场地却让活动入口仍嵌在管理外壳。
+  it("场地四种入口独立显示且保留模块权限",()=>{
+    const router=routerFor();
+    for(const [path,permission] of [["/resources/v/layout","resource:read"],["/activities/p/a/venue-layout","project:read"],["/projects/p/activities/a/venue-layout","project:read"],["/resources/v/activities/p/a/venue-layout","project:read"]]){
+      const target=router.resolve(path!);
+      expect(target.matched).toHaveLength(1);
+      expect(target.meta.permission).toBe(permission);
+      expect(target.meta.public).not.toBe(true);
+    }
+  });
   it("从结项检查选场和打开设计器都保留安全返回上下文", async()=>{
     const router=routerFor();await router.push('/projects/p?tab=evaluation&returnToClosure=1&returnTo=/projects?page=2');
     const route=router.currentRoute.value;

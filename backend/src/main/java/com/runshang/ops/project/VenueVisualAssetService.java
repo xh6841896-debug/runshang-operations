@@ -23,16 +23,18 @@ public class VenueVisualAssetService {
 
     public Map<String,Object> upload(UUID venue,UUID project,UUID activity,MultipartFile image) {
         transaction.executeWithoutResult(tx->layouts.authorizeModelAnalysis(venue,project,activity));
-        if(image.getSize()>5_000_000||!Set.of("image/png","image/jpeg").contains(Objects.toString(image.getContentType(),"")))throw invalid("请选择不超过5MB的PNG或JPG主视觉");
-        var clean=safety.prepare(image);
-        // 一张素材限制1MB，场景最多4MB图片；限制明确显示在上传处，不在后台自动改变客户设计稿。
-        if(clean.bytes().length>1_000_000)throw invalid("主视觉处理后超过1MB，请压缩图片后上传");
+        if(image.getSize()>VenueVisualImage.MAX_UPLOAD_BYTES||!Set.of("image/png","image/jpeg").contains(Objects.toString(image.getContentType(),"")))throw invalid("请选择不超过30MB的PNG或JPG主视觉");
+        var clean=safety.prepareVenueVisual(image);
+        // 上传支持30MB，超大像素图先受控采样；预览和收费场景另取副本，传输预算不作为上传限制。
+        if(clean.bytes().length>VenueVisualImage.MAX_UPLOAD_BYTES)throw invalid("主视觉安全处理后超过30MB，请缩小图片尺寸后上传");
         UUID id=UUID.randomUUID();String key="resources/venue-visuals/"+id;
         final String hash;
         try{hash=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(clean.bytes()));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
         store.put(key,clean.bytes(),clean.type());
-        UUID kept=null;
+        UUID kept=null;VenueVisualImage.Image preview;
         try{
+            // 编码可能耗时，放在最终写事务的权限复核之前，处理期间撤权不能发布私有图片。
+            preview=VenueVisualImage.fit(clean.bytes(),clean.type(),VenueVisualImage.PREVIEW_BYTES);
             // 短事务与素材回收共用身份写锁；相同图片仅在完全相同范围复用，不暴露跨活动素材是否存在。
             kept=transaction.execute(tx->{directory.lockForWrite();layouts.authorizeModelAnalysis(venue,project,activity);
                 var existing=jdbc.queryForList("SELECT id FROM venue_visual_asset WHERE venue_id=? AND project_id IS NOT DISTINCT FROM ?::uuid AND activity_id IS NOT DISTINCT FROM ?::uuid AND content_sha256=? AND retired_at IS NULL",venue,project,activity,hash);
@@ -40,12 +42,15 @@ public class VenueVisualAssetService {
                 jdbc.update("INSERT INTO venue_visual_asset(id,venue_id,project_id,activity_id,object_key,content_type,size_bytes,created_by,content_sha256) VALUES (?,?,?,?,?,?,?,?,?)",id,venue,project,activity,key,clean.type(),clean.bytes().length,directory.actor().employeeId(),hash);
                 audit.record("VENUE_VISUAL_UPLOAD","venue_visual_asset",id,project,"上传场地主视觉",null,Map.of("venueId",venue,"bytes",clean.bytes().length));return id;});
         }finally{if(!id.equals(kept))store.remove(key);}
-        return Map.of("id",kept,"url","data:"+clean.type()+";base64,"+Base64.getEncoder().encodeToString(clean.bytes()));
+        return Map.of("id",kept,"url","data:"+preview.mime()+";base64,"+Base64.getEncoder().encodeToString(preview.bytes()));
     }
     public Map<String,Object> preview(UUID venue,UUID project,UUID activity,UUID id) {
         read(venue,project,activity);var row=reference(jdbc,id,venue,project,activity);
-        byte[] bytes=store.read((String)row.get("object_key"),1_000_000);read(venue,project,activity);reference(jdbc,id,venue,project,activity);
-        return Map.of("url","data:"+row.get("content_type")+";base64,"+Base64.getEncoder().encodeToString(bytes));
+        byte[] bytes=store.read((String)row.get("object_key"),VenueVisualImage.MAX_UPLOAD_BYTES);
+        var preview=VenueVisualImage.fit(bytes,(String)row.get("content_type"),VenueVisualImage.PREVIEW_BYTES);
+        // 存储读取和图片编码结束后再核对读取范围，不能在慢操作前完成最后一次授权。
+        read(venue,project,activity);reference(jdbc,id,venue,project,activity);
+        return Map.of("url","data:"+preview.mime()+";base64,"+Base64.getEncoder().encodeToString(preview.bytes()));
     }
     private void read(UUID venue,UUID project,UUID activity){
         if((project==null)!=(activity==null))throw invalid("活动和项目须同时指定");
@@ -66,8 +71,9 @@ public class VenueVisualAssetService {
         for(var item:scene.path("document").path("objects"))if(item.has("visual")){
             var visual=(ObjectNode)item.path("visual");String id=visual.path("assetId").asText();
             if(!cached.containsKey(id)){
-                var row=reference(jdbc,UUID.fromString(id),venue,project,activity);byte[] bytes=store.read((String)row.get("object_key"),1_000_000);
-                var asset=scene.objectNode();asset.put("image",Base64.getEncoder().encodeToString(bytes));asset.put("mime",(String)row.get("content_type"));cached.put(id,asset);
+                var row=reference(jdbc,UUID.fromString(id),venue,project,activity);byte[] bytes=store.read((String)row.get("object_key"),VenueVisualImage.MAX_UPLOAD_BYTES);
+                var render=VenueVisualImage.fit(bytes,(String)row.get("content_type"),VenueVisualImage.RENDER_BYTES);
+                var asset=scene.objectNode();asset.put("image",Base64.getEncoder().encodeToString(render.bytes()));asset.put("mime",render.mime());cached.put(id,asset);
             }
             total+=cached.get(id).path("image").asText().length()*3/4;
             if(total>4_000_000)throw invalid("本次主视觉总大小超过4MB，请减少图片或压缩后再提交");

@@ -18,7 +18,7 @@ export function cameraIssue(c:VenueCamera,doc:VenueDocument) {
   if(Math.hypot(c.x-c.targetX,c.y-c.targetY)<.5)return "朝向点需距离机位至少0.5米。";
   if(doc.room.geometry?.walls.some(w=>distance(c,projectOnWall(c,w))<w.thickness/2+.1))return "机位落在墙体内，请移到通道或厅内。";
   // 悬挂屏幕只阻挡其真实高度范围，不能将人眼上方的设备误认为落地障碍。
-  const blocked=doc.objects.some(o=>{if(o.type==='DOOR'||o.type==='EXIT'||o.height+(o.bottom||0)<c.eyeHeight||(o.bottom||0)>c.eyeHeight)return false;const a=-o.rotation*Math.PI/180,dx=c.x-o.x,dy=c.y-o.y;return Math.abs(dx*Math.cos(a)-dy*Math.sin(a))<o.width/2+.1&&Math.abs(dx*Math.sin(a)+dy*Math.cos(a))<o.length/2+.1;});
+  const blocked=doc.objects.some(o=>{if(o.model?.decorative||o.model?.overhead||o.type==='DOOR'||o.type==='EXIT'||o.height+(o.bottom||0)<c.eyeHeight||(o.bottom||0)>c.eyeHeight)return false;const a=-o.rotation*Math.PI/180,dx=c.x-o.x,dy=c.y-o.y;return Math.abs(dx*Math.cos(a)-dy*Math.sin(a))<o.width/2+.1&&Math.abs(dx*Math.sin(a)+dy*Math.cos(a))<o.length/2+.1;});
   return blocked?"机位落在物品或柱子内，请调整拍摄位置。":"";
 }
 export function initialCamera(doc:VenueDocument):VenueCamera {

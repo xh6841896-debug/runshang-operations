@@ -80,7 +80,7 @@ watch([() => props.resource.id, () => props.refreshKey], () => { ++requestNumber
       <dl class="resource-definition-grid"><div v-for="[label, value] in fields" :key="label" :class="{ full: ['地址','统一社会信用代码'].includes(label) }"><dt>{{ $t(label) }}</dt><dd>{{ value }}</dd></div></dl>
       <section v-if="resource.kind === 'VENUE' && profile.logistics" class="drawer-section"><h3>{{ $t("交通与保障") }}</h3><p>{{ profile.logistics }}</p></section>
       <!-- 场地的尺寸与布置独立维护，详情入口同时供只读人员预览和维护人员编辑。 -->
-      <section v-if="resource.kind === 'VENUE'" class="drawer-section"><h3>{{ $t("底图与布置方案") }}</h3><p class="drawer-muted">{{ $t("按真实尺寸设计桌椅、桌签和设备，保存为活动可复用的底图与模板。") }}</p><RouterLink class="secondary-action" :to="`/resources/${resource.id}/layout`">{{ $t("打开场地编辑器") }}</RouterLink></section>
+      <section v-if="resource.kind === 'VENUE'" class="drawer-section"><h3>{{ $t("底图与布置方案") }}</h3><p class="drawer-muted">{{ $t("按真实尺寸设计桌椅、桌签和设备，保存为活动可复用的底图与模板。") }}</p><RouterLink class="secondary-action" :to="`/resources/${resource.id}/layout`">{{ $t("编辑共享场地底图") }}</RouterLink></section>
       <section v-if="profile.notes" class="drawer-section"><h3>{{ $t("内部备注") }}</h3><p>{{ profile.notes }}</p></section>
       <section class="drawer-section">
         <div class="drawer-section-heading"><h3>{{ $t("相关资料") }}</h3><button class="identity-link" @click="emit('files', resource)">{{ $t("图片与资料") }}</button></div>

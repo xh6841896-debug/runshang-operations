@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVenueProgress } from '../../venue/progress';
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { calibrateBlueprint, distance, maxOutlinePoints, maxPlanWalls, outlineEdges, projectOnWall, validOutline, type PlanPoint, type VenueGeometry } from "../../venue/blueprint";
 import { scaleRecognizedBlueprint, type BlueprintRecognition } from "../../venue/blueprint-recognition";
@@ -8,18 +9,21 @@ import { ApiError } from "../../api/http";
 import type { ModelDraft } from '../../venue/model-draft';
 
 // 本机识别不传原图；仅在用户选择 DeepSeek 时提交当前预览，确认后才把米制几何写入编辑文档。
+const progress=useVenueProgress();
 const props = defineProps<{
   room: VenueDocument["room"]; hasObjects: boolean; disabled: boolean;
   recognizeWithDeepSeek?: (drawing:Blob,signal:AbortSignal) => Promise<ModelBlueprint>;
   deepSeekMessage?: string;
   controlsTarget?: HTMLElement;
+  wallControlsTarget?:HTMLElement;
+  embedded?:boolean;
   objects?:VenueObject[];
   placing?:VenueObject;
   restore?:ModelDraft;
   saveDrawing?:(image:Blob)=>Promise<{id:string}>;
   loadDrawing?:(id:string)=>Promise<{url:string}>;
 }>();
-const emit = defineEmits<{ apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]];ready:[value:boolean];select:[ids:string[]];place:[x:number,y:number];draft:[value:ModelDraft] }>();
+const emit = defineEmits<{ needPlan:[]; apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]];ready:[value:boolean];wall:[index:number|undefined];select:[ids:string[]];place:[x:number,y:number];draft:[value:ModelDraft] }>();
 // 只显示当前步骤需要的动作；识别出的闭合线必须经过员工确认，尺寸文字不等于已校准几何。
 const modelSteps=['确认轮廓','校准尺寸','校对结构'];
 const modelStep=ref(props.room.geometry&&!props.room.estimated?2:0),completedStep=ref(modelStep.value);
@@ -35,7 +39,7 @@ const hints = {
   opening:"沿同一段墙点击门洞两侧，保留门洞两边的墙。",
   erase:"点击要移除的墙段。"
 };
-const svg = ref<SVGSVGElement>(), tool = ref<Tool>("outline"), draft = ref<PlanPoint[]>([]);
+const svg = ref<SVGSVGElement>(), tool = ref<Tool>(props.room.geometry&&!props.room.estimated?"inspect":"outline"), draft = ref<PlanPoint[]>([]);
 const pickedWall=ref<number>(),wallLength=ref(0),wallThickness=ref(.2);
 /** 选中墙后直接按米输入，几何仍由原有应用与撤销流程保存，不建立另一套建筑数据。 */
 function updateWall(){
@@ -117,12 +121,14 @@ const geometry = computed(() => awaitingScale.value ? undefined : previewRoom.va
 const imageSize = computed(() => awaitingScale.value ? image.value : scaled.value ?? image.value);
 
 function useTool(next: Tool) {
-  tool.value = next; draft.value = []; openingWall.value = undefined; error.value = "";
+  tool.value = next; draft.value = [];pickedWall.value=undefined;emit('wall',undefined); openingWall.value = undefined; error.value = "";
 }
+// 进入需要图上点选的工具时通知父页回到平面；三维预览本身仍可自由查看。
+watch(tool,value=>{if(['outline','wall','scale'].includes(value))emit('needPlan');});
 function fit() { zoom.value = 1; anchor.value = undefined; }
 function zoomAt(event: WheelEvent) {
   const point = cursor(event);
-  const next = Math.min(16, Math.max(1, zoom.value * (event.deltaY < 0 ? 1.25 : .8)));
+  const next = Math.min(200, Math.max(.1, zoom.value * (event.deltaY < 0 ? 1.25 : .8)));
   const center = anchor.value ?? {x:bounds.value.width/2,y:bounds.value.length/2};
   anchor.value = next === 1 ? undefined : {
     x:point.x + (center.x-point.x)*zoom.value/next,
@@ -158,9 +164,10 @@ async function readDrawing(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0];
   input.value = "";
   if (!file || reading.value || deepSeekWorking.value) return;
+  const operation=progress?.start('导入平面图',['读取图纸','生成预览','保存工作底图','本机提取轮廓']);
   reading.value = true; error.value = "";
   try {
-    if (file.size > 20 * 1024 ** 2 || !/\.(pdf|png|jpe?g)$/i.test(file.name)) throw Error("请选择不超过 20 MB 的 PDF、PNG 或 JPG 图纸。");
+    await operation?.step(0);if (file.size > 20 * 1024 ** 2 || !/\.(pdf|png|jpe?g)$/i.test(file.name)) throw Error("请选择不超过 20 MB 的 PDF、PNG 或 JPG 图纸。");
     const canvas = document.createElement("canvas");
     if (/\.pdf$/i.test(file.name)) {
       const { loadPdf } = await import("../../files/archive-documents");
@@ -182,10 +189,10 @@ async function readDrawing(event: Event) {
         canvas.getContext("2d")!.drawImage(bitmap,0,0);
       } finally { bitmap.close(); }
     }
-    const preview = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
+    await operation?.step(1);const preview = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
     if (!preview) throw Error("无法生成图纸预览。");
     // 自动恢复只引用经过服务端扫描的私有图片；以有界JPEG保存工作底图，原始预览继续用于本次读图。
-    if(props.saveDrawing){
+    await operation?.step(2);if(props.saveDrawing){
       const recovery=document.createElement('canvas'),ratio=Math.min(1,1600/Math.max(canvas.width,canvas.height));
       recovery.width=Math.round(canvas.width*ratio);recovery.height=Math.round(canvas.height*ratio);
       const ctx=recovery.getContext('2d')!;ctx.fillStyle='#fff';ctx.fillRect(0,0,recovery.width,recovery.height);ctx.drawImage(canvas,0,0,recovery.width,recovery.height);
@@ -199,15 +206,15 @@ async function readDrawing(event: Event) {
     drawingBlob.value=preview; selectedUncertain.value=undefined;deepSeekDraft.value=false; modelResult.value=undefined; scaleSource.value=undefined;
     recognition.value=undefined; pending.value=false; verifiedScale.value=false;
     scaled.value=undefined; actual.value=undefined;modelStep.value=0;completedStep.value=0; fit(); useTool("outline");
-    const detected=await recognize(canvas);
+    await operation?.step(3);const detected=await recognize(canvas);
     if (disposed) return;
-    if (!detected) { error.value="未识别到闭合场地。可更换清晰图纸，或校准后手动描图。"; return; }
+    if (!detected) { error.value="未识别到闭合场地。可更换清晰图纸，或校准后手动描图。";operation?.finish("图纸已导入，请手动描图"); return; }
     recognition.value=detected;
     const width=detected.width*detected.metresPerPixel;
     scaled.value={width,length:width*canvas.height/canvas.width};
-    pending.value=true; useTool("wall");
+    pending.value=true; useTool("wall");operation?.finish("图纸已导入，轮廓待校对");
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : "图纸读取失败。";
+    error.value = cause instanceof Error ? cause.message : "图纸读取失败。";operation?.fail(error.value);
   } finally { reading.value = false;draft.value=[...draft.value]; }
 }
 
@@ -215,9 +222,11 @@ async function readDrawing(event: Event) {
 async function analyzeWithDeepSeek() {
   if (!props.recognizeWithDeepSeek || !drawingBlob.value || !image.value || deepSeekWorking.value || props.disabled) return;
   const {width,length}=image.value;
+  const operation=progress?.start("DeepSeek 辅助识图",["准备图纸","等待识图服务","整理校对结果"]);
   const controller=new AbortController();
   modelRequest=controller; deepSeekWorking.value=true; error.value="";modelRequestId.value="";
   try {
+    await operation?.step(0);
     // 恢复底图以JPEG压缩存储；识图接口只接受PNG，提交前转换真实字节而非仅修改文件名。
     if(drawingBlob.value.type!=="image/png") {
       const bitmap=await createImageBitmap(drawingBlob.value);
@@ -230,11 +239,13 @@ async function analyzeWithDeepSeek() {
       } finally { bitmap.close(); }
     }
     if(disposed || controller.signal.aborted)return;
+    await operation?.step(1,"已提交识图，等待服务返回；耗时不固定");
     const analysis=await props.recognizeWithDeepSeek(drawingBlob.value,controller.signal);
     if (disposed || controller.signal.aborted) return;
+    await operation?.step(2);
     if(!pending.value&&props.room.geometry) {
       // 已应用并修整的结构只补充读图依据，不能再用旧本机草稿覆盖手工校对结果。
-      modelResult.value=analysis;selectedUncertain.value=undefined;reviewOpen.value=true;return;
+      modelResult.value=analysis;selectedUncertain.value=undefined;reviewOpen.value=true;operation?.finish("识图结果已返回，请校对");return;
     }
     const factor=30/Math.max(width,length);
     const review=resolveBlueprintScale(analysis.dimensions,width,length);
@@ -246,9 +257,10 @@ async function analyzeWithDeepSeek() {
     if(!scaleRecognizedBlueprint(result,size.width,size.length)) throw Error("DeepSeek 未返回可预览的场地轮廓。");
     deepSeekDraft.value=!recognition.value;recognition.value=result; scaled.value=size;selectedUncertain.value=undefined; modelResult.value=analysis;
     if(scaleSource.value!=="manual") { verifiedScale.value=false;scaleSource.value=undefined; }
-    pending.value=true;modelStep.value=0;completedStep.value=0; fit(); useTool("wall");
+    pending.value=true;modelStep.value=0;completedStep.value=0; fit(); useTool("wall");operation?.finish("识图结果已返回，请校对");
   } catch (cause) {
     if (!controller.signal.aborted) error.value=cause instanceof Error?cause.message:"DeepSeek 识图失败。";
+    operation?.fail(controller.signal.aborted?"识图已取消":error.value);
     // 请求编号只用于管理员关联本次失败；不展示模型原文、图纸内容或内部推理。
     if(cause instanceof ApiError)modelRequestId.value=cause.requestId||"";
   } finally {
@@ -399,7 +411,7 @@ function pick(event: MouseEvent) {
   });
   const wall = current.walls[index];
   if (!wall) { error.value = "请点击要操作的墙段。"; return; }
-  if(tool.value==='inspect'){pickedWall.value=index;wallLength.value=round(distance(wall.start,wall.end));wallThickness.value=wall.thickness;return;}
+  if(tool.value==='inspect'){emit('select',[]);pickedWall.value=index;emit('wall',index);wallLength.value=round(distance(wall.start,wall.end));wallThickness.value=wall.thickness;return;}
   if (tool.value === "erase") { apply({...current,walls:current.walls.filter((_,i) => i !== index)}); return; }
   const end = projectOnWall(point,wall), start = draft.value[0];
   if (distance(point,end) > Math.max(wall.thickness/2,marker.value*2)) { error.value = "请沿同一墙段选取门洞的另一端。"; return; }
@@ -410,6 +422,10 @@ function pick(event: MouseEvent) {
   const remaining = [{...wall,end:left},{...wall,start:right}].filter(part => distance(part.start,part.end) >= .05);
   apply({...current,walls:current.walls.flatMap((part,i) => i === index ? remaining : [part])});
 }
+// 建筑分类面板直接选择工具；导入与校准仍进入原有草稿确认流程。
+function selectTool(next:Tool){goStep(next==='outline'?0:2);useTool(next);}
+function zoomBy(factor:number){zoom.value=Math.min(200,Math.max(.1,zoom.value*factor));}
+defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing});
 </script>
 
 <template>
@@ -418,9 +434,9 @@ function pick(event: MouseEvent) {
       <fieldset class="blueprint-controls" :disabled="disabled || reading || deepSeekWorking">
         <nav class="model-steps" :aria-label="$t('建模确认步骤')"><button v-for="(label,index) in modelSteps" :key="label" type="button" :disabled="index>completedStep" :aria-current="modelStep===index?'step':undefined" @click="goStep(index)">{{ index+1 }} · {{ $t(label) }}</button></nav>
         <div class="blueprint-mainbar">
-          <template v-if="modelStep===0"><label class="secondary-action blueprint-upload">{{ $t(image?'更换图纸':'导入平面图') }}<input type="file" :aria-label="$t('导入平面图')" accept=".pdf,.png,.jpg,.jpeg" @change="readDrawing" /></label><button v-if="image" class="secondary-action" :disabled="!recognizeWithDeepSeek" type="button" @click="analyzeWithDeepSeek">{{ $t(deepSeekWorking?'正在读取…':'DeepSeek 辅助读图') }}</button><button v-if="pending" class="secondary-action" @click="useManual">{{ $t('轮廓不对，重新描绘') }}</button><button class="primary-action" type="button" :disabled="!geometry" @click="nextModelStep">{{ $t('确认轮廓 → 校准尺寸') }}</button></template>
+          <template v-if="modelStep===0"><label v-if="!embedded" class="secondary-action blueprint-upload">{{ $t(image?'更换图纸':'导入平面图') }}<input type="file" :aria-label="$t('导入平面图')" accept=".pdf,.png,.jpg,.jpeg" @change="readDrawing" /></label><button v-if="image" class="secondary-action" :disabled="!recognizeWithDeepSeek" type="button" @click="analyzeWithDeepSeek">{{ $t(deepSeekWorking?'正在读取…':'DeepSeek 辅助读图') }}</button><button v-if="pending" class="secondary-action" @click="useManual">{{ $t('轮廓不对，重新描绘') }}</button><button class="primary-action" type="button" :disabled="!geometry" @click="nextModelStep">{{ $t('确认轮廓 → 校准尺寸') }}</button></template>
           <template v-if="modelStep===1 && !image"><span>{{ $t('当前使用场地设置中的米制尺寸。请核对长宽和层高。') }}</span><button class="primary-action" :disabled="room.estimated||!room.geometry" @click="nextModelStep">{{ $t('尺寸已核对 → 校对结构') }}</button></template>
-          <template v-if="modelStep===2"><button v-if="pending" class="secondary-action" :disabled="!previewRoom" @click="confirmRecognition">{{ $t('采用草稿并细调') }}</button><button class="secondary-action" :aria-pressed="nodesVisible" @click="nodesVisible=!nodesVisible">{{ $t('调整节点') }}</button><span>{{ $t('核对门窗与柱子后，点击上方“确认模型并保存 → 摆放”。') }}</span></template>
+          <template v-if="modelStep===2"><button v-if="pending" class="secondary-action" :disabled="!previewRoom" @click="confirmRecognition">{{ $t('采用草稿并细调') }}</button><button class="secondary-action" :aria-pressed="nodesVisible" @click="nodesVisible=!nodesVisible">{{ $t('调整节点') }}</button><span>{{ $t('核对门窗与柱子后，可保存方案或切换到场地布置。') }}</span></template>
 
           <span class="blueprint-spacer" /><slot name="history" />
         </div>
@@ -434,7 +450,8 @@ function pick(event: MouseEvent) {
           <button v-if="modelStep===0" class="secondary-action" :aria-pressed="tool==='outline'" @click="useTool('outline')">{{ $t('描场地轮廓') }}</button><template v-if="modelStep===2"><button v-for="(label,name) in tools" v-show="name!=='outline'" :key="name" class="secondary-action" type="button" :aria-pressed="tool===name" :disabled="!geometry" @click="useTool(name)">{{ $t(label) }}</button></template>
           <label v-if="tool==='outline'||tool==='wall'">{{ $t('墙厚（米）') }}<input v-model.number="thickness" type="number" min=".02" max="2" step=".01" /></label><button v-if="tool==='outline'" class="primary-action" type="button" :disabled="draft.length<3" @click="finishOutline">{{ $t('闭合轮廓') }}</button><button v-if="draft.length" class="secondary-action" type="button" @click="draft.pop();openingWall=undefined">{{ $t('撤回上一点') }}</button>
         </div>
-        <div v-if="modelStep===2&&pickedWall!==undefined&&tool==='inspect'" class="blueprint-toolrow"><strong>墙段 {{ pickedWall+1 }}</strong><label>墙长(m)<input v-model.number="wallLength" type="number" min=".05" max="300" step=".05" @change="updateWall" /></label><label>墙厚(m)<input v-model.number="wallThickness" type="number" min=".02" max="2" step=".01" @change="updateWall" /></label></div>
+        <!-- 墙段仍由本组件维护，独立工作页将精确参数投影到右侧上下文属性。 -->
+        <Teleport :to="wallControlsTarget||'body'" :disabled="!wallControlsTarget"><div v-if="modelStep===2&&pickedWall!==undefined&&tool==='inspect'" class="blueprint-toolrow"><strong>墙段 {{ pickedWall+1 }}</strong><label>墙长(m)<input v-model.number="wallLength" type="number" min=".05" max="300" step=".05" @change="updateWall" /></label><label>墙厚(m)<input v-model.number="wallThickness" type="number" min=".02" max="2" step=".01" @change="updateWall" /></label></div></Teleport>
         <details v-if="modelResult && modelStep<=2" class="blueprint-review" :open="reviewOpen" @toggle="reviewOpen=($event.target as HTMLDetailsElement).open">
           <summary>{{ $t('校对识别结果') }} · {{ $t('{0}根固定柱',[columns.length]) }} · {{ $t('{0}处待确认',[modelResult.uncertain.length]) }}</summary>
           <div class="blueprint-review-content">
@@ -449,7 +466,7 @@ function pick(event: MouseEvent) {
         <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}<small v-if="modelRequestId">{{ $t('请求编号：') }}{{ modelRequestId }}</small></p>
       </fieldset>
     </Teleport>
-    <div class="blueprint-heading"><strong>{{ $t('原图与建模') }}</strong><span :title="image?.name">{{ image?.name || $t('可导入 PDF、PNG、JPG，或直接描图') }}</span><button class="secondary-action" type="button" @click="fit">{{ $t('适合画布') }}</button></div>
+    <div v-if="!embedded" class="blueprint-heading"><strong>{{ $t('原图与建模') }}</strong><span :title="image?.name">{{ image?.name || $t('可导入 PDF、PNG、JPG，或直接描图') }}</span><button class="secondary-action" type="button" @click="fit">{{ $t('适合画布') }}</button></div>
     <svg ref="svg" class="blueprint-svg" :viewBox="viewBox" :aria-label="$t('场地图纸描绘画布')" role="img" @click="pick" @pointermove="nodeDrag && moveNode(cursor($event))" @pointerup="finishNode" @pointercancel="nodeDrag=undefined;workingGeometry=undefined" @wheel.prevent="zoomAt">
       <rect :width="bounds.width" :height="bounds.length" fill="white" />
       <image v-if="image && imageSize" :href="image.url" :width="imageSize.width" :height="imageSize.length" opacity=".85" />
@@ -468,7 +485,7 @@ function pick(event: MouseEvent) {
       <polyline :points="points(draft)" fill="none" stroke="#0073d4" stroke-width="2" vector-effect="non-scaling-stroke" />
       <circle v-for="(point,i) in draft" :key="i" :cx="point.x" :cy="point.y" :r="marker" fill="#0073d4" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke" />
     </svg>
-    <small v-if="nodesVisible && modelStep===2" class="blueprint-canvas-hint">{{ $t('拖动节点贴合原图，方向键微调；修改会同步到三维。') }}</small><small v-else-if="!pending && modelStep<=2" class="blueprint-canvas-hint">{{ $t(hints[tool==='scale'&&!image?'outline':tool]) }}</small>
+    <small v-if="!embedded && nodesVisible && modelStep===2" class="blueprint-canvas-hint">{{ $t('拖动节点贴合原图，方向键微调；修改会同步到三维。') }}</small><small v-else-if="!embedded && !pending && modelStep<=2" class="blueprint-canvas-hint">{{ $t(hints[tool==='scale'&&!image?'outline':tool]) }}</small>
   </section>
 </template>
 

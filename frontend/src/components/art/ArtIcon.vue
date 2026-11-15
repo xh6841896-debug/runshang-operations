@@ -31,9 +31,25 @@ import edit from '@iconify-icons/ri/edit-line';
 import download from '@iconify-icons/ri/download-line';
 import play from '@iconify-icons/ri/play-circle-line';
 import shield from '@iconify-icons/ri/shield-check-line';
+// 编辑工作台沿用同一套本地图标，避免使用含义不一致的文字符号。
+import back from '@iconify-icons/ri/arrow-left-line';
+import save from '@iconify-icons/ri/save-3-line';
+import undo from '@iconify-icons/ri/arrow-go-back-line';
+import redo from '@iconify-icons/ri/arrow-go-forward-line';
+import add from '@iconify-icons/ri/add-line';
+import cursor from '@iconify-icons/ri/cursor-line';
+import pan from '@iconify-icons/ri/hand';
+import ruler from '@iconify-icons/ri/ruler-line';
+import move from '@iconify-icons/ri/drag-move-2-line';
+import rotate from '@iconify-icons/ri/anticlockwise-line';
+import copy from '@iconify-icons/ri/file-copy-line';
+import trash from '@iconify-icons/ri/delete-bin-line';
+// 隐藏和隔离属于临时视图状态，用眼睛图标与删除动作区分。
+import eye from '@iconify-icons/ri/eye-line';
+import eyeOff from '@iconify-icons/ri/eye-off-line';
 // 与参考系统相同的 Remix 图标在构建时打包，内网运行不向图标服务发起请求。
 defineProps<{name:string; size?:number}>();
-const icons={menu,refresh,apps,search,fullscreen,translate,bell,message,settings,moon,sun,home,folder,calendar,task,file,users,flag,close,down,user,lock,logout,check,more,book,shield,building,edit,download,play} as const;
+const icons={menu,refresh,apps,search,fullscreen,translate,bell,message,settings,moon,sun,home,folder,calendar,task,file,users,flag,close,down,user,lock,logout,check,more,book,shield,building,edit,download,play,back,save,undo,redo,add,cursor,pan,ruler,move,rotate,copy,delete:trash,eye,eyeOff} as const;
 function resolve(name:string){return icons[name as keyof typeof icons]||icons.folder;}
 </script>
 <template><Icon :icon="resolve(name)" :width="size||20" :height="size||20" aria-hidden="true" class="art-icon" /></template>

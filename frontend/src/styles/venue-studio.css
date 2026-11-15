@@ -1,177 +1,334 @@
-/* 专业工作台的色彩、布局和控件只在场地编辑器根节点内生效，不修改系统主题。 */
+/* 参考桌面设计软件的独立画布：网格铺底，工具与面板浮在其上，不再保留后台页面的行列框架。 */
 #venue-studio {
-  --rs-surface:#292c32;--rs-text:#edf0f5;--rs-text-secondary:#afb7c4;--rs-border:#424750;--rs-border-strong:#59616f;
-  --rs-primary:#79b0ff;--rs-primary-soft:#31445d;--rs-danger:#ffb5ac;--venue-selected:#f4a75b;
-  background:#212429;color:var(--rs-text);border:1px solid #424750;border-radius:5px;padding:0;
-  display:flex;flex-direction:column;min-height:650px;position:relative;font-size:13px;isolation:isolate;
+  --rs-surface:#fff;--rs-text:#292929;--rs-text-secondary:#777;--rs-border:#ececec;--rs-border-strong:#d9d9d9;
+  --rs-primary:#416acb;--rs-primary-soft:#f1f4fb;--rs-danger:#b73131;
+  --el-bg-color:#fff;--el-fill-color-blank:#fff;--el-text-color-primary:#292929;--el-text-color-regular:#555;--el-border-color:#ddd;
+  --studio-left:360px;--studio-right:272px;--studio-panel:280px;
+  position:relative;isolation:isolate;width:100%;height:100dvh;min-height:0;margin:0;padding:0;overflow:hidden;border:0;border-radius:0;
+  color-scheme:light;color:var(--rs-text);font:12px/1.5 Arial,'Microsoft YaHei',sans-serif;background-color:#f2f3f8;
+  background-image:linear-gradient(#dfe1e866 1px,transparent 1px),linear-gradient(90deg,#dfe1e866 1px,transparent 1px),linear-gradient(#e8eaf166 1px,transparent 1px),linear-gradient(90deg,#e8eaf166 1px,transparent 1px);
+  background-size:240px 240px,240px 240px,48px 48px,48px 48px;
 }
-#venue-studio.venue-focus {position:fixed;inset:0;z-index:2200;width:100%;height:100dvh;min-height:0;margin:0;border:0;border-radius:0;overflow:auto}
-#venue-studio .editor-heading{padding:12px 18px;margin:0;gap:12px;background:#292c32;border-bottom:1px solid var(--rs-border);flex-wrap:wrap}
-#venue-studio .editor-heading h1{font-size:17px;margin:5px 0;line-height:1.5}
-#venue-studio .editor-heading a{font-size:12px;color:var(--rs-text-secondary)}
-#venue-studio .editor-heading p{font-size:12px}
-#venue-studio .editor-badge{font-size:11px;padding:2px 6px;background:#363d48;color:#c0d7f8}
-#venue-studio :is(button,input,textarea,select){font:inherit;color:inherit;border-radius:3px;box-sizing:border-box}
-#venue-studio button{cursor:pointer}
-#venue-studio button:disabled{cursor:default;opacity:.42}
-#venue-studio :is(.secondary-action,.plan-tools button,.three-heading button,.editor-tabs button,.editor-palette button){background:#343942;border:1px solid var(--rs-border);color:var(--rs-text);padding:7px 10px;min-height:32px;box-shadow:none}
-#venue-studio :is(.primary-action){background:#3975c8;border:1px solid #4d8be0;color:#fff;padding:8px 12px;min-height:34px;box-shadow:none}
-#venue-studio button:hover:not(:disabled){filter:brightness(1.13)}
-#venue-studio :is(input:not([type=checkbox]):not([type=color]),textarea,select){background:#202329;color:var(--rs-text);border:1px solid var(--rs-border-strong);border-radius:3px;min-width:0}
-#venue-studio .editor-label{gap:5px;margin-bottom:12px;font-size:13px}
-#venue-studio .editor-label :is(input,textarea,select){min-height:34px;padding:6px 8px}
-#venue-studio :is(input,textarea)::placeholder{color:#929cae}
-#venue-studio :is(button,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid #9cc6ff;outline-offset:2px}
-#venue-studio .venue-workflow{margin:0;padding:0 12px;gap:6px;background:#25282e;border-bottom:1px solid var(--rs-border);flex-shrink:0}
-#venue-studio .venue-workflow button{border-radius:0;min-width:90px;min-height:42px;flex:0 1 150px;font-size:13px}
-#venue-studio .venue-workflow button span{width:18px;height:18px;font-size:11px}
-#venue-studio .venue-workflow [aria-current=step]{background:#323b48;border-bottom:2px solid #79b0ff;color:#d1e3ff}
-#venue-studio .venue-stage-action{margin:0;padding:8px 14px;gap:12px;background:#292c32;border-bottom:1px solid var(--rs-border)}
-#venue-studio .venue-stage-action p{line-height:1.5;font-size:12px}
-#venue-studio .venue-stage-action button{font-size:12px;min-height:30px;padding:6px 10px}
-#venue-studio :is(.editor-error,.editor-message){margin:0;padding:7px 14px;border:0;border-bottom:1px solid var(--rs-border);border-radius:0;font-size:12px}
-#venue-studio .editor-error{background:#472f33;color:#ffc6bc}
-#venue-studio .editor-message{background:#293e36;color:#c1e6d3}
-#venue-studio .venue-workspace{border:0;border-radius:0;min-height:480px;flex:1;align-items:stretch;background:#25282e;position:relative}
-#venue-studio .venue-workspace>.venue-tools{background:#292c32;position:static;max-height:650px;min-height:0;padding:16px;border:0;overflow:auto}
-#venue-studio .stage-place.venue-workspace{grid-template-columns:50px minmax(0,1fr) 300px}
-#venue-studio .stage-place>.venue-tools{grid-column:3;grid-row:1;border-left:1px solid var(--rs-border)}
-#venue-studio .stage-place>.venue-center{grid-column:2;grid-row:1}
-#venue-studio .venue-center{min-width:0;display:flex;flex-direction:column;background:#24272d}
-#venue-studio .venue-tool-rail{grid-column:1;grid-row:1;background:#292c32;display:flex;flex-direction:column;border-right:1px solid var(--rs-border);padding:5px;gap:4px}
-#venue-studio .venue-tool-rail button{display:grid;place-items:center;gap:3px;width:40px;min-height:52px;border:0;background:transparent;padding:5px 0;color:#b8c0ce}
-#venue-studio .venue-tool-rail b{font-size:23px;font-weight:400;line-height:1}
-#venue-studio .venue-tool-rail span{font-size:11px}
-#venue-studio [aria-pressed=true]{background:#394453!important;color:#d9e8ff!important;border-color:#749bcf!important}
-#venue-studio .venue-toolbar{padding:8px 10px;gap:10px;background:#292c32;min-height:46px}
-#venue-studio .venue-toolbar .editor-check{font-size:12px;gap:4px;white-space:nowrap}
-#venue-studio .venue-toolbar input[type=checkbox]{width:14px;height:14px}
-#venue-studio .venue-toolbar select{padding:5px;width:75px}
-#venue-studio .venue-view-switch{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:5px 9px;border-bottom:1px solid var(--rs-border);background:#262a30;min-height:38px}
-#venue-studio .venue-view-switch button{background:transparent;border:0;padding:6px 10px;font-size:12px;min-height:28px}
-#venue-studio .venue-view-switch button:last-child{margin-left:auto}
-#venue-studio .venue-view-switch span{color:#f2bc82;font-size:12px}
-#venue-studio .venue-center .venue-views{display:grid;grid-template-columns:minmax(0,var(--venue-split)) 6px minmax(0,1fr);align-items:stretch;flex:1;--venue-view-height:clamp(340px,calc(100dvh - 430px),680px);min-height:0}
-#venue-studio.venue-focus .venue-center .venue-views{--venue-view-height:calc(100dvh - 300px)}
-#venue-studio .venue-view{min-width:0;overflow:hidden}
-#venue-studio .venue-view-three{border:0}
-#venue-studio .venue-view-divider{padding:0;border:0;border-left:1px solid #424750;border-right:1px solid #424750;background:#2d3139;color:#9aa3b1;cursor:col-resize;touch-action:none;border-radius:0;width:6px;min-width:0}
-#venue-studio .venue-views[data-layout=plan],#venue-studio .venue-views[data-layout=three]{grid-template-columns:minmax(0,1fr)}
-#venue-studio .venue-views[data-layout=plan]>.venue-view-three,#venue-studio .venue-views[data-layout=three]>.venue-view-plan,#venue-studio .venue-views:not([data-layout=both])>.venue-view-divider{display:none}
-#venue-studio .venue-three,#venue-studio .venue-plan{background:#32363e;border:0;color:var(--rs-text)}
-#venue-studio .plan-tools,#venue-studio .three-heading{padding:7px 10px;min-height:42px;border-bottom:1px solid var(--rs-border);background:#2c3037;font-size:12px;gap:6px}
-#venue-studio .plan-tools strong{white-space:nowrap}
-#venue-studio .plan-tools small{display:none}
-#venue-studio .plan-tools>div,#venue-studio .three-heading>div{gap:4px}
-#venue-studio .plan-tools button,#venue-studio .three-heading button{padding:4px 6px;min-height:28px;font-size:11px}
-#venue-studio .plan-svg{background:#c7ccd3}
-#venue-studio .plan-object.selected>:is(rect,ellipse){stroke:#ad5207;stroke-width:.045}
-#venue-studio .plan-help,#venue-studio .venue-three>small{font-size:11px;line-height:1.6;padding:7px 10px;margin:0;background:#2c3037;min-height:32px}
-#venue-studio .venue-scene-tree{border-bottom:1px solid var(--rs-border);padding-bottom:12px;margin-bottom:12px}
-#venue-studio .venue-scene-tree h2{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
-#venue-studio .venue-scene-tree>input{width:100%;padding:7px;margin-bottom:9px}
-#venue-studio .venue-scene-tree summary{font-size:12px;padding:6px 0;cursor:pointer;color:#c5ccd7}
-#venue-studio .venue-scene-tree small{color:#99a3b3;margin-left:5px}
-#venue-studio .venue-object-list{max-height:190px;gap:1px}
-#venue-studio .venue-object-list button{border:0;background:transparent;border-radius:2px;padding:7px 5px;font-size:12px;min-width:0;overflow-wrap:anywhere}
-#venue-studio .venue-object-list button.selected{background:#3c414b;color:#ffc58e;box-shadow:inset 2px 0 #f4a75b}
-#venue-studio .venue-object-list button small{font-size:10px;margin-left:auto;flex-shrink:0}
-#venue-studio .venue-tabs{margin:0 0 12px;gap:3px}
-#venue-studio .venue-tools fieldset{margin:14px 0}
-#venue-studio .venue-tools legend{font-size:13px}
-#venue-studio .venue-details{padding-top:12px;margin-top:14px}
-#venue-studio .venue-details summary{font-size:12px}
-#venue-studio .venue-operation-grid{gap:6px}
-#venue-studio .venue-operation-grid button{font-size:12px;padding:6px}
-#venue-studio .venue-mobile-views{display:none}
-#venue-studio .venue-asset-drawer{position:absolute;z-index:20;left:56px;top:175px;width:min(390px,calc(100% - 68px));max-height:min(650px,calc(100% - 205px));overflow:auto;padding:16px;background:#2b2f36;border:1px solid #59616f;box-shadow:0 12px 35px #0007;border-radius:4px;box-sizing:border-box}
-#venue-studio .venue-asset-drawer>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-#venue-studio .venue-asset-drawer h2{font-size:15px;margin:0}
-#venue-studio .venue-asset-drawer fieldset{border:0;min-width:0;margin:0;padding:0}
-#venue-studio .venue-library-categories{grid-template-columns:repeat(4,1fr);gap:2px;margin-bottom:12px}
-#venue-studio .venue-library-categories button{font-size:11px;padding:7px 2px}
-#venue-studio .editor-palette{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
-#venue-studio .editor-palette button{padding:8px 5px;display:grid;place-items:center;gap:6px;font-size:12px;min-height:90px}
-#venue-studio .editor-palette svg{width:68px;height:51px;fill:#607d9e;stroke:#bccfe5;stroke-width:1.7;stroke-linejoin:round}
-#venue-studio .venue-add-button{position:sticky;bottom:0}
-#venue-studio .venue-statusbar{display:flex;gap:18px;flex-wrap:wrap;padding:7px 12px;border-top:1px solid var(--rs-border);background:#292c32;font-size:11px;color:#afb7c4;margin-top:auto}
-#venue-studio .venue-statusbar span:last-child{margin-left:auto}
-#venue-studio .stage-venue{grid-template-columns:300px minmax(0,1fr)}
-#venue-studio .stage-venue .venue-views,#venue-studio .stage-export .venue-views{grid-template-columns:minmax(0,1fr)}
-#venue-studio .venue-model-settings{background:#292c32}
-#venue-studio .venue-model-controls{background:#292c32}
-#venue-studio .stage-export{padding:14px;gap:14px;grid-template-columns:minmax(0,1fr) 360px}
-#venue-studio .venue-downloads{background:#292c32;border-radius:3px}
-#venue-studio .venue-render-layout{background:#25282e}
-#venue-studio .venue-render-panel :is(section,aside){background:#292c32;color:var(--rs-text)}
-/* 建模只展示当前任务；选中建筑时才占用右侧属性区。全屏时画布和属性各自滚动。 */
-#venue-studio .stage-model.inspecting-building{grid-template-columns:minmax(0,1fr) 300px}
-#venue-studio .stage-model.inspecting-building>.venue-center{grid-column:1;grid-row:1}
-#venue-studio .stage-model.inspecting-building>.venue-tools{grid-column:2;grid-row:1;border-left:1px solid var(--rs-border)}
-#venue-studio .blueprint-controls{padding:10px 12px;gap:8px;background:#292c32}
-#venue-studio .model-steps{gap:4px;padding-bottom:6px}
-#venue-studio .model-steps button{font-size:12px;min-height:28px;padding:4px 7px}
-#venue-studio .blueprint-heading{min-height:42px;background:#2c3037}
-#venue-studio .blueprint-service{font-size:12px;line-height:1.6}
-#venue-studio .blueprint-toolrow input{background:#202329}
-#venue-studio .blueprint-review-content{max-height:240px;overflow:auto}
-#venue-studio .venue-render{gap:0;background:#25282e;flex:1}
-#venue-studio .render-settings{border:0;border-left:1px solid var(--rs-border);border-radius:0;padding:18px;background:#292c32}
-#venue-studio :is(.render-live-preview,.render-saved-image,.render-history){border-radius:0;background:#292c32}
-#venue-studio .render-history{margin-top:0}
-#venue-studio .render-settings :is(input:not([type=color]),select){width:150px;max-width:62%;padding:6px}
-#venue-studio .render-settings input[type=color]{width:60px;height:30px;padding:2px;border:1px solid var(--rs-border)}
-#venue-studio .render-camera-actions{display:flex;gap:6px;flex-wrap:wrap}
-#venue-studio .render-camera-actions button{font-size:12px}
-#venue-studio .render-settings small{font-size:11px}
-#venue-studio .venue-visual-settings{border-top:1px solid var(--rs-border);margin:16px 0;padding-top:2px}
-#venue-studio .venue-visual-settings img{width:100%;max-height:130px;object-fit:contain;background:#1c1f24;margin:0 0 10px}
-#venue-studio .venue-visual-settings small{display:block;line-height:1.6;color:var(--rs-text-secondary);margin-bottom:12px}
-#venue-studio .form-draft-notice{padding:6px 14px;background:#2b3038;border-bottom:1px solid var(--rs-border);font-size:12px}
-#venue-studio .form-draft-notice button{border:0;background:transparent;color:#9cc6ff}
-#venue-studio.venue-focus .venue-workspace{min-height:0;overflow:hidden}
-#venue-studio.venue-focus .venue-workspace>.venue-tools{max-height:100%;height:100%;box-sizing:border-box}
-#venue-studio.venue-focus .venue-center,#venue-studio.venue-focus .venue-view{min-height:0}
-#venue-studio.venue-focus .venue-view{display:flex;flex-direction:column}
-#venue-studio.venue-focus .venue-view>:is(.venue-plan,.venue-three,.blueprint){display:flex;flex-direction:column;flex:1;min-height:0}
-#venue-studio.venue-focus .venue-center .venue-views :is(.plan-svg,.blueprint-svg,.three-host){height:0;min-height:180px;flex:1}
-#venue-studio.venue-focus .venue-render{min-height:0;overflow:hidden}
-#venue-studio.venue-focus .venue-render>:is(.render-result,.render-settings){min-height:0;height:100%;overflow:auto;box-sizing:border-box}
-#venue-studio.venue-focus .render-live-preview .three-host{width:min(100%,calc((100dvh - 295px)*16/9));height:auto;aspect-ratio:16/9;margin:auto}
-#venue-studio .editor-actions>span{color:#f2bc82}
-@media(max-width:1100px){
-  #venue-studio .stage-place.venue-workspace{grid-template-columns:46px minmax(0,1fr) 260px}
-  #venue-studio .venue-workspace>.venue-tools{padding:12px}
-  #venue-studio .venue-center .venue-views{grid-template-columns:minmax(0,1fr)}
-  #venue-studio :is(.stage-place,.stage-model) .venue-views[data-layout=both]>.venue-view-three,#venue-studio .venue-view-divider{display:none}
-  #venue-studio .venue-views[data-layout=three]>.venue-view-three{display:block}
-  #venue-studio .venue-view-switch [aria-pressed=true]{border-radius:3px}
+#venue-studio.venue-focus{position:fixed;inset:0;z-index:2200}
+#venue-studio.panel-closed{--studio-left:82px}
+#venue-studio.inspector-closed{--studio-right:20px}
+#venue-studio :is(button,input,textarea,select){font:inherit;box-sizing:border-box}
+#venue-studio :is(h1,h2,h3,legend,label,summary){font-family:inherit}
+#venue-studio button{cursor:pointer;transition:background-color .14s,color .14s,border-color .14s}
+#venue-studio button:disabled{cursor:not-allowed;opacity:.3}
+#venue-studio button:hover:not(:disabled){filter:none}
+#venue-studio :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid #333;outline-offset:2px}
+/* SVG 按米制 viewBox 绘制，原生焦点环会随场景放大；键盘提示改画在 HTML 容器上。 */
+#venue-studio svg:focus,#venue-studio svg [tabindex]:focus{outline:none}
+#venue-studio .venue-plan:has(>svg:focus-visible),#venue-studio .blueprint:has(svg [tabindex]:focus-visible){box-shadow:inset 0 0 0 2px #666}
+#venue-studio :is(.secondary-action,.primary-action){display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:7px 11px;border:1px solid #e5e5e5;border-radius:5px;background:#f7f7f7;color:#333;box-shadow:none;font-size:11px}
+#venue-studio .primary-action{background:#303030;border-color:#303030;color:#fff}
+#venue-studio :is(.secondary-action,.primary-action):hover:not(:disabled){background:#e9e9e9;color:#222}
+#venue-studio .primary-action:hover:not(:disabled){background:#111;color:#fff}
+#venue-studio :is(input:not([type=checkbox]):not([type=color]),textarea,select){min-width:0;background:#f7f7f7;border:1px solid #eee;border-radius:3px;color:#444}
+#venue-studio input[type=checkbox]{accent-color:#4268bd}
+#venue-studio .editor-label{font-size:11px;font-weight:400;gap:5px;margin-bottom:14px;color:#666}
+#venue-studio .editor-label :is(input,textarea,select){width:100%;min-height:31px;padding:6px 8px;font-size:12px;color:#333}
+#venue-studio :is(input,textarea)::placeholder{color:#aaa}
+#venue-studio :is(.editor-hint,small){color:#858585}
+#venue-studio .editor-hint{font-size:11px;line-height:1.8}
+#venue-studio .danger-text{color:var(--rs-danger)}
+
+/* 顶部身份和中央命令带相互独立；常用动作使用图标加短标签，完整选项按需展开。 */
+#venue-studio .studio-identity{position:absolute;z-index:12;top:9px;left:16px;display:flex;align-items:center;gap:10px;max-width:340px;height:34px}
+#venue-studio .studio-back{display:grid;place-items:center;color:#222;text-decoration:none;width:30px;height:30px;margin-right:3px}
+#venue-studio .studio-document{display:flex;align-items:center;gap:7px;min-width:0;max-width:180px;padding:3px;border:0;background:transparent;color:#333;font-size:12px}
+#venue-studio .studio-document>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#venue-studio .studio-access{display:flex;align-items:center;gap:4px;font-size:10px;white-space:nowrap;color:#555}
+#venue-studio .studio-commandbar{position:absolute;z-index:20;top:5px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:1px;height:48px;padding:2px 7px;background:#fff;border-radius:5px;box-shadow:0 2px 10px #33300006}
+#venue-studio :is(.studio-command,.studio-menu>summary){position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:46px;height:44px;padding:3px 6px;border:0;border-radius:4px;background:transparent;color:#222;white-space:nowrap;list-style:none}
+#venue-studio :is(.studio-command,.studio-menu>summary)>span{font-size:10px;line-height:1.2}
+#venue-studio :is(.studio-command,.studio-menu>summary):hover:not(:disabled){background:#f0f0f0}
+#venue-studio .studio-command-divider{height:28px;width:1px;background:#e8e8e8;margin:0 5px}
+#venue-studio .studio-render-command{min-width:44px;margin-left:4px;background:#222;color:#fff}
+#venue-studio .studio-render-command:hover:not(:disabled){background:#000}
+#venue-studio .studio-menu{position:relative}
+#venue-studio .studio-menu summary::-webkit-details-marker{display:none}
+#venue-studio .studio-menu-arrow{position:absolute;right:1px;bottom:10px}
+#venue-studio .studio-menu[open]>summary{background:#ededed}
+#venue-studio .studio-menu-content{position:absolute;left:0;top:calc(100% + 7px);display:grid;gap:2px;min-width:176px;padding:6px;background:#fff;border:1px solid #efefef;border-radius:6px;box-shadow:0 8px 25px #2222;animation:studio-menu-in .12s ease-out;transform-origin:top left}
+#venue-studio .studio-menu-content>button{display:flex;align-items:center;min-height:34px;padding:7px 11px;border:0;border-radius:3px;background:transparent;color:#444;text-align:left;white-space:nowrap}
+#venue-studio .studio-menu-content>button:hover{background:#f3f3f3}
+#venue-studio .studio-menu-content>button[aria-pressed=true]{color:#416acb;background:#f3f5fa}
+#venue-studio .studio-menu-content>label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;padding:7px 10px;white-space:nowrap}
+#venue-studio .studio-menu-content>label>input{margin-right:auto}
+#venue-studio .studio-menu-content select{width:76px;padding:4px}
+#venue-studio .studio-utilities{position:absolute;z-index:12;right:16px;top:11px;display:flex;gap:14px}
+#venue-studio :is(.studio-utilities>button,.studio-icon-button){display:inline-grid;place-items:center;width:28px;height:28px;padding:3px;border:0;background:transparent;color:#444;border-radius:4px}
+#venue-studio :is(.studio-utilities>button,.studio-icon-button):hover{background:#e8e9ee}
+
+/* 左侧先选资源类别，再在白色浮动面板里选择具体资源；没有常驻的编辑模式条或物品工具列。 */
+#venue-studio .studio-category-rail{position:absolute;z-index:11;top:56px;left:0;bottom:12px;width:64px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:4px 0;background:transparent;overflow:auto}
+#venue-studio .studio-category-rail>button{display:grid;justify-items:center;gap:3px;width:60px;min-height:61px;padding:3px 2px;border:0;background:transparent;color:#333;font-size:11px}
+#venue-studio .studio-category-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:#333}
+#venue-studio .studio-category-rail>button:hover .studio-category-icon{background:#e6e7eb}
+#venue-studio .studio-category-rail>button[aria-pressed=true] .studio-category-icon{background:#171717;color:#fff}
+#venue-studio .studio-side-panel{position:absolute;z-index:10;top:56px;left:64px;bottom:12px;width:var(--studio-panel);padding:18px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#fff;border:0;border-radius:12px;box-shadow:0 3px 18px #33300008;box-sizing:border-box}
+#venue-studio .studio-side-panel>h2,#venue-studio .studio-building-catalog>h2,#venue-studio .studio-drawing-task>h2{font-size:16px;font-weight:650;margin:0 0 20px;color:#242424}
+#venue-studio .studio-building-catalog>h3{font-size:12px;font-weight:600;margin:22px 0 13px;color:#333}
+#venue-studio .studio-floorplan-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#venue-studio .studio-floorplan-cards :is(button,label){position:relative;display:block;height:100px;border:1px solid #777;border-radius:10px;background:#f4f4f4;color:#333;cursor:pointer;overflow:hidden}
+#venue-studio .studio-floorplan-cards strong{position:absolute;top:12px;left:12px;font-size:14px;text-align:left;line-height:1.4}
+#venue-studio .studio-floorplan-cards strong>span{display:block;font-size:11px;color:#666;font-weight:400}
+#venue-studio .studio-floorplan-cards .venue-asset-glyph{position:absolute;right:2px;bottom:-4px;width:68px;height:58px}
+#venue-studio .studio-import input{position:absolute;width:1px;height:1px;opacity:0}
+/* 鼠标选卡片不叠加蓝色外框，键盘仍以单条深色描边指示焦点。 */
+#venue-studio .studio-import:focus-within{outline:0}
+#venue-studio .studio-import:has(input:focus-visible){border-color:#333;box-shadow:inset 0 0 0 1px #333}
+#venue-studio .studio-building-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}
+#venue-studio .studio-building-grid>button{display:grid;align-content:start;justify-items:center;gap:7px;min-height:76px;padding:7px 0;border:0;border-radius:5px;background:transparent;color:#555;font-size:10px}
+#venue-studio .studio-building-grid>button:hover:not(:disabled){background:#f1f1f1}
+#venue-studio .venue-asset-glyph{display:block;width:50px;height:43px;color:#333}
+#venue-studio .studio-panel-back{display:flex;align-items:center;gap:6px;padding:4px 0;margin:0 0 16px;border:0;background:transparent;color:#666;font-size:11px}
+#venue-studio .studio-panel-tabs{display:flex;gap:16px;border-bottom:1px solid #eee;margin-bottom:20px}
+#venue-studio .studio-panel-tabs button{padding:7px 0;border:0;border-bottom:2px solid transparent;background:transparent;color:#888}
+#venue-studio .studio-panel-tabs button[aria-pressed=true]{border-bottom-color:#333;color:#222}
+#venue-studio .venue-library-search{font-size:0;margin-bottom:15px}
+#venue-studio .venue-library-search input{font-size:11px;border:1px solid #e8e8e8;background:#f7f7f7;padding:8px 10px}
+#venue-studio .venue-asset-drawer>fieldset{border:0;margin:0;padding:0;min-width:0}
+#venue-studio .venue-library-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin-bottom:16px}
+#venue-studio .venue-library-categories button{min-height:27px;padding:4px;border:0;background:transparent;font-size:11px;color:#888}
+#venue-studio .venue-library-categories button[aria-pressed=true]{color:#222;font-weight:600;background:#f5f5f5;border-radius:3px}
+#venue-studio .editor-palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 6px;margin:0 0 15px}
+#venue-studio .editor-palette:empty{display:none}
+#venue-studio .editor-palette>button{display:grid;align-content:start;justify-items:center;gap:7px;min-height:81px;min-width:0;padding:7px 1px;border:1px solid transparent;border-radius:5px;background:#fff;color:#555;font-size:10px;box-shadow:none}
+#venue-studio .editor-palette>button:hover:not(:disabled){background:#f4f4f4}
+#venue-studio .editor-palette>button[aria-pressed=true]{border-color:#d8e0f3;background:#f6f8fc;color:#416acb}
+#venue-studio .editor-palette small{font-size:9px;line-height:1.3;overflow-wrap:anywhere}
+#venue-studio .venue-custom-asset{border-top:1px solid #eee;padding-top:12px}
+#venue-studio .venue-custom-asset>summary{cursor:pointer;font-size:11px;color:#777;margin-bottom:14px}
+#venue-studio .venue-add-fields{display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:10px}
+#venue-studio .venue-add-button{width:100%;margin-bottom:10px}
+#venue-studio .studio-my-section{padding-bottom:18px;border-bottom:1px solid #eee;margin-bottom:18px}
+#venue-studio .studio-my-section>summary{cursor:pointer;font-size:12px;margin-bottom:14px}
+
+/* 三维小窗和上下文属性是两张独立浮动卡片；对象树仅存在于“我的”资源面板。 */
+#venue-studio .studio-inspector{position:absolute;z-index:10;top:56px;right:12px;bottom:12px;width:244px;display:flex;flex-direction:column;gap:10px;min-height:0}
+#venue-studio .venue-mini-dock{position:relative;flex:0 0 180px;min-height:0;overflow:hidden;background:#fff;border:7px solid #fff;border-radius:11px;box-shadow:0 3px 18px #33300008}
+#venue-studio .venue-mini-dock>.venue-three{height:100%;padding-top:26px;box-sizing:border-box}
+#venue-studio .venue-mini-dock .three-heading{position:absolute;z-index:2;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:25px;padding:3px 5px;border:0;background:#fff;font-size:10px}
+#venue-studio .venue-mini-dock .three-heading>strong{color:#416acb;font-size:10px;white-space:nowrap}
+#venue-studio .venue-mini-dock .three-heading>span,#venue-studio .venue-mini-dock .three-heading>div>button:not(:first-child){display:none}
+#venue-studio .venue-mini-dock .three-heading button{padding:2px 4px;border:0;background:transparent;font-size:9px;color:#555;white-space:nowrap}
+#venue-studio .venue-mini-dock .three-host{height:100%;min-height:0}
+#venue-studio .venue-tools{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:17px 16px;background:#fff;border:0;border-radius:11px;box-shadow:0 3px 18px #33300008}
+#venue-studio .studio-inspector-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #eee;margin:0 0 18px;padding:0 0 13px}
+#venue-studio .studio-inspector-heading h2{font-size:13px;font-weight:650;margin:0;overflow-wrap:anywhere}
+#venue-studio .studio-inspector-heading>button{width:22px;height:22px;color:#888}
+#venue-studio .studio-room-metrics{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-bottom:20px}
+#venue-studio .studio-room-metrics>span{font-size:10px;color:#999}
+#venue-studio .studio-room-metrics strong{display:block;margin-top:5px;font-size:17px;color:#444;font-weight:400;font-variant-numeric:tabular-nums}
+#venue-studio .studio-room-metrics small{font-size:10px;margin-left:4px}
+#venue-studio :is(.venue-tools,.venue-arrange-panel) fieldset{min-width:0;margin:0 0 16px;border:0;padding:0}
+#venue-studio fieldset>legend{font-size:11px;font-weight:600;margin-bottom:16px}
+#venue-studio .venue-tools fieldset>legend{display:none}
+#venue-studio .venue-input-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+#venue-studio .venue-operation-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#venue-studio .venue-operation-grid button{font-size:10px;padding:6px;min-height:30px}
+#venue-studio .venue-details{border-top:1px solid #eee;padding-top:12px;margin:15px 0 0}
+#venue-studio .venue-details>summary{cursor:pointer;font-size:11px;line-height:1.5;color:#777;margin-bottom:12px}
+#venue-studio .venue-scene-tree{padding-top:14px;border-top:1px solid #eee}
+#venue-studio .venue-scene-tree h2{display:flex;justify-content:space-between;font-size:12px;margin:0 0 12px}
+#venue-studio .venue-scene-tree>input{width:100%;padding:7px;margin-bottom:10px;font-size:11px}
+#venue-studio .venue-scene-tree summary{cursor:pointer;font-size:11px;color:#777;padding:6px 0}
+#venue-studio .venue-object-list{display:grid;gap:2px;max-height:250px;overflow:auto}
+#venue-studio .venue-object-list button{display:flex;align-items:center;gap:7px;padding:7px 3px;min-height:30px;border:0;border-radius:3px;background:transparent;color:#555;font-size:11px;text-align:left}
+#venue-studio .venue-object-list button.selected{background:#f3f5fa;color:#416acb}
+#venue-studio .venue-object-list button>small{margin-left:auto;font-size:9px}
+#venue-studio .studio-layout-issues{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 0;border:0;border-top:1px solid #eee;background:transparent;color:#8a6c39;font-size:10px}
+#venue-studio .venue-visual-settings{margin:16px 0;border-top:1px solid #eee}
+#venue-studio .venue-visual-settings h3{font-size:12px}
+#venue-studio .venue-visual-settings>img{width:100%;max-height:130px;object-fit:contain;background:#f7f7f7}
+#venue-studio .venue-visual-settings small{display:block;font-size:10px;line-height:1.7}
+
+/* 画布内部不再渲染标题和按钮行；视图、缩放在底部悬浮，不影响画布高度。 */
+#venue-studio .studio-scene{position:absolute;inset:0;z-index:0;min-width:0;min-height:0}
+/* 两个渲染器持续保留，淡入淡出与画布尺寸过渡不丢失相机、选择或建模草稿。 */
+#venue-studio .venue-views{position:absolute;inset:56px var(--studio-right) 56px var(--studio-left);min-width:0;min-height:0;transition:inset .24s cubic-bezier(.2,.8,.2,1)}
+#venue-studio .venue-view{display:flex;flex-direction:column;position:absolute;inset:0;min-width:0;min-height:0;overflow:hidden;opacity:1;visibility:visible;transition:opacity .2s ease,visibility 0s,width .24s ease,left .24s ease}
+#venue-studio .venue-views[data-layout=three]>.venue-view-plan,#venue-studio .venue-views[data-layout=plan]>.venue-view-three{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s ease,visibility 0s .2s}
+#venue-studio .venue-views[data-layout=both]>.venue-view-plan{width:var(--venue-split);right:auto}
+#venue-studio .venue-views[data-layout=both]>.venue-view-three{left:calc(var(--venue-split) + 6px)}
+#venue-studio .venue-view-divider{position:absolute;top:0;bottom:0;left:var(--venue-split);z-index:2}
+#venue-studio .venue-views:not([data-layout=both])>.venue-view-divider{display:none}
+#venue-studio :is(.venue-plan,.blueprint,.venue-three){display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;background:transparent;border:0;color:var(--rs-text)}
+#venue-studio :is(.plan-svg,.blueprint-svg,.three-host){width:100%;height:100%;min-height:0;flex:1;background:transparent}
+#venue-studio .plan-object.selected>:is(rect,ellipse){stroke:#416acb;stroke-width:.045}
+#venue-studio .venue-three>small{display:none}
+#venue-studio .venue-view-three .three-heading{position:absolute;z-index:2;top:0;right:0;display:flex;gap:8px;align-items:center;background:#fff;border:0;border-radius:5px;padding:6px 8px;font-size:10px}
+#venue-studio .venue-view-three .three-heading>span{display:none}
+#venue-studio .venue-view-three .three-heading>div{display:flex;gap:5px}
+#venue-studio .venue-view-three .three-heading button{font-size:10px;padding:4px;border:0;background:#f8f8f8;color:#555}
+#venue-studio .venue-view-divider{width:6px;padding:0;border:0;border-left:1px solid #ddd;border-right:1px solid #ddd;background:#e9e9e9;color:#777;cursor:col-resize;touch-action:none}
+#venue-studio .studio-view-control{position:absolute;z-index:9;bottom:14px;left:var(--studio-left);display:flex;align-items:center;gap:12px;padding:3px 14px;background:#fff;border-radius:20px;box-shadow:0 2px 12px #33300005}
+#venue-studio .studio-view-control button{min-height:27px;padding:4px 5px;border:0;background:transparent;color:#777;font-size:11px}
+#venue-studio .studio-view-control button[aria-pressed=true]{color:#416acb}
+#venue-studio .studio-view-control small{font-size:9px;margin-left:4px;color:inherit}
+#venue-studio .studio-view-control>span{width:1px;height:14px;background:#ddd}
+#venue-studio .studio-zoom-control{position:absolute;z-index:9;right:var(--studio-right);bottom:14px;display:flex;align-items:center;gap:4px;padding:4px 8px;background:#fff;border-radius:20px;box-shadow:0 2px 12px #33300005}
+#venue-studio .studio-zoom-control button{display:grid;place-items:center;width:27px;height:26px;padding:3px;border:0;border-radius:50%;background:transparent;color:#444;font-size:17px}
+#venue-studio .studio-zoom-control button:hover{background:#eee}
+#venue-studio .studio-zoom-control>span{font-size:10px;color:#777;min-width:32px;text-align:center}
+#venue-studio .studio-zoom-control>input[type=range]{width:92px;height:3px;min-height:3px;margin:0 7px;padding:0;border:0;border-radius:0;accent-color:#426cc8;cursor:pointer}
+#venue-studio .studio-zoom-control>i{width:1px;height:14px;background:#ddd;margin:0 4px}
+#venue-studio .studio-canvas-instruction{position:absolute;z-index:12;bottom:58px;left:50%;transform:translateX(-50%);max-width:calc(100% - 30px);padding:7px 14px;border-radius:18px;background:#fff;box-shadow:0 2px 15px #3332;color:#555;font-size:11px;white-space:nowrap}
+
+/* 导入后的校准沿用原有草稿确认，但只有用户进入该任务时才显示步骤与精确参数。 */
+#venue-studio .blueprint-controls{padding:0;margin:0;border:0;min-width:0;display:grid;gap:14px}
+#venue-studio .model-steps{display:flex;gap:4px;margin:0;padding:0 0 13px;border-bottom:1px solid #eee}
+#venue-studio .model-steps button{flex:1;min-width:0;min-height:30px;padding:4px 2px;font-size:10px;border:0;border-radius:3px;color:#888;background:#f8f8f8;white-space:normal}
+#venue-studio .model-steps [aria-current=step]{color:#416acb;background:#f1f4fa}
+#venue-studio .blueprint-mainbar{align-items:stretch;gap:8px}
+#venue-studio .blueprint-mainbar>:is(button,label){flex:1 0 100%;text-align:center;justify-content:center}
+#venue-studio .blueprint-spacer{display:none}
+#venue-studio .blueprint-toolrow{gap:6px}
+#venue-studio .blueprint-toolrow label{font-size:11px;flex-wrap:wrap;gap:5px}
+#venue-studio .blueprint-toolrow input{min-width:0;width:100%}
+#venue-studio .blueprint-toolrow button{flex:1 0 40%;font-size:11px}
+#venue-studio .blueprint-service{font-size:11px;line-height:1.7;color:#888}
+#venue-studio .blueprint-review-content{display:block;max-height:none}
+#venue-studio .studio-wall-properties .blueprint-toolrow{display:grid;gap:16px}
+#venue-studio .studio-wall-properties .blueprint-toolrow>strong{display:none}
+#venue-studio .studio-wall-properties .blueprint-toolrow>label{display:grid;width:100%;font-size:11px;color:#777}
+#venue-studio .studio-wall-properties input{height:31px;padding:6px 8px}
+
+/* 输出单独覆盖工作面；返回后原选择、相机与草稿继续存在，不创建第二套模型。 */
+#venue-studio .studio-output{position:absolute;z-index:40;inset:64px 30px 20px 64px;display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden;background:#fff;border:1px solid #eee;border-radius:10px;box-shadow:0 14px 70px #27344422}
+#venue-studio .studio-output>header{display:flex;align-items:center;gap:20px;flex-shrink:0;padding:12px 18px;border-bottom:1px solid #eee}
+#venue-studio .studio-output>header>.studio-panel-back{margin:0}
+#venue-studio .studio-output>header>h2{font-size:14px;margin:0}
+#venue-studio .studio-output>header>.studio-icon-button{margin-left:auto}
+#venue-studio .venue-render{flex:1;min-height:0;gap:0;overflow:hidden;background:#f5f5f5;grid-template-columns:minmax(0,1fr) 300px}
+#venue-studio .venue-render>:is(.render-result,.render-settings){min-height:0;overflow:auto}
+#venue-studio .render-settings{padding:20px;border:0;border-left:1px solid #eee;border-radius:0;background:#fff}
+#venue-studio :is(.render-live-preview,.render-saved-image,.render-history){background:#fff;border:0;border-radius:0}
+#venue-studio .render-settings :is(input:not([type=color]),select){max-width:62%;padding:5px}
+#venue-studio .render-camera-actions{display:flex;flex-wrap:wrap;gap:5px}
+#venue-studio .venue-render-preview{height:clamp(300px,calc(100dvh - 280px),850px)}
+#venue-studio .venue-render-preview>.venue-three{height:100%}
+#venue-studio .studio-export-content{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr);overflow:auto}
+#venue-studio .venue-downloads{padding:24px;border-right:1px solid #eee;background:#fafafa}
+#venue-studio .venue-downloads>div{display:grid;gap:10px}
+#venue-studio .venue-downloads h2{font-size:14px;margin:0}
+#venue-studio .venue-checks{padding:24px}
+#venue-studio .studio-export-review{min-width:0}
+#venue-studio .studio-export-preview{height:300px;position:relative;background:#f2f3f8}
+#venue-studio .studio-export-preview>.venue-three{height:100%}
+#venue-studio .studio-export-preview .three-heading{display:flex;align-items:center;gap:10px;padding:9px 14px;background:#fff;font-size:11px}
+#venue-studio .studio-export-preview .three-heading>div{margin-left:auto}
+#venue-studio .studio-export-preview .three-heading button{padding:4px 6px;font-size:10px;border:1px solid #eee;background:#fff;border-radius:3px}
+#venue-studio .venue-checks .venue-section-heading{margin-bottom:16px}
+
+/* 草稿状态与异常是轻量浮层，既不遮住主工具，也不把画布往下推。 */
+#venue-studio .studio-save-state{position:absolute;z-index:11;left:68px;top:36px;display:flex;align-items:center;gap:5px;font-size:9px;line-height:1;color:#939393;pointer-events:none}
+#venue-studio .studio-save-state>span{display:block;width:4px;height:4px;border-radius:50%;background:#91a391}
+#venue-studio .studio-save-state>.is-dirty{background:#c59d5e}
+#venue-studio .studio-notices{position:absolute;z-index:35;top:65px;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 30px));pointer-events:none}
+#venue-studio .studio-notices>*{pointer-events:auto}
+#venue-studio :is(.editor-error,.form-draft-notice,.venue-draft-notice){margin:0 0 8px;padding:12px 16px;border:1px solid #eee;border-radius:6px;background:#fff;font-size:11px;box-shadow:0 4px 20px #3332}
+#venue-studio .editor-error{color:#b73131;background:#fff7f7;border-color:#efcece}
+#venue-studio .venue-draft-notice{color:#936d2d}
+#venue-studio .studio-feedback{position:absolute;z-index:34;bottom:58px;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:6px;background:#fffffff0;box-shadow:0 3px 18px #3331;font-size:11px;color:#687c68;pointer-events:none;max-width:90%}
+#venue-studio :is(.editor-loading,.studio-empty-instruction){position:absolute;z-index:5;left:50%;top:45%;transform:translate(-50%,-50%);padding:20px;color:#888;font-size:13px}
+@keyframes studio-panel-in{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:translateX(0)}}
+@keyframes studio-menu-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(min-width:1900px){#venue-studio{--studio-panel:280px;--studio-left:360px;--studio-right:272px}}
+@media(max-width:1180px){
+  #venue-studio .studio-access{display:none}
+  #venue-studio .studio-document{max-width:150px}
+  #venue-studio .studio-commandbar{left:calc(50% + 30px)}
+  #venue-studio .studio-utilities{gap:6px;right:10px}
 }
-@media(max-width:700px){
-  #venue-studio{min-height:600px}
-  #venue-studio .editor-heading{padding:10px}
-  #venue-studio .editor-heading h1{font-size:15px}
-  #venue-studio .editor-actions{gap:5px}
-  #venue-studio .editor-actions button{font-size:11px;padding:6px}
-  #venue-studio .venue-stage-action{align-items:stretch}
-  #venue-studio .venue-stage-action p{display:none}
-  #venue-studio .venue-workflow{padding:0 4px;gap:0}
-  #venue-studio .venue-workflow button{min-width:78px;padding:8px 5px}
-  #venue-studio .stage-place.venue-workspace{grid-template-columns:44px minmax(0,1fr)}
-  #venue-studio .stage-place>.venue-tools{grid-row:2;grid-column:1/-1;max-height:none;border-left:0;border-top:1px solid var(--rs-border)}
-  #venue-studio .venue-center .venue-views{--venue-view-height:420px}
-  #venue-studio .stage-venue,#venue-studio .stage-export{grid-template-columns:minmax(0,1fr)}
-  #venue-studio .stage-venue>.venue-tools{max-height:none}
-  #venue-studio .stage-venue .venue-views{min-height:340px}
-  #venue-studio .venue-asset-drawer{left:8px;top:180px;width:calc(100% - 16px);max-height:calc(100% - 220px)}
-  #venue-studio .venue-scene-tree .venue-object-list{max-height:140px}
-  #venue-studio .venue-statusbar{gap:10px}
-  #venue-studio .blueprint-heading>span{display:block}
-  #venue-studio .stage-model.inspecting-building{grid-template-columns:minmax(0,1fr)}
-  #venue-studio .stage-model.inspecting-building>.venue-tools{grid-column:1;grid-row:2;max-height:none;border-left:0}
-  #venue-studio.venue-focus .venue-workspace{flex:none;overflow:visible}
-  #venue-studio.venue-focus .venue-workspace>.venue-tools{height:auto;max-height:none}
-  #venue-studio.venue-focus .venue-center .venue-views :is(.plan-svg,.blueprint-svg,.three-host){height:420px;min-height:420px;flex:none}
-  #venue-studio.venue-focus .venue-render{flex:none;overflow:visible}
-  #venue-studio.venue-focus .venue-render>:is(.render-result,.render-settings){height:auto;overflow:visible}
+/* 触屏保留同一功能分区，面板作为底部工具抽屉；选中物品时只打开相关属性。 */
+@media(max-width:760px){
+  #venue-studio{--studio-left:56px;--studio-right:10px;--studio-panel:calc(100% - 66px);--studio-bottom:38dvh}
+  #venue-studio.panel-closed.inspector-closed{--studio-bottom:0px}
+  #venue-studio .studio-identity{top:8px;left:8px;max-width:calc(100% - 82px)}
+  #venue-studio .studio-document{max-width:210px;font-size:11px}
+  #venue-studio .studio-utilities{top:11px;right:8px}
+  #venue-studio .studio-commandbar{top:53px;left:10px;right:10px;transform:none;overflow:auto;height:47px;padding:2px 4px}
+  #venue-studio :is(.studio-command,.studio-menu>summary){min-width:40px;height:41px;padding:3px 4px}
+  #venue-studio :is(.studio-command,.studio-menu>summary)>span{font-size:9px}
+  #venue-studio .studio-commandbar .art-icon{width:19px;height:19px}
+  #venue-studio .studio-command-divider{margin:0 3px;flex-shrink:0}
+  #venue-studio .studio-menu-content{position:fixed;z-index:25;left:20px;top:103px}
+  #venue-studio .studio-category-rail{top:112px;width:48px;gap:8px}
+  #venue-studio .studio-category-rail>button{width:46px;min-height:56px;font-size:10px}
+  #venue-studio .studio-category-icon{width:33px;height:33px}
+  #venue-studio .studio-side-panel{left:52px;right:10px;top:auto;bottom:55px;width:auto;max-height:38dvh;padding:16px;border-radius:10px}
+  #venue-studio .studio-inspector{left:52px;right:10px;top:auto;bottom:55px;width:auto;height:38dvh}
+  #venue-studio .venue-mini-dock{display:none}
+  #venue-studio .venue-tools{padding:16px}
+  #venue-studio .studio-side-panel>h2,#venue-studio .studio-building-catalog>h2{font-size:14px;margin-bottom:15px}
+  #venue-studio .studio-floorplan-cards{grid-template-columns:1fr 1fr}
+  #venue-studio .studio-floorplan-cards :is(button,label){height:84px}
+  #venue-studio .studio-building-grid{grid-template-columns:repeat(3,1fr)}
+  #venue-studio .venue-views{inset:112px 10px calc(65px + var(--studio-bottom)) 52px}
+  #venue-studio .studio-view-control{left:52px;bottom:13px;padding:3px 8px;gap:6px}
+  #venue-studio .studio-zoom-control{right:10px;bottom:13px;padding:3px 5px;gap:0}
+  #venue-studio .studio-zoom-control>button{width:24px}
+  #venue-studio .studio-zoom-control>button:first-child{display:none}
+  #venue-studio .studio-zoom-control>input[type=range]{width:54px;margin:0 5px}
+  #venue-studio .studio-save-state{left:54px;top:38px}
+  #venue-studio .studio-canvas-instruction{bottom:calc(64px + var(--studio-bottom));font-size:10px;white-space:normal}
+  #venue-studio .studio-notices{top:111px}
+  #venue-studio .studio-feedback{bottom:57px}
+  #venue-studio .studio-output{inset:106px 10px 55px 52px}
+  #venue-studio .studio-output>header{padding:9px 12px;gap:10px}
+  #venue-studio .studio-output>header>h2{font-size:12px}
+  #venue-studio .venue-render{display:block;overflow:auto}
+  #venue-studio .venue-render>:is(.render-result,.render-settings){overflow:visible}
+  #venue-studio .venue-render-preview{height:300px}
+  #venue-studio .studio-export-content{display:block}
+  #venue-studio .venue-downloads,#venue-studio .venue-checks{padding:16px}
 }
+@media(prefers-reduced-motion:reduce){
+  #venue-studio button{transition:none}
+  #venue-studio :is(.studio-side-panel,.studio-menu-content){animation:none}
+}
+
+/* 面板具备成对的进入/退出过渡，输入区域的尺寸与文字不参与缩放。 */
+#venue-studio :is(.studio-panel-enter-active,.studio-panel-leave-active){transition:opacity .2s ease,transform .24s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+#venue-studio :is(.studio-panel-enter-from,.studio-panel-leave-to){opacity:0;transform:translateX(-14px)}
+#venue-studio .studio-inspector:is(.studio-panel-enter-from,.studio-panel-leave-to){transform:translateX(14px)}
+#venue-studio .studio-elevation{padding:10px 0;border-bottom:1px solid #eee;display:grid;gap:6px}
+#venue-studio .studio-elevation>div{display:flex;gap:6px}
+#venue-studio .studio-elevation button{flex:1;padding:6px;border:1px solid #ddd;border-radius:5px;background:#fafafa;color:#444}
+#venue-studio .studio-elevation small,#venue-studio .studio-snap-help{font-size:10px;color:#777;line-height:1.6}
+#venue-studio .studio-zoom-control output{font-size:10px;color:#666;min-width:42px;text-align:center;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){#venue-studio :is(.venue-views,.venue-view,.studio-panel-enter-active,.studio-panel-leave-active){transition:none}}
+
+/* 旋转和连放直接留在放置提示条，鼠标与触屏都能完成同一条摆放流程。 */
+#venue-studio .studio-canvas-instruction{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:center;white-space:normal;width:max-content;max-width:calc(100% - 100px)}
+#venue-studio .studio-canvas-instruction button{border:1px solid #ddd;border-radius:4px;background:#f7f7f5;padding:4px 8px;color:#333;font-size:11px}
+#venue-studio .studio-canvas-instruction label{display:flex;align-items:center;gap:4px}
+#venue-studio .studio-canvas-instruction input{width:12px;height:12px;margin:0;accent-color:#333}
+#venue-studio .venue-selection-tools button{min-height:32px}
+
+/* 当前工具的参数卡与已有物品属性互斥，预览坐标只读；取消放置不污染方案。 */
+#venue-studio .studio-placement-properties{display:grid;gap:12px}
+#venue-studio .studio-placement-properties output{padding:9px;background:#f5f5f2;border-radius:5px;font-size:11px;color:#666;font-variant-numeric:tabular-nums}
+
+/* 对象树的显隐按钮独立于选择按钮，隐藏项仍可检索并恢复，数据数量保持真实值。 */
+#venue-studio .studio-object-row{display:flex;align-items:center;gap:3px;min-width:0}
+#venue-studio .studio-object-row>button:first-child{flex:1;min-width:0}
+#venue-studio .studio-object-row.is-hidden>button:first-child{color:#999}
+#venue-studio .studio-object-row>.studio-object-visibility{display:grid;place-items:center;flex:0 0 28px;width:28px;min-height:28px;padding:4px;border:0;background:transparent;color:#777}
+#venue-studio .studio-visibility-status{position:absolute;z-index:8;top:62px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 12px;border-radius:8px;background:#fff;box-shadow:0 3px 15px #0001;color:#555;font-size:11px}
+#venue-studio .studio-visibility-status small{color:#888}
+#venue-studio .studio-visibility-status button{border:0;border-left:1px solid #ddd;padding:2px 0 2px 10px;background:transparent;color:#333;font:inherit}
+#venue-studio .studio-assembly-library{border-top:1px solid #eee;padding-top:12px;margin-top:14px}
+#venue-studio .studio-assembly-library h3{margin:0 0 10px;font-size:12px;color:#444}
+
+/* 所有入口共用同一编辑器，明确共享底图和活动快照的保存范围。 */
+#venue-studio .studio-scope-note{color:#888;font-size:9px;line-height:1.4}
+
+/* 输出面板显示与收起使用同一过渡，等待条自行绘制真实阶段，不阻塞业务操作。 */
+#venue-studio .studio-output-enter-active,#venue-studio .studio-output-leave-active{transition:opacity .22s ease,transform .22s cubic-bezier(.2,.8,.2,1)}
+#venue-studio .studio-output-enter-from,#venue-studio .studio-output-leave-to{opacity:0;transform:translateY(10px) scale(.985)}
+@media(prefers-reduced-motion:reduce){#venue-studio .studio-output-enter-active,#venue-studio .studio-output-leave-active{transition:none}}

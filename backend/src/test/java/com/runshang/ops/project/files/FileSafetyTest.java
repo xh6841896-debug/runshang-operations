@@ -36,6 +36,37 @@ class FileSafetyTest {
         };
         assertThatThrownBy(()->safety.prepare(oversized)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getMessage()).contains("200 MB"));
     }
+    /** 声明尺寸验证专用30MiB门限；真实图片仍经过清理及两次扫描，普通附件上限不变。 */
+    @Test void venueVisualHasDedicatedLimitAndRetainsSafetyPipeline()throws Exception{
+        var encoded=new ByteArrayOutputStream();ImageIO.write(new BufferedImage(8,8,BufferedImage.TYPE_INT_ARGB),"png",encoded);
+        var image=new MockMultipartFile("file","visual.png","image/png",encoded.toByteArray()){@Override public long getSize(){return VENUE_LIMIT;}};
+        try(var scanner=new Scanner("stream: OK\0",2)){
+            var safety=new FileSafety(config(scanner.port()));
+            assertThatThrownBy(()->safety.prepare(image)).hasMessageContaining("1 MB");
+            assertThat(ImageIO.read(new ByteArrayInputStream(safety.prepareVenueVisual(image).bytes())).getWidth()).isEqualTo(8);
+            assertThat(scanner.completed()).isEqualTo(2);
+        }
+        var tooLarge=new MockMultipartFile("file","visual.png","image/png",new byte[]{1}){
+            @Override public long getSize(){return VENUE_LIMIT+1L;}
+            @Override public InputStream getInputStream(){throw new AssertionError("超限不得读取");}
+        };
+        assertThatThrownBy(()->new FileSafety(config(3310)).prepareVenueVisual(tooLarge)).hasMessageContaining("30 MB");
+    }
+    private static final long VENUE_LIMIT=30L*1024*1024;
+    /** PNG/JPEG 的高像素原图均自动生成受控副本，并继续完成原包和清理后两次扫描。 */
+    @ParameterizedTest
+    @CsvSource({"png,image/png", "jpg,image/jpeg"})
+    void venueVisualSubsamplesHighResolutionBeforeReencoding(String extension,String mime)throws Exception{
+        var source=new BufferedImage(6000,4000,BufferedImage.TYPE_BYTE_GRAY);source.getRaster().setSample(3000,2000,0,255);
+        var encoded=new ByteArrayOutputStream();ImageIO.write(source,extension,encoded);source.flush();
+        try(var scanner=new Scanner("stream: OK\0",2)){
+            var clean=new FileSafety(config(scanner.port())).prepareVenueVisual(file("artwork."+extension,mime,encoded.toByteArray()));
+            var decoded=ImageIO.read(new ByteArrayInputStream(clean.bytes()));
+            assertThat(decoded.getWidth()).isEqualTo(3000);assertThat(decoded.getHeight()).isEqualTo(2000);
+            assertThat((long)decoded.getWidth()*decoded.getHeight()).isLessThanOrEqualTo(20_000_000);
+            assertThat(scanner.completed()).isEqualTo(2);
+        }
+    }
     private static final byte[] PDF="%PDF-1.4\nsynthetic".getBytes(StandardCharsets.US_ASCII);
     FileProperties config(int port) { return new FileProperties(true,true,1024*1024,Set.of("pdf","png","jpg","xlsx"),"https://storage.example.com","test","test","synthetic-key","synthetic-secret",false,"127.0.0.1",port,1000,60); }
     MockMultipartFile file(String name,String type,byte[] bytes) { return new MockMultipartFile("file",name,type,bytes); }

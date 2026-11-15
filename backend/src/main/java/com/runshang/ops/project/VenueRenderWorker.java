@@ -39,6 +39,7 @@ public class VenueRenderWorker {
         UUID id=(UUID)job.get("id");
         String phase="PREPARE";var evidence=new LinkedHashMap<String,Object>();
         try {
+            progress(id,"PREPARE");
             // 保留机位名和不可变场景版本，图片历史可区分拍摄位置与修改前后的方案。
             if(job.get("metadata")!=null){var metadata=mapper.readTree(job.get("metadata").toString());for(String key:List.of("cameraName","sceneHash"))if(metadata.has(key))evidence.put(key,metadata.path(key).asText());}
             if(jdbc.queryForObject("SELECT count(*) FROM iam_employee e JOIN iam_department d ON d.id=e.department_id WHERE e.id=? AND e.status='ACTIVE' AND d.status='ACTIVE'",Long.class,job.get("created_by"))!=1)throw new IllegalStateException("提交者已停用，未调用云端渲染");
@@ -47,18 +48,18 @@ public class VenueRenderWorker {
             // 本机恢复任务即使暂存被移动或配置失效，也绝不退回收费渲染。
             if(localOnly && result==null)throw new IOException("Pending image missing");
             if(result==null) {
-                pending.checkReady();phase="CLOUD";result=client.render(mapper.readTree(job.get("scene").toString()));
-                evidence.putAll(result.metadata());phase="CACHE";pending.save(id,result);
+                pending.checkReady();phase="CLOUD";progress(id,phase);result=client.render(mapper.readTree(job.get("scene").toString()));
+                evidence.putAll(result.metadata());phase="CACHE";progress(id,phase);pending.save(id,result);
             } else evidence.putAll(result.metadata());
-            phase="SCAN";
+            phase="SCAN";progress(id,phase);
             var clean=safety.prepare(new GeneratedPng(result.png()));
             String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(clean.bytes()));
             // 仅在同一场地/活动范围内复用已扫描的相同图片，历史任务和成功图片继续保留。
             var duplicate=jdbc.queryForList("SELECT old.object_key FROM venue_render_job old JOIN venue_render_job submitted ON submitted.id=? AND old.venue_id=submitted.venue_id AND old.project_id IS NOT DISTINCT FROM submitted.project_id AND old.activity_id IS NOT DISTINCT FROM submitted.activity_id WHERE old.status='SUCCEEDED' AND old.image_sha256=? ORDER BY old.created_at,old.id LIMIT 1",id,hash);
             String key=duplicate.isEmpty()?"resources/venue-renders/"+id+".png":duplicate.getFirst().get("object_key").toString();
-            phase="STORE";if(duplicate.isEmpty())store.put(key,clean.bytes(),clean.type());
+            phase="STORE";progress(id,phase);if(duplicate.isEmpty())store.put(key,clean.bytes(),clean.type());
             evidence.put("imageBytes",clean.bytes().length);
-            phase="SAVE";transaction.executeWithoutResult(status->{
+            phase="SAVE";progress(id,phase);evidence.put("phase","DONE");transaction.executeWithoutResult(status->{
                 jdbc.update("UPDATE venue_render_job SET status='SUCCEEDED',message='',object_key=?,image_sha256=?,metadata=?::jsonb,finished_at=now() WHERE id=? AND status='RUNNING'",key,hash,json(evidence),id);
                 audit(id,"VENUE_RENDER_COMPLETE","后台完成渲染并保存私有图片",json(Map.of("imageSha256",hash)));
             });
@@ -76,11 +77,13 @@ public class VenueRenderWorker {
             String failedPhase=phase;
             // 仅记录稳定业务错误码，不输出第三方异常正文、图像或凭据。
             String code=failure instanceof com.runshang.ops.common.exception.ApiException api?api.code():failure.getClass().getSimpleName();
-            evidence.put("failureCode",code);
+            evidence.put("failureCode",code);evidence.put("phase",phase);
             log.warn("场地渲染失败 job={} phase={} code={}",id,phase,code);
             transaction.executeWithoutResult(status->{jdbc.update("UPDATE venue_render_job SET status='FAILED',message=?,metadata=COALESCE(metadata,'{}'::jsonb)||?::jsonb,finished_at=now() WHERE id=? AND status='RUNNING'",message,json(evidence),id);audit(id,"VENUE_RENDER_FAILED","渲染未完成，未自动重试",json(Map.of("phase",failedPhase)));});
         }
     }
+    /** 持久化实际阶段供轮询展示，保留已有元数据；进度写入不会重投任务或扩大权限。 */
+    private void progress(UUID id,String phase){jdbc.update("UPDATE venue_render_job SET metadata=COALESCE(metadata,'{}'::jsonb)||?::jsonb WHERE id=? AND status='RUNNING'",json(Map.of("phase",phase)),id);}
     private String json(Object value){try{return mapper.writeValueAsString(value);}catch(java.io.IOException failure){throw new IllegalStateException("渲染元数据无效",failure);}}
     private void audit(UUID id,String action,String reason,String after) {
         jdbc.update("INSERT INTO business_audit_log(department_id,project_id,action,resource_type,resource_id,request_id,reason,after_data) SELECT e.department_id,j.project_id,?,'venue_render_job',j.id::text,j.id::text,?,?::jsonb FROM venue_render_job j JOIN iam_employee e ON e.id=j.created_by WHERE j.id=?",action,reason,after,id);

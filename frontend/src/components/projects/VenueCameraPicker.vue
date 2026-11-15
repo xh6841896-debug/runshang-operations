@@ -8,6 +8,8 @@ const props=defineProps<{document:VenueDocument;modelValue:VenueCamera;disabled?
 const emit=defineEmits<{"update:modelValue":[value:VenueCamera]}>();
 const svg=ref<SVGSVGElement>(),mode=ref<"position"|"target">("position");
 const ground=computed(()=>props.document.room.geometry?.outline??[{x:0,y:0},{x:props.document.room.width,y:0},{x:props.document.room.width,y:props.document.room.length},{x:0,y:props.document.room.length}]);
+// 机位小地图只画实际布置和固定结构，饰面网格的大外接框不能盖住门窗与通道。
+const planObjects=computed(()=>props.document.objects.filter(o=>!o.model?.decorative&&!o.model?.overhead));
 const span=computed(()=>Math.max(props.document.room.width,props.document.room.length));
 const outline=computed(()=>ground.value.map(p=>`${p.x},${p.y}`).join(" "));
 const cone=computed(()=>{const c=props.modelValue,angle=Math.atan2(c.targetY-c.y,c.targetX-c.x),d=span.value*.18;return `${c.x},${c.y} ${c.x+Math.cos(angle-.6)*d},${c.y+Math.sin(angle-.6)*d} ${c.x+Math.cos(angle+.6)*d},${c.y+Math.sin(angle+.6)*d}`;});
@@ -29,7 +31,7 @@ watch(()=>props.document.room,()=>{mode.value="position";});
     <svg ref="svg" :viewBox="`${-span*.04} ${-span*.04} ${document.room.width+span*.08} ${document.room.length+span*.08}`" role="img" :aria-label="$t('拍摄机位平面图')" @pointerdown="pick">
       <polygon :points="outline" fill="var(--rs-surface,#fff)" stroke="#77828e" :stroke-width="span*.004" />
       <line v-for="(wall,i) in document.room.geometry?.walls" :key="i" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" stroke="#5c6670" :stroke-width="wall.thickness" />
-      <g v-for="o in document.objects" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`"><rect :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#70ad97':o.color" opacity=".8" /></g>
+      <g v-for="o in planObjects" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`"><rect :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#70ad97':o.color" opacity=".8" /></g>
       <polygon :points="cone" fill="#507eff" opacity=".16" />
       <line :x1="modelValue.x" :y1="modelValue.y" :x2="modelValue.targetX" :y2="modelValue.targetY" stroke="#426ce2" :stroke-width="span*.004" stroke-dasharray=".5 .3" />
       <circle :cx="modelValue.targetX" :cy="modelValue.targetY" :r="span*.012" fill="white" stroke="#426ce2" :stroke-width="span*.005"><title>{{ $t('镜头朝向') }}</title></circle>

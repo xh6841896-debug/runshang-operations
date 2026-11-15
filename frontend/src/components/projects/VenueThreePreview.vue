@@ -1,6 +1,8 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { advanceOrbit, MAX_ORBIT_SCALE } from "../../venue/navigation";
+import { useVenueProgress } from "../../venue/progress";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -9,48 +11,79 @@ import { downloadBlob, objectPresets } from "../../venue/layout";
 import { canvasPng, venueExportSize } from "../../venue/export";
 import { tableclothGeometry } from "../../venue/tablecloth";
 import type { VenueCamera } from "../../venue/camera";
-import { wallSections } from "../../venue/structure";
-/** 三维只投影同一份编辑文档，不另存模型；延迟加载并在离开预览时释放 WebGL 资源。 */
-const props = defineProps<{ document: VenueDocument; exportable?:boolean; camera?:VenueCamera|null; visuals?:Record<string,string>;selected?:string[];editable?:boolean;transformMode?:'translate'|'rotate' }>();
-const emit=defineEmits<{fullscreen:[];select:[ids:string[]];begin:[];end:[];reloadVisuals:[];transform:[value:{id:string;x:number;y:number;rotation:number}]}>();
+import { snapDrag, snapElevation, supportHeight, type SnapGuide } from "../../venue/measurement";
+import { copyDocument, round } from "../../venue/layout";
+import { mountOpening, wallSections } from "../../venue/structure";
+/** 小窗与完整三维复用当前渲染实例；三维只投影同一份编辑文档，不另存模型；延迟加载并在离开预览时释放 WebGL 资源。 */
+const props = defineProps<{ document: VenueDocument; exportable?:boolean; miniature?:boolean; camera?:VenueCamera|null; visuals?:Record<string,string>;selected?:string[];editable?:boolean;transformMode?:'translate'|'rotate';elevationOnly?:boolean;snap?:boolean;placing?:VenueObject;placementPose?:{x:number;y:number;bottom:number};hiddenIds?:string[];isolated?:boolean;placingItems?:VenueObject[] }>();
+const emit=defineEmits<{fullscreen:[];select:[ids:string[]];begin:[];end:[];reloadVisuals:[];previewPlace:[pose:{x:number;y:number;bottom:number}];transform:[value:{id:string;x:number;y:number;rotation:number;bottom:number}];place:[x:number,y:number,bottom:number,repeat?:boolean]}>();
+const progress=useVenueProgress();
 const host = ref<HTMLDivElement>(), error = ref("");
+const previewScale=ref(1);let fittedDistance=1;
 const exporting=ref(false),exportError=ref("");
 const textureBusy=ref(false),textureError=ref('');let textureGeneration=0;
 const assetsMissing=computed(()=>props.document.objects.some(o=>o.visual&&!props.visuals?.[o.visual.assetId]));
 const cutaway=ref(false);
 let renderer: THREE.WebGLRenderer | undefined, controls: OrbitControls | undefined, observer: ResizeObserver | undefined;
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45,1,.05,2000), content = new THREE.Group();
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45,1,.03,300), content = new THREE.Group();
+// 网页预览以低成本室内补光呈现固定装修；只在带灯具的室内机位启用，不增加云端任务。
+const interiorLight=new THREE.AmbientLight("#fff2da",1.6);
 const light = new THREE.DirectionalLight("#fff4e3", 2.25);
 let frame = 0, timer: ReturnType<typeof setTimeout> | undefined, lastRoom = "", disposed = false, renderPending = true;
 let sized = false,textureLoads:Promise<boolean>[]=[];
+const walking=ref(false),walkPose=ref({x:0,y:0,height:1.6}),snapLabel=ref(''),toolPosition=ref({left:'50%',top:'50%'});let toolX=0,toolY=0;
+const keys=new Set<string>(),velocity=new THREE.Vector3(),guideGroup=new THREE.Group(),assemblyGhost=new THREE.Group();
+let lookPointer:{id:number;x:number;y:number}|undefined,yaw=0,pitch=0,lastTick=0,lastPose=0,altPressed=false;
+let savedOrbit:{position:THREE.Vector3;target:THREE.Vector3;zoom:number}|undefined;
+let cameraMotion:{start:number;position:THREE.Vector3;target:THREE.Vector3;zoom:number;endPosition:THREE.Vector3;endTarget:THREE.Vector3;endZoom:number}|undefined;
+let dragOrigin:VenueObject[]=[],placementPoint:{x:number;y:number;bottom:number}|undefined,ghost:THREE.Mesh|undefined;
 let transform:TransformControls|undefined,transforming=false,pointerStart:{x:number;y:number}|undefined;
 const selectionBox=new THREE.Box3Helper(new THREE.Box3(),0xf4a75b);
-/** 三维操纵器只改变同一米制文档的平面位置/转角；拖动期间保留原网格，结束后再重建。 */
+/** 三维操纵器只改变同一米制文档的平面位置、离地高度和转角；拖动期间保留原网格，结束后再重建。 */
+/** 吊顶在鸟瞰时隐藏，室内漫游和实际机位显示，避免屋顶挡住整个平面工作区。 */
+function syncOverhead(){interiorLight.visible=(walking.value||!!props.camera)&&props.document.objects.some(o=>o.model?.finish==='lamp');for(const object of content.children)if(object.userData.overhead)object.visible=walking.value||!!props.camera;renderPending=true;}
 function syncSelection(){
   if(transforming)return;
-  transform?.detach();const object=content.children.find(o=>o.userData.venueId===props.selected?.[0]);
-  selectionBox.visible=!!object&&!props.camera;
-  if(object){selectionBox.box.setFromObject(object);const item=props.document.objects.find(o=>o.id===object.userData.venueId);if(props.editable&&!item?.locked&&!props.camera)transform?.attach(object);}
-  if(transform){transform.setMode(props.transformMode||'translate');transform.showX=transform.mode==='translate';transform.showY=transform.mode==='rotate';transform.showZ=transform.mode==='translate';}
+  // 空选择不能匹配同样没有 venueId 的地板或墙网格，否则操纵器会错误附着到建筑。
+  transform?.detach();const selectedId=props.selected?.[0],object=selectedId?content.children.find(o=>o.userData.venueId===selectedId):undefined;
+  selectionBox.visible=!!object&&!props.camera&&!props.placing;
+  if(object){selectionBox.box.setFromObject(object);const item=props.document.objects.find(o=>o.id===object.userData.venueId);if(props.editable&&!item?.locked&&!props.camera&&!walking.value&&!props.placing)transform?.attach(object);}
+  if(transform){transform.setMode(props.transformMode||'translate');transform.showX=transform.mode==='translate'&&!props.elevationOnly;transform.showY=true;transform.showZ=transform.mode==='translate'&&!props.elevationOnly;}
   renderPending=true;
 }
 function selectThree(event:PointerEvent){
-  if(!pointerStart||transforming||transform?.axis||Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>4||props.camera)return;
+  if(!pointerStart||transforming||transform?.axis||Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>4||props.camera||walking.value||props.placing||event.button!==0)return;
   const rect=renderer!.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1),camera);
-  const hit=ray.intersectObjects(content.children,true).find(hit=>{let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.venueId)node=node.parent;return !!node;});
+  const hit=ray.intersectObjects(content.children.filter(o=>o.visible&&!o.userData.decorative),true).find(hit=>{let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.venueId)node=node.parent;return !!node;});
   let object:THREE.Object3D|null=hit?.object||null;while(object&&!object.userData.venueId)object=object.parent;
   if(object)emit('select',[String(object.userData.venueId)]);
 }
 function setupTransform(){
   transform=new TransformControls(camera,renderer!.domElement);scene.add(transform.getHelper(),selectionBox);selectionBox.visible=false;
-  transform.addEventListener('mouseDown',()=>{transforming=true;emit('begin');});
-  transform.addEventListener('mouseUp',()=>{transforming=false;emit('end');rebuild();});
-  transform.addEventListener('dragging-changed',event=>{if(controls)controls.enabled=!event.value&&!props.camera;});
-  transform.addEventListener('objectChange',()=>{const object=transform?.object;if(!object)return;selectionBox.box.setFromObject(object);emit('transform',{id:String(object.userData.venueId),x:object.position.x,y:object.position.z,rotation:-object.rotation.y*180/Math.PI});renderPending=true;});
-  renderer!.domElement.addEventListener('pointerdown',event=>{pointerStart=transform?.axis?undefined:{x:event.clientX,y:event.clientY};});
+  transform.addEventListener('mouseDown',()=>{cameraMotion=undefined;dragOrigin=copyDocument(props.document.objects);dragOrigin.filter(o=>o.type==='NAMEPLATE'&&o.bottom===undefined).forEach(o=>o.bottom=supportHeight(o,dragOrigin));transforming=true;emit('begin');});
+  transform.addEventListener('mouseUp',()=>{transforming=false;showGuides([]);emit('end');rebuild();});
+  transform.addEventListener('dragging-changed',event=>{if(controls)controls.enabled=!event.value&&!props.camera&&!walking.value;});
+  transform.addEventListener('objectChange',()=>{
+    const object=transform?.object,origin=dragOrigin.find(o=>o.id===object?.userData.venueId);if(!object||!origin)return;
+    const selected=dragOrigin.filter(o=>props.selected?.includes(o.id)&&!o.locked),others=dragOrigin.filter(o=>!selected.includes(o)&&!props.hiddenIds?.includes(o.id));
+    const vertical=transform?.axis==='Y',axis=transform?.axis,dx=object.position.x-origin.x,dy=object.position.z-origin.y;
+    const tolerance=Math.min(.25,camera.position.distanceTo(object.position)*2*Math.tan(camera.fov*Math.PI/360)/camera.zoom*8/(host.value?.clientHeight||600));
+    const result=props.snap&&!altPressed&&!vertical&&transform?.mode==='translate'?snapDrag(selected,others,dx,dy,props.document.room.grid,tolerance,props.document.room):{x:dx,y:dy,guides:[]};
+    if(!vertical){if(axis!=='Z')object.position.x=origin.x+result.x;if(axis!=='X')object.position.z=origin.y+result.y;}
+    const moved=selected.map(o=>({...o,x:o.x+object.position.x-origin.x,y:o.y+object.position.z-origin.y}));
+    let elevation=object.position.y-(origin.bottom||0),heightLabel='';
+    if(vertical&&props.snap&&!altPressed){const snap=snapElevation(moved,others,elevation,Math.max(.03,tolerance));elevation=snap.delta;heightLabel=snap.label;}
+    // 整组同时限制在地面与层高之间，避免拖动一件时把另一件穿进地板。
+    const lower=Math.max(...selected.map(o=>-(o.bottom||0))),upper=Math.min(...selected.map(o=>props.document.room.height-o.height-(o.bottom||0)));
+    object.position.y=(origin.bottom||0)+Math.max(lower,Math.min(upper,elevation));
+    if(origin.opening&&props.snap&&!altPressed&&!vertical){const mounted=mountOpening({...origin,x:object.position.x,y:object.position.z},props.document);if(mounted){object.position.x=mounted.x;object.position.z=mounted.y;object.rotation.y=-mounted.rotation*Math.PI/180;}}
+    showGuides(result.guides,object.position.y);if(vertical)snapLabel.value=heightLabel||`离地 ${round(object.position.y)} m`;
+    selectionBox.box.setFromObject(object);emit('transform',{id:origin.id,x:round(object.position.x),y:round(object.position.z),rotation:round(-object.rotation.y*180/Math.PI),bottom:round(object.position.y)});renderPending=true;
+  });
+  renderer!.domElement.addEventListener('pointerdown',event=>{cameraMotion=undefined;renderer!.domElement.focus({preventScroll:true});pointerStart=transform?.axis?undefined:{x:event.clientX,y:event.clientY};});
   renderer!.domElement.addEventListener('pointerup',selectThree);
 }
-function clean() { content.traverse(node => { if (node instanceof THREE.Mesh || node instanceof THREE.LineSegments || node instanceof THREE.Sprite) { if ("geometry" in node) node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(material => { if ("map" in material) (material.map as THREE.Texture | null)?.dispose(); material.dispose(); }); } }); content.clear(); }
+function clean(group:THREE.Group=content) { group.traverse(node => { if (node instanceof THREE.Mesh || node instanceof THREE.LineSegments || node instanceof THREE.Sprite) { if ("geometry" in node) node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(material => { if ("map" in material) (material.map as THREE.Texture | null)?.dispose(); material.dispose(); }); } }); group.clear(); }
 function mesh(geometry: THREE.BufferGeometry, color: string, x: number,y: number,z: number, parent: THREE.Group = content) { const value = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({ color, roughness:.85 })); value.position.set(x,y,z); value.castShadow=true; value.receiveShadow=true; parent.add(value); return value; }
 function box(w:number,h:number,d:number,color:string,x:number,y:number,z:number,parent?:THREE.Group) { return mesh(new THREE.BoxGeometry(w,h,d),color,x,y,z,parent); }
 function addTable(group: THREE.Group, object: VenueObject) {
@@ -69,13 +102,19 @@ function addTable(group: THREE.Group, object: VenueObject) {
     cloth.receiveShadow = false;
   }
 }
-function add(o: VenueObject) {
-  const group = new THREE.Group(); group.userData.venueId=o.id;group.position.set(o.x,o.bottom||0,o.y); group.rotation.y = -o.rotation*Math.PI/180; content.add(group);
+function add(o: VenueObject,parent:THREE.Group=content) {
+  const group = new THREE.Group(); group.userData.venueId=o.id;group.userData.overhead=o.model?.overhead===true;group.userData.decorative=o.model?.decorative===true;group.position.set(o.x,o.bottom??(o.type==='NAMEPLATE'?supportHeight(o,props.document.objects):0),o.y); group.rotation.y = -o.rotation*Math.PI/180; parent.add(group);
   const w=o.width,d=o.length,h=o.height;
   if(o.model) {
     // 文档只携带经过边界校验的归一化几何，不执行原模型脚本或请求纹理地址。
     const vertices=o.model.vertices.map((value,index)=>value*(index%3===0?w:index%3===1?h:d));
-    const geometry=new THREE.BufferGeometry();geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(o.model.indices);geometry.computeVertexNormals();mesh(geometry,o.color,0,0,0,group);
+    const geometry=new THREE.BufferGeometry();geometry.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));geometry.setIndex(o.model.indices);geometry.computeVertexNormals();const value=mesh(geometry,o.color,0,0,0,group);
+    // 只消费有限内置饰面；未知提示按普通材质处理，不能变成网络地址或着色脚本。
+    if(o.model.finish==='stone')value.material.roughness=.22;
+    if(o.model.finish==='carpet')value.material.roughness=1;
+    if(o.model.finish==='brass'){value.material.roughness=.3;value.material.metalness=.35;}
+    if(o.model.finish==='lamp'){value.material.emissive.set(o.color);value.material.emissiveIntensity=.8;}
+
   } else if ((o.type === "TABLE" || o.type === "CHECKIN" || o.type === "ROUND_TABLE" || o.type === "COFFEE_TABLE") && o.shape !== "ellipsoid") addTable(group,o);
   else if(o.shape==='cylinder') {const value=mesh(new THREE.CylinderGeometry(w/2,w/2,h,32),o.color,0,h/2,0,group);value.scale.z=d/w;}
   else if(o.shape==='ellipsoid') {const value=mesh(new THREE.SphereGeometry(1,24,16),o.color,0,h/2,0,group);value.scale.set(w/2,h/2,d/2);}
@@ -106,9 +145,8 @@ function add(o: VenueObject) {
   } else if(o.type==='SCREEN') {
     box(w,h,d,'#25303e',0,h/2,0,group);
   } else if(o.type === "NAMEPLATE") {
-    // 桌签放在覆盖其中心的桌面上，位置仍取二维坐标；没有桌面时放在地面。
-    const support = props.document.objects.find(v=>v.id===o.tableId) || props.document.objects.filter(v=>["TABLE","ROUND_TABLE","CHECKIN","COFFEE_TABLE"].includes(v.type)).find(v=> { const a=-v.rotation*Math.PI/180,dx=o.x-v.x,dy=o.y-v.y; return Math.abs(dx*Math.cos(a)-dy*Math.sin(a))<=v.width/2 && Math.abs(dx*Math.sin(a)+dy*Math.cos(a))<=v.length/2; });
-    const bottom=support?.height || 0; box(w,h,d,o.color,0,bottom+h/2,0,group);
+    // 旧桌签按完整支撑面推导初始离地值；显式高度始终优先，避免手动升降后重复加桌高。
+    const bottom=0;box(w,h,d,o.color,0,h/2,0,group);
     const canvas=document.createElement("canvas"); canvas.width=512; canvas.height=192; const ctx=canvas.getContext("2d"); if(ctx) { ctx.fillStyle=o.color; ctx.fillRect(0,0,512,192); ctx.fillStyle="#172638"; ctx.font="bold 64px sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(o.label,256,96,480); const texture=new THREE.CanvasTexture(canvas), plane=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide})); plane.position.set(0,bottom+h/2,-d/2-.001); group.add(plane); }
   } else box(w,h,d,o.color,0,h/2,0,group);
   if(o.visual&&props.visuals?.[o.visual.assetId])addVisual(group,o,props.visuals[o.visual.assetId]!);
@@ -148,7 +186,7 @@ function buildRoom() {
     const ceiling=mesh(new THREE.ShapeGeometry(outline),wallColor,0,h,0);ceiling.rotation.x=-Math.PI/2;ceiling.material.side=THREE.DoubleSide;
   }
   // 剖切只改变观察方式，文档和完整墙体的实测高度保持原值。
-  const wallHeight = cutaway.value ? Math.min(h,.55) : h;
+  const wallHeight = (cutaway.value||props.isolated) ? Math.min(h,.55) : h;
   for (const {start,end,thickness} of geometry.walls) {
     for(const section of wallSections({start,end,thickness},props.document.objects,wallHeight)){
       const wall=box(section.width,section.height,thickness,wallColor,section.x,section.bottom+section.height/2,section.y);wall.rotation.y=-section.angle;
@@ -167,7 +205,7 @@ function rebuild() {
   if (!renderer || disposed || transforming) return;
   renderer.setClearColor("#aeb5bf");
   textureLoads=[];clean(); buildRoom();
-  props.document.objects.filter(o=>[o.x,o.y,o.width,o.length,o.height,o.rotation].every(Number.isFinite) && o.width>0 && o.length>0 && o.height>0).forEach(add);
+  props.document.objects.filter(o=>!props.hiddenIds?.includes(o.id)&&[o.x,o.y,o.width,o.length,o.height,o.rotation].every(Number.isFinite) && o.width>0 && o.length>0 && o.height>0).forEach(o=>add(o));
   const generation=++textureGeneration;textureBusy.value=textureLoads.length>0;textureError.value='';
   void Promise.all(textureLoads).then(values=>{if(generation===textureGeneration&&!disposed){textureBusy.value=false;textureError.value=values.some(ok=>!ok)?'主视觉尚未完整加载，请重新读取素材后再导出。':'';}});
   const {x,z,span}=framing(), h=props.document.room.height;
@@ -178,15 +216,15 @@ function rebuild() {
   light.shadow.normalBias = Math.max(.005,span*.0006);
   light.shadow.needsUpdate = true;
   light.color.set(props.document.room.appearance?.light==='daylight'?'#d6eaff':props.document.room.appearance?.light==='neutral'?'#ffffff':'#fff4e3');
-  syncSelection();
+  syncOverhead();syncSelection();
   renderPending=true;
   const room=`${x}:${z}:${span}:${h}`;
   if(lastRoom!==room) { lastRoom=room; fit(); }
 }
 function fit() {
   if(props.camera){applyCamera();return;}
-  camera.fov=45;if(controls)controls.enabled=true;
-  const {x,z,span}=framing(), {width,length,height,geometry}=props.document.room;
+  walking.value=false;keys.clear();velocity.set(0,0,0);camera.fov=45;if(controls)controls.enabled=true;
+  const {x,z}=framing(), {width,length,height,geometry}=props.document.room;
   const ground = geometry?.outline ?? [{x:0,y:0},{x:width,y:0},{x:width,y:length},{x:0,y:length}];
   const top = cutaway.value && geometry ? Math.max(.55,...props.document.objects.map(o=>o.height)) : height;
   const target = new THREE.Vector3(x,top/2,z);
@@ -201,19 +239,40 @@ function fit() {
     const padding = Math.max(Math.abs(offset.dot(right))/horizontal,Math.abs(offset.dot(up))/vertical)*1.15;
     distance = Math.max(distance,offset.dot(direction)+padding);
   }
-  camera.position.copy(target).addScaledVector(direction,distance);
-  controls?.target.copy(target);
-  camera.far=Math.max(100,span*10);
-  camera.updateProjectionMatrix();
+  fittedDistance=distance;if(controls){controls.maxDistance=distance/.1;controls.minDistance=Math.max(.5,distance/MAX_ORBIT_SCALE);}
+  moveCamera(target.clone().addScaledVector(direction,distance),target,1);
   controls?.update();
 }
 /** 相机坐标与提交值一致，采用云端20mm镜头；手动机位下禁止轨道旋转悄悄改变取景。 */
+// 显示真实投影倍率，禁止另行累乘数字；动画期间同样从当前相机取值。
+function syncPreviewScale(){
+  if(!controls||props.camera||walking.value)return;
+  const radius=Math.max(.01,camera.position.distanceTo(controls.target));
+  previewScale.value=fittedDistance/radius*camera.zoom;
+}
+function zoom(factor:number){
+  if(!controls||props.camera)return;if(walking.value){moveWalk(factor>1?'KeyW':'KeyS',.35);return;}
+  const pose=advanceOrbit(cameraMotion?.endPosition||camera.position,cameraMotion?.endTarget||controls.target,cameraMotion?.endZoom??camera.zoom,fittedDistance,factor);
+  moveCamera(new THREE.Vector3(pose.position.x,pose.position.y,pose.position.z),new THREE.Vector3(pose.target.x,pose.target.y,pose.target.z),pose.zoom);
+}
+/** 滑杆是绝对倍率，连续拖动时以补间目标为基准，避免与尚未结束的动画再次相乘。 */
+function setScale(value:number){
+  if(!controls)return;const distance=(cameraMotion?.endPosition||camera.position).distanceTo(cameraMotion?.endTarget||controls.target);
+  zoom(value/(fittedDistance/Math.max(.01,distance)*(cameraMotion?.endZoom??camera.zoom)));
+}
 function applyCamera() {
-  const c=props.camera;if(!c)return;
+  const c=props.camera;if(!c)return;cameraMotion=undefined;walking.value=false;keys.clear();velocity.set(0,0,0);
   if(controls)controls.enabled=false;
-  camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(36/(2*20*camera.aspect)));
+  camera.zoom=1;camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(36/(2*20*camera.aspect)));
   camera.position.set(c.x,c.eyeHeight,c.y);camera.lookAt(c.targetX,c.eyeHeight+.25,c.targetY);
-  camera.far=1000;camera.updateProjectionMatrix();renderPending=true;
+  syncClipping();renderPending=true;
+}
+/** 深度精度随观察距离分配，避免毫米级装修表面在鸟瞰旋转时互相覆盖闪烁。 */
+function syncClipping(){
+  const {x,z,span}=framing(),radius=controls?camera.position.distanceTo(controls.target):1;
+  camera.near=(props.camera||walking.value) ? .03 : Math.max(.02,Math.min(.5,radius*.01));
+  camera.far=Math.max(100,camera.position.distanceTo(new THREE.Vector3(x,props.document.room.height/2,z))+span*2);
+  camera.updateProjectionMatrix();
 }
 // 屏幕预览和 4K 导出使用相同的色调和投影；只在文档改动时更新阴影贴图。
 function configureRendering(target: THREE.WebGLRenderer) {
@@ -221,7 +280,113 @@ function configureRendering(target: THREE.WebGLRenderer) {
   target.shadowMap.enabled = true;
   target.shadowMap.type = THREE.PCFShadowMap;
 }
-function animate() { if(disposed) return; frame=requestAnimationFrame(animate); if(renderer && document.visibilityState!=='hidden') { const changed=props.camera?false:controls?.update(); if(changed || renderPending) {renderer.render(scene,camera);renderPending=false;} } }
+/** 镜头补间与步行速度按真实时间计算；失焦立即清键，避免切到表单后相机继续走。 */
+function moveCamera(position:THREE.Vector3,target:THREE.Vector3,zoom=camera.zoom){
+  if(!controls)return;
+  if(!sized||matchMedia('(prefers-reduced-motion: reduce)').matches){camera.position.copy(position);controls.target.copy(target);camera.zoom=zoom;syncClipping();controls.update();syncPreviewScale();renderPending=true;return;}
+  cameraMotion={start:performance.now(),position:camera.position.clone(),target:controls.target.clone(),zoom:camera.zoom,endPosition:position,endTarget:target,endZoom:zoom};
+}
+function showGuides(guides:SnapGuide[],height=.03){
+  for(const child of guideGroup.children){const line=child as THREE.Line;line.geometry.dispose();(line.material as THREE.Material).dispose();}guideGroup.clear();
+  for(const g of guides){const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(g.from[0],height+.03,g.from[1]),new THREE.Vector3(g.to[0],height+.03,g.to[1])]);guideGroup.add(new THREE.Line(geometry,new THREE.LineBasicMaterial({color:'#b74f37',depthTest:false})));}
+  snapLabel.value=guides.map(g=>g.label).join(' · ');renderPending=true;
+}
+function enterWalk(point?:THREE.Vector3){
+  if(props.camera||props.miniature||!controls)return;
+  if(!walking.value)savedOrbit={position:camera.position.clone(),target:controls.target.clone(),zoom:camera.zoom};
+  walking.value=true;controls.enabled=false;cameraMotion=undefined;keys.clear();velocity.set(0,0,0);
+  camera.zoom=1;
+  const {x,z}=framing(),height=Math.min(1.6,Math.max(.2,props.document.room.height-.1)),position=point?new THREE.Vector3(point.x,height,point.z):new THREE.Vector3(x,height,z+Math.min(3,props.document.room.length*.3));
+  camera.position.copy(position);camera.lookAt(x,height,z);const angles=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');yaw=angles.y;pitch=angles.x;
+  syncOverhead();syncSelection();renderer?.domElement.focus({preventScroll:true});updateWalkPose();renderPending=true;
+}
+function leaveWalk(){walking.value=false;keys.clear();velocity.set(0,0,0);lookPointer=undefined;if(controls)controls.enabled=!props.camera;if(savedOrbit)moveCamera(savedOrbit.position,savedOrbit.target,savedOrbit.zoom);syncOverhead();syncSelection();}
+function updateWalkPose(){walkPose.value={x:round(camera.position.x),y:round(camera.position.z),height:round(camera.position.y)};}
+function moveWalk(code:string,distance:number){
+  const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+  if(code==='KeyW'||code==='ArrowUp')camera.position.addScaledVector(forward,distance);
+  if(code==='KeyS'||code==='ArrowDown')camera.position.addScaledVector(forward,-distance);
+  if(code==='KeyD'||code==='ArrowRight')camera.position.addScaledVector(right,distance);
+  if(code==='KeyA'||code==='ArrowLeft')camera.position.addScaledVector(right,-distance);
+  if(code==='KeyE')camera.position.y+=distance;if(code==='KeyQ')camera.position.y-=distance;
+  camera.position.y=Math.max(.05,Math.min(props.document.room.height-.05,camera.position.y));updateWalkPose();renderPending=true;
+}
+function walkKey(event:KeyboardEvent){
+  altPressed=event.altKey;
+  if(!walking.value)return;
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();leaveWalk();return;}
+  // 漫游时隔离删除、旋转等编辑快捷键；保存与切换/聚焦仍可交给工作页处理。
+  if(!event.ctrlKey&&!event.metaKey&&!['1','3','f','F'].includes(event.key))event.stopPropagation();
+  if(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code)){
+    event.preventDefault();event.stopPropagation();if(event.type==='keydown')keys.add(event.code);else keys.delete(event.code);
+  }
+}
+function trackAlt(event:KeyboardEvent){altPressed=event.altKey;}
+function walkWheel(event:WheelEvent){
+  if(props.camera||!controls)return;
+  cameraMotion=undefined;const radius=camera.position.distanceTo(controls.target);
+  if(walking.value){event.preventDefault();moveWalk(event.deltaY<0?'KeyW':'KeyS',.35);return;}
+  if(camera.zoom>1||event.deltaY<0&&radius<.65){event.preventDefault();event.stopImmediatePropagation();zoom(event.deltaY<0?1.18:1/1.18);}
+}
+function walkHere(event:MouseEvent){if(props.camera||props.miniature||props.placing||transforming||transform?.axis)return;const hit=pointerRay(event as PointerEvent).intersectObjects(content.children.filter(o=>o.visible&&!o.userData.decorative),true).find(hit=>{let o:THREE.Object3D|null=hit.object;while(o&&!o.userData.venueId)o=o.parent;return !!o;});if(hit){let o:THREE.Object3D|null=hit.object;while(o&&!o.userData.venueId)o=o.parent;if(o){emit('select',[String(o.userData.venueId)]);focus(String(o.userData.venueId));return;}}const point=pointerRay(event as PointerEvent).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),new THREE.Vector3());if(point)enterWalk(point);}
+function loseFocus(){keys.clear();velocity.set(0,0,0);altPressed=false;lookPointer=undefined;}
+function lookStart(event:PointerEvent){if(!walking.value||event.button!==0&&event.button!==2)return;event.preventDefault();lookPointer={id:event.pointerId,x:event.clientX,y:event.clientY};renderer?.domElement.setPointerCapture(event.pointerId);}
+function lookMove(event:PointerEvent){
+  if(lookPointer?.id===event.pointerId){yaw-=(event.clientX-lookPointer.x)*.004;pitch=Math.max(-1.5,Math.min(1.5,pitch-(event.clientY-lookPointer.y)*.004));camera.quaternion.setFromEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));lookPointer={id:event.pointerId,x:event.clientX,y:event.clientY};renderPending=true;}
+  if(props.placing&&!walking.value)previewPlacement(event);
+}
+function lookEnd(event:PointerEvent){if(lookPointer?.id===event.pointerId){lookPointer=undefined;if(renderer?.domElement.hasPointerCapture(event.pointerId))renderer.domElement.releasePointerCapture(event.pointerId);}if(props.placing&&props.editable&&event.button===0&&pointerStart&&Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)<4){previewPlacement(event);if(placementPoint)emit('place',placementPoint.x,placementPoint.y,placementPoint.bottom,event.shiftKey);}}
+function pointerRay(event:PointerEvent){const rect=renderer!.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1),camera);return ray;}
+/** 三维直接放置到地面或完整容纳物品的桌台；墙面吸附与二维使用同一规则。 */
+function previewPlacement(event:PointerEvent){
+  const item=props.placing;if(!item||!renderer)return;const ray=pointerRay(event),points=[0,...new Set(props.document.objects.filter(o=>!props.hiddenIds?.includes(o.id)).filter(o=>['TABLE','ROUND_TABLE','COFFEE_TABLE','CHECKIN','STAGE'].includes(o.type)).map(o=>(o.bottom||0)+o.height))];
+  const candidates=points.flatMap(bottom=>{const p=ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-bottom),new THREE.Vector3());if(!p)return [];if(bottom>0&&(!props.snap||event.altKey||Math.abs(supportHeight({...item,x:p.x,y:p.z},props.document.objects.filter(o=>!props.hiddenIds?.includes(o.id)))-bottom)>.001))return [];return [{p,bottom,distance:ray.ray.origin.distanceTo(p)}];}).sort((a,b)=>a.distance-b.distance);
+  const hit=candidates[0];if(!hit){placementPoint=undefined;if(ghost)ghost.visible=false;return;}
+  const result=props.snap&&!event.altKey?snapDrag([item],props.document.objects.filter(o=>!props.hiddenIds?.includes(o.id)),hit.p.x-item.x,hit.p.z-item.y,props.document.room.grid,.12,props.document.room):{x:hit.p.x-item.x,y:hit.p.z-item.y,guides:[]};
+  placementPoint={x:round(item.x+result.x),y:round(item.y+result.y),bottom:item.bottom??hit.bottom};
+  showPlacement(placementPoint);emit('previewPlace',placementPoint);showGuides(result.guides,placementPoint.bottom);renderPending=true;
+}
+/** 待放物品的参数和光标位置也驱动三维小窗；取消工具时一起清除，不生成业务物品。 */
+function showPlacement(pose:{x:number;y:number;bottom:number}){
+  const item=props.placing;if(!item)return;placementPoint={...pose,bottom:item.bottom??pose.bottom};
+  if(props.placingItems?.length){if(ghost)ghost.visible=false;assemblyGhost.visible=true;assemblyGhost.position.set(placementPoint.x,placementPoint.bottom,placementPoint.y);assemblyGhost.rotation.y=-item.rotation*Math.PI/180;renderPending=true;return;}assemblyGhost.visible=false;
+  if(!ghost){ghost=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:'#a38f70',transparent:true,opacity:.45,depthWrite:false}));scene.add(ghost);}(ghost.material as THREE.MeshBasicMaterial).color.set(item.color);ghost.visible=true;ghost.scale.set(item.width,item.height,item.length);ghost.position.set(placementPoint.x,placementPoint.bottom+item.height/2,placementPoint.y);ghost.rotation.y=-item.rotation*Math.PI/180;renderPending=true;
+}
+/** 组合的预览成员共用一个透明父组，转动和移位不重建整场景。 */
+function buildAssemblyGhost(){
+  clean(assemblyGhost);for(const item of props.placingItems||[])add(item,assemblyGhost);
+  assemblyGhost.traverse(node=>{if(node instanceof THREE.Mesh){node.castShadow=false;node.receiveShadow=false;for(const material of Array.isArray(node.material)?node.material:[node.material]){material.transparent=true;material.opacity=.45;material.depthWrite=false;}}});
+  assemblyGhost.visible=!!props.placing&&!!props.placingItems?.length;if(placementPoint)showPlacement(placementPoint);renderPending=true;
+}
+/** 选中物品的操作条跟随投影位置；F 和双击聚焦物品，地面双击仍进入步行观察。 */
+function focus(id?:string){
+  if(!controls||props.camera)return;if(walking.value)leaveWalk();
+  const ids=id?[id]:props.selected||[],box=new THREE.Box3();
+  content.children.filter(o=>ids.includes(String(o.userData.venueId))).forEach(o=>box.union(new THREE.Box3().setFromObject(o)));if(box.isEmpty())return;
+  const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()),distance=Math.max(.8,Math.max(size.x,size.y,size.z)*1.8/(Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect)));
+  const direction=camera.position.clone().sub(controls.target).normalize();moveCamera(center.clone().addScaledVector(direction,distance),center,1);
+}
+function dragPreview(event:DragEvent){previewPlacement(event as unknown as PointerEvent);}
+function dropAt(event:DragEvent){previewPlacement(event as unknown as PointerEvent);if(placementPoint)emit('place',placementPoint.x,placementPoint.y,placementPoint.bottom,event.shiftKey);}
+function positionTools(){
+  if(!props.selected?.length||!props.editable||!host.value)return;
+  const object=content.children.find(o=>o.userData.venueId===props.selected?.[0]);if(!object)return;
+  const box=new THREE.Box3().setFromObject(object),point=box.getCenter(new THREE.Vector3());point.y=box.max.y;point.project(camera);
+  const x=Math.max(152,Math.min(host.value.clientWidth-152,(point.x+1)/2*host.value.clientWidth)),y=Math.max(52,Math.min(host.value.clientHeight-12,(1-point.y)/2*host.value.clientHeight-20));
+  if(Math.abs(x-toolX)>.5||Math.abs(y-toolY)>.5){toolX=x;toolY=y;toolPosition.value={left:x+'px',top:y+'px'};}
+}
+function animate(now=performance.now()) {
+  if(disposed)return;frame=requestAnimationFrame(animate);const dt=Math.min(.05,(now-(lastTick||now))/1000);lastTick=now;
+  if(!renderer||document.visibilityState==='hidden')return;
+  if(cameraMotion&&controls){const t=Math.min(1,(now-cameraMotion.start)/240),eased=1-(1-t)**3;camera.position.lerpVectors(cameraMotion.position,cameraMotion.endPosition,eased);controls.target.lerpVectors(cameraMotion.target,cameraMotion.endTarget,eased);camera.zoom=THREE.MathUtils.lerp(cameraMotion.zoom,cameraMotion.endZoom,eased);controls.update();syncPreviewScale();renderPending=true;if(t===1)cameraMotion=undefined;}
+  if(walking.value){
+    const desired=new THREE.Vector3(Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft')),Number(keys.has('KeyE'))-Number(keys.has('KeyQ')),Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp')));
+    if(desired.lengthSq()>0)desired.normalize().multiplyScalar(keys.has('ShiftLeft')||keys.has('ShiftRight')?5:1.8);
+    velocity.lerp(desired,1-Math.exp(-14*dt));
+    if(velocity.lengthSq()>.0001){const local=velocity.clone().applyAxisAngle(new THREE.Vector3(0,1,0),yaw).multiplyScalar(dt);camera.position.add(local);camera.position.y=Math.max(.05,Math.min(props.document.room.height-.05,camera.position.y));renderPending=true;if(now-lastPose>100){updateWalkPose();lastPose=now;}}
+  }
+  const changed=props.camera||walking.value?false:controls?.update();if(changed||renderPending){syncClipping();renderer.render(scene,camera);positionTools();renderPending=false;}
+}
 function lost(event: Event) { event.preventDefault(); error.value="三维画布暂时不可用，可继续二维编辑。关闭再开启三维可重新载入。"; }
 /** 离屏画布单独渲染 4K，不截取屏幕像素，也不改变当前视角、交互画布或设备像素比。 */
 async function exportImage() {
@@ -229,41 +394,59 @@ async function exportImage() {
   // 在截取画布前记录当前视图，后续切换视图不会改变这张图的文件名。
   const variant=cutaway.value && props.document.room.geometry ? "剖切布置图" : "完整墙体预览";
   const filename=`${props.document.name}-${variant}.png`;
+  const operation=progress?.start('导出三维图',['读取素材','渲染4K画面','编码PNG']);
   let output:THREE.WebGLRenderer|undefined;
   try{
-    if(assetsMissing.value)throw new Error('主视觉尚未读取，请等待素材加载或重新读取后再导出。');
+    await operation?.step(0);if(assetsMissing.value)throw new Error('主视觉尚未读取，请等待素材加载或重新读取后再导出。');
     rebuild();
     if((await Promise.all(textureLoads)).some(ok=>!ok))throw new Error('主视觉尚未完整读取，请重试导出。');
-    selectionBox.visible=false;if(transform)transform.getHelper().visible=false;
+    selectionBox.visible=false;guideGroup.visible=false;if(ghost)ghost.visible=false;assemblyGhost.visible=false;if(transform)transform.getHelper().visible=false;
     const size=venueExportSize(host.value?.clientWidth||0,host.value?.clientHeight||0),context=renderer.getContext();
     const maximum=Math.min(renderer.capabilities.maxTextureSize,context.getParameter(context.MAX_RENDERBUFFER_SIZE));
     if(Math.max(size.width,size.height)>maximum)throw new Error('当前设备不支持 4K 三维导出，请换用支持 4K 的设备；平面图可使用 SVG。');
-    output=new THREE.WebGLRenderer({antialias:true,alpha:false});configureRendering(output);output.setPixelRatio(1);output.setSize(size.width,size.height,false);
+    await operation?.step(1);output=new THREE.WebGLRenderer({antialias:true,alpha:false});configureRendering(output);output.setPixelRatio(1);output.setSize(size.width,size.height,false);
     output.setClearColor(renderer.getClearColor(new THREE.Color()),renderer.getClearAlpha());
     const exportCamera=camera.clone();exportCamera.aspect=size.width/size.height;exportCamera.updateProjectionMatrix();
     output.render(scene,exportCamera);
     light.shadow.needsUpdate = true;
     const outputContext=output.getContext();
     if(outputContext.isContextLost()||outputContext.drawingBufferWidth!==size.width||outputContext.drawingBufferHeight!==size.height)throw new Error('当前设备无法完成 4K 三维渲染，请释放图形内存后重试。');
-    const blob=await canvasPng(output.domElement);
-    if(!disposed)downloadBlob(filename,blob);
-  }catch(cause){if(!disposed)exportError.value=cause instanceof Error?cause.message:'超高清三维图生成失败，请重试。';}
-  finally{output?.dispose();output?.forceContextLoss();if(transform)transform.getHelper().visible=true;syncSelection();exporting.value=false;}
+    await operation?.step(2);const blob=await canvasPng(output.domElement);
+    if(!disposed){downloadBlob(filename,blob);operation?.finish('4K 图片已交给浏览器下载');}
+  }catch(cause){if(!disposed){exportError.value=cause instanceof Error?cause.message:'超高清三维图生成失败，请重试。';operation?.fail(exportError.value);}}
+  finally{output?.dispose();output?.forceContextLoss();if(transform)transform.getHelper().visible=true;guideGroup.visible=true;if(props.placing&&placementPoint)showPlacement(placementPoint);syncSelection();exporting.value=false;}
+}
+/** Teleport 重新挂载后即使尺寸相同也重绘，避免静止场景的画布缓冲区被清空后一直留白。 */
+function resizePreview(){
+  if(!host.value||!renderer)return;const w=host.value.clientWidth,h=host.value.clientHeight;if(!w||!h)return;
+  renderer.setSize(w,h);camera.aspect=w/h;syncClipping();renderPending=true;
+  if(props.camera)applyCamera();if(!sized){sized=true;fit();}
 }
 // 分屏和全屏只更新投影宽高比；保留员工已经旋转、平移的观察角度。
-onMounted(() => { try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false}); configureRendering(renderer); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setClearColor("#f5f7f9"); renderer.domElement.setAttribute("aria-label","场地三维同步预览，可拖动旋转、滚轮缩放、右键平移"); renderer.domElement.setAttribute("role","img"); host.value!.appendChild(renderer.domElement); renderer.domElement.addEventListener("webglcontextlost",lost); controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.addEventListener("change",()=>{renderPending=true;}); controls.maxPolarAngle=Math.PI/2-.02; scene.add(new THREE.HemisphereLight("#e4eeff","#92836e",1.4)); light.castShadow=true; light.shadow.mapSize.set(2048,2048); light.shadow.autoUpdate=false; light.shadow.bias=-.0001; scene.add(light,light.target,content); observer=new ResizeObserver(()=> { if(!host.value || !renderer) return; const w=host.value.clientWidth,h=host.value.clientHeight; if(!w || !h)return; renderer.setSize(w,h); renderPending=true;  camera.aspect=w/h; camera.updateProjectionMatrix(); if(props.camera)applyCamera();if(!sized){sized=true;fit();} }); observer.observe(host.value!);setupTransform(); rebuild(); animate(); } catch { error.value="此浏览器未提供可用的 WebGL。二维编辑和方案保存仍可使用，请在支持三维的浏览器中预览。"; } });
+onMounted(() => { try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false}); configureRendering(renderer); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setClearColor("#f5f7f9"); renderer.domElement.setAttribute("aria-label","场地三维同步预览，可拖动旋转、滚轮缩放、右键平移"); renderer.domElement.setAttribute("role","img"); host.value!.appendChild(renderer.domElement); renderer.domElement.addEventListener("webglcontextlost",lost); controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true;controls.zoomToCursor=true;controls.minDistance=.5;controls.maxDistance=1000; controls.addEventListener("change",()=>{renderPending=true;syncPreviewScale();}); controls.maxPolarAngle=Math.PI/2-.02; scene.add(new THREE.HemisphereLight("#e4eeff","#92836e",1.4)); light.castShadow=true; light.shadow.mapSize.set(2048,2048); light.shadow.autoUpdate=false; light.shadow.bias=-.0001; scene.add(light,light.target,interiorLight,content,guideGroup,assemblyGhost); observer=new ResizeObserver(resizePreview); observer.observe(host.value!);setupTransform();
+  const canvas=renderer.domElement;canvas.tabIndex=0;canvas.addEventListener('keydown',walkKey);canvas.addEventListener('keyup',walkKey);canvas.addEventListener('blur',loseFocus);window.addEventListener('blur',loseFocus);window.addEventListener('keydown',trackAlt);window.addEventListener('keyup',trackAlt);
+  canvas.addEventListener('pointerdown',lookStart);canvas.addEventListener('pointermove',lookMove);canvas.addEventListener('pointerup',lookEnd);canvas.addEventListener('pointercancel',loseFocus);canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('wheel',walkWheel,{passive:false,capture:true});canvas.addEventListener('dblclick',walkHere);
+  rebuild(); animate(); } catch { error.value="此浏览器未提供可用的 WebGL。二维编辑和方案保存仍可使用，请在支持三维的浏览器中预览。"; } });
 watch(cutaway,()=>{ rebuild(); fit(); });
 watch(()=>props.camera,()=>{cutaway.value=false;rebuild();fit();},{deep:true});
 // 限频而非等待拖动结束，持续拖动时三维仍会跟随；静止时不重复绘制整场物品。
-watch(()=>props.document,()=> { if(transforming){const items=new Map(props.document.objects.map(o=>[o.id,o]));for(const object of content.children){const item=items.get(String(object.userData.venueId));if(item){object.position.set(item.x,item.bottom||0,item.y);object.rotation.y=-item.rotation*Math.PI/180;}}renderPending=true;return;}if(!timer) timer=setTimeout(()=>{timer=undefined;rebuild();},90); },{deep:true});
+watch(()=>props.document,()=> { if(transforming){const items=new Map(props.document.objects.map(o=>[o.id,o]));for(const object of content.children){const item=items.get(String(object.userData.venueId));if(item){object.position.set(item.x,item.bottom??(item.type==='NAMEPLATE'?supportHeight(item,props.document.objects):0),item.y);object.rotation.y=-item.rotation*Math.PI/180;}}renderPending=true;return;}if(!timer) timer=setTimeout(()=>{timer=undefined;rebuild();},90); },{deep:true});
 watch(()=>props.visuals,rebuild,{deep:true});
-watch(()=>[props.selected,props.editable,props.transformMode],syncSelection,{deep:true});
-onBeforeUnmount(()=> { disposed=true; if(timer) clearTimeout(timer); cancelAnimationFrame(frame); observer?.disconnect(); controls?.dispose();transform?.dispose();selectionBox.geometry.dispose();(Array.isArray(selectionBox.material)?selectionBox.material:[selectionBox.material]).forEach(m=>m.dispose()); light.shadow.dispose(); clean(); renderer?.domElement.removeEventListener("webglcontextlost",lost); renderer?.dispose(); renderer?.forceContextLoss(); });
+watch(()=>props.placing,value=>{syncSelection();if(value&&walking.value)leaveWalk();if(value&&placementPoint){showPlacement(placementPoint);return;}if(ghost)ghost.visible=false;assemblyGhost.visible=false;placementPoint=undefined;showGuides([]);});
+watch(()=>props.placingItems,buildAssemblyGhost,{immediate:true});
+watch(()=>[props.hiddenIds,props.isolated],rebuild,{deep:true});
+watch(()=>props.placementPose,value=>{if(value&&props.placing)showPlacement(value);},{deep:true});
+watch(()=>props.miniature,async value=>{if(value&&walking.value)leaveWalk();await nextTick();if(!disposed){resizePreview();if(value)fit();}},{flush:'post'});
+watch(()=>[props.selected,props.editable,props.transformMode,props.elevationOnly],syncSelection,{deep:true});
+onBeforeUnmount(()=> { disposed=true;window.removeEventListener('blur',loseFocus);window.removeEventListener('keydown',trackAlt);window.removeEventListener('keyup',trackAlt);showGuides([]);ghost?.geometry.dispose();(ghost?.material as THREE.Material|undefined)?.dispose(); if(timer) clearTimeout(timer); cancelAnimationFrame(frame); observer?.disconnect(); controls?.dispose();transform?.dispose();selectionBox.geometry.dispose();(Array.isArray(selectionBox.material)?selectionBox.material:[selectionBox.material]).forEach(m=>m.dispose()); light.shadow.dispose();clean(assemblyGhost); clean(); renderer?.domElement.removeEventListener("webglcontextlost",lost); renderer?.dispose(); renderer?.forceContextLoss(); });
 // 工作台把导出动作集中到检查导出区，仍复用本组件的真实离屏渲染与失败恢复。
-defineExpose({exportImage});
+defineExpose({exportImage,fit,zoom,setScale,focus,dragPreview,dropAt,scale:previewScale});
 </script>
-<template><section class="venue-three" :class="{'camera-view':props.camera}"><div class="three-heading"><strong>{{ $t(props.camera?'当前机位预览':'三维同步预览') }}</strong><span v-if="document.room.geometry" class="three-mode">{{ $t(cutaway?"剖切":"完整墙体") }} · {{ document.room.height }} m</span><div><button type="button" @click="emit('fullscreen')">{{ $t("全屏三维") }}</button><button v-if="exportable!==false" type="button" :aria-label="$t('导出三维图（4K）')" :disabled="!!error||exporting" @click="exportImage">{{ exporting?$t("正在导出…"):$t("导出4K") }}</button><button v-if="document.room.geometry && !props.camera" type="button" :aria-pressed="cutaway" :aria-label="$t(cutaway?'显示完整墙体':'剖切查看室内')" @click="cutaway=!cutaway">{{ cutaway?$t("完整墙体"):$t("剖切") }}</button><button type="button" :aria-label="$t('重置视角')" @click="fit">{{ $t("重置") }}</button></div></div><p v-if="error" role="status">{{ $t(error) }}</p><p v-if="assetsMissing" role="status">{{ $t("主视觉尚未读取") }} <button type="button" @click="emit('reloadVisuals')">{{ $t("重新读取主视觉") }}</button></p><p v-if="textureBusy" role="status">{{ $t("正在加载主视觉…") }}</p><p v-if="textureError" role="alert">{{ $t(textureError) }}</p><p v-if="exportError" role="alert">{{ $t(exportError) }}</p><div v-show="!error" ref="host" class="three-host" /><small>{{ $t(props.camera?'在右侧平面图设置位置与朝向，云端使用这组机位；材质和光照以渲染结果为准。':'拖动旋转 · 滚轮缩放 · 右键平移') }}</small></section></template>
+<template><section class="venue-three" :class="{'camera-view':props.camera}"><div class="three-heading"><strong>{{ $t(props.miniature?'3D视图（鸟瞰）':props.camera?'当前机位预览':'三维同步预览') }}</strong><span v-if="document.room.geometry" class="three-mode">{{ $t(isolated?"隔离低墙":cutaway?"剖切":"完整墙体") }} · {{ document.room.height }} m</span><div><button v-if="!miniature&&!props.camera" type="button" :aria-pressed="walking" aria-label="自由漫游" @click="walking?leaveWalk():enterWalk()">{{ walking?'退出漫游':'自由漫游' }}</button><button type="button" @click="emit('fullscreen')">{{ $t(props.miniature?'切换至3D':'全屏三维') }}</button><button v-if="exportable!==false" type="button" :aria-label="$t('导出三维图（4K）')" :disabled="!!error||exporting" @click="exportImage">{{ exporting?$t("正在导出…"):$t("导出4K") }}</button><button v-if="document.room.geometry && !props.camera" type="button" :aria-pressed="cutaway" :aria-label="$t(cutaway?'显示完整墙体':'剖切查看室内')" @click="cutaway=!cutaway">{{ cutaway?$t("完整墙体"):$t("剖切") }}</button><button type="button" :aria-label="$t('重置视角')" @click="fit">{{ $t("重置") }}</button></div></div><p v-if="error" role="status">{{ $t(error) }}</p><p v-if="assetsMissing" role="status">{{ $t("主视觉尚未读取") }} <button type="button" @click="emit('reloadVisuals')">{{ $t("重新读取主视觉") }}</button></p><p v-if="textureBusy" role="status">{{ $t("正在加载主视觉…") }}</p><p v-if="textureError" role="alert">{{ $t(textureError) }}</p><p v-if="exportError" role="alert">{{ $t(exportError) }}</p><div v-show="!error" ref="host" class="three-host" :class="{'is-walking':walking}" />
+  <div v-if="selected?.length&&editable&&!placing&&!walking&&!transforming" class="three-selection-anchor" :style="toolPosition"><slot /></div><div v-if="walking" class="walk-hud" role="status"><strong>自由漫游</strong><span>拖动环视 · WASD 移动 · Q/E 升降 · Shift 加速 · Esc 退出</span><output aria-label="漫游位置">X {{ walkPose.x }} / Y {{ walkPose.y }} · 视高 {{ walkPose.height }} m</output><div class="walk-pad" aria-label="触屏漫游方向"><button aria-label="漫游向前" @click="moveWalk('KeyW',.5)">↑</button><button aria-label="漫游向左" @click="moveWalk('KeyA',.5)">←</button><button aria-label="漫游向后" @click="moveWalk('KeyS',.5)">↓</button><button aria-label="漫游向右" @click="moveWalk('KeyD',.5)">→</button><button aria-label="降低视高" @click="moveWalk('KeyQ',.2)">−</button><button aria-label="升高视高" @click="moveWalk('KeyE',.2)">＋</button></div></div><div v-if="snapLabel" class="three-snap-status" role="status">{{ snapLabel }}</div><small>{{ $t(props.camera?'在右侧平面图设置位置与朝向，云端使用这组机位；材质和光照以渲染结果为准。':'拖动旋转 · 滚轮缩放 · 右键平移') }}</small></section></template>
 <style scoped>
+/* 漫游控件独立于编辑操纵器，手机提供触屏方向与高度控制，键盘焦点仍留在画布。 */
+.three-selection-anchor{position:absolute;z-index:4;transform:translate(-50%,-100%)}.venue-three{position:relative}.is-walking{cursor:grab}.is-walking:active{cursor:grabbing}.walk-hud{position:absolute;bottom:14px;left:14px;right:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;background:#fffffff2;border-radius:10px;color:#444;font-size:11px;box-shadow:0 4px 20px #0001}.walk-hud output{font-variant-numeric:tabular-nums}.walk-pad{display:flex;gap:4px}.walk-pad button{width:32px;height:32px;border:1px solid #ddd;border-radius:6px;background:#fff;color:#333}.three-snap-status{position:absolute;top:48px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:12px;background:#fff9f2;color:#923c2a;font-size:11px;pointer-events:none;white-space:nowrap}
 /* 预览高度固定，编辑属性时不引发布局跳动；失败提示不阻止二维工作流。 */
 .three-mode{font-size:12px;color:var(--rs-text-secondary)}.three-heading{align-items:center;flex-wrap:wrap}.three-heading>div{display:flex;gap:8px;flex-wrap:wrap}.venue-three>[role="alert"]{color:var(--rs-danger)}
 /* Three的XZ地面与Blender的XY地面左右手性不同；仅人眼展示镜像对齐云端，业务坐标始终不变。 */

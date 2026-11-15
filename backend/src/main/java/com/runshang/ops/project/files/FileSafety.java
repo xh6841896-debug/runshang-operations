@@ -21,8 +21,9 @@ import org.springframework.web.multipart.MultipartFile;
 public class FileSafety {
     public record CleanFile(String name,String type,byte[] bytes) {}
     private final FileProperties config;
-    // 重绘会同时持有原图和清理图；保留像素边界以控制小内存服务器的单次解码开销。
+    // 限制的是解码工作副本；场地主视觉先在解码器中采样，普通附件保持原有拒绝策略。
     private static final long MAX_IMAGE_PIXELS=20_000_000;
+    private static final long VENUE_SOURCE_PIXELS=256_000_000;
     // PPTX 课件单独允许 200 MiB，普通文件仍由已审批的部署上限约束。
     public static final long PPTX_MAX_BYTES=200L*1024*1024;
     public static long readLimit(String filename){return filename.toLowerCase(Locale.ROOT).endsWith(".pptx")?PPTX_MAX_BYTES:50L*1024*1024;}
@@ -50,7 +51,15 @@ public class FileSafety {
         } catch (IllegalArgumentException e) { return false; }
     }
     public void requireAvailable() { if (!available()) throw new ApiException("FILES_UNAVAILABLE","文件服务尚未完成正式安全配置，暂不可上传或下载",HttpStatus.SERVICE_UNAVAILABLE); }
-    public CleanFile prepare(MultipartFile file) {
+    // 用户确认的场地主视觉容量；普通附件继续使用部署策略，不随此入口放宽。
+    public static final int VENUE_VISUAL_MAX_BYTES=30*1024*1024;
+    public CleanFile prepare(MultipartFile file) { return prepare(file,config.maxBytes(),false); }
+    /** 大尺寸主视觉生成受控副本，仍执行类型校验、原始扫描及EXIF清理，不完整分配超大位图。 */
+    public CleanFile prepareVenueVisual(MultipartFile file) {
+        if(!Set.of("image/png","image/jpeg").contains(Objects.toString(file.getContentType(),"")))reject("场地主视觉只支持PNG或JPG图片");
+        return prepare(file,VENUE_VISUAL_MAX_BYTES,true);
+    }
+    private CleanFile prepare(MultipartFile file,long ordinaryMaxBytes,boolean venueVisual) {
         requireAvailable(); String name=Normalizer.normalize(Objects.toString(file.getOriginalFilename(),""),Normalizer.Form.NFKC);
         if(name.isBlank() || name.startsWith(".") || name.endsWith(".") || !name.equals(name.trim()))reject("文件名为空或首尾含不支持的空格、句点，请重新命名后重试");
         if(name.length()>160)reject("文件名超过 160 个字符，请缩短名称后重试");
@@ -59,7 +68,7 @@ public class FileSafety {
         // 中文全角冒号等兼容字符可能在 NFKC 后变成保留符号；只清理名称，不放行路径或隐藏控制字符。
         name=name.replaceAll("[:*?\"<>|]","_");
         int dot=name.lastIndexOf('.'); String ext=dot<0?"":name.substring(dot+1).toLowerCase(Locale.ROOT);
-        long maxBytes=ext.equals("pptx")?PPTX_MAX_BYTES:config.maxBytes();
+        long maxBytes=ext.equals("pptx")?PPTX_MAX_BYTES:ordinaryMaxBytes;
         if (!config.allowedExtensions().contains(ext)) reject("不支持此文件格式，请选择 "+String.join("、",new TreeSet<>(config.allowedExtensions()))+" 文件");
         // 文件夹与 ZIP 解包条目可能没有浏览器 MIME；空类型和通用二进制必须通过实际内容验证，已声明具体类型则核对。
         String declared=Objects.toString(file.getContentType(),"").toLowerCase(Locale.ROOT);
@@ -75,7 +84,7 @@ public class FileSafety {
             if (!signature) reject("文件内容与扩展名不一致");
             scan(bytes);
             FileContentChecks.inspect(bytes,ext,config.allowedExtensions(),maxBytes);
-            if (Set.of("png","jpg","jpeg","gif","bmp","tif","tiff").contains(ext)) bytes=image(bytes,ext);
+            if (Set.of("png","jpg","jpeg","gif","bmp","tif","tiff").contains(ext)) bytes=image(bytes,ext,venueVisual);
             if (ext.equals("webp")) bytes=webp(bytes);
             if (Set.of("docx","xlsx","pptx").contains(ext)) office(bytes,ext);
             if (bytes.length>maxBytes) reject("处理后的文件超过单文件 "+megabytes(maxBytes)+" MB 限制，请缩小文件后重试");
@@ -85,7 +94,7 @@ public class FileSafety {
         } catch (IOException e) { throw new ApiException("FILE_PROCESSING_FAILED","无法安全读取或处理此文件",HttpStatus.BAD_REQUEST); }
     }
     /** 在解码前限制像素，重新绘制到新图像并编码，避免复制 EXIF、定位信息或附加元数据。 */
-    private byte[] image(byte[] bytes,String extension) throws IOException {
+    private byte[] image(byte[] bytes,String extension,boolean venueVisual) throws IOException {
         try (var input=ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers=ImageIO.getImageReaders(input);
             if (!readers.hasNext()) { reject("图片无法解码"); return bytes; }
@@ -102,8 +111,13 @@ public class FileSafety {
                     int width=reader.getWidth(frame),height=reader.getHeight(frame);
                     if(width<=0 || height<=0)reject("图片宽高无效，请重新导出图片后上传");
                     pixels+=(long)width*height;
-                    if(pixels>MAX_IMAGE_PIXELS)reject("图片尺寸为 "+width+" × "+height+"（"+BigDecimal.valueOf(pixels,4).stripTrailingZeros().toPlainString()+" 万像素），超过 "+MAX_IMAGE_PIXELS/10000+" 万像素限制，请缩小图片尺寸后重试；仅压缩文件体积不会减少像素数");
-                    var original=reader.read(frame);var clean=new BufferedImage(width,height,Set.of("png","gif","tiff").contains(format)?BufferedImage.TYPE_INT_ARGB:BufferedImage.TYPE_INT_RGB);
+                    if(venueVisual&&(pixels>VENUE_SOURCE_PIXELS||width>32768||height>32768))reject("主视觉原图最多支持2.56亿像素、单边32768像素，请重新导出图片");
+                    if(!venueVisual&&pixels>MAX_IMAGE_PIXELS)reject("图片尺寸为 "+width+" × "+height+"（"+BigDecimal.valueOf(pixels,4).stripTrailingZeros().toPlainString()+" 万像素），超过 "+MAX_IMAGE_PIXELS/10000+" 万像素限制，请缩小图片尺寸后重试；仅压缩文件体积不会减少像素数");
+                    // 在 ImageReader 读取前采样，不能先完整解码再缩小，否则内存峰值仍由原图决定。
+                    var param=reader.getDefaultReadParam();int sample=1;
+                    while(venueVisual&&((width+sample-1L)/sample)*((height+sample-1L)/sample)>MAX_IMAGE_PIXELS)sample++;
+                    param.setSourceSubsampling(sample,sample,0,0);
+                    var original=reader.read(frame,param);var clean=new BufferedImage(original.getWidth(),original.getHeight(),Set.of("png","gif","tiff").contains(format)?BufferedImage.TYPE_INT_ARGB:BufferedImage.TYPE_INT_RGB);
                     var graphics=clean.createGraphics();try{graphics.drawImage(original,0,0,null);}finally{graphics.dispose();}
                     // 不复制原图元数据，GIF/TIFF 保留帧图像，但不保留可包含个人信息的注释和 EXIF。
                     var image=new javax.imageio.IIOImage(clean,null,null);

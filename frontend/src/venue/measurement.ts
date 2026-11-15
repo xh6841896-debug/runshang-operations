@@ -42,7 +42,7 @@ export function distanceGuides(doc:VenueDocument,item:VenueObject):DistanceGuide
     }
   }
   for(const other of doc.objects) {
-    if(other.id===item.id||item.groupId&&other.groupId===item.groupId||other.type==='NAMEPLATE')continue;
+    if(other.model?.decorative||other.model?.overhead||other.id===item.id||item.groupId&&other.groupId===item.groupId||other.type==='NAMEPLATE')continue;
     const c=bounds(other);
     if(c.top<b.bottom&&c.bottom>b.top) {
       if(c.right<=b.left)add(other.id,'x',[b.left,item.y],[c.right,item.y],-1,`距${other.label}`);
@@ -55,30 +55,100 @@ export function distanceGuides(doc:VenueDocument,item:VenueObject):DistanceGuide
   }
   return (['x','y','normal'] as const).flatMap(axis=>([-1,1] as const).flatMap(direction=>candidates.filter(c=>c.axis===axis&&c.direction===direction).sort((a,b)=>a.distance-b.distance).slice(0,1)));
 }
-/** 智能吸附以屏幕像素容差换算为米，整组采用同一偏移；按 Alt 临时跳过吸附。 */
-export function snapMovement(items:VenueObject[],others:VenueObject[],dx:number,dy:number,grid:number,tolerance:number) {
-  let x=round(Math.round(dx/grid)*grid),y=round(Math.round(dy/grid)*grid),bestX=tolerance,bestY=tolerance;
-  for(const item of items) {
-    const a=bounds(item);
-    for(const other of others) {
+/** 两种画布共用米制吸附结果；参考线来自实际命中的约束，而不是装饰线。 */
+export interface SnapGuide { from:[number,number]; to:[number,number]; label:string; kind:'wall'|'object'|'spacing' }
+export function snapDrag(items:VenueObject[],others:VenueObject[],dx:number,dy:number,grid:number,tolerance:number,room?:VenueDocument['room']) {
+  if(!items.length)return {x:dx,y:dy,guides:[] as SnapGuide[]};
+  // 饰面是视觉细节，外接框不能成为墙面吸附或等间距参照。
+  others=others.filter(o=>!o.model?.decorative&&!o.model?.overhead);
+  const anchor=items[0]!;
+  let x=grid>0?round(Math.round((anchor.x+dx)/grid)*grid-anchor.x):dx;
+  let y=grid>0?round(Math.round((anchor.y+dy)/grid)*grid-anchor.y):dy;
+  let bestX=tolerance,bestY=tolerance;
+  let guideX:SnapGuide|undefined,guideY:SnapGuide|undefined;
+  const consider=(axis:'x'|'y',correction:number,guide:SnapGuide)=>{
+    if(Math.abs(correction)>=(axis==='x'?bestX:bestY))return;
+    if(axis==='x'){x=dx+correction;bestX=Math.abs(correction);guideX=guide;}
+    else{y=dy+correction;bestY=Math.abs(correction);guideY=guide;}
+  };
+  for(const item of items){
+    const a=bounds({...item,x:item.x+dx,y:item.y+dy});
+    for(const other of others){
       const b=bounds(other);
-      for(const correction of [b.left-a.left-dx,b.right-a.right-dx,other.x-item.x-dx])if(Math.abs(correction)<bestX){x=round(dx+correction);bestX=Math.abs(correction);}
-      for(const correction of [b.top-a.top-dy,b.bottom-a.bottom-dy,other.y-item.y-dy])if(Math.abs(correction)<bestY){y=round(dy+correction);bestY=Math.abs(correction);}
+      // 相邻边接触、同侧边和中心共线都可吸附；整组始终只应用同一个平移量。
+      for(const [source,target] of [[a.left,b.left],[a.right,b.right],[a.left,b.right],[a.right,b.left],[item.x+dx,other.x]] as [number,number][])
+        consider('x',target-source,{from:[target,Math.min(a.top,b.top)],to:[target,Math.max(a.bottom,b.bottom)],label:'边缘 / 中心对齐',kind:'object'});
+      for(const [source,target] of [[a.top,b.top],[a.bottom,b.bottom],[a.top,b.bottom],[a.bottom,b.top],[item.y+dy,other.y]] as [number,number][])
+        consider('y',target-source,{from:[Math.min(a.left,b.left),target],to:[Math.max(a.right,b.right),target],label:'边缘 / 中心对齐',kind:'object'});
     }
   }
-  // 单件摆放可沿用相邻物品的净距；整组仍使用同一偏移，不改组内桌椅间隔。
   if(items.length===1){
-    const item=items[0]!,a=bounds({...item,x:item.x+dx,y:item.y+dy});
-    const row=others.map(o=>bounds(o)).filter(b=>b.top<a.bottom&&b.bottom>a.top).sort((p,q)=>p.left-q.left);
-    for(let i=1;i<row.length;i++){
-      const left=row[i-1]!,right=row[i]!,gap=right.left-left.right;if(gap<0)continue;
-      for(const correction of [right.right+gap-a.left,left.left-gap-a.right])if(Math.abs(correction)<bestX){x=round(dx+correction);bestX=Math.abs(correction);}
-    }
-    const column=others.map(o=>bounds(o)).filter(b=>b.left<a.right&&b.right>a.left).sort((p,q)=>p.top-q.top);
-    for(let i=1;i<column.length;i++){
-      const top=column[i-1]!,bottom=column[i]!,gap=bottom.top-top.bottom;if(gap<0)continue;
-      for(const correction of [bottom.bottom+gap-a.top,top.top-gap-a.bottom])if(Math.abs(correction)<bestY){y=round(dy+correction);bestY=Math.abs(correction);}
+    const a=bounds({...anchor,x:anchor.x+dx,y:anchor.y+dy});
+    for(const axis of ['x','y'] as const){
+      const horizontal=axis==='x',start=horizontal?'left':'top',end=horizontal?'right':'bottom';
+      const row=others.map(bounds).filter(b=>horizontal?b.top<a.bottom&&b.bottom>a.top:b.left<a.right&&b.right>a.left).sort((p,q)=>p[start]-q[start]);
+      for(let i=1;i<row.length;i++){
+        const left=row[i-1]!,right=row[i]!,gap=right[start]-left[end];if(gap<0)continue;
+        const size=a[end]-a[start],center=(a[start]+a[end])/2;
+        const candidates=[{delta:right[end]+gap-a[start],gap},{delta:left[start]-gap-a[end],gap}];
+        if(gap>=size)candidates.push({delta:(left[end]+right[start])/2-center,gap:(gap-size)/2});
+        for(const candidate of candidates){
+          const movedStart=a[start]+candidate.delta,movedEnd=a[end]+candidate.delta;
+          const gapStart=movedStart>=right[end]?right[end]:movedEnd<=left[start]?movedEnd:left[end];
+          const gapEnd=movedStart>=right[end]?movedStart:movedEnd<=left[start]?left[start]:movedStart;
+          const from:[number,number]=horizontal?[gapStart,anchor.y+dy]:[anchor.x+dx,gapStart];
+          const to:[number,number]=horizontal?[gapEnd,anchor.y+dy]:[anchor.x+dx,gapEnd];
+          consider(axis,candidate.delta,{from,to,label:`等净距 ${round(candidate.gap)} m`,kind:'spacing'});
+        }
+      }
     }
   }
-  return {x,y};
+  const guides:SnapGuide[]=[...(guideX?[guideX]:[]),...(guideY?[guideY]:[])];
+  if(room){
+    // 墙厚从中心线向两侧各占一半；只吸附有限墙段，不把延长线或异形图留白当墙。
+    const walls=room.geometry?.walls??[
+      {start:{x:0,y:0},end:{x:room.width,y:0},thickness:0},{start:{x:room.width,y:0},end:{x:room.width,y:room.length},thickness:0},
+      {start:{x:room.width,y:room.length},end:{x:0,y:room.length},thickness:0},{start:{x:0,y:room.length},end:{x:0,y:0},thickness:0},
+    ];
+    const constraints=walls.flatMap(w=>{
+      const length=Math.hypot(w.end.x-w.start.x,w.end.y-w.start.y);if(length<.001)return [];
+      const tx=(w.end.x-w.start.x)/length,ty=(w.end.y-w.start.y)/length,nx=-ty,ny=tx;
+      return items.flatMap(item=>{
+        const moved={...item,x:item.x+dx,y:item.y+dy},side=Math.sign((moved.x-w.start.x)*nx+(moved.y-w.start.y)*ny)||1;
+        const points=corners(moved),near=points.reduce((a,b)=>((a[0]-w.start.x)*nx+(a[1]-w.start.y)*ny)*side<((b[0]-w.start.x)*nx+(b[1]-w.start.y)*ny)*side?a:b);
+        const gap=((near[0]-w.start.x)*nx+(near[1]-w.start.y)*ny)*side-w.thickness/2;
+        const along=(near[0]-w.start.x)*tx+(near[1]-w.start.y)*ty;
+        return Math.abs(gap)<tolerance&&along>=0&&along<=length?[{nx:nx*side,ny:ny*side,gap,w}]:[];
+      });
+    }).sort((a,b)=>Math.abs(a.gap)-Math.abs(b.gap));
+    let first:typeof constraints[number]|undefined;
+    for(const c of constraints){
+      // 第一个墙面优先于网格/对齐，第二个仅接受垂直墙，避免斜墙重复修正相互打架。
+      if(first&&Math.abs(first.nx*c.nx+first.ny*c.ny)>.01)continue;
+      const correction=c.gap+(x-dx)*c.nx+(y-dy)*c.ny;
+      x-=correction*c.nx;y-=correction*c.ny;
+      guides.push({from:[c.w.start.x,c.w.start.y],to:[c.w.end.x,c.w.end.y],label:'贴墙 · 净距 0 m',kind:'wall'});
+      if(first)break;first=c;
+    }
+    if(first){if(Math.abs(first.nx)>.99)guides.splice(0,guideX?1:0);if(Math.abs(first.ny)>.99&&guideY){const index=guides.indexOf(guideY);if(index>=0)guides.splice(index,1);}}
+  }
+  return {x:round(x),y:round(y),guides};
+}
+/** 保留已有批量移动调用契约，实际计算由二维/三维共同的吸附器完成。 */
+export function snapMovement(items:VenueObject[],others:VenueObject[],dx:number,dy:number,grid:number,tolerance:number){const {x,y}=snapDrag(items,others,dx,dy,grid,tolerance);return {x,y};}
+/** 支撑面必须容纳完整物品占地；旋转桌面和圆桌使用本地坐标判断，避免悬在桌边。 */
+export function supportHeight(item:VenueObject,others:VenueObject[]){
+  return others.filter(o=>o.id!==item.id&&['TABLE','ROUND_TABLE','CHECKIN','COFFEE_TABLE','STAGE'].includes(o.type)&&corners(item).every(([x,y])=>{
+    const angle=-o.rotation*Math.PI/180,dx=x-o.x,dy=y-o.y,localX=dx*Math.cos(angle)-dy*Math.sin(angle),localY=dx*Math.sin(angle)+dy*Math.cos(angle);
+    return o.type==='ROUND_TABLE'?(localX/(o.width/2))**2+(localY/(o.length/2))**2<=1.001:Math.abs(localX)<=o.width/2+.001&&Math.abs(localY)<=o.length/2+.001;
+  })).reduce((height,o)=>Math.max(height,(o.bottom||0)+o.height),0);
+}
+/** 高度吸附只在接近地面或支撑面时发生；悬挂中的屏幕不会因平移突然落地。 */
+export function snapElevation(items:VenueObject[],others:VenueObject[],delta:number,tolerance:number){
+  let result=delta,best=tolerance,label='';
+  for(const item of items)for(const [height,name] of [[0,'地面'],[supportHeight(item,others),'支撑面']] as const){
+    const correction=height-(item.bottom||0)-delta;
+    if(Math.abs(correction)<best){best=Math.abs(correction);result=delta+correction;label=`${name} · ${round(height)} m`;}
+  }
+  return {delta:round(result),label};
 }

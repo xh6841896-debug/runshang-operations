@@ -2,7 +2,8 @@ import { geometryFits, type VenueGeometry } from "./blueprint";
 
 /** 唯一坐标系为俯视米制：x向右、y向下，旋转围绕物品中心；三维映射到x/z地面。 */
 export type ObjectType = "TABLE" | "ROUND_TABLE" | "CHAIR" | "STAGE" | "LECTERN" | "SCREEN" | "BOOTH" | "CHECKIN" | "NAMEPLATE" | "OBSTACLE" | "DOOR" | "EXIT" | "SOFA" | "COFFEE_TABLE" | "SPEAKER" | "CUSTOM" | "WINDOW" | "BACKDROP" | "TRUSS";
-export interface VenueModel { vertices: number[]; indices: number[] }
+// 饰面提示只选择内置数值材质，不加载外部纹理或执行脚本；旧几何继续按普通材质显示。
+export interface VenueModel { vertices: number[]; indices: number[];finish?:'stone'|'carpet'|'brass'|'lamp'|'plaster';overhead?:boolean;decorative?:boolean }
 export interface VenueVisual { assetId:string; fit:"contain"|"cover"; brightness:number }
 export interface VenueOpening { kind:"single"|"double"|"glass"|"open"|"window"; angle:number }
 export interface VenueObject { id: string; type: ObjectType; x: number; y: number; width: number; length: number; height: number; rotation: number; label: string; color: string; locked: boolean; groupId: string; seats: number; role?:'structure'|'event'; bottom?:number; visual?:VenueVisual; opening?:VenueOpening; shape?: "box" | "cylinder" | "ellipsoid"; model?: VenueModel; definitionName?: string; tableId?: string; seatId?: string; rosterId?: string }
@@ -53,10 +54,13 @@ export function layoutIssues(doc: VenueDocument): LayoutIssue[] {
     if (![o.x,o.y,o.width,o.length,o.height,o.rotation].every(Number.isFinite) || o.width < .02 || o.length < .02 || o.height < .01 || o.width>300 || o.length>300 || Math.abs(o.x)>300 || Math.abs(o.y)>300) { result.push({ id: o.id, message: `${o.label}：尺寸无效`, blocking: true }); continue; }
     if (outside(o,doc)) { result.push({ id: o.id, message: `${o.label}：超出场地边界`, blocking: true }); continue; }
     if (['DOOR','WINDOW','BACKDROP','TRUSS'].includes(o.type)&&!o.model&&(o.width<.4||o.height<.3))result.push({id:o.id,message:`${o.label}：框架宽度至少0.4米，高度至少0.3米`,blocking:true});
+    // 离地值来自数值输入和三维操纵器，同样属于保存前必须校验的几何边界。
+    if(o.bottom!==undefined&&(!Number.isFinite(o.bottom)||o.bottom<0))result.push({id:o.id,message:`${o.label}：离地高度必须为非负数`,blocking:true});
     if (o.height+(o.bottom||0) > doc.room.height) result.push({ id: o.id, message: `${o.label}：超过场地层高`, blocking: true });
-    if (["NAMEPLATE","SCREEN"].includes(o.type)) continue;
+    // 地毯、石材细纹与顶灯不参与布置碰撞；它们的尺寸和高度仍经过上面的校验。
+    if (o.model?.decorative||o.model?.overhead||["NAMEPLATE","SCREEN"].includes(o.type)) continue;
     const points = corners(o), minX = Math.floor(Math.min(...points.map(p=>p[0]))/2), maxX = Math.floor(Math.max(...points.map(p=>p[0]))/2), minY = Math.floor(Math.min(...points.map(p=>p[1]))/2), maxY = Math.floor(Math.max(...points.map(p=>p[1]))/2);
-    for (let x = minX; x <= maxX; x++) for (let y = minY; y <= maxY; y++) { const key = `${x}:${y}`, list = buckets.get(key) || []; for (const other of list) { const pair = [o.id,other.id].sort().join(":"); if (pairs.has(pair)) continue; pairs.add(pair); if (intersects(o,other) && result.length < 120) result.push({ id: o.id, other: other.id, message: `${o.label} 与 ${other.label} ${[o.type,other.type].some(t=>t === "DOOR" || t === "EXIT") ? '遮挡出入口' : '可能重叠'}`, blocking: false }); } list.push(o); buckets.set(key,list); }
+    for (let x = minX; x <= maxX; x++) for (let y = minY; y <= maxY; y++) { const key = `${x}:${y}`, list = buckets.get(key) || []; for (const other of list) { const pair = [o.id,other.id].sort().join(":"); if (pairs.has(pair)) continue; pairs.add(pair); if ((o.bottom||0)+o.height>(other.bottom||0)+.001 && (other.bottom||0)+other.height>(o.bottom||0)+.001 && intersects(o,other) && result.length < 120) result.push({ id: o.id, other: other.id, message: `${o.label} 与 ${other.label} ${[o.type,other.type].some(t=>t === "DOOR" || t === "EXIT") ? '遮挡出入口' : '可能重叠'}`, blocking: false }); } list.push(o); buckets.set(key,list); }
   }
   return result;
 }
@@ -108,7 +112,7 @@ export function escapeXml(value: string) { return value.replace(/[&<>"']/g,c=>({
 export function layoutSvg(doc: VenueDocument, pixels?:{width:number;height:number}) { const {width,length}=doc.room; const geometry=doc.room.geometry; const ground=geometry
   ? `<polygon points="${geometry.outline.map(p=>`${p.x},${p.y}`).join(" ")}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>${geometry.walls.map(w=>`<line x1="${w.start.x}" y1="${w.start.y}" x2="${w.end.x}" y2="${w.end.y}" stroke="#48637a" stroke-width="${w.thickness}"/>`).join("")}`
   : `<rect x="0" y="0" width="${width}" height="${length}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${width+2} ${length+2}" width="${pixels?.width ?? (width+2)*80}" height="${pixels?.height ?? (length+2)*80}">${ground}${doc.objects.map(o=>`<g transform="translate(${o.x} ${o.y}) rotate(${o.rotation})"><${o.type === "ROUND_TABLE" ? `ellipse cx="0" cy="0" rx="${o.width/2}" ry="${o.length/2}"` : `rect x="${-o.width/2}" y="${-o.length/2}" width="${o.width}" height="${o.length}"`} fill="${/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#aaaaaa'}" stroke="#465366" stroke-width=".02"/><text x="0" y=".04" text-anchor="middle" font-family="sans-serif" font-size="${Math.min(.18,o.width/Math.max(2,o.label.length))}" fill="#1f2c3c">${escapeXml(o.label)}</text></g>`).join("")}<text x="0" y="-.4" font-family="sans-serif" font-size=".25">${escapeXml(doc.name)} · ${width}m × ${length}m${doc.room.estimated?' · 估算底图':''}</text></svg>`; }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${width+2} ${length+2}" width="${pixels?.width ?? (width+2)*80}" height="${pixels?.height ?? (length+2)*80}">${ground}${doc.objects.filter(o=>!o.model?.decorative&&!o.model?.overhead).map(o=>`<g transform="translate(${o.x} ${o.y}) rotate(${o.rotation})"><${o.type === "ROUND_TABLE" ? `ellipse cx="0" cy="0" rx="${o.width/2}" ry="${o.length/2}"` : `rect x="${-o.width/2}" y="${-o.length/2}" width="${o.width}" height="${o.length}"`} fill="${/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#aaaaaa'}" stroke="#465366" stroke-width=".02"/><text x="0" y=".04" text-anchor="middle" font-family="sans-serif" font-size="${Math.min(.18,o.width/Math.max(2,o.label.length))}" fill="#1f2c3c">${escapeXml(o.label)}</text></g>`).join("")}<text x="0" y="-.4" font-family="sans-serif" font-size=".25">${escapeXml(doc.name)} · ${width}m × ${length}m${doc.room.estimated?' · 估算底图':''}</text></svg>`; }
 export function downloadBlob(name: string, content: Blob) { const url=URL.createObjectURL(content), a=document.createElement("a"); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 export function csvValue(value: unknown) { const text=String(value); return `"${(/^(?:[\s\uFEFF]*[=+\-@]|[\t\r])/.test(text)?"'":"")+text.replace(/"/g,'""')}"`; }
 
@@ -122,10 +126,11 @@ export function distribute(items: VenueObject[], axis: "x" | "y") {
   let cursor=start;for(const item of list){item[axis]=round(cursor+size(item)/2);cursor+=size(item)+gap;}
 }
 /** 三维操纵器以首件为支点，整组从拖动前快照计算，避免逐帧累积误差或拆散桌椅。 */
-export function transformSelection(objects:VenueObject[],ids:string[],anchorId:string,target:{x:number;y:number;rotation:number}){
+export function transformSelection(objects:VenueObject[],ids:string[],anchorId:string,target:{x:number;y:number;rotation:number;bottom?:number}){
   const anchor=objects.find(o=>o.id===anchorId);if(!anchor)return [];
+  // 同组选中项共用高度差，保留台上物品的相对离地高度；锁定项仍排除。
   const angle=(target.rotation-anchor.rotation)*Math.PI/180;
-  return objects.filter(o=>ids.includes(o.id)&&!o.locked).map(o=>{const x=o.x-anchor.x,y=o.y-anchor.y;return {id:o.id,x:round(target.x+x*Math.cos(angle)-y*Math.sin(angle)),y:round(target.y+x*Math.sin(angle)+y*Math.cos(angle)),rotation:round(o.rotation+target.rotation-anchor.rotation)};});
+  return objects.filter(o=>ids.includes(o.id)&&!o.locked).map(o=>{const x=o.x-anchor.x,y=o.y-anchor.y;return {id:o.id,x:round(target.x+x*Math.cos(angle)-y*Math.sin(angle)),y:round(target.y+x*Math.sin(angle)+y*Math.cos(angle)),rotation:round(o.rotation+target.rotation-anchor.rotation),...(target.bottom!==undefined?{bottom:round((o.bottom||0)+target.bottom-(anchor.bottom||0))}:{})};});
 }
 /** 框选保留旋转物品，只要包围盒与选区相交即可，避免细小桌签难以选中。 */
 export function selectWithin(objects:VenueObject[],rect:{x:number;y:number;width:number;height:number}) {
