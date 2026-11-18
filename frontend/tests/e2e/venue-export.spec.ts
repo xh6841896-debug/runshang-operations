@@ -703,13 +703,38 @@ test('手工建模点墙改尺寸，门窗跟随且缩墙冲突不修改原模�
   const saved=await fixture(page,true);await openCategory(page,'场地建模');const model=page.getByRole('region',{name:'场地建模工作台'});
   await model.getByLabel('空间宽(m)').fill('20');await model.getByLabel('空间深(m)').fill('12');await model.getByLabel('层高(m)',{exact:true}).fill('4');await model.getByRole('button',{name:'建立空间',exact:true}).click();
   await model.getByRole('navigation',{name:'建筑工具分类'}).getByRole('button',{name:'门窗',exact:true}).click();await model.getByRole('button',{name:'窗户',exact:true}).click();await pickPlan(page,19.9,4);
-  await page.locator('.blueprint-svg').getByRole('button',{name:'墙段1长度20.00米，编辑尺寸',exact:true}).click();await model.getByLabel('墙长(m)',{exact:true}).fill('24');await model.getByRole('button',{name:'更新墙体尺寸',exact:true}).click();await saveLayout(page);
+  // 默认仅标注整体尺寸；先点选墙段，再通过局部尺寸进入同一编辑入口。
+  await pickPlan(page,10,0);await page.locator('.blueprint-svg').getByRole('button',{name:'墙段1长度20.00米，编辑尺寸',exact:true}).click();await model.getByLabel('墙长(m)',{exact:true}).fill('24');await model.getByRole('button',{name:'更新墙体尺寸',exact:true}).click();await saveLayout(page);
   expect(saved().room.geometry!.outline[1]!.x).toBe(24);expect(saved().objects.find(o=>o.type==='WINDOW')!.x).toBeCloseTo(23.9);
   await model.getByLabel('选择墙段').selectOption('1');await model.getByLabel('墙长(m)',{exact:true}).fill('2');await model.getByRole('button',{name:'更新墙体尺寸',exact:true}).click();await expect(model.getByRole('alert')).toContainText('门窗');await saveLayout(page);expect(saved().room.geometry!.outline[2]!.y).toBe(12);
   await page.getByRole('navigation',{name:'场地编辑工具'}).getByRole('button',{name:'撤销',exact:true}).click();await saveLayout(page);expect(saved().room.geometry!.outline[1]!.x).toBe(20);expect(saved().objects.find(o=>o.type==='WINDOW')!.x).toBeCloseTo(19.9);
   await dragBuilding(page,[20,8],[19,8]);await saveLayout(page);expect(saved().room.geometry!.outline[1]!.x).toBeCloseTo(19);expect(saved().objects.find(o=>o.type==='WINDOW')!.x).toBeCloseTo(18.9);
   // 鼠标受屏幕像素限制，先大致定位，再用距墙角数值精确到米制坐标。
   await dragBuilding(page,[18.9,4],[18.9,6]);await saveLayout(page);expect(Math.abs(saved().objects.find(o=>o.type==='WINDOW')!.y-6)).toBeLessThan(.05);await model.getByLabel('距墙角A(m)').fill('5');await model.getByLabel('距墙角A(m)').blur();await saveLayout(page);expect(saved().objects.find(o=>o.type==='WINDOW')!.y).toBe(6);
+});
+
+/** 默认总尺寸与选中尺寸分级显示，细碎墙段按可读空间裁剪；模拟接口防止写入正式场地。 */
+test('建模尺寸默认简洁，选中显示局部并按缩放隐藏密集标注',async({page},info)=>{
+  test.setTimeout(90000);await page.setViewportSize({width:1440,height:900});
+  const doc=newDocument();doc.room={...doc.room,width:54,length:34,height:4,estimated:false,geometry:{outline:[{x:0,y:0},{x:50,y:0},{x:50,y:30},{x:0,y:30}],walls:[...Array.from({length:10},(_,i)=>({start:{x:i*5,y:0},end:{x:(i+1)*5,y:0},thickness:.2})),{start:{x:50,y:0},end:{x:50,y:30},thickness:.2},{start:{x:50,y:30},end:{x:0,y:30},thickness:.2},{start:{x:0,y:30},end:{x:0,y:0},thickness:.2}]}};
+  doc.objects=[createObject('OBSTACLE',8,8,{label:'标注测试柱',width:1,length:1,height:4,role:'structure',locked:true})];
+  await fixture(page,true,async()=>{await page.route('**/api/v1/resources/*/layout',route=>route.fulfill({json:envelope({venueId:resource.id,venueName:'标注验收场地',revision:1,document:doc,templates:[],activitySnapshot:false})}));});await openCategory(page,'场地建模');
+  const canvas=page.locator('.blueprint-svg'),details=page.getByRole('checkbox',{name:'详细尺寸',exact:true});
+  await expect(canvas.locator('.blueprint-total-dimension')).toHaveCount(2);await expect(canvas.locator('.blueprint-total-dimension')).toContainText(['总宽 50.00 m','总深 30.00 m']);await expect(canvas.locator('.blueprint-wall-dimension')).toHaveCount(0);await expect(details).not.toBeChecked();
+  const checkBounds=async()=>{
+    const boxes=await canvas.locator('.blueprint-total-dimension text,.blueprint-wall-dimension text,.blueprint-object-dimension text').evaluateAll(nodes=>nodes.map(node=>{const a=node.getBoundingClientRect(),b=node.closest('svg')!.getBoundingClientRect();return {left:a.left-b.left,top:a.top-b.top,right:b.right-a.right,bottom:b.bottom-a.bottom,width:a.width,height:a.height};}));
+    for(const [i,box] of boxes.entries()){
+      expect(box.left).toBeGreaterThanOrEqual(0);expect(box.top).toBeGreaterThanOrEqual(0);expect(box.right).toBeGreaterThanOrEqual(0);expect(box.bottom).toBeGreaterThanOrEqual(0);
+      for(const other of boxes.slice(i+1))expect(box.left+box.width<=other.left||other.left+other.width<=box.left||box.top+box.height<=other.top||other.top+other.height<=box.top).toBe(true);
+    }
+  };
+  await checkBounds();await page.locator('#venue-studio').screenshot({path:info.outputPath('dimensions-default.png')});
+  await pickPlan(page,2.5,0);await expect(canvas.locator('.blueprint-wall-dimension')).toHaveCount(1);await expect(canvas.getByRole('button',{name:'墙段1长度5.00米，编辑尺寸',exact:true})).toBeVisible();await checkBounds();
+  await details.check();const expanded=await canvas.locator('.blueprint-wall-dimension').count();expect(expanded).toBeGreaterThan(1);expect(expanded).toBeLessThan(doc.room.geometry!.walls.length);await checkBounds();
+  // 缩小到全场远景时，选中墙段保持可读，普通标注随可读空间减少。
+  await canvas.hover();for(let i=0;i<7;i++)await page.mouse.wheel(0,1200);await expect.poll(()=>canvas.locator('.blueprint-wall-dimension').count()).toBeLessThan(expanded);await expect(canvas.getByRole('button',{name:'墙段1长度5.00米，编辑尺寸',exact:true})).toBeVisible();await checkBounds();
+  await page.getByRole('button',{name:'适合画布',exact:true}).click();await details.uncheck();await canvas.getByRole('button',{name:'标注测试柱',exact:true}).click();await expect(canvas.locator('.blueprint-wall-dimension')).toHaveCount(0);await expect(canvas.locator('.blueprint-object-dimension')).toContainText('宽 1.00 m');await expect(canvas.locator('.blueprint-distance-guide')).toHaveCount(2);await checkBounds();
+  await pickPlan(page,25,25);await expect(canvas.locator('.blueprint-object-dimension')).toHaveCount(0);await expect(canvas.locator('.blueprint-wall-dimension')).toHaveCount(0);await page.setViewportSize({width:1024,height:700});await expect(canvas).toBeVisible();await expect(canvas.locator('.blueprint-total-dimension')).toHaveCount(2);await checkBounds();
 });
 
 /** 底图保持可选；保留私有导入、手工接管及可调整的半透明参考，不迫使用户重复描点。 */

@@ -444,11 +444,56 @@ function pick(event: MouseEvent) {
 }
 // 手工交互的中间结果只用于二维/三维预览，抬起鼠标才写一次模型，取消或失败恢复原文档。
 const referenceCalibrating=ref(false);
-const pointer=ref<PlanPoint>(),showDimensions=ref(true),referenceVisible=ref(true),referenceOpacity=ref(.5),referenceUnlocked=ref(false);
+const pointer=ref<PlanPoint>(),showDetailedDimensions=ref(false),referenceVisible=ref(true),referenceOpacity=ref(.5),referenceUnlocked=ref(false);
 let skipPick=false,manualDrag:{kind:'wall'|'object'|'reference';start:PlanPoint;index?:number;id?:string;source:VenueDocument;offset:PlanPoint}|undefined;
 const referenceOffset=ref<PlanPoint>();
 const referencePosition=computed(()=>referenceOffset.value??(pending.value||awaitingScale.value?{x:0,y:0}:props.room.planOffset??{x:0,y:0}));
 const selectedGuides=computed(()=>{const item=props.objects?.find(o=>o.id===props.selectedId&&o.type==='OBSTACLE');return item&&props.document?buildingDistances(props.document,item):[];});
+type DimensionLabel={text:string;x:number;y:number;angle:number;box:{left:number;right:number;top:number;bottom:number}};
+/** 标注以屏幕字号估算占位，包含描边留白；把完整文字约束在画布内，避免边缘裁字。 */
+function dimensionLabel(text:string,point:PlanPoint,angle=0,clamp=false):DimensionLabel|undefined{
+  const u=screenUnit.value,f=frame.value;
+  if(!clamp&&(point.x<f.x||point.x>f.x+f.w||point.y<f.y||point.y>f.y+f.h))return;
+  const width=([...text].reduce((n,c)=>n+(c.charCodeAt(0)>255?11:6.5),12))*u,height=17*u,radians=angle*Math.PI/180;
+  const halfX=(Math.abs(Math.cos(radians))*width+Math.abs(Math.sin(radians))*height)/2,halfY=(Math.abs(Math.sin(radians))*width+Math.abs(Math.cos(radians))*height)/2;
+  if(halfX*2+4*u>f.w||halfY*2+4*u>f.h)return;
+  const x=Math.max(f.x+halfX+2*u,Math.min(f.x+f.w-halfX-2*u,point.x)),y=Math.max(f.y+halfY+2*u,Math.min(f.y+f.h-halfY-2*u,point.y));
+  return {text,x,y,angle,box:{left:x-halfX,right:x+halfX,top:y-halfY,bottom:y+halfY}};
+}
+function overlapsDimension(a:DimensionLabel,b:DimensionLabel){return a.box.left<b.box.right&&a.box.right>b.box.left&&a.box.top<b.box.bottom&&a.box.bottom>b.box.top;}
+/** 总尺寸取实际地面轮廓，不能使用含图纸留白的画布范围；左侧总深竖排节省横向空间。 */
+const totalDimensions=computed(()=>{
+  if(!props.manual||awaitingScale.value||!geometry.value?.outline.length)return [];
+  const points=geometry.value.outline,left=Math.min(...points.map(p=>p.x)),right=Math.max(...points.map(p=>p.x)),top=Math.min(...points.map(p=>p.y)),bottom=Math.max(...points.map(p=>p.y)),u=screenUnit.value;
+  return [dimensionLabel(`总宽 ${(right-left).toFixed(2)} m`,{x:(left+right)/2,y:top-20*u},0,true),dimensionLabel(`总深 ${(bottom-top).toFixed(2)} m`,{x:left-20*u,y:(top+bottom)/2},-90,true)].filter((d):d is DimensionLabel=>!!d);
+});
+const objectDimension=computed(()=>{
+  const item=(manualWorking.value?.objects??props.objects)?.find(o=>o.id===props.selectedId&&isStructure(o));if(!props.manual||awaitingScale.value||!item)return;
+  const angle=item.rotation*Math.PI/180,halfDepth=(Math.abs(Math.sin(angle))*item.width+Math.abs(Math.cos(angle))*item.length)/2;
+  return dimensionLabel(`宽 ${item.width.toFixed(2)} m · ${item.opening?'高':'深'} ${(item.opening?item.height:item.length).toFixed(2)} m`,{x:item.x,y:item.y-halfDepth-18*screenUnit.value},0,true);
+});
+/** 选中墙段优先显示；详细模式仅加入能放下文字且不与已有标注重叠的墙段，不再按墙段数量一刀切。 */
+const wallDimensions=computed(()=>{
+  if(!props.manual||awaitingScale.value||!geometry.value)return [];
+  const walls=geometry.value.walls,selected=props.selectedId?undefined:pickedWall.value,occupied=[...totalDimensions.value,...(objectDimension.value?[objectDimension.value]:[])],result:(DimensionLabel&{index:number})[]=[],u=screenUnit.value;
+  const indices=[...(selected!==undefined&&walls[selected]?[selected]:[]),...(showDetailedDimensions.value?walls.map((_,i)=>i).filter(i=>i!==selected):[])];
+  for(const index of indices){
+    const wall=walls[index]!,span=distance(wall.start,wall.end),text=`${span.toFixed(2)} m`;
+    if(span===0||(index!==selected&&span/u<text.length*6.5+32))continue;
+    const dx=wall.end.x-wall.start.x,dy=wall.end.y-wall.start.y,mid={x:(wall.start.x+wall.end.x)/2,y:(wall.start.y+wall.end.y)/2};
+    let angle=Math.atan2(dy,dx)*180/Math.PI;if(angle>=90)angle-=180;if(angle< -90)angle+=180;
+    let label:DimensionLabel|undefined;
+    for(const offset of [16,-16,32,-32]){
+      const candidate=dimensionLabel(text,{x:mid.x-dy/span*offset*u,y:mid.y+dx/span*offset*u},angle);
+      if(candidate&&(index===selected||!occupied.some(d=>overlapsDimension(d,candidate)))){label=candidate;break;}
+    }
+    if(!label)continue;
+    occupied.push(label);result.push({...label,index});
+  }
+  return result;
+});
+// 远景中总尺寸与当前编辑尺寸相遇时，总尺寸让位；不能为避免重叠而隐藏用户正编辑的墙段。
+const visibleTotalDimensions=computed(()=>totalDimensions.value.filter(label=>!wallDimensions.value.some(wall=>overlapsDimension(label,wall))&&(!objectDimension.value||!overlapsDimension(label,objectDimension.value))));
 const boundary=computed(()=>props.referenceEdge===undefined?undefined:outlineEdges(geometry.value?.outline??[])[props.referenceEdge]);
 const ghost=computed(()=>{if(!pointer.value||!props.manualPlacement||!geometry.value)return;const type=props.manualPlacement.type;if(!type)return;const item=createObject(type,pointer.value.x,pointer.value.y,props.manualPlacement);return ['DOOR','WINDOW'].includes(type)&&props.document?mountOpening(item,props.document):item;});
 function snapPoint(p:PlanPoint,free=false){
@@ -511,7 +556,7 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing,pickWall,discard
   <section class="blueprint" :aria-label="$t('图纸描绘区')">
     <Teleport :to="controlsTarget || 'body'" :disabled="!controlsTarget">
       <fieldset class="blueprint-controls" :disabled="disabled || reading || deepSeekWorking">
-        <div v-if="manual" class="blueprint-manual-tools"><button class="secondary-action" :aria-pressed="tool==='inspect'" @click="useTool('inspect')">选择墙与构件</button><button class="secondary-action" :aria-pressed="nodesVisible" @click="nodesVisible=!nodesVisible">调整节点</button><label><input v-model="showDimensions" type="checkbox" />尺寸标注</label><template v-if="image"><label><input v-model="referenceVisible" type="checkbox" />显示参考图</label><label>透明度<input v-model.number="referenceOpacity" type="range" min="0" max="1" step=".05" /></label><button class="secondary-action" :aria-pressed="!referenceUnlocked" @click="referenceUnlocked=!referenceUnlocked">{{ referenceUnlocked?'锁定参考图':'解锁移动参考图' }}</button><button class="secondary-action" :disabled="!!manualPlacement" @click="startReferenceScale">两点校准参考图</button><template v-if="referenceCalibrating"><span>在图上点选已知长度的两个端点</span><label>参考线实际距离(m)<input v-model.number="actual" type="number" min=".01" max="300" step=".1" /></label><button class="primary-action" :disabled="draft.length!==2||!(actual&&actual>0)" @click="calibrateReference">仅校准参考图</button><button class="secondary-action" @click="cancelAction">取消参考校准</button></template></template></div>
+        <div v-if="manual" class="blueprint-manual-tools"><button class="secondary-action" :aria-pressed="tool==='inspect'" @click="useTool('inspect')">选择墙与构件</button><button class="secondary-action" :aria-pressed="nodesVisible" @click="nodesVisible=!nodesVisible">调整节点</button><template v-if="image"><label><input v-model="referenceVisible" type="checkbox" />显示参考图</label><label>透明度<input v-model.number="referenceOpacity" type="range" min="0" max="1" step=".05" /></label><button class="secondary-action" :aria-pressed="!referenceUnlocked" @click="referenceUnlocked=!referenceUnlocked">{{ referenceUnlocked?'锁定参考图':'解锁移动参考图' }}</button><button class="secondary-action" :disabled="!!manualPlacement" @click="startReferenceScale">两点校准参考图</button><template v-if="referenceCalibrating"><span>在图上点选已知长度的两个端点</span><label>参考线实际距离(m)<input v-model.number="actual" type="number" min=".01" max="300" step=".1" /></label><button class="primary-action" :disabled="draft.length!==2||!(actual&&actual>0)" @click="calibrateReference">仅校准参考图</button><button class="secondary-action" @click="cancelAction">取消参考校准</button></template></template></div>
         <template v-else>
         <nav class="model-steps" :aria-label="$t('建模确认步骤')"><button v-for="(label,index) in modelSteps" :key="label" type="button" :disabled="index>completedStep" :aria-current="modelStep===index?'step':undefined" @click="goStep(index)">{{ index+1 }} · {{ $t(label) }}</button></nav>
         <div class="blueprint-mainbar">
@@ -554,9 +599,8 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing,pickWall,discard
       <image v-if="image && imageSize && referenceVisible" :href="image.url" :width="imageSize.width*(awaitingScale||pending?1:room.planScale??1)" :height="imageSize.length*(awaitingScale||pending?1:room.planScale??1)" :x="referencePosition.x" :y="referencePosition.y" :opacity="manual?referenceOpacity:.85" />
       <polygon v-if="geometry" :points="points(geometry.outline)" fill="#4e82a119" stroke="#0073d4" stroke-width="1" vector-effect="non-scaling-stroke" />
       <line v-for="(wall,index) in geometry?.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" :stroke="openingWall===index||pickedWall===index?'#e28c23':'#235171'" :stroke-width="wall.thickness" opacity=".78" />
-      <template v-if="manual&&geometry&&showDimensions&&!awaitingScale"><g v-for="(wall,index) in geometry.walls" :key="'length-'+index" role="button" tabindex="0" :aria-label="'墙段'+(index+1)+'长度'+distance(wall.start,wall.end).toFixed(2)+'米，编辑尺寸'" @pointerdown.stop @click.stop="pickWall(index)" @keydown.enter.prevent="pickWall(index)"><text v-if="(geometry.walls.length<=32||pickedWall===index)&&distance(wall.start,wall.end)>marker*5" :x="(wall.start.x+wall.end.x)/2" :y="(wall.start.y+wall.end.y)/2-screenUnit*9" text-anchor="middle" :font-size="screenUnit*11" fill="#394e68" stroke="white" stroke-width=".8" paint-order="stroke" vector-effect="non-scaling-stroke">{{ distance(wall.start,wall.end).toFixed(2) }} m</text></g></template>
       <g v-if="boundary"><line :x1="boundary.start.x" :y1="boundary.start.y" :x2="boundary.end.x" :y2="boundary.end.y" stroke="#e28c23" stroke-width="4" vector-effect="non-scaling-stroke" /><text :x="boundary.start.x+marker" :y="boundary.start.y+marker*3" :font-size="screenUnit*12">A</text><text :x="boundary.end.x+marker" :y="boundary.end.y+marker*3" :font-size="screenUnit*12">B</text></g>
-      <g v-for="(guide,index) in selectedGuides" :key="'guide-'+index" pointer-events="none"><line :x1="guide.from[0]" :y1="guide.from[1]" :x2="guide.to[0]" :y2="guide.to[1]" stroke="#d7802b" stroke-width="1" vector-effect="non-scaling-stroke"/><text :x="(guide.from[0]+guide.to[0])/2" :y="(guide.from[1]+guide.to[1])/2-marker" :font-size="screenUnit*11" fill="#ad6018">{{ index+1 }} · {{ guide.distance.toFixed(2) }} m</text></g>
+      <g v-for="(guide,index) in selectedGuides" :key="'guide-'+index" class="blueprint-distance-guide" pointer-events="none"><line :x1="guide.from[0]" :y1="guide.from[1]" :x2="guide.to[0]" :y2="guide.to[1]" stroke="#d7802b" stroke-width="1" vector-effect="non-scaling-stroke"/><text :x="(guide.from[0]+guide.to[0])/2" :y="(guide.from[1]+guide.to[1])/2-marker" :font-size="screenUnit*11" fill="#ad6018">{{ index+1 }} · {{ guide.distance.toFixed(2) }} m</text></g>
       <g v-if="ghost" :transform="`translate(${ghost.x} ${ghost.y}) rotate(${ghost.rotation})`" pointer-events="none" opacity=".6"><ellipse v-if="ghost.shape==='cylinder'" :rx="ghost.width/2" :ry="ghost.length/2" fill="#497ec1" /><rect v-else :x="-ghost.width/2" :y="-ghost.length/2" :width="ghost.width" :height="ghost.length" fill="#497ec1" stroke="#164d96" stroke-width="1" vector-effect="non-scaling-stroke" /></g>
       <template v-if="modelResult">
         <line v-for="(dimension,index) in modelResult.dimensions" :key="'dimension-'+index" :x1="annotationPoint(dimension.start).x" :y1="annotationPoint(dimension.start).y" :x2="annotationPoint(dimension.end).x" :y2="annotationPoint(dimension.end).y" stroke="#b96312" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"><title>{{ dimension.scope }}：{{ dimension.text }}</title></line>
@@ -564,6 +608,9 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing,pickWall,discard
       </template>
       <rect v-for="column in pending?columns:[]" :key="column.id" :x="column.x-column.width/2" :y="column.y-column.length/2" :width="column.width" :height="column.length" fill="#1267a7" opacity=".75"><title>{{ column.label }}</title></rect>
       <g v-for="o in awaitingScale?[]:(objects??[]).filter(isStructure)" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`" role="button" tabindex="0" :aria-label="o.label" @pointerdown.stop="startCanvas($event,o.id)" @click.stop="selectObject($event,o.id)" @keydown.enter.stop="emit('select',[o.id])"><ellipse v-if="o.shape==='cylinder'" :rx="o.width/2" :ry="o.length/2" :fill="o.color" opacity=".8"><title>{{ o.label }}</title></ellipse><rect v-else :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#6fa68c':o.color" opacity=".8"><title>{{ o.label }}</title></rect></g>
+      <g v-for="label in visibleTotalDimensions" :key="label.text" class="blueprint-total-dimension" pointer-events="none"><text :x="label.x" :y="label.y" :transform="`rotate(${label.angle} ${label.x} ${label.y})`" text-anchor="middle" dominant-baseline="central" :font-size="screenUnit*11" fill="#394e68" stroke="white" :stroke-width="screenUnit*3" paint-order="stroke">{{ label.text }}</text></g>
+      <g v-for="label in wallDimensions" :key="'length-'+label.index" class="blueprint-wall-dimension" role="button" tabindex="0" :aria-label="'墙段'+(label.index+1)+'长度'+distance(geometry!.walls[label.index]!.start,geometry!.walls[label.index]!.end).toFixed(2)+'米，编辑尺寸'" @pointerdown.stop @click.stop="pickWall(label.index)" @keydown.enter.prevent="pickWall(label.index)"><text :x="label.x" :y="label.y" :transform="`rotate(${label.angle} ${label.x} ${label.y})`" text-anchor="middle" dominant-baseline="central" :font-size="screenUnit*11" fill="#394e68" stroke="white" :stroke-width="screenUnit*3" paint-order="stroke">{{ label.text }}</text></g>
+      <g v-if="objectDimension" class="blueprint-object-dimension" pointer-events="none"><text :x="objectDimension.x" :y="objectDimension.y" text-anchor="middle" dominant-baseline="central" :font-size="screenUnit*11" fill="#ad6018" stroke="white" :stroke-width="screenUnit*3" paint-order="stroke">{{ objectDimension.text }}</text></g>
       <template v-if="nodesVisible && geometry && !awaitingScale">
         <circle v-for="(point,index) in geometry.outline" :key="'node-'+index" class="blueprint-node" :cx="point.x" :cy="point.y" :r="marker*1.4" role="button" tabindex="0" :aria-label="$t('轮廓节点{0}',[index+1])" @click.stop @pointerdown.stop="pointerNode($event,'outline',index)" @keydown.stop="keyNode($event,'outline',index)" />
         <template v-for="(wall,index) in geometry.walls" :key="'wall-node-'+index"><circle v-for="end in ['start','end'] as const" :key="end" class="blueprint-node wall-node" :cx="wall[end].x" :cy="wall[end].y" :r="marker" role="button" tabindex="0" :aria-label="$t('墙段{0}端点{1}',[index+1,end])" @click.stop @pointerdown.stop="pointerNode($event,end,index)" @keydown.stop="keyNode($event,end,index)" /></template>
@@ -572,7 +619,7 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing,pickWall,discard
       <polyline :points="points(draft)" fill="none" stroke="#0073d4" stroke-width="2" vector-effect="non-scaling-stroke" />
       <circle v-for="(point,i) in draft" :key="i" :cx="point.x" :cy="point.y" :r="marker" fill="#0073d4" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke" />
     </svg>
-    <div v-if="manual" class="blueprint-manual-status"><p v-if="error" role="alert">{{ error }}</p><template v-if="tool==='outline'"><span>依次点击拐点 · 默认直角 · Alt绘制斜线 · 点回起点闭合</span><button :disabled="draft.length<3" @click="finishOutline">闭合轮廓</button><button v-if="draft.length" @click="draft.pop()">撤回上一点</button></template><span v-else-if="tool==='wall'">点击隔墙起点、终点 · Alt绘制斜墙 · Esc结束</span><span v-else-if="referenceCalibrating">点击参考线两端，在左侧填写实际距离；场地模型保持原尺寸</span><span v-else-if="manualPlacement">{{ manualPlacement.type==='OBSTACLE'?'点击地面放置柱子':'靠近墙线，点击安装门窗' }} · Esc取消</span><span v-else-if="referenceUnlocked">拖动参考图对齐 · 锁定后编辑建筑</span><span v-else>点墙或尺寸数字编辑 · 拖动墙线和构件调整位置</span></div>
+    <div v-if="manual" class="blueprint-manual-status"><p v-if="error" role="alert">{{ error }}</p><template v-if="tool==='outline'"><span>依次点击拐点 · 默认直角 · Alt绘制斜线 · 点回起点闭合</span><button :disabled="draft.length<3" @click="finishOutline">闭合轮廓</button><button v-if="draft.length" @click="draft.pop()">撤回上一点</button></template><span v-else-if="tool==='wall'">点击隔墙起点、终点 · Alt绘制斜墙 · Esc结束</span><span v-else-if="referenceCalibrating">点击参考线两端，在左侧填写实际距离；场地模型保持原尺寸</span><span v-else-if="manualPlacement">{{ manualPlacement.type==='OBSTACLE'?'点击地面放置柱子':'靠近墙线，点击安装门窗' }} · Esc取消</span><span v-else-if="referenceUnlocked">拖动参考图对齐 · 锁定后编辑建筑</span><span v-else>点墙或尺寸数字编辑 · 拖动墙线和构件调整位置</span><label v-if="geometry&&!awaitingScale" class="blueprint-dimension-toggle"><input v-model="showDetailedDimensions" type="checkbox" />详细尺寸</label></div>
     <small v-if="!embedded && nodesVisible && modelStep===2" class="blueprint-canvas-hint">{{ $t('拖动节点贴合原图，方向键微调；修改会同步到三维。') }}</small><small v-else-if="!embedded && !pending && modelStep<=2" class="blueprint-canvas-hint">{{ $t(hints[tool==='scale'&&!image?'outline':tool]) }}</small>
   </section>
 </template>
@@ -594,6 +641,8 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing,pickWall,discard
 .blueprint-heading>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--rs-text-secondary)}.blueprint-heading button{flex-shrink:0;font-size:12px}
 .blueprint-node{fill:#fff;stroke:#1267a7;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:move}.wall-node{fill:#1267a7;stroke:#fff}.blueprint-svg{touch-action:none;display:block;width:100%;height:clamp(420px,62vh,680px);background:#edf1f5;cursor:crosshair}.blueprint-uncertain{cursor:pointer}
 .blueprint-manual-tools{display:grid;gap:8px}.blueprint-manual-tools label{font-size:11px}.blueprint-manual-status{position:absolute;z-index:3;left:12px;bottom:12px;right:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-radius:5px;background:#fffffff2;color:#64748b;font-size:11px;pointer-events:none}.blueprint-manual-status button{pointer-events:auto;padding:5px 8px;border:1px solid #ddd;background:#fff;border-radius:4px;font:inherit}.blueprint-manual-status p{width:100%;margin:0;color:#b73131}
+/* 详细尺寸开关留在画布旁，避免用户滚动到侧栏底部；它只改变显示，不修改或保存模型。 */
+.blueprint-dimension-toggle{display:inline-flex;align-items:center;gap:4px;margin-left:auto;white-space:nowrap;pointer-events:auto;cursor:pointer}.blueprint-dimension-toggle input{margin:0}.blueprint-wall-dimension{cursor:pointer}
 .blueprint-canvas-hint{display:block;padding:8px 12px;color:var(--rs-text-secondary);font-size:12px;line-height:1.6}.editor-error small{display:block}
 @media(max-width:650px){.blueprint-review-content{grid-template-columns:minmax(0,1fr)}.blueprint-spacer{display:none}.blueprint-heading{min-height:70px}.blueprint-heading>span{display:none}}
 </style>
