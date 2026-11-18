@@ -204,12 +204,14 @@
 #venue-studio .studio-output>header>h2{font-size:14px;margin:0}
 #venue-studio .studio-output>header>.studio-icon-button{margin-left:auto}
 #venue-studio .venue-render{flex:1;min-height:0;gap:0;overflow:hidden;background:#f5f5f5;grid-template-columns:minmax(0,1fr) 300px}
-#venue-studio .venue-render>:is(.render-result,.render-settings){min-height:0;overflow:auto}
-#venue-studio .render-settings{padding:20px;border:0;border-left:1px solid #eee;border-radius:0;background:#fff}
+#venue-studio .venue-render>:is(.render-result,.render-settings){min-height:0}
+#venue-studio .render-result{overflow:auto}
+#venue-studio .render-settings{overflow:hidden}
+#venue-studio .render-settings{padding:0;border:0;border-left:1px solid #eee;border-radius:0;background:#fff}
 #venue-studio :is(.render-live-preview,.render-saved-image,.render-history){background:#fff;border:0;border-radius:0}
 #venue-studio .render-settings :is(input:not([type=color]),select){max-width:62%;padding:5px}
 #venue-studio .render-camera-actions{display:flex;flex-wrap:wrap;gap:5px}
-#venue-studio .venue-render-preview{height:clamp(300px,calc(100dvh - 280px),850px)}
+#venue-studio .venue-render-preview{height:clamp(240px,45dvh,520px)}
 #venue-studio .venue-render-preview>.venue-three{height:100%}
 #venue-studio .studio-export-content{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr);overflow:auto}
 #venue-studio .venue-downloads{padding:24px;border-right:1px solid #eee;background:#fafafa}
@@ -281,8 +283,10 @@
   #venue-studio .studio-output{inset:106px 10px 55px 52px}
   #venue-studio .studio-output>header{padding:9px 12px;gap:10px}
   #venue-studio .studio-output>header>h2{font-size:12px}
-  #venue-studio .venue-render{display:block;overflow:auto}
-  #venue-studio .venue-render>:is(.render-result,.render-settings){overflow:visible}
+  #venue-studio .venue-render{display:flex;flex-direction:column;overflow:auto}
+  #venue-studio .render-result{flex:none;overflow:visible}
+  #venue-studio .render-settings{flex:none;order:-1;overflow:hidden}
+  #venue-studio .render-settings-scroll{flex:none;max-height:240px}
   #venue-studio .venue-render-preview{height:300px}
   #venue-studio .studio-export-content{display:block}
   #venue-studio .venue-downloads,#venue-studio .venue-checks{padding:16px}
@@ -332,3 +336,11 @@
 #venue-studio .studio-output-enter-active,#venue-studio .studio-output-leave-active{transition:opacity .22s ease,transform .22s cubic-bezier(.2,.8,.2,1)}
 #venue-studio .studio-output-enter-from,#venue-studio .studio-output-leave-to{opacity:0;transform:translateY(10px) scale(.985)}
 @media(prefers-reduced-motion:reduce){#venue-studio .studio-output-enter-active,#venue-studio .studio-output-leave-active{transition:none}}
+
+/* 场地建模的参数在左栏完成，右侧完整保留三维；导入图纸仍使用同一工作区与保存版本。 */
+#venue-studio:has(.stage-model){--studio-panel:300px;--studio-left:380px}
+#venue-studio:has(.stage-model).panel-closed{--studio-left:82px}
+#venue-studio .studio-reference-import{display:block;position:relative;margin:12px 0;padding:10px;text-align:center}
+#venue-studio .studio-reference-import input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+#venue-studio .stage-model .venue-three{height:100%}
+@media(max-width:760px){#venue-studio:has(.stage-model){--studio-left:52px}.venue-model-sidebar{max-width:calc(100% - 64px)}}

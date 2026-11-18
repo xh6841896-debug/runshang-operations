@@ -8,6 +8,17 @@ import org.junit.jupiter.api.Test;
 /** 覆盖真实尺寸边界、旋转越界及不可信组件，验证规则而非模拟三维输出。 */
 class VenueLayoutDocumentTest {
     private final ObjectMapper mapper=new ObjectMapper();
+    /** 扩建参考图原点和人工估算标记必须往返保留，同时拒绝伪造字段类型和越界坐标。 */
+    @Test void manualBuildingReferenceAndReviewMarkersAreBounded() throws Exception {
+        var doc=(ObjectNode)VenueLayoutDocument.defaults(mapper,"手工建模");
+        ((ObjectNode)doc.path("room")).put("planScale",2.5);
+        var offset=((ObjectNode)doc.path("room")).putObject("planOffset").put("x",3).put("y",-2);
+        var item=object().put("needsReview",true);((com.fasterxml.jackson.databind.node.ArrayNode)doc.path("objects")).add(item);
+        var saved=VenueLayoutDocument.validate(doc);assertThat(saved.path("room").path("planOffset").path("x").asInt()).isEqualTo(3);assertThat(saved.path("objects").get(0).path("needsReview").asBoolean()).isTrue();
+        ((ObjectNode)doc.path("room")).put("planScale",0);assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("planScale");((ObjectNode)doc.path("room")).put("planScale",2.5);
+        offset.put("x",301);assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("尺寸或坐标");offset.put("x",3);
+        item.put("needsReview","yes");assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("尺寸核实");
+    }
     @Test void visualReferencesAndRaisedWindowsAreValidatedBeforeSaving()throws Exception{
         var doc=VenueLayoutDocument.defaults(mapper,"主视觉方案");var item=object();item.put("type","SCREEN");((com.fasterxml.jackson.databind.node.ArrayNode)doc.path("objects")).add(item);
         var visual=item.putObject("visual");visual.put("assetId",java.util.UUID.randomUUID().toString()).put("fit","cover").put("brightness",1);

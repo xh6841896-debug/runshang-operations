@@ -20,6 +20,12 @@ final class VenueLayoutDocument {
         if(doc==null || !doc.isObject() || doc.toString().length()>2_000_000 || doc.path("schemaVersion").asInt()!=1) fail("场地文档格式无效");
         text(doc,"name",160,false); var room=doc.path("room"); if(!room.isObject() || !room.path("estimated").isBoolean()) fail("请设置场地尺寸和尺寸来源");
         number(room,"width",1,300); number(room,"length",1,300); number(room,"height",1,50); number(room,"grid",0.01,1);
+        // 参考图偏移仅为有限米制坐标，不接受外部图片地址；扩建和撤销沿用同一文档原点。
+        if(room.has("planOffset")) {
+            var offset=room.path("planOffset");if(!offset.isObject()||offset.size()!=2)fail("参考图位置无效");
+            number(offset,"x",-300,300);number(offset,"y",-300,300);
+        }
+        if(room.has("planScale"))number(room,"planScale",.000001,1000);
         if(room.has("geometry")) geometry(room);
         if(room.has("appearance")) {
             var appearance=room.path("appearance");
@@ -44,6 +50,7 @@ final class VenueLayoutDocument {
             if(item.has("model"))model(item.path("model"));
             // 图片只可引用已扫描的私有素材ID；发布范围由场地服务另外校验，绝不接受内嵌图片或外部URL。
             if(item.has("role")&&!Set.of("structure","event").contains(item.path("role").asText()))fail("物品归属无效");
+            if(item.has("needsReview")&&!item.path("needsReview").isBoolean())fail("尺寸核实标记无效");
             if(item.has("bottom"))number(item,"bottom",0,room.path("height").asDouble());
             if(item.has("visual")) {
                 var visual=item.path("visual");if(!Set.of("SCREEN","BACKDROP").contains(item.path("type").asText())||!visual.isObject()||visual.size()!=3||!Set.of("contain","cover").contains(visual.path("fit").asText()))fail("主视觉设置无效");

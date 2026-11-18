@@ -1,6 +1,6 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
-import { advanceOrbit, MAX_ORBIT_SCALE } from "../../venue/navigation";
+import { advanceOrbit, MIN_VIEW_SCALE, MAX_VIEW_SCALE, nextZoomScale, wheelZoomFactor } from "../../venue/navigation";
 import { useVenueProgress } from "../../venue/progress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as THREE from "three";
@@ -15,7 +15,7 @@ import { snapDrag, snapElevation, supportHeight, type SnapGuide } from "../../ve
 import { copyDocument, round } from "../../venue/layout";
 import { mountOpening, wallSections } from "../../venue/structure";
 /** 小窗与完整三维复用当前渲染实例；三维只投影同一份编辑文档，不另存模型；延迟加载并在离开预览时释放 WebGL 资源。 */
-const props = defineProps<{ document: VenueDocument; exportable?:boolean; miniature?:boolean; camera?:VenueCamera|null; visuals?:Record<string,string>;selected?:string[];editable?:boolean;transformMode?:'translate'|'rotate';elevationOnly?:boolean;snap?:boolean;placing?:VenueObject;placementPose?:{x:number;y:number;bottom:number};hiddenIds?:string[];isolated?:boolean;placingItems?:VenueObject[] }>();
+const props = defineProps<{ document: VenueDocument; exportable?:boolean; miniature?:boolean; panning?:boolean; camera?:VenueCamera|null; visuals?:Record<string,string>;selected?:string[];editable?:boolean;transformMode?:'translate'|'rotate';elevationOnly?:boolean;snap?:boolean;placing?:VenueObject;placementPose?:{x:number;y:number;bottom:number};hiddenIds?:string[];isolated?:boolean;placingItems?:VenueObject[] }>();
 const emit=defineEmits<{fullscreen:[];select:[ids:string[]];begin:[];end:[];reloadVisuals:[];previewPlace:[pose:{x:number;y:number;bottom:number}];transform:[value:{id:string;x:number;y:number;rotation:number;bottom:number}];place:[x:number,y:number,bottom:number,repeat?:boolean]}>();
 const progress=useVenueProgress();
 const host = ref<HTMLDivElement>(), error = ref("");
@@ -44,15 +44,17 @@ const selectionBox=new THREE.Box3Helper(new THREE.Box3(),0xf4a75b);
 function syncOverhead(){interiorLight.visible=(walking.value||!!props.camera)&&props.document.objects.some(o=>o.model?.finish==='lamp');for(const object of content.children)if(object.userData.overhead)object.visible=walking.value||!!props.camera;renderPending=true;}
 function syncSelection(){
   if(transforming)return;
+  // 手形工具只平移视角；不选择物品，也不留下可误拖的变换操纵器。
+  if(controls)controls.mouseButtons.LEFT=props.panning?THREE.MOUSE.PAN:THREE.MOUSE.ROTATE;
   // 空选择不能匹配同样没有 venueId 的地板或墙网格，否则操纵器会错误附着到建筑。
   transform?.detach();const selectedId=props.selected?.[0],object=selectedId?content.children.find(o=>o.userData.venueId===selectedId):undefined;
   selectionBox.visible=!!object&&!props.camera&&!props.placing;
-  if(object){selectionBox.box.setFromObject(object);const item=props.document.objects.find(o=>o.id===object.userData.venueId);if(props.editable&&!item?.locked&&!props.camera&&!walking.value&&!props.placing)transform?.attach(object);}
+  if(object){selectionBox.box.setFromObject(object);const item=props.document.objects.find(o=>o.id===object.userData.venueId);if(props.editable&&!item?.locked&&!props.camera&&!walking.value&&!props.placing&&!props.panning)transform?.attach(object);}
   if(transform){transform.setMode(props.transformMode||'translate');transform.showX=transform.mode==='translate'&&!props.elevationOnly;transform.showY=true;transform.showZ=transform.mode==='translate'&&!props.elevationOnly;}
   renderPending=true;
 }
 function selectThree(event:PointerEvent){
-  if(!pointerStart||transforming||transform?.axis||Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>4||props.camera||walking.value||props.placing||event.button!==0)return;
+  if(!pointerStart||transforming||transform?.axis||Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>4||props.camera||walking.value||props.placing||props.panning||event.button!==0)return;
   const rect=renderer!.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1),camera);
   const hit=ray.intersectObjects(content.children.filter(o=>o.visible&&!o.userData.decorative),true).find(hit=>{let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.venueId)node=node.parent;return !!node;});
   let object:THREE.Object3D|null=hit?.object||null;while(object&&!object.userData.venueId)object=object.parent;
@@ -239,7 +241,7 @@ function fit() {
     const padding = Math.max(Math.abs(offset.dot(right))/horizontal,Math.abs(offset.dot(up))/vertical)*1.15;
     distance = Math.max(distance,offset.dot(direction)+padding);
   }
-  fittedDistance=distance;if(controls){controls.maxDistance=distance/.1;controls.minDistance=Math.max(.5,distance/MAX_ORBIT_SCALE);}
+  fittedDistance=distance;if(controls){controls.maxDistance=distance/MIN_VIEW_SCALE;controls.minDistance=Math.max(.5,distance/MAX_VIEW_SCALE);}
   moveCamera(target.clone().addScaledVector(direction,distance),target,1);
   controls?.update();
 }
@@ -250,15 +252,18 @@ function syncPreviewScale(){
   const radius=Math.max(.01,camera.position.distanceTo(controls.target));
   previewScale.value=fittedDistance/radius*camera.zoom;
 }
-function zoom(factor:number){
+function zoom(factor:number,absolute=false){
   if(!controls||props.camera)return;if(walking.value){moveWalk(factor>1?'KeyW':'KeyS',.35);return;}
-  const pose=advanceOrbit(cameraMotion?.endPosition||camera.position,cameraMotion?.endTarget||controls.target,cameraMotion?.endZoom??camera.zoom,fittedDistance,factor);
+  const current=fittedDistance/Math.max(.01,camera.position.distanceTo(controls.target))*camera.zoom;
+  const pending=cameraMotion?fittedDistance/cameraMotion.endPosition.distanceTo(cameraMotion.endTarget)*cameraMotion.endZoom:current;
+  const desired=absolute?current*factor:nextZoomScale(current,pending,factor);
+  const pose=advanceOrbit(camera.position,controls.target,camera.zoom,fittedDistance,desired/current);
   moveCamera(new THREE.Vector3(pose.position.x,pose.position.y,pose.position.z),new THREE.Vector3(pose.target.x,pose.target.y,pose.target.z),pose.zoom);
 }
-/** 滑杆是绝对倍率，连续拖动时以补间目标为基准，避免与尚未结束的动画再次相乘。 */
+/** 滑杆直接定位到实际倍率，不受上一段尚未结束的动画目标影响。 */
 function setScale(value:number){
-  if(!controls)return;const distance=(cameraMotion?.endPosition||camera.position).distanceTo(cameraMotion?.endTarget||controls.target);
-  zoom(value/(fittedDistance/Math.max(.01,distance)*(cameraMotion?.endZoom??camera.zoom)));
+  if(!controls)return;const current=fittedDistance/Math.max(.01,camera.position.distanceTo(controls.target))*camera.zoom;
+  zoom(value/current,true);
 }
 function applyCamera() {
   const c=props.camera;if(!c)return;cameraMotion=undefined;walking.value=false;keys.clear();velocity.set(0,0,0);
@@ -322,11 +327,13 @@ function walkKey(event:KeyboardEvent){
   }
 }
 function trackAlt(event:KeyboardEvent){altPressed=event.altKey;}
+// 捕获滚轮避免双重处理；OrbitControls仍保留触摸屏的原生双指缩放。
 function walkWheel(event:WheelEvent){
   if(props.camera||!controls)return;
-  cameraMotion=undefined;const radius=camera.position.distanceTo(controls.target);
-  if(walking.value){event.preventDefault();moveWalk(event.deltaY<0?'KeyW':'KeyS',.35);return;}
-  if(camera.zoom>1||event.deltaY<0&&radius<.65){event.preventDefault();event.stopImmediatePropagation();zoom(event.deltaY<0?1.18:1/1.18);}
+  // 轨道与近距离统一由此处缩放，禁止OrbitControls再处理同一个滚轮事件。
+  event.preventDefault();event.stopImmediatePropagation();if(!event.deltaY)return;
+  if(walking.value){moveWalk(event.deltaY<0?'KeyW':'KeyS',.35);return;}
+  zoom(wheelZoomFactor(event));
 }
 function walkHere(event:MouseEvent){if(props.camera||props.miniature||props.placing||transforming||transform?.axis)return;const hit=pointerRay(event as PointerEvent).intersectObjects(content.children.filter(o=>o.visible&&!o.userData.decorative),true).find(hit=>{let o:THREE.Object3D|null=hit.object;while(o&&!o.userData.venueId)o=o.parent;return !!o;});if(hit){let o:THREE.Object3D|null=hit.object;while(o&&!o.userData.venueId)o=o.parent;if(o){emit('select',[String(o.userData.venueId)]);focus(String(o.userData.venueId));return;}}const point=pointerRay(event as PointerEvent).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),new THREE.Vector3());if(point)enterWalk(point);}
 function loseFocus(){keys.clear();velocity.set(0,0,0);altPressed=false;lookPointer=undefined;}
@@ -437,7 +444,7 @@ watch(()=>props.placingItems,buildAssemblyGhost,{immediate:true});
 watch(()=>[props.hiddenIds,props.isolated],rebuild,{deep:true});
 watch(()=>props.placementPose,value=>{if(value&&props.placing)showPlacement(value);},{deep:true});
 watch(()=>props.miniature,async value=>{if(value&&walking.value)leaveWalk();await nextTick();if(!disposed){resizePreview();if(value)fit();}},{flush:'post'});
-watch(()=>[props.selected,props.editable,props.transformMode,props.elevationOnly],syncSelection,{deep:true});
+watch(()=>[props.selected,props.editable,props.transformMode,props.elevationOnly,props.panning],syncSelection,{deep:true});
 onBeforeUnmount(()=> { disposed=true;window.removeEventListener('blur',loseFocus);window.removeEventListener('keydown',trackAlt);window.removeEventListener('keyup',trackAlt);showGuides([]);ghost?.geometry.dispose();(ghost?.material as THREE.Material|undefined)?.dispose(); if(timer) clearTimeout(timer); cancelAnimationFrame(frame); observer?.disconnect(); controls?.dispose();transform?.dispose();selectionBox.geometry.dispose();(Array.isArray(selectionBox.material)?selectionBox.material:[selectionBox.material]).forEach(m=>m.dispose()); light.shadow.dispose();clean(assemblyGhost); clean(); renderer?.domElement.removeEventListener("webglcontextlost",lost); renderer?.dispose(); renderer?.forceContextLoss(); });
 // 工作台把导出动作集中到检查导出区，仍复用本组件的真实离屏渲染与失败恢复。
 defineExpose({exportImage,fit,zoom,setScale,focus,dragPreview,dropAt,scale:previewScale});

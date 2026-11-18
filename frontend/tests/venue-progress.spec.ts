@@ -1,10 +1,26 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createVenueProgress } from '../src/venue/progress';
+import { mount } from '@vue/test-utils';
+import { venueProgressKey } from '../src/venue/progress';
+import VenueOperationProgress from '../src/components/projects/VenueOperationProgress.vue';
 import { createObject, layoutIssues, newDocument } from '../src/venue/layout';
 import { cameraIssue } from '../src/venue/camera';
 import { snapDrag } from '../src/venue/measurement';
 
-afterEach(()=>vi.unstubAllGlobals());
+afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
+
+/** 完成与失败按各自时长收起，新任务和已卸载页面不能被旧倒计时清除。 */
+it('结束消息自动收起，运行中与后发任务保持显示，卸载清理倒计时',async()=>{
+  vi.useFakeTimers();const progress=createVenueProgress();
+  const wrapper=mount(VenueOperationProgress,{global:{provide:{[venueProgressKey as symbol]:progress}}});
+  progress.start('保存',['提交']).finish('已保存');await vi.advanceTimersByTimeAsync(2999);expect(progress.current.value?.status).toBe('done');
+  await vi.advanceTimersByTimeAsync(1);expect(progress.current.value).toBeUndefined();
+  progress.start('上传',['扫描']).fail('网络断开');await vi.advanceTimersByTimeAsync(7999);expect(progress.current.value?.status).toBe('failed');
+  await vi.advanceTimersByTimeAsync(1);expect(progress.current.value).toBeUndefined();
+  progress.start('旧消息',['提交']).finish('完成');await vi.advanceTimersByTimeAsync(2000);
+  const latest=progress.start('新上传',['扫描']);await vi.advanceTimersByTimeAsync(10000);expect(progress.current.value?.status).toBe('running');
+  latest.finish('新上传成功');wrapper.unmount();await vi.advanceTimersByTimeAsync(3000);expect(progress.current.value?.message).toBe('新上传成功');
+});
 /** 慢操作只能依据实际阶段前进，失败保留已完成阶段；旧请求不能把新请求显示成成功。 */
 it('阶段等待、失败与后发任务互不冒充完成',async()=>{
   vi.stubGlobal('requestAnimationFrame',(work:()=>void)=>{work();return 1;});

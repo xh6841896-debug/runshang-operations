@@ -1,5 +1,6 @@
 <!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
 <script setup lang="ts">
+import { MAX_VIEW_SCALE, nextZoomScale, wheelZoomFactor } from "../../venue/navigation";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { VenueDocument, VenueObject } from "../../venue/layout";
 import { round, corners, selectWithin } from "../../venue/layout";
@@ -31,11 +32,13 @@ function begin(event: PointerEvent, object?: VenueObject) {
   if(event.button>2) return; cancelAnimationFrame(zoomFrame);targetScale=scale.value;event.preventDefault();svg.value?.focus({preventScroll:true});const start=point(event);
   if(event.button===0&&props.placing&&props.editable){const result=props.snap&&!event.altKey?snapDrag([props.placing],visibleObjects.value,start[0],start[1],props.document.room.grid,Math.min(.25,8/(svg.value?.getScreenCTM()?.a||40)),props.document.room):{x:start[0],y:start[1]};emit('place',round(result.x),round(result.y),undefined,event.shiftKey);return;}
   if(event.button===0&&props.measuring){if(!measureStart.value||measureEnd.value){measureStart.value=start;measureEnd.value=undefined;}else measureEnd.value=start;return;}
+  // 手形模式在物品上也平移视图，不能误改家具位置；Shift仍可临时框选。
+  if(event.button!==0||!props.selectionMode&&!event.shiftKey){dragging={pointer:event.pointerId,start,positions:[],pan:{...pan.value}};svg.value?.setPointerCapture(event.pointerId);return;}
   if(!object && event.button===0 && (props.selectionMode || event.shiftKey)) {
     // 空白拖动框选不写入文档；Shift 框选叠加到现有选择。
     marquee.value={x:start[0],y:start[1],width:0,height:0};dragging={pointer:event.pointerId,start,positions:[],marquee:true,previous:event.shiftKey?[...props.selected]:[]};
   } else if(event.button !== 0 || !object) { if(event.button===0) emit("select",[]); dragging={pointer:event.pointerId,start,positions:[],pan:{...pan.value}}; }
-  else { let ids=props.selected; if(event.shiftKey) { ids=ids.includes(object.id)?ids.filter(id=>id!==object.id):[...ids,object.id]; emit("select",ids); return; } if(props.editable&&!object.locked)emit("begin");if(!ids.includes(object.id)) { ids=object.groupId && !event.altKey?[object.id,...props.document.objects.filter(o=>o.groupId===object.groupId && o.id!==object.id).map(o=>o.id)]:[object.id]; emit("select",ids); } if(!props.editable || object.locked) return; const positions=props.document.objects.filter(o=>ids.includes(o.id) && !o.locked).map(o=>({id:o.id,x:o.x,y:o.y})); dragging={pointer:event.pointerId,start,positions}; }
+  else { let ids=props.selected; if(event.shiftKey) { ids=ids.includes(object.id)?ids.filter(id=>id!==object.id):[...ids,object.id]; emit("select",ids); return; } if(props.editable&&!object.locked)emit("begin");if(!ids.includes(object.id)) { ids=object.groupId && !event.altKey?[object.id,...props.document.objects.filter(o=>o.groupId===object.groupId && o.id!==object.id).map(o=>o.id)]:[object.id]; emit("select",ids); } else if(object.locked) { /* 固定构件重复点选也要打开属性，允许从布置返回建筑编辑。 */ emit("select",ids); } if(!props.editable || object.locked) return; const positions=props.document.objects.filter(o=>ids.includes(o.id) && !o.locked).map(o=>({id:o.id,x:o.x,y:o.y})); dragging={pointer:event.pointerId,start,positions}; }
   svg.value?.setPointerCapture(event.pointerId);
 }
 function move(event: PointerEvent) {
@@ -53,9 +56,9 @@ function move(event: PointerEvent) {
   emit('move',dragging.positions.map(o=>{const item=moving.find(item=>item.id===o.id)!,next={...item,x:round(o.x+delta.x),y:round(o.y+delta.y)};return props.snap&&!event.altKey&&moving.length===1&&item.opening?mountOpening(next,props.document)||next:next;}));
 }
 function end(event: PointerEvent) { if(dragging?.pointer!==event.pointerId) return; if(dragging.marquee && marquee.value && event.type!=="pointercancel") emit("select",[...new Set([...(dragging.previous || []),...selectWithin(props.document.objects,marquee.value)])]); else if(!dragging.pan && !dragging.marquee) emit("end"); snapGuides.value=[];marquee.value=undefined;dragging=undefined; if(svg.value?.hasPointerCapture(event.pointerId)) svg.value.releasePointerCapture(event.pointerId); }
-/** 缩放围绕鼠标或视图中心，保留注视位置；上限提高到厘米级编辑，并尊重减少动态效果设置。 */
+/** 缩放围绕鼠标或视图中心，保留注视位置；统一限制可用倍率，并尊重减少动态效果设置。 */
 function zoom(factor:number,event?:WheelEvent,center?:[number,number]) {
-  cancelAnimationFrame(zoomFrame);targetScale=Math.min(200,Math.max(.1,targetScale*factor));
+  cancelAnimationFrame(zoomFrame);targetScale=nextZoomScale(scale.value,targetScale,factor);
   const origin=event?point(event):[view.value.x+view.value.w/2,view.value.y+view.value.h/2];
   const start=scale.value,offset={...pan.value},end=targetScale,started=performance.now();
   const apply=(t:number)=>{const eased=1-(1-t)**3,next=start+(end-start)*eased;pan.value={x:origin[0]!+1-(origin[0]!+1-offset.x)*start/next,y:origin[1]!+1-(origin[1]!+1-offset.y)*start/next};if(center)pan.value={x:offset.x+(center[0]+1-(props.document.room.width+2)/(2*end)-offset.x)*eased,y:offset.y+(center[1]+1-(props.document.room.length+2)/(2*end)-offset.y)*eased};scale.value=next;};
@@ -66,8 +69,8 @@ function zoom(factor:number,event?:WheelEvent,center?:[number,number]) {
 function focus(item?:VenueObject){
   const points=(item?[item]:props.document.objects.filter(o=>props.selected.includes(o.id))).flatMap(corners);if(!points.length)return;
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
-  const next=Math.min(80,Math.max(1,Math.min((props.document.room.width+2)/Math.max(1,(right-left)*4),(props.document.room.length+2)/Math.max(1,(bottom-top)*4))));
-  zoom(next/targetScale,undefined,[(left+right)/2,(top+bottom)/2]);
+  const next=Math.min(MAX_VIEW_SCALE,Math.max(1,Math.min((props.document.room.width+2)/Math.max(1,(right-left)*4),(props.document.room.length+2)/Math.max(1,(bottom-top)*4))));
+  targetScale=scale.value;zoom(next/scale.value,undefined,[(left+right)/2,(top+bottom)/2]);
 }
 const toolPosition=computed(()=>{
   const item=chosen.value,element=svg.value;if(!item||!element)return {};
@@ -77,17 +80,18 @@ const toolPosition=computed(()=>{
 function dragPreview(event:DragEvent){move(event as unknown as PointerEvent);}
 function dropAt(event:DragEvent){begin(new PointerEvent('pointerdown',{button:0,clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey,altKey:event.altKey}));}
 function fit() { cancelAnimationFrame(zoomFrame);targetScale=1;scale.value=1; pan.value={x:0,y:0}; }
-// 滑杆连续输入的是绝对倍率；依据补间目标换算，避免旧动画导致累乘过冲。
-function setScale(value:number){zoom(value/targetScale);}
+// 滑杆连续输入的是绝对倍率，立即取代旧动画目标，避免快速拖动时累乘过冲。
+function setScale(value:number){targetScale=scale.value;zoom(value/scale.value);}
 // 独立工作页把缩放集中到底部悬浮控件，仍操作当前画布视图而不复制方案或选择状态。
 defineExpose({zoom,setScale,fit,focus,dragPreview,dropAt,scale});
 onBeforeUnmount(()=>cancelAnimationFrame(zoomFrame));
 watch(()=>props.placing,()=>{if(!props.placing)snapGuides.value=[];});
+watch(()=>props.measuring,()=>{measureStart.value=undefined;measureEnd.value=undefined;});
 watch(()=>`${props.document.room.width}:${props.document.room.length}`,fit);
 </script>
 <template>
   <div class="venue-plan"><div v-if="!embedded" class="plan-tools"><strong>{{ $t("二维编辑 ") }}<small>{{ $t("单位：米") }}</small></strong><div><button type="button" :aria-label="$t('缩小画布')" @click="zoom(.8)">−</button><span>{{ Math.round(scale*100) }}%</span><button type="button" :aria-label="$t('放大画布')" @click="zoom(1.25)">＋</button><button type="button" @click="fit">{{ $t("适合画布") }}</button><button type="button" @click="emit('fullscreen')">{{ $t('全屏二维') }}</button></div></div>
-    <svg ref="svg" class="plan-svg" tabindex="0" :viewBox="viewBox" role="img" :aria-label="$t('场地二维编辑画布，点击选择，拖动摆放；可在右侧输入精确尺寸和坐标')" @pointerdown="begin($event)" @pointermove="move" @pointerup="end" @pointercancel="end" @contextmenu.prevent @wheel.prevent="zoom($event.deltaY>0?.9:1.1,$event)">
+    <svg ref="svg" class="plan-svg" tabindex="0" :viewBox="viewBox" role="img" :aria-label="$t('场地二维编辑画布，点击选择，拖动摆放；可在右侧输入精确尺寸和坐标')" @pointerdown="begin($event)" @pointermove="move" @pointerup="end" @pointercancel="end" @contextmenu.prevent @wheel.prevent="zoom(wheelZoomFactor($event),$event)">
       <defs><pattern id="venue-meter-grid" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M 1 0 L 0 0 0 1" fill="none" stroke="#e4eaf0" stroke-width=".015" /></pattern></defs>
       <!-- 已描绘的凹形轮廓同时限定地板和网格，矩形尺寸仍用作编辑坐标范围。 -->
       <template v-if="geometry">

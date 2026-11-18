@@ -1,8 +1,15 @@
 <script setup lang="ts">
+import { watch } from 'vue';
 import VenueProgressBar from './VenueProgressBar.vue';
 import { useVenueProgress } from '../../venue/progress';
 /** 独立编辑器显示阶段进度，云端未知时长不显示虚假的剩余时间或百分比。 */
 const progress=useVenueProgress();const task=progress?.current;
+// 只收起已经结束的消息；重试或新任务会取消旧定时器，卸载后不再修改进度状态。
+watch(()=>[task?.value?.id,task?.value?.status] as const,([id,status],_previous,onCleanup)=>{
+  if(!status||status==='running')return;
+  const timer=setTimeout(()=>{if(task?.value?.id===id)progress?.dismiss();},status==='done'?3000:8000);
+  onCleanup(()=>clearTimeout(timer));
+},{immediate:true,flush:'sync'});
 </script>
 <template><Transition name="operation"><aside v-if="task" class="venue-operation-progress" role="status" aria-label="场地操作进度"><header><strong>{{ task.title }}</strong><button v-if="task.status!=='running'" aria-label="关闭场地进度" @click="progress?.dismiss()">×</button></header><p :class="{failed:task.status==='failed'}">{{ task.message }}</p><VenueProgressBar label="阶段完成进度" :value="task.completed" :max="task.steps.length" :failed="task.status==='failed'" /><small>{{ task.status==='running'?'已完成 '+task.completed+'/'+task.steps.length+' 个阶段，处理时长不固定':task.status==='failed'?'操作未完成，可在原入口重试':'已完成' }}</small></aside></Transition></template>
 <style scoped>

@@ -1,16 +1,22 @@
 <script setup lang="ts">
+// 建模与摆放采用相同滚轮步幅和倍率限制，避免切换页面后手感突变。
+import { clampViewScale, wheelZoomFactor } from "../../venue/navigation";
 import { useVenueProgress } from '../../venue/progress';
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { calibrateBlueprint, distance, maxOutlinePoints, maxPlanWalls, outlineEdges, projectOnWall, validOutline, type PlanPoint, type VenueGeometry } from "../../venue/blueprint";
 import { scaleRecognizedBlueprint, type BlueprintRecognition } from "../../venue/blueprint-recognition";
 import { blueprintColumns, resolveBlueprintScale, type ModelBlueprint } from "../../venue/blueprint-model";
 import { copyDocument, isStructure, round, type VenueDocument, type VenueObject } from "../../venue/layout";
+import { segmentInside,buildingDistances,moveWall,placeOpening,editBuildingItem,reshapeBuilding } from '../../venue/building';
+import { mountOpening } from '../../venue/structure';
+import { createObject } from '../../venue/layout';
 import { ApiError } from "../../api/http";
 import type { ModelDraft } from '../../venue/model-draft';
 
 // 本机识别不传原图；仅在用户选择 DeepSeek 时提交当前预览，确认后才把米制几何写入编辑文档。
 const progress=useVenueProgress();
 const props = defineProps<{
+  manual?:boolean;document?:VenueDocument;manualPlacement?:Partial<VenueObject>;referenceEdge?:number;selectedId?:string;
   room: VenueDocument["room"]; hasObjects: boolean; disabled: boolean;
   recognizeWithDeepSeek?: (drawing:Blob,signal:AbortSignal) => Promise<ModelBlueprint>;
   deepSeekMessage?: string;
@@ -23,7 +29,7 @@ const props = defineProps<{
   saveDrawing?:(image:Blob)=>Promise<{id:string}>;
   loadDrawing?:(id:string)=>Promise<{url:string}>;
 }>();
-const emit = defineEmits<{ needPlan:[]; apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]];ready:[value:boolean];wall:[index:number|undefined];select:[ids:string[]];place:[x:number,y:number];draft:[value:ModelDraft] }>();
+const emit = defineEmits<{ edit:[document:VenueDocument];manualPreview:[document?:VenueDocument];manualPick:[point:PlanPoint,wall?:number];reference:[offset:PlanPoint,scale?:number]; needPlan:[]; apply: [room: VenueDocument["room"], columns?:VenueObject[]]; preview: [room?: VenueDocument["room"],columns?:VenueObject[]];ready:[value:boolean];wall:[index:number|undefined];select:[ids:string[]];place:[x:number,y:number];draft:[value:ModelDraft] }>();
 // 只显示当前步骤需要的动作；识别出的闭合线必须经过员工确认，尺寸文字不等于已校准几何。
 const modelSteps=['确认轮廓','校准尺寸','校对结构'];
 const modelStep=ref(props.room.geometry&&!props.room.estimated?2:0),completedStep=ref(modelStep.value);
@@ -107,7 +113,9 @@ const bounds = computed(() => {
     length: Math.max(props.room.length, scaled.value?.length ?? 0)
   };
 });
+const interactionFrame=ref<{x:number;y:number;w:number;h:number}>();
 const frame = computed(() => {
+  if(interactionFrame.value)return interactionFrame.value;
   const {width, length} = bounds.value;
   const margin = Math.max(width, length) * .04;
   const center = anchor.value ?? {x:width / 2,y:length / 2};
@@ -115,9 +123,15 @@ const frame = computed(() => {
   return {x:center.x-w/2,y:center.y-h/2,w,h};
 });
 const viewBox = computed(() => Object.values(frame.value).join(" "));
+// 米制坐标中的文字保持约11像素，缩放或切换分栏后仍可读。
+const canvasSize=ref({width:500,height:600});let canvasObserver:ResizeObserver|undefined;
+onMounted(()=>{if(svg.value){canvasObserver=new ResizeObserver(([entry])=>{if(entry)canvasSize.value={width:entry.contentRect.width,height:entry.contentRect.height};});canvasObserver.observe(svg.value);}});
+onBeforeUnmount(()=>canvasObserver?.disconnect());
+const screenUnit=computed(()=>Math.max(frame.value.w/Math.max(1,canvasSize.value.width),frame.value.h/Math.max(1,canvasSize.value.height)));
 const marker = computed(() => Math.max(frame.value.w,frame.value.h) * .006);
 const points = (values: PlanPoint[]) => values.map(p => `${p.x},${p.y}`).join(" ");
-const geometry = computed(() => awaitingScale.value ? undefined : previewRoom.value?.geometry ?? props.room.geometry);
+const manualWorking=shallowRef<VenueDocument>();
+const geometry = computed(() => manualWorking.value?.room.geometry??(awaitingScale.value ? undefined : previewRoom.value?.geometry ?? props.room.geometry));
 const imageSize = computed(() => awaitingScale.value ? image.value : scaled.value ?? image.value);
 
 function useTool(next: Tool) {
@@ -128,7 +142,7 @@ watch(tool,value=>{if(['outline','wall','scale'].includes(value))emit('needPlan'
 function fit() { zoom.value = 1; anchor.value = undefined; }
 function zoomAt(event: WheelEvent) {
   const point = cursor(event);
-  const next = Math.min(200, Math.max(.1, zoom.value * (event.deltaY < 0 ? 1.25 : .8)));
+  const next = clampViewScale(zoom.value * wheelZoomFactor(event));
   const center = anchor.value ?? {x:bounds.value.width/2,y:bounds.value.length/2};
   anchor.value = next === 1 ? undefined : {
     x:point.x + (center.x-point.x)*zoom.value/next,
@@ -160,7 +174,7 @@ async function recognize(canvas: HTMLCanvasElement) {
   } finally { worker.terminate(); }
 }
 
-async function readDrawing(event: Event) {
+async function readDrawing(event: Event) {referenceVisible.value=true;referenceUnlocked.value=false;
   const input = event.target as HTMLInputElement, file = input.files?.[0];
   input.value = "";
   if (!file || reading.value || deepSeekWorking.value) return;
@@ -299,15 +313,15 @@ function useReadScale(){
 function modelRoom(geometry: VenueGeometry, size: {width:number; length:number}) {
   // 现有家具保持原米制坐标，采用至少与既有摆放范围相同的画布边界。
   const width=Math.max(1,size.width,props.hasObjects?props.room.width:0), length=Math.max(1,size.length,props.hasObjects?props.room.length:0);
-  return {...props.room,width:Math.ceil(width*1000)/1000,length:Math.ceil(length*1000)/1000,
+  return {...props.room,...(pending.value?{planOffset:{x:0,y:0},planScale:1}:{}),width:Math.ceil(width*1000)/1000,length:Math.ceil(length*1000)/1000,
     // 模型层高只在草稿预览与应用时采用，后续手动编辑不能被旧识别结果反复覆盖。
     height:pending.value?(modelResult.value?.height?.metres??props.room.height):props.room.height,
-    estimated: image.value ? !verifiedScale.value : props.room.estimated, geometry};
+    estimated: props.manual?props.room.estimated:image.value ? !verifiedScale.value : props.room.estimated, geometry};
 }
 /** 校对线使用与底图相同的变换，只做叠图提示，不会生成三维墙。 */
 function annotationPoint(point:PlanPoint) {
   const size=awaitingScale.value?image.value:scaled.value;
-  return {x:point.x*(size?.width??100)/100,y:point.y*(size?.length??100)/100};
+  const scale=awaitingScale.value||pending.value?1:props.room.planScale??1;return {x:point.x*(size?.width??100)/100*scale+referencePosition.value.x,y:point.y*(size?.length??100)/100*scale+referencePosition.value.y};
 }
 function confirmRecognition() {
   if (!previewRoom.value) return;
@@ -320,8 +334,8 @@ function resolveUncertain(asWall:boolean) {
   if(!item || !modelResult.value)return;
   if(asWall) {
     if(!scaled.value || !verifiedScale.value) {error.value="请先校准实际尺寸，再确认墙段。";return;}
-    const start={x:item.start.x*scaled.value.width/100,y:item.start.y*scaled.value.length/100};
-    const end={x:item.end.x*scaled.value.width/100,y:item.end.y*scaled.value.length/100};
+    const start=annotationPoint(item.start);
+    const end=annotationPoint(item.end);
     if(distance(start,end)<.05) {error.value="这段标记过短，无法生成墙，请在原图上重新描绘。";return;}
     if(pending.value && recognition.value) {
       const width=recognition.value.width,length=recognition.value.length;
@@ -352,6 +366,7 @@ function finishNode() {
   const next=workingGeometry.value;if(!nodeDrag || !next)return;
   nodeDrag=undefined;
   if(!validOutline(next.outline) || next.walls.some(wall=>distance(wall.start,wall.end)<.05)) {workingGeometry.value=undefined;error.value="轮廓不能交叉，墙段不能短于0.05米。";return;}
+  if(props.manual&&props.document){try{emit('edit',reshapeBuilding(props.document,next));workingGeometry.value=undefined;error.value='';}catch(cause){workingGeometry.value=undefined;error.value=(cause as Error).message;}return;}
   if(pending.value && recognition.value && scaled.value) {
     const x=recognition.value.width/scaled.value.width,y=recognition.value.length/scaled.value.length;
     const point=(p:PlanPoint)=>({x:p.x*x,y:p.y*y});
@@ -382,11 +397,15 @@ function finishOutline() {
   useTool("wall");
 }
 function pick(event: MouseEvent) {
+  if(skipPick){skipPick=false;return;}
+  if(props.manual&&referenceUnlocked.value&&!awaitingScale.value)return;
+  if(props.manual&&props.manualPlacement&&!awaitingScale.value&&!props.disabled){const p=cursor(event);emit('manualPick',p,nearestWall(p));return;}
   if(props.placing&&!props.disabled&&!pending.value){const point=cursor(event);emit('place',round(point.x),round(point.y));return;}
   if (props.disabled || reading.value || deepSeekWorking.value || (pending.value && !awaitingScale.value)) return;
   const position = cursor(event), {width,length} = bounds.value;
   if (position.x < 0 || position.y < 0 || position.x > width || position.y > length) return;
-  const point = awaitingScale.value ? position : {x:Math.min(width,round(position.x)),y:Math.min(length,round(position.y))};
+  const point = awaitingScale.value ? position : snapPoint(position,event.altKey);
+  if(props.manual&&tool.value==='outline'&&draft.value.length>=3&&distance(position,draft.value[0]!)<marker.value*2){finishOutline();return;}
   error.value = "";
   if (tool.value === "scale") { draft.value = draft.value.length === 1 ? [...draft.value,point] : [point]; return; }
   if (tool.value === "outline") {
@@ -400,6 +419,7 @@ function pick(event: MouseEvent) {
     if (!start) { draft.value = [point]; return; }
     if (distance(start,point) < .05) { error.value = "墙段至少需要 0.05 米。"; return; }
     if (!Number.isFinite(thickness.value) || thickness.value < .02 || thickness.value > 2) { error.value = "墙厚请输入 0.02 至 2 米。"; return; }
+    if(props.manual&&!segmentInside(start,point,current.outline)){error.value='隔墙超出地面或穿过凹口，请调整端点';return;}
     apply({...current,walls:[...current.walls,{start,end:point,thickness:thickness.value}]});
     return;
   }
@@ -410,7 +430,7 @@ function pick(event: MouseEvent) {
     if (gap <= Math.max(wall.thickness/2,marker.value*2) && gap < nearest) { nearest = gap; index = i; }
   });
   const wall = current.walls[index];
-  if (!wall) { error.value = "请点击要操作的墙段。"; return; }
+  if (!wall) { if(props.manual&&tool.value==='inspect'){pickWall(undefined);emit('select',[]);return;}error.value = "请点击要操作的墙段。"; return; }
   if(tool.value==='inspect'){emit('select',[]);pickedWall.value=index;emit('wall',index);wallLength.value=round(distance(wall.start,wall.end));wallThickness.value=wall.thickness;return;}
   if (tool.value === "erase") { apply({...current,walls:current.walls.filter((_,i) => i !== index)}); return; }
   const end = projectOnWall(point,wall), start = draft.value[0];
@@ -422,16 +442,77 @@ function pick(event: MouseEvent) {
   const remaining = [{...wall,end:left},{...wall,start:right}].filter(part => distance(part.start,part.end) >= .05);
   apply({...current,walls:current.walls.flatMap((part,i) => i === index ? remaining : [part])});
 }
+// 手工交互的中间结果只用于二维/三维预览，抬起鼠标才写一次模型，取消或失败恢复原文档。
+const referenceCalibrating=ref(false);
+const pointer=ref<PlanPoint>(),showDimensions=ref(true),referenceVisible=ref(true),referenceOpacity=ref(.5),referenceUnlocked=ref(false);
+let skipPick=false,manualDrag:{kind:'wall'|'object'|'reference';start:PlanPoint;index?:number;id?:string;source:VenueDocument;offset:PlanPoint}|undefined;
+const referenceOffset=ref<PlanPoint>();
+const referencePosition=computed(()=>referenceOffset.value??(pending.value||awaitingScale.value?{x:0,y:0}:props.room.planOffset??{x:0,y:0}));
+const selectedGuides=computed(()=>{const item=props.objects?.find(o=>o.id===props.selectedId&&o.type==='OBSTACLE');return item&&props.document?buildingDistances(props.document,item):[];});
+const boundary=computed(()=>props.referenceEdge===undefined?undefined:outlineEdges(geometry.value?.outline??[])[props.referenceEdge]);
+const ghost=computed(()=>{if(!pointer.value||!props.manualPlacement||!geometry.value)return;const type=props.manualPlacement.type;if(!type)return;const item=createObject(type,pointer.value.x,pointer.value.y,props.manualPlacement);return ['DOOR','WINDOW'].includes(type)&&props.document?mountOpening(item,props.document):item;});
+function snapPoint(p:PlanPoint,free=false){
+  let x=round(p.x),y=round(p.y);const last=draft.value.at(-1);
+  if(props.manual&&last&&!free&&['outline','wall'].includes(tool.value)){if(Math.abs(x-last.x)>Math.abs(y-last.y))y=last.y;else x=last.x;}
+  return {x:Math.max(0,Math.min(bounds.value.width,x)),y:Math.max(0,Math.min(bounds.value.length,y))};
+}
+function nearestWall(p:PlanPoint){let index:number|undefined,best=.9;geometry.value?.walls.forEach((wall,i)=>{const gap=distance(p,projectOnWall(p,wall));if(gap<best){best=gap;index=i;}});return index;}
+function pickWall(index?:number){pickedWall.value=index;emit('wall',index);if(index!==undefined){const wall=geometry.value?.walls[index];if(wall){wallLength.value=distance(wall.start,wall.end);wallThickness.value=wall.thickness;}}}
+function discardRecognition(){pending.value=false;modelResult.value=undefined;recognition.value=undefined;draft.value=[];workingGeometry.value=undefined;emit('preview',undefined);modelStep.value=props.room.geometry?2:0;completedStep.value=modelStep.value;useTool(props.room.geometry?'inspect':'outline');}
+/** 两点只换算参考图显示比例，不缩放已经建立的场地、门窗或柱子。 */
+function startReferenceScale(){referenceCalibrating.value=true;referenceUnlocked.value=false;actual.value=undefined;useTool('scale');fit();}
+function calibrateReference(){
+  if(!image.value||draft.value.length!==2)return;
+  const size=calibrateBlueprint(draft.value[0]!,draft.value[1]!,actual.value??0,image.value.width,image.value.length);
+  if(!size){error.value='请选择足够长的标注，填写有效米数，参考图范围不超过300米';return;}
+  emit('reference',props.room.planOffset??{x:0,y:0},size.width/(scaled.value?.width??image.value.width));referenceCalibrating.value=false;useTool('inspect');fit();
+}
+function cancelAction(){referenceCalibrating.value=false;draft.value=[];manualWorking.value=undefined;interactionFrame.value=undefined;manualDrag=undefined;emit('manualPreview',undefined);if(!pending.value)useTool('inspect');}
+function startCanvas(event:PointerEvent,id?:string){
+  if(!props.manual||props.disabled||!props.document||event.button!==0||nodeDrag||props.manualPlacement)return;
+  const start=cursor(event),source=copyDocument(props.document);
+  if(referenceUnlocked.value&&image.value&&!awaitingScale.value)manualDrag={kind:'reference',start,source,offset:{...referencePosition.value}};
+  else if(id){emit('select',[id]);manualDrag={kind:'object',start,id,source,offset:{x:0,y:0}};}
+  else if(tool.value==='inspect'){const index=nearestWall(start);if(index===undefined)return;emit('select',[]);pickWall(index);manualDrag={kind:'wall',start,index,source,offset:{x:0,y:0}};}
+  else return;
+  interactionFrame.value={...frame.value};event.preventDefault();svg.value?.setPointerCapture(event.pointerId);
+}
+function moveCanvas(event:PointerEvent){
+  const p=cursor(event);pointer.value=snapPoint(p,event.altKey);if(nodeDrag){moveNode(p);return;}if(!manualDrag)return;
+  const drag=manualDrag,delta={x:p.x-drag.start.x,y:p.y-drag.start.y};
+  if(drag.kind==='reference'){referenceOffset.value={x:round(Math.max(-300,Math.min(300,drag.offset.x+delta.x))),y:round(Math.max(-300,Math.min(300,drag.offset.y+delta.y)))};return;}
+  try{
+    if(drag.kind==='wall')manualWorking.value=moveWall(drag.source,drag.index!,delta);
+    else{const item=drag.source.objects.find(o=>o.id===drag.id)!;const moved={x:round(item.x+delta.x),y:round(item.y+delta.y)};
+      if(item.opening&&!item.model){const index=nearestWall(moved);if(index===undefined)throw Error('请沿墙移动门窗');const wall=drag.source.room.geometry!.walls[index]!,offset=projectOnWall(moved,wall).offset*distance(wall.start,wall.end)-item.width/2;manualWorking.value=placeOpening(drag.source,index,{kind:item.opening.kind,offset,width:item.width,height:item.height,bottom:item.bottom??0,angle:item.opening.angle,needsReview:!!item.needsReview},item.id);}
+      else manualWorking.value=editBuildingItem(drag.source,item.id,moved);
+    }
+    error.value='';emit('manualPreview',manualWorking.value);
+  }catch(cause){manualWorking.value=undefined;emit('manualPreview',undefined);error.value=(cause as Error).message;}
+}
+function finishCanvas(event:PointerEvent){
+  if(nodeDrag){if(event.type==='pointercancel'){nodeDrag=undefined;workingGeometry.value=undefined;}else finishNode();return;}if(!manualDrag)return;const drag=manualDrag;manualDrag=undefined;skipPick=true;
+  if(event.type!=='pointercancel'){
+    if(drag.kind==='reference'&&referenceOffset.value)emit('reference',referenceOffset.value);
+    else if(manualWorking.value&&JSON.stringify(manualWorking.value)!==JSON.stringify(drag.source))emit('edit',manualWorking.value);
+  }
+  manualWorking.value=undefined;referenceOffset.value=undefined;interactionFrame.value=undefined;emit('manualPreview',undefined);if(svg.value?.hasPointerCapture(event.pointerId))svg.value.releasePointerCapture(event.pointerId);
+}
+function selectObject(event:MouseEvent,id:string){if(skipPick){skipPick=false;return;}if(props.manualPlacement)pick(event);else emit('select',[id]);}
 // 建筑分类面板直接选择工具；导入与校准仍进入原有草稿确认流程。
-function selectTool(next:Tool){goStep(next==='outline'?0:2);useTool(next);}
-function zoomBy(factor:number){zoom.value=Math.min(200,Math.max(.1,zoom.value*factor));}
-defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing});
+function selectTool(next:Tool){if(props.manual){modelStep.value=props.room.geometry?2:0;useTool(next);return;}goStep(next==='outline'?0:2);useTool(next);}
+function zoomBy(factor:number){zoom.value=clampViewScale(zoom.value*factor);}
+// 新手建模没有重复确认步骤；图纸识别仍保留原来的校准和采用草稿边界。
+watch([()=>props.manual,()=>!!props.room.geometry],([manual,hasGeometry])=>{if(manual&&hasGeometry&&!pending.value){modelStep.value=2;completedStep.value=2;if(!draft.value.length)useTool('inspect');}},{immediate:true});
+defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing,pickWall,discardRecognition,cancelAction});
 </script>
 
 <template>
   <section class="blueprint" :aria-label="$t('图纸描绘区')">
     <Teleport :to="controlsTarget || 'body'" :disabled="!controlsTarget">
       <fieldset class="blueprint-controls" :disabled="disabled || reading || deepSeekWorking">
+        <div v-if="manual" class="blueprint-manual-tools"><button class="secondary-action" :aria-pressed="tool==='inspect'" @click="useTool('inspect')">选择墙与构件</button><button class="secondary-action" :aria-pressed="nodesVisible" @click="nodesVisible=!nodesVisible">调整节点</button><label><input v-model="showDimensions" type="checkbox" />尺寸标注</label><template v-if="image"><label><input v-model="referenceVisible" type="checkbox" />显示参考图</label><label>透明度<input v-model.number="referenceOpacity" type="range" min="0" max="1" step=".05" /></label><button class="secondary-action" :aria-pressed="!referenceUnlocked" @click="referenceUnlocked=!referenceUnlocked">{{ referenceUnlocked?'锁定参考图':'解锁移动参考图' }}</button><button class="secondary-action" :disabled="!!manualPlacement" @click="startReferenceScale">两点校准参考图</button><template v-if="referenceCalibrating"><span>在图上点选已知长度的两个端点</span><label>参考线实际距离(m)<input v-model.number="actual" type="number" min=".01" max="300" step=".1" /></label><button class="primary-action" :disabled="draft.length!==2||!(actual&&actual>0)" @click="calibrateReference">仅校准参考图</button><button class="secondary-action" @click="cancelAction">取消参考校准</button></template></template></div>
+        <template v-else>
         <nav class="model-steps" :aria-label="$t('建模确认步骤')"><button v-for="(label,index) in modelSteps" :key="label" type="button" :disabled="index>completedStep" :aria-current="modelStep===index?'step':undefined" @click="goStep(index)">{{ index+1 }} · {{ $t(label) }}</button></nav>
         <div class="blueprint-mainbar">
           <template v-if="modelStep===0"><label v-if="!embedded" class="secondary-action blueprint-upload">{{ $t(image?'更换图纸':'导入平面图') }}<input type="file" :aria-label="$t('导入平面图')" accept=".pdf,.png,.jpg,.jpeg" @change="readDrawing" /></label><button v-if="image" class="secondary-action" :disabled="!recognizeWithDeepSeek" type="button" @click="analyzeWithDeepSeek">{{ $t(deepSeekWorking?'正在读取…':'DeepSeek 辅助读图') }}</button><button v-if="pending" class="secondary-action" @click="useManual">{{ $t('轮廓不对，重新描绘') }}</button><button class="primary-action" type="button" :disabled="!geometry" @click="nextModelStep">{{ $t('确认轮廓 → 校准尺寸') }}</button></template>
@@ -464,34 +545,41 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing});
           </div>
         </details>
         <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}<small v-if="modelRequestId">{{ $t('请求编号：') }}{{ modelRequestId }}</small></p>
+        </template>
       </fieldset>
     </Teleport>
     <div v-if="!embedded" class="blueprint-heading"><strong>{{ $t('原图与建模') }}</strong><span :title="image?.name">{{ image?.name || $t('可导入 PDF、PNG、JPG，或直接描图') }}</span><button class="secondary-action" type="button" @click="fit">{{ $t('适合画布') }}</button></div>
-    <svg ref="svg" class="blueprint-svg" :viewBox="viewBox" :aria-label="$t('场地图纸描绘画布')" role="img" @click="pick" @pointermove="nodeDrag && moveNode(cursor($event))" @pointerup="finishNode" @pointercancel="nodeDrag=undefined;workingGeometry=undefined" @wheel.prevent="zoomAt">
+    <svg ref="svg" class="blueprint-svg" :viewBox="viewBox" :aria-label="$t('场地图纸描绘画布')" role="img" @click="pick" @pointerdown="startCanvas($event)" @pointermove="moveCanvas" @pointerup="finishCanvas" @pointercancel="finishCanvas" @wheel.prevent="zoomAt">
       <rect :width="bounds.width" :height="bounds.length" fill="white" />
-      <image v-if="image && imageSize" :href="image.url" :width="imageSize.width" :height="imageSize.length" opacity=".85" />
+      <image v-if="image && imageSize && referenceVisible" :href="image.url" :width="imageSize.width*(awaitingScale||pending?1:room.planScale??1)" :height="imageSize.length*(awaitingScale||pending?1:room.planScale??1)" :x="referencePosition.x" :y="referencePosition.y" :opacity="manual?referenceOpacity:.85" />
       <polygon v-if="geometry" :points="points(geometry.outline)" fill="#4e82a119" stroke="#0073d4" stroke-width="1" vector-effect="non-scaling-stroke" />
       <line v-for="(wall,index) in geometry?.walls" :key="index" :x1="wall.start.x" :y1="wall.start.y" :x2="wall.end.x" :y2="wall.end.y" :stroke="openingWall===index||pickedWall===index?'#e28c23':'#235171'" :stroke-width="wall.thickness" opacity=".78" />
+      <template v-if="manual&&geometry&&showDimensions&&!awaitingScale"><g v-for="(wall,index) in geometry.walls" :key="'length-'+index" role="button" tabindex="0" :aria-label="'墙段'+(index+1)+'长度'+distance(wall.start,wall.end).toFixed(2)+'米，编辑尺寸'" @pointerdown.stop @click.stop="pickWall(index)" @keydown.enter.prevent="pickWall(index)"><text v-if="(geometry.walls.length<=32||pickedWall===index)&&distance(wall.start,wall.end)>marker*5" :x="(wall.start.x+wall.end.x)/2" :y="(wall.start.y+wall.end.y)/2-screenUnit*9" text-anchor="middle" :font-size="screenUnit*11" fill="#394e68" stroke="white" stroke-width=".8" paint-order="stroke" vector-effect="non-scaling-stroke">{{ distance(wall.start,wall.end).toFixed(2) }} m</text></g></template>
+      <g v-if="boundary"><line :x1="boundary.start.x" :y1="boundary.start.y" :x2="boundary.end.x" :y2="boundary.end.y" stroke="#e28c23" stroke-width="4" vector-effect="non-scaling-stroke" /><text :x="boundary.start.x+marker" :y="boundary.start.y+marker*3" :font-size="screenUnit*12">A</text><text :x="boundary.end.x+marker" :y="boundary.end.y+marker*3" :font-size="screenUnit*12">B</text></g>
+      <g v-for="(guide,index) in selectedGuides" :key="'guide-'+index" pointer-events="none"><line :x1="guide.from[0]" :y1="guide.from[1]" :x2="guide.to[0]" :y2="guide.to[1]" stroke="#d7802b" stroke-width="1" vector-effect="non-scaling-stroke"/><text :x="(guide.from[0]+guide.to[0])/2" :y="(guide.from[1]+guide.to[1])/2-marker" :font-size="screenUnit*11" fill="#ad6018">{{ index+1 }} · {{ guide.distance.toFixed(2) }} m</text></g>
+      <g v-if="ghost" :transform="`translate(${ghost.x} ${ghost.y}) rotate(${ghost.rotation})`" pointer-events="none" opacity=".6"><ellipse v-if="ghost.shape==='cylinder'" :rx="ghost.width/2" :ry="ghost.length/2" fill="#497ec1" /><rect v-else :x="-ghost.width/2" :y="-ghost.length/2" :width="ghost.width" :height="ghost.length" fill="#497ec1" stroke="#164d96" stroke-width="1" vector-effect="non-scaling-stroke" /></g>
       <template v-if="modelResult">
         <line v-for="(dimension,index) in modelResult.dimensions" :key="'dimension-'+index" :x1="annotationPoint(dimension.start).x" :y1="annotationPoint(dimension.start).y" :x2="annotationPoint(dimension.end).x" :y2="annotationPoint(dimension.end).y" stroke="#b96312" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"><title>{{ dimension.scope }}：{{ dimension.text }}</title></line>
         <line v-for="(item,index) in modelResult.uncertain" :key="'uncertain-'+index" class="blueprint-uncertain" :x1="annotationPoint(item.start).x" :y1="annotationPoint(item.start).y" :x2="annotationPoint(item.end).x" :y2="annotationPoint(item.end).y" :stroke="selectedUncertain===index?'#df7b13':'#8545a3'" :stroke-width="selectedUncertain===index?6:3" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" @click.stop="locateUncertain(index)"><title>{{ index+1 }}. {{ item.label }}</title></line>
       </template>
       <rect v-for="column in pending?columns:[]" :key="column.id" :x="column.x-column.width/2" :y="column.y-column.length/2" :width="column.width" :height="column.length" fill="#1267a7" opacity=".75"><title>{{ column.label }}</title></rect>
-      <g v-for="o in awaitingScale?[]:(objects??[]).filter(isStructure)" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`" role="button" tabindex="0" :aria-label="o.label" @click.stop="emit('select',[o.id])" @keydown.enter.stop="emit('select',[o.id])"><rect :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#6fa68c':o.color" opacity=".8"><title>{{ o.label }}</title></rect></g>
+      <g v-for="o in awaitingScale?[]:(objects??[]).filter(isStructure)" :key="o.id" :transform="`translate(${o.x} ${o.y}) rotate(${o.rotation})`" role="button" tabindex="0" :aria-label="o.label" @pointerdown.stop="startCanvas($event,o.id)" @click.stop="selectObject($event,o.id)" @keydown.enter.stop="emit('select',[o.id])"><ellipse v-if="o.shape==='cylinder'" :rx="o.width/2" :ry="o.length/2" :fill="o.color" opacity=".8"><title>{{ o.label }}</title></ellipse><rect v-else :x="-o.width/2" :y="-o.length/2" :width="o.width" :height="o.length" :fill="o.type==='DOOR'?'#6fa68c':o.color" opacity=".8"><title>{{ o.label }}</title></rect></g>
       <template v-if="nodesVisible && geometry && !awaitingScale">
         <circle v-for="(point,index) in geometry.outline" :key="'node-'+index" class="blueprint-node" :cx="point.x" :cy="point.y" :r="marker*1.4" role="button" tabindex="0" :aria-label="$t('轮廓节点{0}',[index+1])" @click.stop @pointerdown.stop="pointerNode($event,'outline',index)" @keydown.stop="keyNode($event,'outline',index)" />
         <template v-for="(wall,index) in geometry.walls" :key="'wall-node-'+index"><circle v-for="end in ['start','end'] as const" :key="end" class="blueprint-node wall-node" :cx="wall[end].x" :cy="wall[end].y" :r="marker" role="button" tabindex="0" :aria-label="$t('墙段{0}端点{1}',[index+1,end])" @click.stop @pointerdown.stop="pointerNode($event,end,index)" @keydown.stop="keyNode($event,end,index)" /></template>
       </template>
+      <g v-if="manual&&draft.length&&pointer" pointer-events="none"><line :x1="draft.at(-1)!.x" :y1="draft.at(-1)!.y" :x2="pointer.x" :y2="pointer.y" stroke="#0073d4" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" /><text :x="pointer.x+marker" :y="pointer.y-marker" :font-size="screenUnit*11">{{ distance(draft.at(-1)!,pointer).toFixed(2) }} m</text></g>
       <polyline :points="points(draft)" fill="none" stroke="#0073d4" stroke-width="2" vector-effect="non-scaling-stroke" />
       <circle v-for="(point,i) in draft" :key="i" :cx="point.x" :cy="point.y" :r="marker" fill="#0073d4" stroke="white" stroke-width="1.5" vector-effect="non-scaling-stroke" />
     </svg>
+    <div v-if="manual" class="blueprint-manual-status"><p v-if="error" role="alert">{{ error }}</p><template v-if="tool==='outline'"><span>依次点击拐点 · 默认直角 · Alt绘制斜线 · 点回起点闭合</span><button :disabled="draft.length<3" @click="finishOutline">闭合轮廓</button><button v-if="draft.length" @click="draft.pop()">撤回上一点</button></template><span v-else-if="tool==='wall'">点击隔墙起点、终点 · Alt绘制斜墙 · Esc结束</span><span v-else-if="referenceCalibrating">点击参考线两端，在左侧填写实际距离；场地模型保持原尺寸</span><span v-else-if="manualPlacement">{{ manualPlacement.type==='OBSTACLE'?'点击地面放置柱子':'靠近墙线，点击安装门窗' }} · Esc取消</span><span v-else-if="referenceUnlocked">拖动参考图对齐 · 锁定后编辑建筑</span><span v-else>点墙或尺寸数字编辑 · 拖动墙线和构件调整位置</span></div>
     <small v-if="!embedded && nodesVisible && modelStep===2" class="blueprint-canvas-hint">{{ $t('拖动节点贴合原图，方向键微调；修改会同步到三维。') }}</small><small v-else-if="!embedded && !pending && modelStep<=2" class="blueprint-canvas-hint">{{ $t(hints[tool==='scale'&&!image?'outline':tool]) }}</small>
   </section>
 </template>
 
 <style scoped>
 /* 工具在整幅工作区上方展开，原图与三维同排；没有限高的工具滚动框，校对细节按需展开。 */
-.blueprint{min-width:0;background:var(--rs-surface,#fff)}
+.blueprint{position:relative;min-width:0;background:var(--rs-surface,#fff)}
 .blueprint-controls{padding:12px 16px;margin:0;border:0;min-width:0;display:grid;gap:10px}
 .model-steps{display:flex;gap:8px;border-bottom:1px solid var(--rs-border);padding-bottom:10px;overflow:auto}.model-steps button{flex:1;white-space:nowrap;border:0;background:transparent;color:var(--rs-text-secondary);font:inherit;cursor:pointer}.model-steps [aria-current=step]{color:var(--rs-primary);background:var(--rs-primary-soft);border-radius:4px}.blueprint-mainbar,.blueprint-toolrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .blueprint-spacer{flex:1}.blueprint-upload{position:relative;cursor:pointer}.blueprint-upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -505,6 +593,7 @@ defineExpose({fit,zoom:zoomBy,scale:zoom,selectTool,readDrawing});
 .blueprint-heading{display:flex;gap:12px;align-items:center;min-height:74px;box-sizing:border-box;padding:10px 12px;font-size:13px}
 .blueprint-heading>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--rs-text-secondary)}.blueprint-heading button{flex-shrink:0;font-size:12px}
 .blueprint-node{fill:#fff;stroke:#1267a7;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:move}.wall-node{fill:#1267a7;stroke:#fff}.blueprint-svg{touch-action:none;display:block;width:100%;height:clamp(420px,62vh,680px);background:#edf1f5;cursor:crosshair}.blueprint-uncertain{cursor:pointer}
+.blueprint-manual-tools{display:grid;gap:8px}.blueprint-manual-tools label{font-size:11px}.blueprint-manual-status{position:absolute;z-index:3;left:12px;bottom:12px;right:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-radius:5px;background:#fffffff2;color:#64748b;font-size:11px;pointer-events:none}.blueprint-manual-status button{pointer-events:auto;padding:5px 8px;border:1px solid #ddd;background:#fff;border-radius:4px;font:inherit}.blueprint-manual-status p{width:100%;margin:0;color:#b73131}
 .blueprint-canvas-hint{display:block;padding:8px 12px;color:var(--rs-text-secondary);font-size:12px;line-height:1.6}.editor-error small{display:block}
 @media(max-width:650px){.blueprint-review-content{grid-template-columns:minmax(0,1fr)}.blueprint-spacer{display:none}.blueprint-heading{min-height:70px}.blueprint-heading>span{display:none}}
 </style>

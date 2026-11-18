@@ -6,11 +6,12 @@ export type ObjectType = "TABLE" | "ROUND_TABLE" | "CHAIR" | "STAGE" | "LECTERN"
 export interface VenueModel { vertices: number[]; indices: number[];finish?:'stone'|'carpet'|'brass'|'lamp'|'plaster';overhead?:boolean;decorative?:boolean }
 export interface VenueVisual { assetId:string; fit:"contain"|"cover"; brightness:number }
 export interface VenueOpening { kind:"single"|"double"|"glass"|"open"|"window"; angle:number }
-export interface VenueObject { id: string; type: ObjectType; x: number; y: number; width: number; length: number; height: number; rotation: number; label: string; color: string; locked: boolean; groupId: string; seats: number; role?:'structure'|'event'; bottom?:number; visual?:VenueVisual; opening?:VenueOpening; shape?: "box" | "cylinder" | "ellipsoid"; model?: VenueModel; definitionName?: string; tableId?: string; seatId?: string; rosterId?: string }
+/** needsReview记录人工估算构件，允许保存但在建模检查中逐项核实；固定建筑与活动锁定独立。 */
+export interface VenueObject { id: string; type: ObjectType; x: number; y: number; width: number; length: number; height: number; rotation: number; label: string; color: string; locked: boolean; groupId: string; seats: number; role?:'structure'|'event'; needsReview?:boolean; bottom?:number; visual?:VenueVisual; opening?:VenueOpening; shape?: "box" | "cylinder" | "ellipsoid"; model?: VenueModel; definitionName?: string; tableId?: string; seatId?: string; rosterId?: string }
 /** 结构归属与位置锁定分开：锁住桌椅不会将其从活动物料中移除；旧底图保留已有固定构件识别。 */
 export function isStructure(item:VenueObject){return item.role?item.role==='structure':['OBSTACLE','DOOR','WINDOW'].includes(item.type)||item.locked&&/固定|柱|窗|楼梯|门楣/.test(item.definitionName||item.label);}
-// 原始图纸留在浏览器；保存的几何沿用场地和活动方案的现有权限及版本控制。
-export interface VenueDocument { schemaVersion: 1; name: string; room: { width: number; length: number; height: number; estimated: boolean; grid: number; geometry?: VenueGeometry; appearance?:{floor:string;wall:string;light:"warm"|"neutral"|"daylight";exterior:"neutral"|"daylight"} }; objects: VenueObject[]; cameras?:{id:string;name:string;camera:import("./camera").VenueCamera}[] }
+// 文档只保存米制几何及参考图的有限变换；图纸由私有草稿引用，不嵌入图片、临时URL或外部资源。
+export interface VenueDocument { schemaVersion: 1; name: string; room: { width: number; length: number; height: number; estimated: boolean; grid: number; planOffset?:{x:number;y:number}; planScale?:number; geometry?: VenueGeometry; appearance?:{floor:string;wall:string;light:"warm"|"neutral"|"daylight";exterior:"neutral"|"daylight"} }; objects: VenueObject[]; cameras?:{id:string;name:string;camera:import("./camera").VenueCamera}[] }
 export const objectPresets: Record<ObjectType, { label: string; width: number; length: number; height: number; color: string; seats: number }> = {
   TABLE: { label: "长桌", width: 1.8, length: .6, height: .75, color: "#b8a48a", seats: 0 },
   ROUND_TABLE: { label: "圆桌", width: 1.8, length: 1.8, height: .75, color: "#b8a48a", seats: 0 },
@@ -54,6 +55,7 @@ export function layoutIssues(doc: VenueDocument): LayoutIssue[] {
     if (![o.x,o.y,o.width,o.length,o.height,o.rotation].every(Number.isFinite) || o.width < .02 || o.length < .02 || o.height < .01 || o.width>300 || o.length>300 || Math.abs(o.x)>300 || Math.abs(o.y)>300) { result.push({ id: o.id, message: `${o.label}：尺寸无效`, blocking: true }); continue; }
     if (outside(o,doc)) { result.push({ id: o.id, message: `${o.label}：超出场地边界`, blocking: true }); continue; }
     if (['DOOR','WINDOW','BACKDROP','TRUSS'].includes(o.type)&&!o.model&&(o.width<.4||o.height<.3))result.push({id:o.id,message:`${o.label}：框架宽度至少0.4米，高度至少0.3米`,blocking:true});
+    if(o.needsReview)result.push({id:o.id,message:`${o.label}：尺寸待核实`,blocking:false});
     // 离地值来自数值输入和三维操纵器，同样属于保存前必须校验的几何边界。
     if(o.bottom!==undefined&&(!Number.isFinite(o.bottom)||o.bottom<0))result.push({id:o.id,message:`${o.label}：离地高度必须为非负数`,blocking:true});
     if (o.height+(o.bottom||0) > doc.room.height) result.push({ id: o.id, message: `${o.label}：超过场地层高`, blocking: true });
