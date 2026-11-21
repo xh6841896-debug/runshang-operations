@@ -9,6 +9,8 @@ test('文件中心保留搜索与来源，移除格式和上传日期筛选',asy
  await page.goto('/files?extension=pdf&uploadedAfter=2026-11-04');await expect(page.getByRole('button',{name:'打开test1',exact:true})).toBeVisible();
  await expect(page.getByLabel('文件格式',{exact:true})).toHaveCount(0);await expect(page.getByLabel('上传开始日期',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'应用筛选',exact:true})).toHaveCount(0);
  expect(query?.searchParams.has('extension')).toBe(false);expect(query?.searchParams.has('uploadedAfter')).toBe(false);
+ // 先校验宽屏同行基线，再切换为手机宽度检查换行后的溢出。
+ await page.setViewportSize({width:1280,height:800});
  const controls=await page.locator('.directory-search').evaluate(node=>Array.from(node.querySelectorAll('input[type=search],.el-select__wrapper,button.primary-action')).map(item=>{const r=item.getBoundingClientRect();return r.y+r.height/2;}));expect(Math.max(...controls)-Math.min(...controls)).toBeLessThanOrEqual(1);
  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

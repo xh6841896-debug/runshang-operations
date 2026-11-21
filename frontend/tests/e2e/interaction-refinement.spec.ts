@@ -20,6 +20,8 @@ const envelope = (data:unknown) => ({code:"OK",message:"成功",data});
 async function prepare(page:Page) {
   // 未声明的 API 直接返回测试错误，避免测试页面意外连接真实业务端点。
   await page.route("**/api/v1/**", r=>r.fulfill({status:404,json:{code:"MOCK_NOT_DEFINED",message:"测试接口未声明"}}));
+  // 员工点击保存后先读取权限预览，仅确认后提交员工。
+  await page.route("**/api/v1/admin/identity/permission-preview", r=>r.fulfill({json:envelope({readableProjects:0,manageableProjects:0,roles:[],projects:[],operations:[]})}));
   await page.route("**/api/v1/auth/me", r=>r.fulfill({json:envelope(user)}));
   await page.route("**/api/v1/auth/csrf", r=>r.fulfill({json:envelope({headerName:"X-XSRF-TOKEN",parameterName:"_csrf",token:"interaction-csrf"})}));
   await page.route("**/api/v1/admin/identity", r=>r.fulfill({json:envelope({departments:[department],employees,roles,permissions})}));

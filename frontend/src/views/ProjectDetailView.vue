@@ -49,7 +49,15 @@ provide(projectActivityKey, activityContext);
 const tab = computed(() => String(route.query.tab || "overview"));
 // 保留历史名单、签到、评价和讲师直链；有活动标识则进入原场次，没有则明确要求选场。
 watch([() => route.query.tab, () => project.value], ([value]) => {
-  if (project.value?.enabledModules.some(module => module === value) && ["lecturers", "roster", "attendance", "evaluation"].includes(String(value))) void router.replace({ query: { ...route.query, tab: "activities", activityTab: value === "lecturers" ? "agenda" : value } });
+  if (project.value?.enabledModules.some(module => module === value) && ["lecturers", "roster", "attendance", "evaluation"].includes(String(value))) {
+    // 缺少场次的旧链接先进入该项目完整选场页，保留目标分区和结项返回上下文。
+    const activityTab = value === "lecturers" ? "agenda" : String(value);
+    if (route.query.activity) void router.replace({query:{...route.query,tab:"activities",activityTab}});
+    else {
+      const returnTo = router.resolve({path:route.path,query:{...route.query,tab:"activities",activityTab:undefined}}).fullPath;
+      void router.replace({path:`/activities/${project.value.id}`,query:{activityTab,returnTo}});
+    }
+  }
 }, { immediate: true });
 // 兼容已有项目内活动直链，统一进入活动工作页；返回目标移除活动标识以免再次跳转。
 watch([()=>project.value?.id,()=>route.query.activity,()=>route.query.tab],()=>{

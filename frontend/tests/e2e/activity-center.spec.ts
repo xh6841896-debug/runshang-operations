@@ -42,10 +42,12 @@ test("活动只有一个项目入口，选定第二场后各业务分区保持�
   const projectNav = page.getByRole("navigation", { name: "项目分区", exact: true });
   await expect(projectNav.getByRole("link", { name: "活动", exact: true })).toBeVisible();
   await expect(projectNav.getByRole("link", { name: /^(名单|签到|评价|讲师)$/ })).toHaveCount(0);
+  // 摘要页进入完整场次列表后再验证分区和返回范围。
+  await page.getByRole("link",{name:"管理本项目活动",exact:true}).click();
   await expect(page.locator(".activity-list tbody tr")).toHaveCount(2);
   await expect(page.locator(".activity-list tbody tr").last().getByRole("button", { name: "议程与讲师", exact: true })).toHaveCount(0);
   await page.locator(".activity-list tbody tr").last().getByRole("button", { name: "进入活动", exact: true }).click();
-  await expect(page).toHaveURL(/activity=activity-b/);
+  await expect(page).toHaveURL(/\/activities\/activity-project\/activity-b/);
   await expect(page.getByRole("heading", { name: "第二场培训", exact: true })).toBeVisible();
   const activityNav = page.getByRole("navigation", { name: "当前活动分区", exact: true });
   await activityNav.getByRole("link", { name: "报名与名单", exact: true }).click();
@@ -72,9 +74,9 @@ test("旧直链缺少活动时明确选场，带活动时恢复原分区且尊�
   await expect(page.getByRole("link", { name: "活动评价", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goto("/projects/activity-project?tab=attendance&activity=activity-b");
   await expect(page.getByText("第二场学员", { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/tab=activities/);
-  await page.getByRole("button", { name: "全部活动", exact: true }).click();
-  await expect(page).not.toHaveURL(/activity=activity-b/);
+  await expect(page).toHaveURL(/activityTab=attendance/);
+  await page.getByRole("link", { name: "返回项目", exact: true }).click();
+  await expect(page).not.toHaveURL(/\/activities\/activity-project\/activity-b/);
 });
 
 test("新建后进入该活动议程，归档材料后有本场返回出口", async ({ page }) => {
@@ -86,13 +88,13 @@ test("新建后进入该活动议程，归档材料后有本场返回出口", as
   await dialog.getByLabel("开始时间", { exact: true }).fill("2026-10-17 09:00");await dialog.getByLabel("开始时间", { exact: true }).press("Enter");
   await dialog.getByLabel("结束时间", { exact: true }).fill("2026-10-17 17:00");await dialog.getByLabel("结束时间", { exact: true }).press("Enter");
   await dialog.getByRole("button", { name: "保存并安排议程", exact: true }).click();
-  await expect(page).toHaveURL(/activity=activity-new/);
+  await expect(page).toHaveURL(/\/activities\/activity-project\/activity-new\?activityTab=agenda/);
   await expect(page.getByRole("heading", { name: "新增场次", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "活动更多操作", exact: true }).click();
   await page.getByRole("link", { name: "归档本场材料", exact: true }).click();
   await expect(page).toHaveURL(/activityTab=materials/);
   await page.getByRole("navigation", { name: "当前活动分区" }).getByRole("link", { name: "议程安排", exact: true }).click();
-  await expect(page).toHaveURL(/activity=activity-new/);
+  await expect(page).toHaveURL(/\/activities\/activity-project\/activity-new\?activityTab=agenda/);
   await expect(page.getByRole("heading", { name: "新增场次", exact: true })).toBeVisible();
 });
 

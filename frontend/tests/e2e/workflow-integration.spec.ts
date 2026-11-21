@@ -55,7 +55,7 @@ test("活动模块切换保留场次、返回筛选和编辑器地址", async ({
   await expect(navigation.getByRole('link', { name: '活动管理', exact: true })).toHaveAttribute('aria-current', 'page');
   if (mobile) await page.getByRole('button', { name: '关闭导航', exact: true }).click();
   await expect(page.getByRole("link", { name: "报名设计", exact: true })).toHaveAttribute("href", /\/activities\/p\/a\/registration-design/);
-  await expect(page.getByRole("link", { name: "场地布置", exact: true })).toHaveAttribute("href", /\/activities\/p\/a\/venue-layout/);
+  await expect(page.getByRole("link", { name: "编辑本场布置", exact: true })).toHaveAttribute("href", /\/activities\/p\/a\/venue-layout/);
   for (const label of ["报名与名单", "本场材料", "议程安排"]) {
     await page.locator(".activity-section-nav").getByRole("link", { name: label, exact: true }).click();
     await expect(page).toHaveURL(/\/activities\/p\/a\?/);

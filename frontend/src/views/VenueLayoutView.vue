@@ -10,6 +10,7 @@ import { ElMessageBox } from "element-plus";
 import { ApiError, apiRequest } from "../api/http";
 import { projectApi } from "../api/projects";
 import { activityApi } from "../api/activities";
+import { toggleArtTheme } from "../composables/useArtTheme";
 import { venueLayoutApi, type VenueLayoutView } from "../api/venue-layouts";
 import { useAuthStore } from "../stores/auth";
 import { useEditorDraft } from "../composables/useEditorDraft";
@@ -434,7 +435,8 @@ useWorkspaceTrail(() => activityMode ? [{label:sectionLabels[workspaceSection(ro
       <i class="studio-command-divider" /><button class="studio-command" :disabled="!chosenVenue" @click="openStage('export')"><ArtIcon name="file" :size="22" /><span>图纸清单</span></button><button class="studio-command studio-render-command" :disabled="!chosenVenue" @click="openStage('render')"><ArtIcon name="play" :size="23" /><span>渲染</span></button>
     </nav>
 
-    <div class="studio-utilities"><button type="button" :aria-pressed="inspectorOpen" aria-label="显示属性面板" title="属性面板" @click="inspectorOpen=!inspectorOpen"><ArtIcon name="settings" :size="21" /></button><button type="button" :aria-label="focusMode?'退出全屏':'全屏'" :title="focusMode?'退出全屏':'全屏'" @click="focusMode?leaveFullscreen():fullscreen(viewMode)"><ArtIcon name="fullscreen" :size="20" /></button></div>
+    <!-- 独立编辑器没有全站工具栏，切换主题时保留当前未保存的场地。 -->
+    <div class="studio-utilities"><button type="button" aria-label="切换主题" title="切换主题" @click="toggleArtTheme($event)"><ArtIcon name="moon" :size="20" /></button><button type="button" :aria-pressed="inspectorOpen" aria-label="显示属性面板" title="属性面板" @click="inspectorOpen=!inspectorOpen"><ArtIcon name="settings" :size="21" /></button><button type="button" :aria-label="focusMode?'退出全屏':'全屏'" :title="focusMode?'退出全屏':'全屏'" @click="focusMode?leaveFullscreen():fullscreen(viewMode)"><ArtIcon name="fullscreen" :size="20" /></button></div>
     <nav v-if="state" class="studio-category-rail" aria-label="场地资源分类"><button v-for="item in [{id:'building',label:'场地建模',icon:'building'},{id:'furniture',label:'布置',icon:'apps'},{id:'stage',label:'舞台',icon:'play'},{id:'arrange',label:'排布',icon:'users'},{id:'mine',label:'已存素材',icon:'user'}]" :key="item.id" :aria-pressed="studioCategory===item.id&&leftPanelOpen" :disabled="!chosenVenue" @click="studioCategory===item.id&&leftPanelOpen?leftPanelOpen=false:openCategory(item.id as StudioCategory)"><span class="studio-category-icon"><ArtIcon :name="item.icon" :size="24" /></span><span>{{ item.label }}</span></button></nav>
 
     <template v-if="state">

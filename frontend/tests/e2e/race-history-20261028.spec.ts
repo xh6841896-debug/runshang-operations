@@ -24,7 +24,8 @@ test('整包自动排除视频、精选照片、去重并关联课件，文件�
     if(path===`/api/v1/projects/${projectId}`)return route.fulfill({json:envelope(item)});
     return route.fallback();
   });
-  await page.route('**/api/v1/files?*',route=>route.fulfill({json:envelope({items:[{id:sharedFile,filename:'赵甲课程.pptx',source:'RESOURCE',contentType:'application/vnd.openxmlformats-officedocument.presentationml.presentation',sizeBytes:course.length,uploadedAt:'2025-02-21T10:00:00Z',uploadedBy:'合成员工',ownerName:'赵甲',resourceId:resource,resourceKind:'LECTURER',historical:false}],total:1})}));
+  // 文件目录按对象授权预览；夹具只授予当前文件下载能力。
+  await page.route('**/api/v1/files/browse?*',route=>route.fulfill({json:envelope({items:[{id:sharedFile,filename:'赵甲课程.pptx',source:'RESOURCE',contentType:'application/vnd.openxmlformats-officedocument.presentationml.presentation',sizeBytes:course.length,uploadedAt:'2025-02-21T10:00:00Z',uploadedBy:'合成员工',ownerName:'赵甲',resourceId:resource,resourceKind:'LECTURER',historical:false,canDownload:true}],total:1,folders:false,breadcrumbs:[{id:'',name:'全部文件'}]})}));
   await page.route(`**/api/v1/resources/${resource}/files/${sharedFile}/content`,route=>route.fulfill({contentType:'application/octet-stream',headers:{'Cache-Control':'no-store'},body:Buffer.from(course)}));
   await page.goto('/materials');
   const photos=await page.evaluate(()=>Array.from({length:6},(_,i)=>{const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=750;const ctx=canvas.getContext('2d')!;const gradient=ctx.createLinearGradient(0,0,1000,750);gradient.addColorStop(0,`hsl(${i*57} 75% 40%)`);gradient.addColorStop(1,`hsl(${i*57+100} 65% 25%)`);ctx.fillStyle=gradient;ctx.fillRect(0,0,1000,750);ctx.fillStyle='#222';ctx.fillRect(50+i*100,50,200,300);return canvas.toDataURL('image/png').split(',')[1]!;}));
@@ -34,6 +35,8 @@ test('整包自动排除视频、精选照片、去重并关联课件，文件�
   await dialog.getByLabel('选择上传文件',{exact:true}).setInputFiles({name:'合成活动.zip',mimeType:'application/zip',buffer:Buffer.from(zipSync(entries,{level:0}))});
   await expect(dialog.getByText('已自动整理。确认整批归属后即可一键归档，不需要逐个勾选文件。',{exact:true})).toBeVisible({timeout:30000});
   await dialog.locator('.smart-target-fields').getByRole('combobox').first().click();await page.getByRole('option',{name:'合成历史项目',exact:true}).click();
+  // 当前默认保留全部照片；显式选择五张，覆盖精选分支。
+  await dialog.getByRole('combobox',{name:'活动照片处理',exact:true}).click();await page.getByRole('option',{name:'5',exact:true}).click();
   await expect(dialog.getByRole('button',{name:/合并重复/})).toContainText('1');
   await dialog.getByRole('button',{name:/一键归档/}).click();await expect(dialog.getByText('本批归档完成，原文件保持不变。',{exact:true})).toBeVisible();
   expect(posted.filter(name=>name.endsWith('.jpg'))).toHaveLength(5);expect(posted).toContain('签到.png');expect(posted).toContain('赵甲课程.pptx');expect(posted.some(name=>name.endsWith('.mp4'))).toBe(false);expect(posted.filter(name=>name.endsWith('.txt'))).toHaveLength(1);expect(shares).toHaveLength(1);expect(resources).toContain('赵甲');
@@ -160,7 +163,8 @@ test('私有 PDF 使用实际 worker 绘制当前页并安全关闭',async({page
   const stream='BT /F1 18 Tf 30 100 Td (Synthetic PDF preview) Tj ET';
   const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
   let document='%PDF-1.4\n';const offsets=[0];objects.forEach((value,index)=>{offsets.push(Buffer.byteLength(document));document+=`${index+1} 0 obj\n${value}\nendobj\n`;});const xref=Buffer.byteLength(document);document+=`xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(value=>String(value).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  await page.route('**/api/v1/files?*',route=>route.fulfill({json:envelope({items:[{id:sharedFile,filename:'合成课件.pdf',source:'RESOURCE',contentType:'application/pdf',sizeBytes:document.length,uploadedAt:'2025-02-21T10:00:00Z',uploadedBy:'合成员工',ownerName:'合成讲师',resourceId:resource,resourceKind:'LECTURER',historical:false}],total:1})}));
+  // 文件目录按对象授权预览；夹具只授予当前文件下载能力。
+  await page.route('**/api/v1/files/browse?*',route=>route.fulfill({json:envelope({items:[{id:sharedFile,filename:'合成课件.pdf',source:'RESOURCE',contentType:'application/pdf',sizeBytes:document.length,uploadedAt:'2025-02-21T10:00:00Z',uploadedBy:'合成员工',ownerName:'合成讲师',resourceId:resource,resourceKind:'LECTURER',historical:false,canDownload:true}],total:1,folders:false,breadcrumbs:[{id:'',name:'全部文件'}]})}));
   await page.route(`**/api/v1/resources/${resource}/files/${sharedFile}/content`,route=>route.fulfill({contentType:'application/octet-stream',body:Buffer.from(document)}));
   await page.goto('/files');await page.getByRole('button',{name:'预览',exact:true}).click();const dialog=page.getByRole('dialog',{name:'合成课件.pdf',exact:true});await expect(dialog.locator('canvas')).toBeVisible({timeout:30000});await expect.poll(()=>dialog.locator('canvas').evaluate(canvas=>(canvas as HTMLCanvasElement).width)).toBeGreaterThan(0);await dialog.getByText('查看本页文本',{exact:true}).click();await expect(dialog.locator('pre')).toContainText('Synthetic PDF preview');await dialog.locator('.el-dialog__headerbtn').click();await expect(dialog).toHaveCount(0);
 });

@@ -56,13 +56,21 @@ const correcting = computed(() => checked.value.some(id => !!attendanceRecords.v
 const root = computed(() => `/projects/${props.project.id}/activities/${activity.value}`);
 function empty() { return { name: "", phone: "", enterpriseId: null as string | null, enterpriseName: "", position: "", source: "", revision: 0, duplicateAcknowledged: false, reason: "" }; }
 // 每次查询先撤下旧范围的数据，只有最新请求可以发布完整的名单与签到结果。
+// 表格、导出、归档和轮询只读取已提交的条件，输入中的条件由查询按钮应用。
+const applied = ref({ search: "", status: "" }), refreshError = ref("");
+function applyFilters() {
+  applied.value = { search: search.value, status: filter.value };
+  page.value = 0;
+  void load();
+}
 let loadSequence = 0;
 async function load() {
+  refreshError.value = "";
   const sequence = ++loadSequence, requestRoot = root.value;
   rows.value = []; total.value = 0; checked.value = []; attendanceRecords.value = {}; counts.value = [];
   if (!activity.value) return;
   busy.value = true; error.value = "";
-  const query = new URLSearchParams({ search: search.value, status: filter.value, page: String(page.value) });
+  const query = new URLSearchParams({ ...applied.value, page: String(page.value) });
   try {
     const data = await requestPage<Person>(`${requestRoot}/roster?${query}`, page.value, pageSize.value);
     if (disposed || sequence !== loadSequence) return;
@@ -84,7 +92,7 @@ const selectInitialActivity = useActivitySelection(activity, changedActivity);
 async function initialize() { busy.value = true; try { activities.value = await activityApi.list(props.project.id); selectInitialActivity(activities.value); await load(); } catch (cause) { error.value = formFeedback.message(cause, "活动读取失败。"); } finally { busy.value = false; } }
 function edit(item?: Person) { duplicateWarning.value = false; target.value = item?.id; form.value = item ? { name: item.name, phone: item.phone, enterpriseId: item.enterprise_id, enterpriseName: item.enterprise_name, position: item.position, source: item.source, revision: item.revision, duplicateAcknowledged: false, reason: "" } : empty(); resetFormExit(); editing.value = true; }
 async function send(path: string, value: unknown, method = "POST") { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(root.value + path, { method, body: JSON.stringify(value) }); editing.value = false; changing.value = undefined; nodeOpen.value = false; marking.value = false; archiveNotice.value = "已保存。"; await load(); } catch (cause) { if (cause instanceof ApiError && cause.code === "ROSTER_DUPLICATE") duplicateWarning.value = true; error.value = formFeedback.message(cause, "保存失败，请核对后重试。"); } finally { busy.value = false; } }
-async function exportRows() { busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/export?${new URLSearchParams({ kind: props.attendanceMode ? "ATTENDANCE" : "ROSTER", activityId: activity.value, search: search.value, status: filter.value, ...(node.value ? { subjectId: node.value } : {}) })}`, props.attendanceMode ? "签到表.xlsx" : "活动名单.xlsx"); } catch (cause) { error.value = formFeedback.message(cause, "导出失败。"); } finally { busy.value = false; } }
+async function exportRows() { busy.value = true; error.value = ""; try { await downloadArchive(`/projects/${props.project.id}/export?${new URLSearchParams({ kind: props.attendanceMode ? "ATTENDANCE" : "ROSTER", activityId: activity.value, ...applied.value, ...(node.value ? { subjectId: node.value } : {}) })}`, props.attendanceMode ? "签到表.xlsx" : "活动名单.xlsx"); } catch (cause) { error.value = formFeedback.message(cause, "导出失败。"); } finally { busy.value = false; } }
 function changedActivity() { archiving.value = false; archiveNotice.value = ""; editing.value = false; changing.value = undefined; bindingPerson.value = undefined; importing.value = false; checkinOpen.value = false; marking.value = false; nodeOpen.value = false; page.value = 0; node.value = ""; nodes.value = []; counts.value = []; void load(); }
 // 后台签到仅在页面可见、无编辑弹窗且筛选不变时每五秒刷新；不会清空勾选或覆盖输入。
 let refreshing = false, disposed = false;
@@ -98,7 +106,7 @@ async function attendancePage(requestRoot: string, selectedNode: string, filters
   return records.flat();
 }
 function paginate(next: number, size: number) { page.value = next; pageSize.value = size; void load(); }
-function refreshScope() { return JSON.stringify([activity.value, node.value, page.value, pageSize.value, search.value, filter.value]); }
+function refreshScope() { return JSON.stringify([activity.value, node.value, page.value, pageSize.value, applied.value]); }
 async function refreshAttendance() {
   if (!props.attendanceMode || !activity.value || !node.value || document.visibilityState !== "visible" || busy.value || refreshing || editing.value || changing.value || marking.value || nodeOpen.value || importing.value || checkinOpen.value || bindingPerson.value || archiving.value) return;
   const scope = refreshScope(), requestRoot = root.value, requestNode = node.value;
@@ -106,11 +114,12 @@ async function refreshAttendance() {
   try {
     const [summary, records] = await Promise.all([
       apiRequest<{ nodes: Node[]; counts: typeof counts.value }>(`${requestRoot}/attendance`),
-      attendancePage(requestRoot, requestNode, new URLSearchParams({ search: search.value, status: filter.value })),
+      attendancePage(requestRoot, requestNode, new URLSearchParams({ ...applied.value })),
     ]);
     if (disposed || scope !== refreshScope() || busy.value) return;
+    refreshError.value = "";
     counts.value = summary.counts; attendanceRecords.value = Object.fromEntries(records.map(record => [record.roster_id, record]));
-  } catch (cause) { if (!disposed && scope === refreshScope() && !busy.value) error.value = formFeedback.message(cause, "签到刷新失败"); }
+  } catch (cause) { if (!disposed && scope === refreshScope() && !busy.value) refreshError.value = formFeedback.message(cause, "签到刷新失败"); }
   finally { refreshing = false; }
 }
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
@@ -132,14 +141,14 @@ onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refresh
         <el-popover v-if="embedded" placement="bottom-end" trigger="click" :width="190"><template #reference><button class="secondary-action" :aria-label="$t('名单与签到更多工具')"><AppIcon name="more" :size="16" />{{ $t("更多工具") }}</button></template><div class="roster-tool-menu"><button v-if="canEdit" :disabled="busy || (attendanceMode && !node)" @click="importing=true">{{ $t("Excel 导入") }}</button><button :disabled="busy || !activity || (attendanceMode && !node)" @click="exportRows">{{ $t("导出当前筛选") }}</button><button v-if="canArchive" :disabled="busy || (attendanceMode && !node)" @click="archiving=true">{{ $t("归档到项目材料") }}</button></div></el-popover>
       </div>
     </header>
-    <ArtForm v-field-errors="formFeedback" class="identity-filters project-module-filters" @submit.prevent="page = 0; load()">
+    <ArtForm v-field-errors="formFeedback" class="identity-filters project-module-filters" @submit.prevent="applyFilters">
       <label v-if="!embedded">{{ $t("活动") }}<ArtSelect name="activity" v-model="activity" :disabled="busy" @change="changedActivity"><option value="" disabled>{{ $t("请选择活动") }}</option><option v-for="item in activities" :key="item.id" :value="item.id">{{ item.name }}</option></ArtSelect></label>
       <label class="module-search">{{ $t("姓名 / 手机号") }}<input name="search" v-model="search" maxlength="100" :placeholder="$t('输入姓名或手机号')" /></label>
       <label>{{ $t("名单状态") }}<ArtSelect name="filter" v-model="filter"><option value="">{{ $t("全部") }}</option><option v-for="(label, key) in rosterStates" :key="key" :value="key">{{ $t(label) }}</option></ArtSelect></label>
       <button class="secondary-action" :disabled="busy || !activity"><AppIcon name="search" :size="15" />{{ $t("查询") }}</button>
     </ArtForm>
 
-    <p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p>
+    <p v-if="error || refreshError" role="alert" class="identity-error">{{ $t(error || refreshError) }}</p>
     <template v-if="attendanceMode && activity">
       <div class="module-node-toolbar">
         <label>{{ $t("签到节点") }}<ArtSelect name="node" v-model="node" :disabled="busy" @change="load"><option value="" disabled>{{ $t("请选择节点") }}</option><option v-for="item in nodes" :key="item.id" :value="item.id">{{ item.name }}</option></ArtSelect></label>
@@ -160,7 +169,7 @@ onBeforeUnmount(() => { disposed = true; if (refreshTimer) clearInterval(refresh
       <td v-if="!attendanceMode"><ActionMenu v-if="canEdit" :label="person.name+$t('的名单操作')" :has-more="['PENDING','FORMAL'].includes(person.status)"><template #primary><button class="identity-link" @click="changing = person; nextState = person.status === 'FORMAL' ? 'CANCELLED' : 'FORMAL'; reason = ''">{{ $t("核验 / 变更") }}</button></template><button v-if="person.status === 'PENDING'" class="identity-link" @click="edit(person)">{{ $t("编辑") }}</button><button v-if="['PENDING', 'FORMAL'].includes(person.status)" class="identity-link" @click="bindingPerson = person">{{ $t("微信绑定") }}</button></ActionMenu><span v-else class="identity-muted">{{ $t("只读") }}</span></td>
     </tr></tbody></ArtNativeTable></div>
     <PaginationControl :aria-label="attendanceMode ? $t('签到名单分页') : $t('活动名单分页')" v-if="activity" :page="page" :page-size="pageSize" :total="total" :busy="busy" @change="paginate" />
-<GeneratedMaterialDialog v-if="archiving" :project-id="project.id" :activity-id="activity" :activity-name="activities.find(item => item.id === activity)?.name || $t('活动')" :kind="attendanceMode ? 'ATTENDANCE' : 'ROSTER'" :subject-id="attendanceMode ? node : undefined" :search="search" :status="filter" @close="archiving = false" @saved="archiving = false; archiveNotice = '已归档到项目材料。'" />
+<GeneratedMaterialDialog v-if="archiving" :project-id="project.id" :activity-id="activity" :activity-name="activities.find(item => item.id === activity)?.name || $t('活动')" :kind="attendanceMode ? 'ATTENDANCE' : 'ROSTER'" :subject-id="attendanceMode ? node : undefined" :search="applied.search" :status="applied.status" @close="archiving = false" @saved="archiving = false; archiveNotice = '已归档到项目材料。'" />
 <AttendanceCheckInDialog v-if="checkinOpen && nodes.find(item => item.id === node)" :project-id="project.id" :activity-id="activity" :node="nodes.find(item => item.id === node)!" :can-manage="canEdit" @close="checkinOpen = false" />
 <WechatBindingDialog v-if="bindingPerson" :project-id="project.id" :activity-id="activity" :person="bindingPerson" @close="bindingPerson = undefined" />
 <el-dialog v-if="registrationPerson" :model-value="true" :title="$t('报名补充资料')" width="min(560px, calc(100vw - 32px))" @close="registrationPerson = undefined"><p>{{ registrationPerson.name }}{{ $t(" · 报名页面 V") }}{{ registrationPerson.registrationData?.version }}</p><dl class="registration-answer-list"><template v-for="(item, index) in registrationAnswers" :key="index"><dt>{{ $t(item.label) }}</dt><dd>{{ answerText(item.value) }}</dd></template></dl></el-dialog>

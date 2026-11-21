@@ -46,9 +46,9 @@ test("registration checks duplicate people and shows a receipt only after confir
  await page.getByLabel("姓名",{exact:true}).nth(1).fill("陈知远");await page.getByLabel("手机号",{exact:true}).nth(1).fill("13800003001");
  await page.getByLabel("同意将报名资料用于本次活动").check();await page.getByRole("button",{name:"提交报名",exact:true}).click();
  await expect(page.getByRole("alert")).toContainText("参会人手机号不能重复");expect(writes).toBe(0);
- await expect(page.getByRole("heading",{name:"报名已提交"})).toHaveCount(0);
+ await expect(page.getByRole("heading",{name:"报名成功"})).toHaveCount(0);
  await page.getByRole("button",{name:"移除参会人2",exact:true}).click();await page.getByRole("button",{name:"提交报名",exact:true}).click();
- await expect(page.getByRole("heading",{name:"报名已提交",exact:true})).toBeVisible();expect(writes).toBe(1);
+ await expect(page.getByRole("heading",{name:"报名成功",exact:true})).toBeVisible();expect(writes).toBe(1);
  await expect(page.locator(".registration-success")).toBeFocused();
  await expect(page.getByRole("navigation",{name:"报名流程"}).getByText("提交结果",{exact:true})).toHaveAttribute("aria-current","step");
  await page.getByRole("link",{name:"返回活动信息",exact:true}).click();await expect(page.getByRole("heading",{name:activity.name,exact:true})).toBeVisible();
@@ -58,7 +58,7 @@ test("unavailable public entries expose retry and never present a successful rec
  await page.route("**/api/v1/public/registrations/*",r=>r.fulfill({status:404,json:{code:"ENTRY_INVALID",message:"报名入口已失效"}}));
  await page.goto(`/registration/${token}`);await expect(page.getByRole("heading",{name:"暂时无法报名",exact:true})).toBeVisible();
  await expect(page.getByRole("alert")).toContainText("报名入口已失效");await expect(page.getByRole("button",{name:"重新加载",exact:true})).toBeVisible();
- await expect(page.getByRole("heading",{name:"报名已提交",exact:true})).toHaveCount(0);
+ await expect(page.getByRole("heading",{name:"报名成功",exact:true})).toHaveCount(0);
  await page.goto("/wechat-error");await expect(page.getByRole("heading",{name:"微信识别失败",exact:true})).toBeVisible();
  await expect(page.getByText("关闭此页后",{exact:false})).toBeVisible();
 });

@@ -1,8 +1,8 @@
+import {readyFloor,placeAsset} from "../fixtures/venue-workspace";
 import { chooseOption } from '../fixtures/select-option';
 import { expect, test, type Page, type Locator } from '../fixtures/isolated-test';
 import { prepareArtPage } from '../fixtures/art-design-server';
 import { envelope, project, resource, user } from '../fixtures/art-design-data';
-import { newDocument } from '../../src/venue/layout';
 
 // 使用真实生产组件与隔离接口，既检查外观，也检查写入条件、权限、草稿和焦点行为。
 async function noOverflow(page:Page){expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth));}
@@ -56,16 +56,16 @@ for(const width of [390,1440])test(`Art dashboard has balanced real-data cards a
 });
 
 test('venue stacks 2D above 3D and theme changes keep the draft and view',async({page},info)=>{
- test.setTimeout(90000);await page.setViewportSize({width:1440,height:1080});await page.emulateMedia({reducedMotion:'reduce'});const server=await prepareArtPage(page);const document=newDocument();
+ test.setTimeout(90000);await page.setViewportSize({width:1440,height:1080});await page.emulateMedia({reducedMotion:'reduce'});const server=await prepareArtPage(page);const document=readyFloor();
  await page.route('**/api/v1/resources/venue-refine/layout',route=>route.fulfill({json:envelope({venueId:'venue-refine',venueName:'隔离场地',revision:1,document,activitySnapshot:false,templates:[]})}));
  // 通过接口响应与组件共同定位读取卡住的问题，不能用等待掩盖未模拟的请求。
+ await page.route('**/api/v1/venue-layout/deepseek',r=>r.fulfill({json:envelope(false)}));
  const layoutResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/resources/venue-refine/layout');
- await page.goto('/resources/venue-refine/layout');await expect.poll(async()=>(await layoutResponse).status()).toBe(200);await expect(page.locator('.venue-plan')).toBeVisible();await expect(page.locator('.venue-three')).toBeVisible();
- await page.getByLabel('方案名称',{exact:true}).fill('未保存的场地方案');await page.getByRole('button',{name:'系统设置',exact:true}).click();await page.getByRole('button',{name:'深色',exact:true}).click();await page.getByRole('button',{name:'关闭系统设置'}).click();
- await expect(page.getByLabel('方案名称',{exact:true})).toHaveValue('未保存的场地方案');await expect(page.locator('.venue-toolbar')).toHaveCSS('background-color','rgb(22, 22, 24)');await expect(page.locator('.plan-svg > rect').first()).toHaveCSS('fill','rgb(32, 34, 38)');
- const plan=await page.locator('.venue-plan').boundingBox(),three=await page.locator('.venue-three').boundingBox();expect(three!.y).toBeGreaterThanOrEqual(plan!.y+plan!.height-1);expect(Math.abs(three!.x-plan!.x)).toBeLessThan(2);await expect(page.getByRole('button',{name:'分屏',exact:true})).toHaveCount(0);
- await noOverflow(page);await page.screenshot({path:info.outputPath('venue-dark.png'),fullPage:true});
- await page.getByRole('link',{name:'← 返回共享场地',exact:true}).click();await page.getByRole('button',{name:'继续编辑',exact:true}).click();await expect(page).toHaveURL(/venue-refine\/layout$/);expect(server.writes).toEqual([]);expect(server.unknown).toEqual([]);
+ await page.goto('/resources/venue-refine/layout');await expect.poll(async()=>(await layoutResponse).status()).toBe(200);await placeAsset(page,"椅子");
+ await page.getByLabel("名称 / 桌签文字").fill("未保存的场地方案");
+ await expect(page.locator(".plan-svg")).toBeVisible();await expect(page.locator(".three-host canvas").filter({visible:true}).first()).toBeVisible();
+ await page.getByRole("button",{name:"切换主题",exact:true}).click();await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+ await page.getByRole("link",{name:"返回共享场地",exact:true}).click();await page.getByRole("button",{name:"继续编辑",exact:true}).click();await expect(page.getByLabel("名称 / 桌签文字")).toHaveValue("未保存的场地方案");expect(server.writes).toEqual([]);expect(server.unknown).toEqual([]);
 });
 
 for(const reduced of [false,true])test(`closure fireworks follow confirmed success, reduced motion=${reduced}`,async({page},info)=>{

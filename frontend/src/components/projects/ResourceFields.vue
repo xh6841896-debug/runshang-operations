@@ -23,7 +23,7 @@ const enterpriseCategory = computed({ get: () => form.value.profile.industry || 
     <!-- 名称与分类成组，联系方式并排，地区独占一行时不挤占联系人与电话的对应关系。 -->
     <label :class="{'full-width':kind !== 'VENUE'}">{{ $t("地区") }}<RegionPicker name="region" v-model="form.region" /></label>
     <label v-if="kind === 'VENUE'">{{ $t("场地地址") }}<input name="profile.address" v-model="form.profile.address" required maxlength="500" /></label>
-    <label v-if="kind==='LECTURER'">所属机构<input name="profile.organization" v-model="form.profile.organization" maxlength="160" /></label><label v-if="kind==='LECTURER'&&form.profile.resourceType==='个人'">讲师本人电话<input name="profile.lecturerPhone" v-model="form.profile.lecturerPhone" maxlength="40" /></label>
+    <!-- 所属机构沿用档案历史值，普通编辑不覆盖该字段。 --><label v-if="kind==='LECTURER'&&form.profile.resourceType==='个人'">讲师本人电话<input name="profile.lecturerPhone" v-model="form.profile.lecturerPhone" maxlength="40" /></label>
     <label>{{ kind==='LECTURER'?$t("助理 / 机构联系人"):$t("联系人") }}<input name="profile.contact" v-model="form.profile.contact" maxlength="100" /></label>
     <label>{{ kind==='LECTURER'?$t("联系人电话"):$t("联系电话") }}<input name="profile.phone" v-model="form.profile.phone" maxlength="40" /></label>
   </div>

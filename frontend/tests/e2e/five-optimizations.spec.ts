@@ -1,3 +1,4 @@
+import {chooseOption} from '../fixtures/select-option';
 import { test,expect } from '../fixtures/isolated-test';
 import { prepareArtPage } from '../fixtures/art-design-server';
 import { project,activity,identity,envelope } from '../fixtures/art-design-data';
@@ -10,8 +11,8 @@ test('指定项目的查看与维护可分别选择并进入确认预览',async(
  await page.route('**/api/v1/admin/identity/permission-preview',route=>{const role=route.request().postDataJSON().role;return route.fulfill({json:envelope({affectedEmployees:0,readScope:role.readScope,writeScope:role.writeScope,readProjects:projects.filter(item=>role.readProjectIds.includes(item.id)),writeProjects:projects.filter(item=>role.writeProjectIds.includes(item.id)),added:[],removed:[]})});});
  await page.route('**/api/v1/admin/identity/roles',route=>{saved=route.request().postDataJSON();return route.fulfill({json:envelope('selected-role')});});
  await page.goto('/admin/roles');await page.getByRole('button',{name:'新建角色',exact:true}).click();const dialog=page.getByRole('dialog',{name:'新建角色',exact:true});await dialog.getByLabel('角色名称',{exact:true}).fill('指定项目职责');
- await dialog.getByRole('combobox',{name:'查看项目范围',exact:true}).click();await page.getByRole('option',{name:'指定项目',exact:true}).click();await dialog.getByRole('checkbox',{name:'项目甲',exact:true}).check();await dialog.getByRole('checkbox',{name:'项目乙',exact:true}).check();
- await dialog.getByRole('combobox',{name:'维护项目范围',exact:true}).click();await page.getByRole('option',{name:'指定项目',exact:true}).click();await dialog.locator('.scope-projects').nth(1).getByRole('checkbox',{name:'项目乙',exact:true}).check();
+ await chooseOption(dialog.getByRole('combobox',{name:'查看项目范围',exact:true}),'SELECTED');await dialog.getByRole('checkbox',{name:'项目甲',exact:true}).check();await dialog.getByRole('checkbox',{name:'项目乙',exact:true}).check();
+ await chooseOption(dialog.getByRole('combobox',{name:'维护项目范围',exact:true}),'SELECTED');await dialog.locator('.scope-projects').nth(1).getByRole('checkbox',{name:'项目乙',exact:true}).check();
  await dialog.getByRole('button',{name:'检查并保存',exact:true}).click();await expect(dialog.getByText('维护指定项目：项目乙',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:'确认保存',exact:true}).click();
  await expect.poll(()=>saved?.writeProjectIds).toEqual(['scope-b']);expect(saved?.readProjectIds).toEqual(['scope-a','scope-b']);
 });

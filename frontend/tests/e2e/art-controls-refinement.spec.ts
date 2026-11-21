@@ -22,7 +22,7 @@ for(const width of [390,1440]){
   await page.goto('/materials');await page.getByRole('button',{name:'历史批量归档',exact:true}).click();const dialog=page.getByRole('dialog',{name:'历史材料智能归档',exact:true});
   await expect(dialog.getByRole('button',{name:'选择整个文件夹',exact:true})).toBeVisible();const input=dialog.getByLabel('选择上传文件',{exact:true});await expect(input).toHaveCSS('opacity','0');await expect(input).toHaveCSS('width','1px');
   await input.setInputFiles({name:'合成归档.txt',mimeType:'text/plain',buffer:Buffer.from('活动时间：2025年2月21日\n合成归档')});await expect(dialog.getByText('已自动整理。确认整批归属后即可一键归档，不需要逐个勾选文件。',{exact:true})).toBeVisible({timeout:30000});
-  const button=await dialog.locator('.smart-search button').boundingBox(),field=await dialog.locator('.smart-search').boundingBox();if(width>800)expect(button!.width).toBeLessThan(field!.width/2);
+  const button=await dialog.getByRole('button',{name:'搜索',exact:true}).boundingBox(),field=await dialog.locator('.smart-search').boundingBox();if(width>800)expect(button!.width).toBeLessThan(field!.width/2);
   await dialog.getByRole('button',{name:'查看处理明细与少量待确认项',exact:true}).click();await expect(dialog.getByText('合成归档.txt',{exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:/一键归档/})).toBeDisabled();
   await page.screenshot({path:info.outputPath('archive-layout.png'),fullPage:true,animations:'disabled'});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await dialog.locator('.el-dialog__headerbtn').click();await page.goto('/templates');await expect(page.locator('.identity-table-scroll')).toHaveCSS('border-top-width','0px');await expect(page.locator('.art-native-table')).toHaveCSS('border-top-width','0px');

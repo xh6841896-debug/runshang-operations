@@ -284,7 +284,8 @@ test('DeepSeek 辅助读图保留本机凹形轮廓，尺寸仍需手动校准',
  await editor.getByRole('button',{name:'采用草稿并细调',exact:true}).click();await saveLayout(page);await openCategory(page,'布置');
  expect(saved().room.geometry?.outline).toHaveLength(count);expect(saved().room.height).toBe(8.9);expect(saved().room.estimated).toBe(false);
  // 明确采用识图草稿后纳入柱子，坐标按手工标定比例转换，原本机轮廓保持不变。
- const recognized=saved().objects.filter(o=>o.definitionName==='图纸识别固定柱');expect(recognized).toHaveLength(1);expect(recognized[0]!.x).toBeCloseTo(saved().room.width*.2,2);expect(recognized[0]!.y).toBeCloseTo(saved().room.length*.4,2);
+ const recognized=saved().objects.filter(o=>o.definitionName==='图纸识别固定柱');expect(recognized).toHaveLength(1);// 有原家具时画布保留旧边界；用同一张图纸中已标定的 80% 墙端核对 20% / 40% 柱心。
+ const anchor=saved().room.geometry!.walls.at(-1)!.end;expect(recognized[0]!.x).toBeCloseTo(anchor.x/4,2);expect(recognized[0]!.y).toBeCloseTo(anchor.y/2,2);
  const added=saved().room.geometry!.walls.at(-1)!;expect(added.start.x).toBeCloseTo(9.6,1);expect(added.end.y).toBeCloseTo(7.2,1);
  await openCategory(page,'场地建模');await page.locator('.building-reference summary').click();await page.getByRole('button',{name:'导入图纸 / 辅助识图',exact:true}).click();await page.locator('.model-steps').getByRole('button',{name:/确认轮廓/}).click();
  const appliedPoints=await outline.getAttribute('points');await editor.getByRole('button',{name:'DeepSeek 辅助读图',exact:true}).click();await expect.poll(()=>uploads).toBe(2);await expect(editor.getByRole('button',{name:'DeepSeek 辅助读图',exact:true})).toBeEnabled();
@@ -452,12 +453,14 @@ test('摆放预览可旋转连放并从物品库拖入，选中后就近操作�
 test('物品库与待放参数联动，取消恢复原选择且保存不打断继续编辑',async({page})=>{
   test.setTimeout(60000);const saved=await fixture(page,true);await confirmRectangle(page);
   await openCategory(page,'已存素材');await page.locator('.venue-scene-tree').getByRole('button',{name:'会议长桌',exact:true}).click();await openCategory(page,'布置');await page.locator('.venue-asset-drawer').getByRole('button',{name:'椅子',exact:true}).click();
+  // 窄屏默认收起属性面板，先通过正常入口展开。
+  const inspector=page.getByRole('button',{name:'显示属性面板',exact:true});if(await inspector.isVisible() && await inspector.getAttribute('aria-pressed')!=='true')await inspector.click();
   const settings=page.getByRole('region',{name:'待放置物品属性'});await expect(settings).toBeVisible();await expect(page.getByLabel('名称 / 桌签文字')).toHaveCount(0);
   await settings.getByLabel('待放宽(m)',{exact:true}).fill('.8');await settings.getByLabel('待放深(m)',{exact:true}).fill('.5');await settings.getByLabel('待放离地(m)',{exact:true}).fill('.25');
   const svg=page.locator('.plan-svg');await svg.hover();const point=await svg.evaluate((e:SVGSVGElement)=>{const p=e.createSVGPoint();p.x=7;p.y=6;const q=p.matrixTransform(e.getScreenCTM()!),r=e.getBoundingClientRect();return {x:q.x-r.x,y:q.y-r.y};});await svg.hover({position:point});
   await expect(settings.getByLabel('待放位置')).toContainText('离地 0.25 m');await expect(svg.locator('g[opacity=".65"] rect')).toHaveAttribute('width','0.8');
   await settings.getByRole('button',{name:'取消放置',exact:true}).click();await expect(page.getByLabel('名称 / 桌签文字')).toHaveValue('会议长桌');
-  await page.locator('.venue-asset-drawer').getByRole('button',{name:'椅子',exact:true}).click();await svg.hover();await svg.click({position:point});await page.getByLabel('名称 / 桌签文字').fill('联动椅子');await saveLayout(page);
+  await openCategory(page,'布置');await page.locator('.venue-asset-drawer').getByRole('button',{name:'椅子',exact:true}).click();await svg.hover();await svg.click({position:await svg.evaluate((e:SVGSVGElement)=>{const p=e.createSVGPoint();p.x=7;p.y=6;const q=p.matrixTransform(e.getScreenCTM()!),r=e.getBoundingClientRect();return {x:q.x-r.x,y:q.y-r.y};})});await page.getByLabel('名称 / 桌签文字').fill('联动椅子');await saveLayout(page);
   await expect(page.getByLabel('名称 / 桌签文字')).toHaveValue('联动椅子');await openCategory(page,'已存素材');await expect(page.locator('.venue-scene-tree').getByRole('button',{name:'联动椅子',exact:true})).toHaveAttribute('aria-pressed','true');
   const count=saved().objects.length;await page.getByRole('button',{name:'撤销',exact:true}).click();await expect(page.getByLabel('名称 / 桌签文字')).toHaveValue('椅子');await page.getByRole('button',{name:'撤销',exact:true}).click();await expect(svg.locator('.plan-object')).toHaveCount(count-1);
 });
@@ -530,16 +533,17 @@ test('组合素材可保存并整组旋转拖入，每次摆放生成独立对�
 });
 
 /** 观察真实画布倍率：滚轮方向必须单调，反向立即生效，边界与适合画布均可恢复。 */
+// 移动模拟按设备像素投递滚轮量，统一输入距离后核对相同倍率和反向行为。
 test('三维滚轮连续放大和反向缩小，倍率受限且能找回场地',async({page})=>{
   await editingFixture(page);await showThree(page);
   const slider=page.getByRole('slider',{name:'画布缩放'}),canvas=page.locator('.three-host canvas');
   const scale=async()=>Number(await slider.inputValue());
   await page.getByRole('button',{name:'适合画布',exact:true}).click();await expect.poll(scale).toBe(100);
-  await canvas.hover();await page.mouse.wheel(0,-100);await expect.poll(scale).toBeGreaterThan(115);
+  await canvas.hover();await page.mouse.wheel(0,-100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeGreaterThan(115);
   let previous=await scale();
-  for(let i=0;i<5;i++){await page.mouse.wheel(0,-100);await page.waitForTimeout(80);const next=await scale();expect(next).toBeGreaterThanOrEqual(previous);previous=next;}
+  for(let i=0;i<5;i++){await page.mouse.wheel(0,-100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeGreaterThan(previous);previous=await scale();}
   // 正向动画尚未结束时反向，画面必须立刻朝缩小方向走。
-  await page.mouse.wheel(0,100);await page.waitForTimeout(80);expect(await scale()).toBeLessThan(previous);
+  await page.mouse.wheel(0,100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeLessThan(previous);
   await slider.evaluate(el=>{const input=el as HTMLInputElement;for(const value of [1000,500,1500]){input.value=String(value);input.dispatchEvent(new Event('input',{bubbles:true}));}});
   await expect.poll(scale).toBe(1500);await slider.fill('2000');await expect.poll(scale).toBe(2000);
   await expect(page.getByRole('button',{name:'放大画布',exact:true})).toBeDisabled();await canvas.hover();await page.mouse.wheel(0,-1000);await page.waitForTimeout(300);expect(await scale()).toBe(2000);
@@ -551,8 +555,8 @@ test('三维滚轮连续放大和反向缩小，倍率受限且能找回场地',
 test('二维滚轮不反复跳动，建模画布保持同样边界',async({page})=>{
   await editingFixture(page);await showPlan(page);const slider=page.getByRole('slider',{name:'画布缩放'});
   const scale=async()=>Number(await slider.inputValue());await page.locator('.plan-svg').hover();
-  await page.mouse.wheel(0,-100);await expect.poll(scale).toBeGreaterThan(115);
-  await page.mouse.wheel(0,-100);await page.waitForTimeout(40);const before=await scale();await page.mouse.wheel(0,100);await page.waitForTimeout(80);expect(await scale()).toBeLessThan(before);
+  await page.mouse.wheel(0,-100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeGreaterThan(115);
+  await page.mouse.wheel(0,-100 * await page.evaluate(()=>devicePixelRatio));await page.waitForTimeout(40);const before=await scale();await page.mouse.wheel(0,100 * await page.evaluate(()=>devicePixelRatio));await page.waitForTimeout(80);expect(await scale()).toBeLessThan(before);
   await slider.fill('2000');await expect.poll(scale).toBe(2000);await page.getByRole('button',{name:'适合画布',exact:true}).click();await expect.poll(scale).toBe(100);
   await openCategory(page,'场地建模');await page.getByRole('navigation',{name:'建筑工具分类'}).getByRole('button',{name:'墙体',exact:true}).click();await page.getByRole('button',{name:'自由绘制轮廓',exact:true}).click();await slider.fill('2000');await expect.poll(scale).toBe(2000);
   await page.getByRole('button',{name:'适合画布',exact:true}).click();await expect.poll(scale).toBe(100);
@@ -567,7 +571,7 @@ test('二维焦点保持细边提示，三维小窗往返切换后持续显示',
   await layout.getByRole('button',{name:/3D/}).click();await layout.getByRole('button',{name:/平面/}).click();
   await enterRender(page);await page.getByRole('button',{name:'返回编辑',exact:true}).click();
   await expect(mini.getByText('3D视图（鸟瞰）',{exact:true})).toBeVisible();await expect(mini.locator('canvas')).toBeVisible();
-  await expect.poll(async()=>mini.locator('canvas').evaluate(el=>({width:(el as HTMLCanvasElement).width,height:(el as HTMLCanvasElement).height}))).toEqual({width:230,height:140});
+  await expect.poll(async()=>mini.locator('canvas').evaluate(el=>({width:(el as HTMLCanvasElement).width,height:(el as HTMLCanvasElement).height}))).toEqual(await page.evaluate(()=>({width:230*Math.min(devicePixelRatio,2),height:140*Math.min(devicePixelRatio,2)})));
   await mini.screenshot({path:info.outputPath('mini-after-view-switches.png')});
 });
 /** 云端只返回阶段，等待动画不能伪装成百分比；扫描和成功需等待新的服务器状态。 */
@@ -685,7 +689,7 @@ test('新手建模按尺寸建大厅接前厅，门窗和柱子可预览定位�
   const model=page.getByRole('region',{name:'场地建模工作台'}),tabs=model.getByRole('navigation',{name:'建筑工具分类'});
   await expect(page.getByRole('navigation',{name:'场地编辑工具'}).getByRole('button',{name:'户型',exact:true})).toHaveCount(0);
   await model.getByLabel('空间宽(m)',{exact:true}).fill('0');await model.getByRole('button',{name:'建立空间',exact:true}).click();await expect(model.getByLabel('空间宽(m)',{exact:true})).toHaveAttribute('aria-invalid','true');await expect(model.getByRole('alert')).toHaveCount(1);await expect(page.locator('.studio-notices .editor-error')).toHaveCount(0);await model.getByLabel('空间宽(m)',{exact:true}).fill('20');await model.getByLabel('空间深(m)',{exact:true}).fill('12');await model.getByLabel('层高(m)',{exact:true}).fill('4');await model.getByRole('button',{name:'建立空间',exact:true}).click();
-  await expect(page.locator('.venue-views')).toHaveAttribute('data-layout','both');await expect(page.locator('.blueprint-svg polygon').first()).toHaveAttribute('points','0,0 20,0 20,12 0,12');
+  await expect(page.locator('.venue-views')).toHaveAttribute('data-layout',await page.evaluate(()=>matchMedia('(max-width:760px)').matches)?'plan':'both');await expect(page.locator('.blueprint-svg polygon').first()).toHaveAttribute('points','0,0 20,0 20,12 0,12');
   await model.getByRole('button',{name:'添加相连空间',exact:true}).click();await model.getByLabel('连接边界').selectOption('2');await model.getByLabel('距A端(m)').fill('4');await model.getByLabel('连接宽(m)').fill('10');await model.getByLabel('向外深度(m)').fill('5');await model.getByRole('button',{name:'预览相连空间',exact:true}).click();
   await expect(page.getByRole('button',{name:'保存方案',exact:true})).toBeDisabled();await expect(model).toContainText('预览中');await model.getByLabel('向外深度(m)').fill('0');await expect(model.getByLabel('向外深度(m)')).toHaveAttribute('aria-invalid','true');await expect(page.getByRole('button',{name:'保存方案',exact:true})).toBeDisabled();await model.getByLabel('向外深度(m)').fill('5');await model.getByRole('button',{name:'确认添加到场地',exact:true}).click();await saveLayout(page);expect(saved().room.length).toBe(17);
   await tabs.getByRole('button',{name:'门窗',exact:true}).click();await model.getByRole('button',{name:'窗户',exact:true}).click();await pickPlan(page,19.9,4);await expect(model.getByRole('heading',{name:'编辑门窗',exact:true})).toBeVisible();

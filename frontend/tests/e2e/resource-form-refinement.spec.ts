@@ -44,7 +44,7 @@ test("企业分类兼容旧类型且普通编辑保留已有信用代码", async
   let saved: Record<string, any> | undefined;
   await page.route("**/api/v1/resources/resource-old", route => { saved = route.request().postDataJSON(); return route.fulfill({ json: envelope(resource.id) }); });
   await page.goto("/resources?kind=ENTERPRISE");
-  await page.getByRole("button", { name: "查看历史企业详情", exact: true }).click();
+  await page.getByRole("button", { name: "历史企业", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "企业详情", exact: true });
   await expect(drawer.locator("dt").filter({ hasText: "行业 / 资源类型" })).toHaveCount(1);
   await expect(drawer.locator("dt").filter({ hasText: /^行业$/ })).toHaveCount(0);
@@ -62,11 +62,11 @@ test("讲师表单取消所属机构并保留原有机构资料", async ({ page 
   let saved: Record<string, any> | undefined;
   await page.route("**/api/v1/resources/resource-old", route => { saved = route.request().postDataJSON(); return route.fulfill({ json: envelope("resource-old") }); });
   await page.goto("/resources?kind=LECTURER");
-  await page.getByRole("button", { name: "查看历史讲师详情", exact: true }).click();
+  await page.getByRole("button", { name: "历史讲师", exact: true }).click();
   await page.getByRole("dialog", { name: "讲师详情", exact: true }).getByRole("button", { name: "编辑资料", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "编辑讲师", exact: true });
   await expect(dialog.getByLabel("所属机构", { exact: true })).toHaveCount(0);
-  await dialog.getByLabel("联系人", { exact: true }).fill("李老师");
+  await dialog.getByLabel("助理 / 机构联系人", { exact: true }).fill("李老师");
   await dialog.getByRole("button", { name: "保存资料", exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(saved).toMatchObject({ profile: { organization: "历史培训机构", resourceType: "个人", contact: "李老师" } });
@@ -84,6 +84,7 @@ test("活动空态使用浅色细实线并保留操作按钮", async ({ page }) 
     return route.fulfill({ json: envelope({ id: "project-empty", code: "RS-2026-001", name: "空活动项目", departmentId: "dept-1", departmentName: "项目部", managerId: "admin", managerName: "管理员", status: "ACTIVE", revision: 0, canManage: true, executionInitialized: true, enabledModules: definition.modules, members: [], snapshot: { source: "TYPE", typeId: "type-1", typeCode: "TRAINING", typeName: "企业培训", templateName: "企业培训", version: 1, definition } }) });
   });
   await page.goto("/projects/project-empty?tab=activities");
+  await page.getByRole("link",{name:"管理本项目活动",exact:true}).click();
   const state = page.locator(".activity-center > .page-state");
   await expect(state.getByRole("heading", { name: "尚无活动", exact: true })).toBeVisible();
   await expect(state).toHaveCSS("border-top-style", "solid");

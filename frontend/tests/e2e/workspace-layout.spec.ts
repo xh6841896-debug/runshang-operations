@@ -40,7 +40,7 @@ for(const width of [1440,1920,2560,3840,390]) {
     const padding=await page.locator(".workspace-content").evaluate(el=>{const css=getComputedStyle(el);return parseFloat(css.paddingLeft)+parseFloat(css.paddingRight);});
     expect(Math.abs(dashboard!.width-(content!.width-padding))).toBeLessThan(2);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await expect(page.locator('.todo-content [aria-label="每页显示条数"]')).toHaveValue("5");
+    await expect(page.locator('.todo-content .pagination-size select')).toHaveValue("5");
     if(width>=2200) {
       // 工作台改为可拖拽的两列，项目、待办、日历各出现一次；超宽屏仍不重复出现。
       const tiles=await page.locator('.dashboard-tile').evaluateAll(elements=>elements.map(el=>({kind:(el as HTMLElement).dataset.widget,...(()=>{const b=el.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width};})()})));

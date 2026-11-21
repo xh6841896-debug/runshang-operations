@@ -33,7 +33,7 @@ for (const width of [1440, 768, 390]) test(`Art Design Pro 全站设计在 ${wid
   await page.getByRole("button", { name: "卡片视图", exact: true }).click(); await expect(page.getByRole("button", { name: "卡片视图", exact: true })).toHaveAttribute("aria-pressed", "true");
   await capture(page, info, "projects-cards-" + width);
   await scene("/resources", "企业资源", "resources");
-  await page.getByRole("button", { name: "查看" + resource.name + "详情", exact: true }).click();
+  await page.getByRole("button", { name: resource.name, exact: true }).click();
   await expect(page.getByLabel("企业详情", { exact: true }).getByRole("heading", { name: resource.name, exact: true })).toBeVisible(); await capture(page, info, "resource-detail-" + width); await page.keyboard.press("Escape");
   await scene("/projects/taste-project", project.name, "project-detail");
   await page.getByRole("button", { name: "项目更多操作", exact: true }).click(); await expect(page.getByRole("button", { name: "取消项目", exact: true })).toBeVisible(); await page.keyboard.press("Escape");
@@ -53,7 +53,7 @@ for (const width of [1440, 768, 390]) test(`Art Design Pro 全站设计在 ${wid
   await scene("/account/profile?tab=preferences", "工作习惯", "personal-preferences");
   // 个人工作习惯归入个人中心，工作台组件仅通过顶栏齿轮设置。
   await expect(page.locator("html")).toHaveAttribute("data-appearance", "art");
-  await expect(page.getByLabel("登录后默认首页", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "登录后默认首页", exact: true })).toBeVisible();
   await expect(page.getByRole("radio")).toHaveCount(0);
   await page.getByRole("button",{name:"系统设置",exact:true}).click();
   await expect(page.getByRole("switch", { name: "日程日历", exact: true })).toBeVisible();await capture(page,info,"settings-workspace");await page.getByRole("button",{name:"关闭系统设置"}).click();

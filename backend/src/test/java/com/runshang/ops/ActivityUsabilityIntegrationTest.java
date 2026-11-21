@@ -295,6 +295,36 @@ class ActivityUsabilityIntegrationTest {
         }
         assertThat(result.toString()).doesNotContain("object_key","materials/","https://");
     }
+    /** 一万名虚构员工跨十个导出批次，核对末页、签到与实际工作簿，防止分页丢人或重复。 */
+    @Test void largeAttendanceExportMatchesEveryFormalParticipant() throws Exception {
+        UUID activity = activity(Map.of());
+        jdbc.update("INSERT INTO activity_roster(project_id, activity_id, name, status) SELECT ?, ?, '测试人员' || n, 'FORMAL' FROM generate_series(1,10000) n", project, activity);
+        String path = root() + "/activities/" + activity;
+        UUID node = id(send(post(path + "/attendance"), Map.of("name", "签到对账", "occursAt", Instant.now().toString())));
+        UUID present = jdbc.queryForObject("SELECT id FROM activity_roster WHERE activity_id=? AND name='测试人员1'", UUID.class, activity);
+        send(post(path + "/attendance/" + node), Map.of("rosterIds", List.of(present), "status", "PRESENT", "confirmed", true)).andExpect(status().isOk());
+        long start = System.nanoTime();
+        send(get(path + "/roster?page=399&status=FORMAL"), Map.of()).andExpect(jsonPath("$.data.total").value(10000)).andExpect(jsonPath("$.data.items.length()").value(25));
+        long pageMillis = (System.nanoTime() - start) / 1000000;
+        var expected = new java.util.HashSet<>(jdbc.queryForList("SELECT id::text FROM activity_roster WHERE activity_id=?", String.class, activity));
+        start = System.nanoTime();
+        byte[] bytes = send(post(root() + "/export?kind=ATTENDANCE&activityId=" + activity + "&subjectId=" + node), Map.of())
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        long exportMillis = (System.nanoTime() - start) / 1000000;
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            var sheet = workbook.getSheet("数据");
+            assertThat(sheet.getLastRowNum()).isEqualTo(10000);
+            for (int index = 1; index <= sheet.getLastRowNum(); index++) {
+                var row = sheet.getRow(index);
+                String personId = row.getCell(0).getStringCellValue();
+                assertThat(expected.remove(personId)).isTrue();
+                assertThat(row.getCell(2).getStringCellValue()).isEqualTo(personId.equals(present.toString()) ? "PRESENT" : "未登记");
+            }
+            assertThat(expected).isEmpty();
+        }
+        System.out.printf("AUDIT_10000 page_ms=%d export_ms=%d bytes=%d%n", pageMillis, exportMillis, bytes.length);
+    }
+
     @Test void completedActivityAttendanceCanArchiveIntoExistingMaterial() throws Exception {
         UUID activity=activity(Map.of()); UUID attendee=person(activity,"签到人员"); formal(activity,attendee).andExpect(status().isOk());
         UUID node=id(send(post(root()+"/activities/"+activity+"/attendance"),Map.of("name","入场","occursAt",Instant.now().toString())));

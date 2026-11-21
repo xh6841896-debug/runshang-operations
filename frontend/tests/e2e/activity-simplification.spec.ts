@@ -48,7 +48,7 @@ test("活动仅填必要资料即可保存自定义类型、默认线下和不�
   const dialog = page.getByRole("dialog", { name: "新建活动", exact: true });
   await dialog.getByLabel("活动名称", { exact: true }).fill("企业实务交流会");
   await dialog.getByLabel("活动类型", { exact: true }).fill("企业现场实操");
-  await expect(dialog.getByRole("combobox", { name: "举办方式", exact: true })).toHaveValue("OFFLINE");
+  await expect(dialog.locator('select[name="deliveryMode"]')).toHaveValue("OFFLINE");
   await dialog.getByLabel("开始时间", { exact: true }).fill("2026-10-08T09:00");
   await dialog.getByLabel("结束时间", { exact: true }).fill("2026-10-08T12:00");
   await expect(dialog.locator("details")).toHaveCount(0);
@@ -75,6 +75,8 @@ for (const attendance of [false, true]) test(`${attendance ? "签到表" : "名�
   await page.getByLabel("姓名 / 手机号", { exact: true }).fill("张三");
   await chooseOption(page.getByRole("combobox", { name: "名单状态", exact: true }), "FORMAL");
   await page.getByRole("button", { name: "查询", exact: true }).click();
+  // 未提交的搜索不得污染归档范围。
+  await page.getByLabel("姓名 / 手机号", { exact: true }).fill("尚未查询");
   if (attendance) await chooseOption(page.getByRole("combobox", { name: "签到节点", exact: true }), "node-afternoon");
   await page.getByRole("button",{name:"名单与签到更多工具"}).click();
   const archiveButton = page.getByRole("button", { name: "归档到项目材料", exact: true });
@@ -101,7 +103,7 @@ for (const attendance of [false, true]) test(attendance ? "签到模块统一布
   await expect(module.locator(".project-module-filters").getByRole("combobox", { name: "活动", exact: true })).toHaveCount(0);
   await expect(module.getByRole("navigation", { name: attendance ? "签到名单分页" : "活动名单分页", exact: true })).toBeVisible();
   if (attendance) {
-    await expect(module.getByRole("combobox", { name: "签到节点", exact: true })).toHaveValue("node-morning");
+    await expect(module.locator('select[name="node"]')).toHaveValue("node-morning");
     await module.getByRole("checkbox", { name: "选择张三", exact: true }).check();
     await expect(module.getByRole("button", { name: "登记选中 1 人", exact: true })).toBeEnabled();
   }
@@ -139,7 +141,7 @@ test("活动议程和组织单位沿用模块标题空态与真实安排", async
   }) }));
   await page.route("**/api/v1/projects/" + projectId + "/activities/activity-first/partners", route => route.fulfill({ json: envelope([]) }));
   await page.goto("/projects/" + projectId + "?tab=activities");
-  await page.getByRole("row").filter({ hasText: "筹备会议" }).getByRole("button", { name: "进入活动", exact: true }).click();
+  await page.getByRole("link",{name:"筹备会议",exact:true}).click();
   await expect(page.getByRole("heading", { name: "组织单位", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "尚未关联组织单位", exact: true })).toBeVisible();
   const agenda = page.locator(".project-module-subsection").filter({ has: page.getByRole("heading", { name: "议程安排", exact: true }) }).first();
@@ -169,6 +171,7 @@ test("20个活动默认分两页，修改每页条数后回到首页", async ({ 
   const rows = Array.from({ length: 20 }, (_, index) => ({ ...activities[0], id: `activity-${index}`, name: `分页活动${index + 1}` }));
   await page.route(`**/api/v1/projects/${projectId}/activities`, route => route.fulfill({ json: envelope(rows) }));
   await page.goto(`/projects/${projectId}?tab=activities`);
+  await page.getByRole("link",{name:"管理本项目活动",exact:true}).click();
   const module = page.locator(".activity-center");
   await expect(module.locator("tbody tr")).toHaveCount(10);
   await expect(module.getByRole("button", { name: "上一页", exact: true })).toBeDisabled();
