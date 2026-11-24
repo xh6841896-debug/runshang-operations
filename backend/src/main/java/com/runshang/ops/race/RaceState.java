@@ -31,6 +31,10 @@ public class RaceState {
     // 独立输出只改变画布映射，共用上方比赛状态；旧快照缺少此配置时沿用原生尺寸。
     public ScreenLayout leftLayout=ScreenLayout.defaults();
     public ScreenLayout rightLayout=ScreenLayout.defaults();
+    // 投屏演示两屏联动。旧场次没有该字段时继续播放正式成绩。
+    public String screenPresentation="LIVE";
+    // 公开演示素材的操作数据与正式比赛字段独立，旧快照进入彩排时按需初始化。
+    public RaceScreenDemo screenDemo;
     public record ScreenLayout(
             @jakarta.validation.constraints.Min(320) @jakarta.validation.constraints.Max(16384) int width,
             @jakarta.validation.constraints.Min(240) @jakarta.validation.constraints.Max(16384) int height,

@@ -34,6 +34,10 @@ public class RaceService {
     public record LayoutInput(@NotNull @PositiveOrZero Long revision,
             @NotNull @jakarta.validation.Valid RaceState.ScreenLayout left,
             @NotNull @jakarta.validation.Valid RaceState.ScreenLayout right) {}
+    public record PresentationInput(@NotNull @PositiveOrZero Long revision,
+            @NotBlank @Pattern(regexp="LIVE|CLASSIC|STEPS|MOUNTAIN") String presentation,
+            @Pattern(regexp="ROUND2|QUALIFIED|ROUND3|AWARDS|SCORE|RESET") String demoAction,
+            @Min(1) @Max(10) Integer teamNo,Integer delta) {}
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final ProjectDirectory directory;
@@ -187,6 +191,31 @@ public class RaceService {
         var state=(RaceState)row.get("state"); state.leftLayout=input.left(); state.rightLayout=input.right();
         jdbc.update("UPDATE race_session SET state=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",json(state),id);
         var after=require(id); audit.record("RACE_LAYOUT","race_session",id,(UUID)row.get("projectId"),"调整独立屏幕布局",before,after); return after;
+    }
+    /** 只更新场次的投屏模式，继续使用场次管理授权和行锁，避免覆盖同一时刻的计分或布局。 */
+    @PreAuthorize("hasAuthority('race:read') and hasAuthority('race:manage')")
+    public Map<String,Object> presentation(UUID id,PresentationInput input) {
+        var row=lockManage(id); revision(row,input.revision());
+        var state=(RaceState)row.get("state");
+        String action=input.demoAction();
+        if (action!=null && (!input.presentation().equals(state.screenPresentation) || "LIVE".equals(state.screenPresentation))) {
+            throw new ApiException("RACE_DEMO_INACTIVE","请先选择一个投屏演示版本",HttpStatus.CONFLICT);
+        }
+        if ("SCORE".equals(action) && !Set.of(-30,-10,10,30).contains(Objects.requireNonNullElse(input.delta(),0))) {
+            throw new ApiException("RACE_DEMO_POINTS","请选择 10 分或 30 分进行演示",HttpStatus.BAD_REQUEST);
+        }
+        if (action==null && input.presentation().equals(state.screenPresentation)) return row;
+        var before=mapper.valueToTree(row);
+        state.screenPresentation=input.presentation();
+        if (!"LIVE".equals(state.screenPresentation)) {
+            if (state.screenDemo==null) state.screenDemo=RaceScreenDemo.initial();
+            if (action!=null) state.screenDemo=state.screenDemo.apply(action,input.teamNo(),input.delta());
+        }
+        jdbc.update("UPDATE race_session SET state=?::jsonb,revision=revision+1,updated_at=now() WHERE id=?",json(state),id);
+        var after=require(id);
+        audit.record("RACE_PRESENTATION","race_session",id,(UUID)row.get("projectId"),
+                action==null?"切换独立屏幕投屏模式":"更新双屏彩排",before,after);
+        return after;
     }
     private List<Object> scope() {
         var user=directory.actor(); boolean projectRead=user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("project:read"));

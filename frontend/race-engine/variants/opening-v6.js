@@ -85,10 +85,25 @@ export class CinematicOpening {
     // 第二关全对也最多240分；达到上下限时只提示，不播放一次零变动的加减分反馈。
     if(next===target.score)return next===240?'该队已达到第二环节240分上限。':'该队当前已经是0分。';target.score=next;
     [...teams].sort((a,b)=>b.score-a.score||a.from-b.from).forEach((team,slot)=>team.to=slot);
-    this.event={id:target.id,delta:target.score-target.old,at:performance.now()};this.scoreBusy=true;this.report();
-    const step=()=>{if(this.disposed||this.playing||!this.event)return;this.render();if(performance.now()-this.event.at<SCORE_TIMING.total)this.feedback=requestAnimationFrame(step);else{this.scoreBusy=false;this.report();}};step();
+    this.animateScore(target);
     const sign=this.event.delta<0?'−':'+';
     return `第 ${target.from+1} 名队伍 ${sign}${Math.abs(this.event.delta)}：${target.old} → ${target.score} · ${target.from===target.to?'名次保持':`第 ${target.from+1} 名 → 第 ${target.to+1} 名`}`;
+  }
+  /** 套用统一的彩排榜单。连续单队变化沿用滚分和换位动画，初次打开或补同步直接显示当前成绩。 */
+  syncDemoScores(teams,animate){
+    const old=new Map(this.art.teams.map(team=>[team.id,team]));
+    this.board();
+    this.art.teams=[...teams].sort((a,b)=>b.round2Score-a.round2Score||a.no-b.no).map((team,to)=>{
+      const previous=old.get(team.no-1);
+      return {id:team.no-1,name:team.name,score:team.round2Score,old:previous?.score??team.round2Score,from:previous?.to??to,to};
+    });
+    const changed=this.art.teams.filter(team=>team.old!==team.score);
+    if(animate&&changed.length===1)this.animateScore(changed[0]);
+    else this.render();
+  }
+  animateScore(target){
+    this.event={id:target.id,delta:target.score-target.old,at:performance.now()};this.scoreBusy=true;this.report();
+    const step=()=>{if(this.disposed||this.playing||!this.event)return;this.render();if(performance.now()-this.event.at<SCORE_TIMING.total)this.feedback=requestAnimationFrame(step);else{this.scoreBusy=false;this.report();}};step();
   }
   async storyboard(){
     if(this.recording)return;this.pause();const previous=this.time,sheet=canvas(1320,912),c=sheet.getContext('2d');c.fillStyle='#0c1c49';c.fillRect(0,0,sheet.width,sheet.height);

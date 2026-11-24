@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from "../fixtures/isolated-test";
-import type { RaceSession } from "../../src/api/races";
+import { defaultRaceDemo, defaultRaceLayout, type RaceDemoPhase, type RaceSession } from "../../src/api/races";
 
 test.setTimeout(90000);
 const ok=(data:unknown)=>({code:"OK",data});
@@ -38,6 +38,29 @@ function fixture() {
       }
       if(path==="/api/v1/races/race-1" && request.method()==="PUT") {
         const input=request.postDataJSON();race.name=input.name;race.state.teams=input.teams.map((name:string,i:number)=>({no:i+1,name,round2Score:race.state.teams[i]?.round2Score||0,round3Score:race.state.teams[i]?.round3Score||0}));race.revision++;return route.fulfill({json:ok(responseRace())});
+      }
+      if(path.endsWith('/presentation')) {
+        if(readOnly)return route.fulfill({status:403,json:{code:'FORBIDDEN',message:'禁止切换投屏'}});
+        const body=request.postDataJSON();
+        if(body.revision!==race.revision)return route.fulfill({status:409,json:{code:'REVISION_CONFLICT',message:'比赛已更新'}});
+        race.state.screenPresentation=body.presentation;
+        const demo=race.state.screenDemo??defaultRaceDemo();
+        if(body.demoAction==='RESET'){
+          race.state.screenDemo=defaultRaceDemo();
+        }else{
+          // 浏览器只模拟彩排快照传输；排名和业务边界由真实后端测试覆盖。
+          if(body.demoAction==='SCORE'){
+            const team=demo.teams.find(team=>team.no===body.teamNo)!;
+            if(demo.phase==='ROUND2')team.round2Score+=body.delta;
+            else team.round3Score+=body.delta;
+          }else if(body.demoAction){
+            demo.phase=body.demoAction as RaceDemoPhase;
+            demo.finalists=demo.phase==='ROUND2'?[]:[1,2,3,4,5];
+            demo.awards=demo.phase==='AWARDS'?{firstPrize:[1,2],secondPrize:[3,4,5],thirdPrize:[6,7,8,9,10]}:null;
+          }
+          race.state.screenDemo=demo;
+        }
+        race.revision++;return route.fulfill({json:ok(responseRace())});
       }
       if(path.endsWith('/layouts')) {
         const body=request.postDataJSON();if(body.revision!==race.revision)return route.fulfill({status:409,json:{code:'REVISION_CONFLICT',message:'比赛已更新，请读取当前布局'}});
@@ -106,6 +129,90 @@ test("先创建场次再设置队伍，主导航保留赛事入口",async({page,
   await teams.getByLabel('参赛队伍',{exact:true}).fill(Array.from({length:10},(_,i)=>`参赛队${i+1}`).join('\n'));await teams.getByRole('button',{name:'保存队伍',exact:true}).click();
   await section(page,'比赛控制');await expect(page.locator('.race-score-row')).toHaveCount(10);
   await section(page,'屏幕管理');await expect(engine(page).locator('.wall .runner[data-team="10"] .team-name')).toHaveText(['参赛队10','参赛队10']);
+});
+
+// 操作员与播放员使用独立会话，通过真实渲染器核对积分、晋级转场和颁奖输出。
+test('屏幕管理三版加减分及转场同步到双屏',async({page,context,browser})=>{
+  test.setTimeout(240000);
+  const server=fixture();
+  server.race.state.leftLayout={...defaultRaceLayout(),width:1920};
+  await server.prepare(context);
+  await page.goto('/races/race-1?section=display');
+  const versions=page.getByRole('group',{name:'投屏演示',exact:true});
+  const stages=page.getByRole('group',{name:'演示环节',exact:true});
+  const addressFields=page.getByLabel('独立播放地址',{exact:true});
+  await expect(addressFields).toHaveCount(2);
+  const addresses=await addressFields.evaluateAll(inputs=>inputs.map(input=>(input as HTMLInputElement).value));
+  const players=await browser.newContext({viewport:{width:960,height:600}});
+  await server.prepare(players,true);
+  try{
+    const left=await players.newPage(),right=await players.newPage();
+    const screens=[left,right] as const;
+    await Promise.all(screens.map((display,index)=>display.goto(addresses[index]!)));
+    const both=async(check:(display:typeof left,index:number)=>Promise<void>)=>Promise.all(screens.map(check));
+    const originalTeam=(display:typeof left)=>engine(display).locator('.runner[data-team="1"] .team-name').first();
+    await both(display=>expect(originalTeam(display)).toHaveText('海峡先锋'));
+    const width=page.getByLabel('宽度（像素）').first();
+    await width.fill('1600');
+    for(const [label,variant,presentation] of [['线上原版',null,'CLASSIC'],['台阶动画版','steps','STEPS'],['山体 3D 版','tiandu','MOUNTAIN']] as const){
+      await versions.getByRole('button',{name:label,exact:true}).click();
+      // 切换版本保留刚才的环节，显式重置才从第二环节重新彩排。
+      if(variant)await expect(stages.getByRole('button',{name:'颁奖',exact:true})).toHaveAttribute('aria-pressed','true');
+      await stages.getByRole('button',{name:'重置演示',exact:true}).click();
+      const scores=async(round2:boolean,expected:number)=>{
+        await both(async(display,index)=>{
+          await expect(display.locator('.race-wall')).toHaveAttribute('data-presentation',presentation);
+          if(variant){
+            const shown=engine(display).locator(`.stage-${index===0?'left':'right'} canvas`);
+            await expect(shown).toHaveAttribute('aria-label',new RegExp('演示队伍 01 · '+expected+' 分'),{timeout:50000});
+            await expect(shown).toBeVisible();
+          }else{
+            const value=engine(display).locator(round2?'.runner[data-team="1"] .odometer':'.wall [data-team="1"] .summit-score').first();
+            await expect(value).toHaveText(String(expected),{timeout:50000});
+          }
+        });
+      };
+      await scores(true,180);
+      await page.getByRole('button',{name:'演示加 30 分',exact:true}).click();
+      await scores(true,210);
+      await page.getByRole('button',{name:'演示减 10 分',exact:true}).click();
+      await scores(true,200);
+      await stages.getByRole('button',{name:'五强晋级',exact:true}).click();
+      await both(async display=>{
+        if(variant)await expect(engine(display).locator('.preview-area')).toHaveAttribute('data-scene','qualification');
+        else await expect(engine(display).locator('.wall .result-heading h2').first()).toHaveText('恭喜晋级');
+      });
+      await stages.getByRole('button',{name:'第三环节',exact:true}).click();
+      await both(async display=>{
+        if(variant)await expect(engine(display).locator('.preview-area')).toHaveAttribute('data-scene','transition',{timeout:50000});
+        else await expect(engine(display).locator('html')).toHaveAttribute('data-summit-entering','true',{timeout:50000});
+      });
+      await both(async display=>{
+        if(variant)await expect(engine(display).locator('.preview-area')).toHaveAttribute('data-scene','round3',{timeout:50000});
+        else await expect(engine(display).locator('.wall .summit-board h2').first()).toHaveText('巅峰问鼎',{timeout:50000});
+      });
+      await page.getByRole('button',{name:'演示加 30 分',exact:true}).click();
+      await scores(false,30);
+      await page.getByRole('button',{name:'演示减 10 分',exact:true}).click();
+      await scores(false,20);
+      await stages.getByRole('button',{name:'颁奖',exact:true}).click();
+      await both(async display=>{
+        if(variant)await expect(engine(display).locator('.preview-area')).toHaveAttribute('data-scene','award',{timeout:30000});
+        else await expect(engine(display).locator('.film-team.gold').first()).toBeAttached({timeout:50000});
+      });
+    }
+    await versions.getByRole('button',{name:'恢复正式画面',exact:true}).click();
+    await both(async(display,index)=>{
+      await expect(originalTeam(display)).toHaveText('海峡先锋',{timeout:20000});
+      await expect(display).toHaveURL(addresses[index]!);
+    });
+    expect(server.race.state.teams[0]!.round2Score).toBe(50);
+    expect(server.race.state.leftLayout?.width).toBe(1920);
+    expect(server.commands).toEqual([]);
+    await expect(width).toHaveValue('1600');
+    await page.getByRole('button',{name:'保存两屏布局',exact:true}).click();
+    await expect.poll(()=>server.race.state.leftLayout?.width).toBe(1600);
+  }finally{await players.close();}
 });
 
 test("复制地址直接打开默认完整动效，逐队加减分双屏同步，刷新及断线恢复",async({page,context,browser})=>{
@@ -252,6 +359,59 @@ test('独立屏幕地址与设置往返保留原分区',async({page,context})=>{
   await page.getByRole('button',{name:'系统设置',exact:true}).click();await expect(page.locator('.art-settings-drawer')).toBeVisible();
   await page.getByRole('button',{name:'关闭系统设置',exact:true}).click();await expect(page).toHaveURL(/section=display$/);
   await expect(addresses).toHaveCount(2);expect(server.commands).toHaveLength(0);
+});
+
+/** 单屏按真实窗口尺寸绘制；两个窗口的临时布局与场次的保存配置相互独立。 */
+test('独立播放支持窗口适配、全屏校准和重置',async({page,context})=>{
+  const server=fixture();
+  server.race.state.leftLayout={...defaultRaceLayout(),width:800,height:900,offsetX:1};
+  server.race.state.rightLayout={...defaultRaceLayout(),fit:'COVER'};
+  await server.prepare(context,true);
+  const layoutWrites:string[]=[];
+  context.on('request',request=>{if(request.method()!=='GET'&&new URL(request.url()).pathname.endsWith('/layouts'))layoutWrites.push(request.method());});
+  await page.setViewportSize({width:1440,height:820});
+  await page.goto('/race-display/race-1?screen=left');
+  const fit=page.getByRole('combobox',{name:'本窗口画面适配',exact:true});
+  const output=page.locator('.race-output'),canvas=output.locator('.race-output-canvas');
+  await expect(fit.locator('option')).toHaveText(['使用后台设置 · 完整显示','完整显示','铺满裁切','拉伸铺满']);
+  const sizeDelta=()=>canvas.evaluate(el=>{
+    const inner=el.getBoundingClientRect(),outer=el.parentElement!.getBoundingClientRect();
+    return {width:Math.round(inner.width-outer.width),height:Math.round(inner.height-outer.height)};
+  });
+  await fit.selectOption('COVER');
+  await expect.poll(async()=>(await sizeDelta()).height).toBeGreaterThan(25);
+  await page.getByRole('button',{name:'重置本窗口调整'}).click();
+  await expect(fit).toHaveValue('');
+  await expect.poll(async()=>(await sizeDelta()).width).toBeLessThan(-25);
+  await fit.selectOption('STRETCH');
+  await page.getByRole('button',{name:'全屏播放',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>!!document.fullscreenElement)).toBe(true);
+  await expect.poll(async()=>Math.max(...Object.values(await sizeDelta()).map(Math.abs))).toBeLessThanOrEqual(1);
+
+  await page.keyboard.press('c');
+  await expect(page.getByLabel('屏幕校准画面')).toHaveAttribute('data-screen','left');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('=');
+  await expect.poll(()=>canvas.evaluate((el:HTMLElement)=>[el.style.left,el.style.top])).toEqual(['53%','50.5%']);
+  await expect.poll(()=>canvas.evaluate(el=>Math.round(el.getBoundingClientRect().height/el.parentElement!.getBoundingClientRect().height*100))).toBe(102);
+  await page.keyboard.press('0');
+  await expect.poll(async()=>(await sizeDelta()).width).toBeLessThan(-25);
+  await expect.poll(async()=>Math.abs((await sizeDelta()).height)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('c');
+  await expect(page.getByLabel('屏幕校准画面')).toHaveCount(0);
+  await expect(output.locator('.race-engine')).toBeVisible();
+  await page.evaluate(()=>document.exitFullscreen());
+  await expect(fit).toHaveValue('');
+  await fit.selectOption('STRETCH');
+  const right=await context.newPage();
+  try{
+    await right.goto('/race-display/race-1?screen=right');
+    await expect(right.getByRole('combobox',{name:'本窗口画面适配',exact:true}).locator('option').first()).toHaveText('使用后台设置 · 铺满裁切');
+  }finally{await right.close();}
+  expect(layoutWrites).toEqual([]);
+  expect(server.commands).toHaveLength(0);
+  expect(server.race.revision).toBe(0);
 });
 
 test('播放端报告就绪与最新版本，校准和静态备用不改变成绩',async({page,context,browser})=>{

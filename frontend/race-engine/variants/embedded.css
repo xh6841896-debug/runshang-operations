@@ -18,3 +18,9 @@
 .demo-scores .action-grid{grid-template-columns:repeat(3,1fr);margin-top:5px;gap:5px}
 .demo-scores .action-grid button{min-height:27px}
 @media(max-width:650px){.film-studio.embedded .workspace{display:flex}.embedded .preview-area{width:100%}}
+/* 投屏窗口只输出两张原生画布，父页面按屏幕映射裁切和缩放。 */
+[data-race-projection] .film-studio.embedded{max-width:none;padding:0}
+[data-race-projection] .film-studio.embedded .workspace{display:block}
+[data-race-projection] .film-studio.embedded .preview-area{border:0}
+[data-race-projection] .film-studio.embedded .preview-area:not([data-screen="both"]){grid-template-columns:minmax(0,1fr)}
+[data-race-projection] .film-studio.embedded .controls{display:none}

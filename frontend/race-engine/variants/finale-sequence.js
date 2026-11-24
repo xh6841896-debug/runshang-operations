@@ -14,7 +14,8 @@ export class FinaleSequence {
     // 台阶沿用原舞台，只有天都峰版本建立 WebGL 上下文；两版沿用同一晋级、计分和颁奖流程。
     const Stage=assets.MountainStage||SummitStage;
     this.opening=opening;this.c=opening.c;this.notify=notify;this.title=new FilmTitle(assets.summitTitle);this.stage=new Stage(assets.flags,assets.trophy);this.mode='round2';this.teams=[];this.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.stage.setExpressions(assets.expressions,assets.terrain);this.ceremony=new SystemAwards(assets);
+    this.stage.setExpressions(assets.expressions,assets.terrain,assets.host);this.ceremony=new (assets.Ceremony||SystemAwards)(assets);
+    this.demo=assets.demo===true;
     this.qualificationPlate=Object.assign(document.createElement('canvas'),{width:W,height:H});
 
     this.awardPlate=Object.assign(document.createElement('canvas'),{width:W,height:H});this.finishers=[];this.awards=null;this.awardAt=0;this.firstSummitAt=0;
@@ -33,7 +34,7 @@ export class FinaleSequence {
     // 导播主动切换或打开转场直达页时按指令播放。直接打开第三关则停在可计分的舞台。
     this.mode=mode;this.event=null;this.playing=!settled&&mode!=='round3';this.time=this.playing?0:DURATION[mode];this.started=performance.now()-this.time*1000;this.lastReport=0;this.tick();
   }
-  stop(){cancelAnimationFrame(this.raf);this.ceremony.stop();this.playing=false;this.event=null;}
+  stop(){cancelAnimationFrame(this.raf);this.raf=null;this.ceremony.stop();this.playing=false;this.event=null;}
   report(){
     this.notify({mode:this.mode,time:this.time,duration:DURATION[this.mode]||0,playing:this.playing,busy:!!this.event||(this.mode==='transition'||this.mode==='award')&&this.playing,finishers:[...this.finishers],awaitingSecond:this.finishers.length===1&&!this.awards,awards:this.awards,teams:this.teams.map(team=>({name:team.name,score:team.score,level:summitLevel(team.score)}))});
   }
@@ -44,16 +45,18 @@ export class FinaleSequence {
     if(this.playing){this.time=Math.min(DURATION[this.mode],(now-this.started)/1000);if(this.time>=DURATION[this.mode]){this.playing=false;if(this.mode==='transition'){this.mode='round3';this.time=0;}}}
     if(this.event&&(now-this.event.at)/1000>=this.event.duration)this.event=null;
     if(this.mode==='round3'&&this.awards&&!this.event&&now>=this.awardAt)this.beginAward(now);
-    this.render();if(now-this.lastReport>100){this.report();this.lastReport=now;}
-    this.raf=requestAnimationFrame(this.tick);
+    // 静止彩排画面无需持续读回 WebGL；加减分和转场时重新驱动对应帧。
+    const active=!this.demo||this.playing||this.event||this.stage.isSummitBusy?.(now);
+    this.render();
+    if(!active||now-this.lastReport>100){this.report();this.lastReport=now;}
+    this.raf=active?requestAnimationFrame(this.tick):null;
   };
   setScore(index,value){
     if(this.mode!=='round3'||this.event||this.awards||this.finishers.includes(index)||!Number.isFinite(value))return;
     const team=this.teams[index],next=boundedScore(value);if(next===team.score)return;
-    const fromLevel=summitLevel(team.score),toLevel=summitLevel(next);
-    const now=performance.now(),duration=this.stage.world?1.02+Math.min(.85,Math.abs(next-team.score)*.012):1.6+Math.abs(toLevel-fromLevel)*.28;
     // 操作者点击计分时总分、路线和角色使用同一段短动画，避免现场操作需要等长镜头。
-    this.event={index,old:team.score,new:next,fromLevel,toLevel,at:now,duration};
+    this.animateScore(index,team.score,next);
+    const {at:now,duration}=this.event;
     team.score=next;
     // 已登顶队伍保持百分，其他队伍可继续计分；首次同分分支一旦进入，就必须等第二队登顶。
     if(next===100){
@@ -63,6 +66,35 @@ export class FinaleSequence {
       if(this.awards)this.awardAt=now+duration*1000+(first?1100:260);
     }
     this.report();
+  }
+  animateScore(index,old,next){
+    const fromLevel=summitLevel(old),toLevel=summitLevel(next);
+    const duration=this.stage.world?1.02+Math.min(.85,Math.abs(next-old)*.012):1.6+Math.abs(toLevel-fromLevel)*.28;
+    this.event={index,old,new:next,fromLevel,toLevel,at:performance.now(),duration};
+  }
+  /** 彩排比分已由控制台计算，渲染器只播放和重现它，满分也不自行跳转颁奖。 */
+  syncDemoProgress(teams,animate){
+    const old=new Map(this.teams.map(team=>[team.id,team.score]));
+    this.teams=teams;
+    const changed=teams.filter(team=>old.get(team.id)!==team.score);
+    if(animate&&this.mode==='round3'&&changed.length===1&&old.has(changed[0].id)){
+      const team=changed[0];
+      this.animateScore(team.index,old.get(team.id),team.score);
+      if(team.score===100)this.stage.queueSummit?.(team.index,this.event.at+this.event.duration*1000,this.reduced);
+    }else if(changed.length){
+      this.event=null;
+    }
+    if(teams.some(team=>team.score===100))this.firstSummitAt||=performance.now()-800;
+    else this.firstSummitAt=0;
+    this.render();
+    this.report();
+    if(this.event&&!this.raf)this.raf=requestAnimationFrame(this.tick);
+  }
+  showDemoAwards(awards,animate){
+    this.awards=awards;
+    this.beginAward(performance.now());
+    if(!animate){this.playing=false;this.time=DURATION.award;this.render();this.report();}
+    else if(!this.raf)this.raf=requestAnimationFrame(this.tick);
   }
   reset(){if(this.event)return;this.finishers=[];this.awards=null;this.awardAt=0;this.firstSummitAt=0;this.stage.reset?.();this.teams.forEach(team=>team.score=0);this.report();}
   /** 演示预设仅用于评审五路进度，不产生100分登顶事件，也不改第二关成绩。 */

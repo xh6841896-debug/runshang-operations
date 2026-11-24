@@ -22,9 +22,9 @@ import "../styles/races.css";
 
 /** 控制台与独立播放页通过服务端快照同步；写失败先复核最新状态，不自动重放计分或覆盖他人操作。 */
 const route=useRoute(), router=useRouter(), id=computed(()=>String(route.params.id));
-// 赛前集中设置，现场计分保持独立；旧背景素材地址映射到赛前设置，不留下失效入口。
+// 旧演示书签也进入屏幕管理，演示和独立播放共用同一选择。
 const sections=[{id:'score',name:'比赛控制'},{id:'display',name:'屏幕管理'},{id:'preflight',name:'赛前配置'},{id:'history',name:'操作记录'}];
-const section=computed(()=>route.query.section==='assets' ? 'preflight' : sections.some(item=>item.id===route.query.section) ? String(route.query.section) : 'score');
+const section=computed(()=>route.query.section==='preview' ? 'display' : route.query.section==='assets' ? 'preflight' : sections.some(item=>item.id===route.query.section) ? String(route.query.section) : 'score');
 const {session,connected,loading,busy,error,lastSyncedAt,refresh,command,accept}=useRaceSession(id);
 const {backgrounds,backgroundError}=useRaceBackgrounds(session);
 // 控制台只补充模块层级，独立屏幕参数与数据同步逻辑保持本机实现。

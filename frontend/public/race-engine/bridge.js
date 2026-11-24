@@ -59,6 +59,8 @@ async function render(snapshot){
     if(!summit){
       const handoff=phase==='QUALIFIED'
       if(!handoff){renderer.syncScores(state.teams,false,snapshot.still);renderer.showQualification(false,snapshot.still,state.finalists)}
+      // 彩排可快速选择下一段。先落定五强卡片，再取飞入起点，避免晋级动画未结束时直接跳到决赛。
+      else if(snapshot.rehearsal&&document.documentElement.dataset.result!=='done')renderer.showQualification(false,snapshot.still,state.finalists)
       const teams=state.finalists.map(no=>state.teams.find(t=>t.no===no)).filter(Boolean).map(t=>({no:t.no,name:t.name}))
       summit=enterSummit(teams,!!snapshot.still,()=>{},!handoff,true,original.rulesVersion===2?100:150)
     }else if(previous?.phase==='AWARDS'&&state.phase==='ROUND3'){

@@ -30,6 +30,8 @@ public class RaceController {
     @GetMapping("/{id}/history") public ResponseEntity<ApiResponse<Object>> history(@PathVariable UUID id) { return result(races.history(id)); }
     // 布局写入复用场次管理权限与并发版本检查，播放地址只负责选择哪一块屏。
     @PutMapping("/{id}/layouts") public ResponseEntity<ApiResponse<Object>> layouts(@PathVariable UUID id,@Valid @RequestBody RaceService.LayoutInput input) { return result(races.layouts(id,input)); }
+    // 播放端通过已有场次读取接口得到模式，只允许管理者发起切换。
+    @PutMapping("/{id}/presentation") public ResponseEntity<ApiResponse<Object>> presentation(@PathVariable UUID id,@Valid @RequestBody RaceService.PresentationInput input) { return result(races.presentation(id,input)); }
     @PutMapping("/{id}") public ResponseEntity<ApiResponse<Object>> update(@PathVariable UUID id,@Valid @RequestBody RaceService.Input input) { return result(races.update(id,input)); }
     // 点名授权与删除分别复核管理员/管理者权限及修订号，复用场次事务与统一禁止缓存响应。
     @GetMapping("/{id}/viewers") public ResponseEntity<ApiResponse<Object>> viewers(@PathVariable UUID id) { return result(races.viewers(id)); }

@@ -6,7 +6,6 @@ import { useRouter } from "vue-router";
 import { raceApi, racePhaseNames, type RaceSession } from "../api/races";
 import { useAuthStore } from "../stores/auth";
 import RaceEditor from "../components/races/RaceEditor.vue";
-import RaceVersionPreview from "../components/races/RaceVersionPreview.vue";
 import PageState from "../components/PageState.vue";
 import AppIcon from "../components/AppIcon.vue";
 import WorkspacePageHeader from "../components/workspace/WorkspacePageHeader.vue";
@@ -18,7 +17,7 @@ import "../styles/races.css";
 
 /** 列表只返回当前员工授权范围内场次；授权变更后可重新读取，空态不代表全库没有比赛。 */
 const router=useRouter(), auth=useAuthStore(), rows=ref<RaceSession[]>([]), busy=ref(true), error=ref(""), creating=ref(false), search=ref(""), page=ref(0), total=ref(0);
-// 场次列表保留控制台主入口，创建后先进入赛前设置，避免遗漏队伍与播放配置。
+// 场次列表负责查找和进入控制台，创建后先进入赛前设置，排行榜演示在所选场次内打开。
 const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
 const pageSize=useDefaultPageSize();
 function paginate(next:number,size:number){pageSize.value=size;void load(next);}
@@ -34,7 +33,6 @@ onMounted(()=>void load());
 <template><div class="race-page">
   <WorkspacePageHeader v-if="linear" :title="$t('赛事大屏')" :subtitle="$t('管理比赛场次、现场计分与屏幕播放。')"><template #actions><button v-if="auth.can('race:manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />{{ $t("新建比赛场次") }}</button></template></WorkspacePageHeader>
   <header v-else class="race-page-heading"><div><h1>{{ $t("赛事大屏") }}</h1><p>{{ $t("统一计分，1、3 号屏独立输出。") }}</p></div><button v-if="auth.can('race:manage')" class="primary-action" @click="creating=true"><AppIcon name="plus" :size="16" />{{ $t("新建比赛场次") }}</button></header>
-  <RaceVersionPreview />
   <ArtForm class="race-list-search" @submit.prevent="load()"><label>{{ $t("查找比赛") }}<input v-model="search" maxlength="160" :placeholder="$t('输入比赛名称')" /></label><button type="submit" class="secondary-action" :disabled="busy">{{ $t("搜索") }}</button><button type="button" class="secondary-action" :disabled="busy" @click="load(page)">{{ $t("刷新列表") }}</button></ArtForm>
   <PageState v-if="busy" kind="loading" :title="$t('正在读取比赛场次')" />
   <PageState v-else-if="error" kind="error" :title="$t('场次加载失败')" :description="$t(error)"><button class="secondary-action" @click="load(page)">{{ $t("重试") }}</button></PageState>

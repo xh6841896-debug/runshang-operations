@@ -3,6 +3,24 @@ import { apiRequest } from "./http";
 /** 场次独立创建，项目关联选填；两侧屏只读取这一份服务端快照，背景标识分别保存。 */
 export type RacePhase = "ROUND2" | "ROUND2_TIEBREAK" | "QUALIFIED" | "ROUND3" | "ROUND3_TIEBREAK" | "FINAL_REVIEW" | "AWARDS";
 export type RaceScreen = "left" | "right";
+// 仅决定两侧屏输出内容，历史场次未配置时沿用正式画面。
+export type RaceScreenPresentation = "LIVE" | "CLASSIC" | "STEPS" | "MOUNTAIN";
+export const racePresentationNames: Record<RaceScreenPresentation,string> = {
+  LIVE:"正式画面", CLASSIC:"线上原版", STEPS:"台阶动画版", MOUNTAIN:"山体 3D 版",
+};
+// 彩排快照只含示例队伍，切换版本时继续沿用同一份演示进度。
+export type RaceDemoPhase = "ROUND2" | "QUALIFIED" | "ROUND3" | "AWARDS";
+export interface RaceDemoState {
+  phase:RaceDemoPhase; teams:RaceTeam[]; finalists:number[]; awards:RaceAwards|null;
+}
+export type RaceDemoAction = {demoAction:RaceDemoPhase|"RESET"} | {demoAction:"SCORE";teamNo:number;delta:number};
+export const raceDemoPhases: ReadonlyArray<{phase:RaceDemoPhase;label:string}> = [
+  {phase:"ROUND2",label:"第二环节"}, {phase:"QUALIFIED",label:"五强晋级"},
+  {phase:"ROUND3",label:"第三环节"}, {phase:"AWARDS",label:"颁奖"},
+];
+// 已保存旧投屏模式的场次在第一次写入彩排前也能显示默认第二环节榜单。
+export const defaultRaceDemo = ():RaceDemoState => ({phase:"ROUND2",finalists:[],awards:null,
+  teams:Array.from({length:10},(_,i)=>({no:i+1,name:`演示队伍 ${String(i+1).padStart(2,"0")}`,round2Score:180-i*10,round3Score:0}))});
 export interface RaceTeam { no: number; name: string; round2Score: number; round3Score: number }
 export interface RaceElementPosition {x:number;y:number}
 export interface RaceScreenLayout {width:number;height:number;fit:"CONTAIN"|"COVER"|"STRETCH";zoom:number;offsetX:number;offsetY:number;elements?:Record<string,RaceElementPosition>}
@@ -16,6 +34,8 @@ export interface RaceState { rulesVersion?:number;finalSection?:"REQUIRED"|"BUZZ
   tiebreakQuestions?: number;
   lastJudgment?: object | null;
   awards?: RaceAwards | null;
+  screenPresentation?: RaceScreenPresentation;
+  screenDemo?: RaceDemoState|null;
 }
 // 待发布名单是管理端预览，投屏以 state.awards 和已发布阶段为准。
 export interface RaceSession { id: string; name: string; projectId: string | null; projectName: string | null; revision: number; state: RaceState; awardPreview?: RaceAwards; canManage: boolean; canManageViewers?: boolean; updatedAt: string }
@@ -46,6 +66,7 @@ function commandId() {
   const text=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''); return `${text.slice(0,8)}-${text.slice(8,12)}-${text.slice(12,16)}-${text.slice(16,20)}-${text.slice(20)}`;
 }
 export const raceApi = {
+  presentation:(id:string,revision:number,presentation:RaceScreenPresentation,action?:RaceDemoAction)=>apiRequest<RaceSession>(`/races/${id}/presentation`,{method:"PUT",...json({revision,presentation,...action})}),
   layouts:(id:string,revision:number,left:RaceScreenLayout,right:RaceScreenLayout)=>apiRequest<RaceSession>(`/races/${id}/layouts`,{method:"PUT",...json({revision,left,right})}),
   playbackStatus: (id:string) => apiRequest<RacePlaybackStatus>(`/races/${id}/playback`),
   reportPlayback: (id:string,report:RacePlaybackReport) => apiRequest<{serverRevision:number}>(`/races/${id}/playback`,{method:"POST",...json(report)}),

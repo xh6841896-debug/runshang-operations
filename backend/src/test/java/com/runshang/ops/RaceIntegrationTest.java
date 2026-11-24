@@ -93,6 +93,56 @@ class RaceIntegrationTest {
         assertThat(java.util.stream.StreamSupport.stream(players.spliterator(),false).map(v->v.path("playback").path("screen").asText()).toList()).containsExactlyInAnyOrder("left","right");
     }
 
+    /** 投屏选择经服务端持久化，播放员可读取，各版切换和恢复均保留正式成绩和布局。 */
+    @Test void presentationSwitchIsScopedAndKeepsScoresAndLayouts() throws Exception {
+        UUID race=create();String url="/api/v1/races/"+race;
+        write(post(url+"/commands"),command(0,30),owner).andExpect(status().isOk());
+        var before=data(getAs(url,owner)).path("state");
+        var viewer=user("CHAIRMAN",department);
+        getAs(url,viewer).andExpect(jsonPath("$.data.state.screenPresentation").value("LIVE"));
+        write(put(url+"/presentation"),Map.of("revision",1,"presentation","STEPS"),viewer)
+                .andExpect(status().isForbidden());
+        write(put(url+"/presentation"),Map.of("revision",1,"presentation","OTHER"),owner)
+                .andExpect(status().isBadRequest());
+        long revision=1;
+        for (String mode:List.of("CLASSIC","STEPS","MOUNTAIN","LIVE")) {
+            var body=Map.of("revision",revision,"presentation",mode);
+            write(put(url+"/presentation"),body,owner).andExpect(status().isOk());
+            write(put(url+"/presentation"),body,owner).andExpect(status().isConflict());
+            JsonNode snapshot=data(getAs(url,viewer));
+            assertThat(snapshot.path("revision").asLong()).isEqualTo(++revision);
+            assertThat(snapshot.path("state").path("screenPresentation").asText()).isEqualTo(mode);
+            for (String unchanged:List.of("teams","phase","leftLayout","rightLayout")) {
+                assertThat(snapshot.path("state").path(unchanged)).isEqualTo(before.path(unchanged));
+            }
+        }
+        write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN"),owner)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.phase").value("ROUND2"));
+        write(put(url+"/presentation"),Map.of("revision",revision,"presentation","MOUNTAIN",
+                        "demoAction","SCORE","teamNo",1,"delta",30),viewer).andExpect(status().isForbidden());
+        for (int delta:List.of(30,-10)) {
+            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN",
+                            "demoAction","SCORE","teamNo",1,"delta",delta),owner).andExpect(status().isOk());
+        }
+        for (String stage:List.of("QUALIFIED","ROUND3")) {
+            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN","demoAction",stage),owner)
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.finalists[0]").value(1));
+        }
+        for (int delta:List.of(30,-10)) {
+            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN",
+                            "demoAction","SCORE","teamNo",1,"delta",delta),owner).andExpect(status().isOk());
+        }
+        write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN","demoAction","AWARDS"),owner)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.awards.firstPrize[0]").value(1));
+        write(put(url+"/presentation"),Map.of("revision",revision,"presentation","STEPS"),owner)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.phase").value("AWARDS"));
+        var result=data(getAs(url,viewer)).path("state");
+        assertThat(result.path("screenDemo").path("teams").get(0).path("round2Score").asInt()).isEqualTo(200);
+        assertThat(result.path("screenDemo").path("teams").get(0).path("round3Score").asInt()).isEqualTo(20);
+        assertThat(result.path("teams")).isEqualTo(before.path("teams"));
+        assertThat(result.path("phase")).isEqualTo(before.path("phase"));
+    }
+
     /** 元素配置通过真实授权接口保存；位置越界、脚本式键名、过期修订和只读写入均被拒绝。 */
     @Test void elementCalibrationIsBoundedRevisionedAndScreenSpecific() throws Exception {
         UUID race=create();String url="/api/v1/races/"+race;
