@@ -78,7 +78,8 @@ https://storage.localhost:19443 {
         -Server
     }
     request_body {
-        max_size 21MB
+        # 与正式网关及 200 MiB 课件上限对齐，避免已扫描的高清图片或 PSD 写入私有桶时被截断。
+        max_size 211MB
     }
     # 必须保留原始 Host 和查询参数，S3 签名依赖它们；私有鉴权由存储服务执行。
     reverse_proxy storage:8333

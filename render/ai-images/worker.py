@@ -9,9 +9,11 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+import numpy as np
 import requests
 from PIL import Image
 from psd_tools import PSDImage
+from psd_tools.constants import Compression
 
 LOG = logging.getLogger("runshang-ai")
 H3_UNET = "minimax_h3_image_pruned_w4a8.safetensors"
@@ -94,8 +96,52 @@ def prepare_source(data, split):
     return output.getvalue()
 
 
-def export_layers(files):
-    """模型结果顺序为从底到顶，PSD 和网页复合预览使用同一顺序。"""
+def restore_layer_pixels(source, layers):
+    """以模型的图层形状和遮挡为参考，用原图像素重建可见部分。"""
+    width, height = source.size
+    resized = [layer.resize(source.size, Image.Resampling.BICUBIC) for layer in layers]
+    restored = [Image.new("RGBA", source.size) for _ in layers]
+    columns = np.arange(width)[None, :]
+    # 分带计算混合权重和颜色，避免大图同时分配多组整幅浮点画布。
+    for top in range(0, height, 128):
+        box = (0, top, width, min(top + 128, height))
+        original = np.asarray(source.crop(box), dtype=np.float32) / 255
+        planes = np.stack([np.asarray(layer.crop(box), dtype=np.float32) / 255 for layer in resized])
+        colors, opacity = planes[..., :3], planes[..., 3]
+        weights = np.empty_like(opacity)
+        transmission = np.ones(original.shape[:2], dtype=np.float32)
+        for index in range(len(layers) - 1, 0, -1):
+            weights[index] = opacity[index] * transmission
+            transmission *= 1 - opacity[index]
+        weights[0] = transmission
+
+        # 原图纹理优先归给当前位置最可见的层，避免重复写进多个层或污染被遮挡的补全部分。
+        visible = weights[..., None]
+        target = original[..., :3]
+        merged = (colors * visible).sum(axis=0)
+        dominant = (weights.argmax(axis=0), np.arange(original.shape[0])[:, None], columns)
+        colors[dominant] = np.clip(colors[dominant] + (target - merged) / weights[dominant][..., None], 0, 1)
+        merged = (colors * visible).sum(axis=0)
+        residual = target - merged
+        # 主导层达到色域边界时，将剩余色差分给仍可见的层，保护合成后的颜色和细字。
+        brighter = np.maximum(residual, 0) / np.maximum(1 - merged, 1e-6)
+        darker = np.maximum(-residual, 0) / np.maximum(merged, 1e-6)
+        colors += np.where(visible > 0, brighter * (1 - colors) - darker * colors, 0)
+
+        # 按原图透明度重新分配每层的有效贡献，保留透明输入的边缘和空白区。
+        source_alpha = original[..., 3]
+        transmission.fill(1)
+        for index in range(len(layers) - 1, -1, -1):
+            contribution = weights[index] * source_alpha
+            np.divide(contribution, transmission, out=opacity[index], where=transmission > 1e-6)
+            transmission -= contribution
+            pixels = np.rint(np.clip(planes[index], 0, 1) * 255).astype(np.uint8)
+            restored[index].paste(Image.fromarray(pixels), box[:2])
+    return restored
+
+
+def export_layers(files, source_data):
+    """按原图画布导出从底到顶的像素图层，网页预览由同一组图层合成。"""
     layers = []
     for data in files:
         with Image.open(io.BytesIO(data)) as image:
@@ -104,10 +150,16 @@ def export_layers(files):
             layers.append(image.copy())
     if len(layers) < 2 or any(layer.size != layers[0].size for layer in layers):
         raise ValueError("Qwen 分层输出数量或画布不一致")
-    psd = PSDImage.new("RGBA", layers[0].size)
-    composite = Image.new("RGBA", layers[0].size)
+    with Image.open(io.BytesIO(source_data)) as original:
+        source = original.convert("RGBA")
+    layers = restore_layer_pixels(source, layers)
+    # 大图图层和合成画布使用无损 ZIP 压缩，避免固定尺寸放大 PSD 体积。
+    compression = Compression.ZIP_WITH_PREDICTION
+    psd = PSDImage.new("RGBA", source.size, compression=compression)
+    psd.background_color = None
+    composite = Image.new("RGBA", source.size)
     for index, layer in enumerate(layers, start=1):
-        psd.create_pixel_layer(image=layer, name=f"Layer {index:02d}")
+        psd.create_pixel_layer(image=layer, name=f"Layer {index:02d}", compression=compression)
         composite.alpha_composite(layer)
     psd_data = io.BytesIO()
     psd.save(psd_data)
@@ -189,7 +241,7 @@ class Worker:
                 if history and history["status"]["completed"]:
                     generated = history["outputs"][OUTPUT]["images"]
                     images = [self.local("GET", "/view", params=output).content for output in generated]
-                    return export_layers(images) if split else (images[0], None)
+                    return export_layers(images, source_data) if split else (images[0], None)
                 if history and history["status"]["status_str"] == "error":
                     error_type = next((msg[1].get("exception_type", "") for msg in history["status"]["messages"]
                                        if msg[0] == "execution_error"), "")
