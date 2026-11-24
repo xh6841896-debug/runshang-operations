@@ -139,6 +139,8 @@ services:
       # FC只接收几何快照；浏览器不持有调用密钥，首次试用累计只允许一项渲染任务。
       APP_VENUE_RENDER_ENDPOINT: ${APP_VENUE_RENDER_ENDPOINT:-}
       APP_VENUE_RENDER_TOKEN: ${APP_VENUE_RENDER_TOKEN:-}
+      # 工作机凭据单独注入后端，空值禁用 AI 任务。
+      APP_AI_IMAGE_WORKER_TOKEN: ${APP_AI_IMAGE_WORKER_TOKEN:-}
       APP_VENUE_RENDER_JOB_LIMIT: ${APP_VENUE_RENDER_JOB_LIMIT:-1}
       # 图纸模型密钥仅由服务器环境注入，不随发布包或日志传输。
       APP_VENUE_DEEPSEEK_API_KEY: ${APP_VENUE_DEEPSEEK_API_KEY:-}

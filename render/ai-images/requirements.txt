@@ -1,0 +1,4 @@
+# 工作机使用固定 HTTP 和 PSD 库，模型运行时由独立的 ComfyUI 提供。
+requests==2.34.2
+Pillow==12.2.0
+psd-tools==1.27.0

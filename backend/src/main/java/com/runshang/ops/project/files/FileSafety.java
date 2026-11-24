@@ -59,6 +59,43 @@ public class FileSafety {
         if(!Set.of("image/png","image/jpeg").contains(Objects.toString(file.getContentType(),"")))reject("场地主视觉只支持PNG或JPG图片");
         return prepare(file,VENUE_VISUAL_MAX_BYTES,true);
     }
+    public static final int AI_IMAGE_MAX_BYTES=50*1024*1024;
+
+    /** AI 输入及输出使用普通图片解码上限，扫描并重新编码 JPEG 和 PNG。 */
+    public CleanFile prepareAiImage(MultipartFile file) {
+        if (!Set.of("image/png","image/jpeg").contains(Objects.toString(file.getContentType(),"")))
+            reject("AI 图片只支持 PNG 或 JPEG");
+        return prepare(file,AI_IMAGE_MAX_BYTES,false);
+    }
+
+    /** PSD 仅由认证工作机生成；受控 RGB/8 位文件经过边界校验和扫描后只能下载。 */
+    public byte[] prepareGeneratedPsd(MultipartFile file) {
+        requireAvailable();
+        if (file.isEmpty() || file.getSize()>AI_IMAGE_MAX_BYTES) reject("PSD 超过允许大小或为空");
+        try (InputStream input=file.getInputStream()) {
+            byte[] bytes=input.readNBytes(AI_IMAGE_MAX_BYTES+1);
+            if (bytes.length<40 || bytes.length>AI_IMAGE_MAX_BYTES) reject("PSD 文件大小不符合限制");
+            var header=java.nio.ByteBuffer.wrap(bytes);
+            if (header.getInt()!=0x38425053 || header.getShort()!=1 || header.getInt()!=0 || header.getShort()!=0)
+                reject("工作机未返回标准 PSD 格式");
+            int channels=header.getShort(), height=header.getInt(), width=header.getInt();
+            if (channels<3 || channels>4 || width<1 || height<1 || (long)width*height>MAX_IMAGE_PIXELS
+                    || header.getShort()!=8 || header.getShort()!=3) reject("PSD 不符合 8 位 RGB 画布限制");
+            // 标准 PSD 的色彩、资源及图层段都有长度字段，拒绝截断或越界段。
+            for (int section=0; section<3; section++) {
+                if (header.remaining()<4) reject("PSD 文件不完整");
+                long length=Integer.toUnsignedLong(header.getInt());
+                if (length>header.remaining()-2L || section==2 && length==0) reject("PSD 图层文件不完整");
+                header.position(header.position()+(int)length);
+            }
+            if (header.remaining()<3 || (header.getShort()&0xffff)>3) reject("PSD 合成预览不完整");
+            scan(bytes);
+            return bytes;
+        } catch (IOException e) {
+            throw new ApiException("FILE_PROCESSING_FAILED","无法安全读取 PSD",HttpStatus.BAD_REQUEST);
+        }
+    }
+
     private CleanFile prepare(MultipartFile file,long ordinaryMaxBytes,boolean venueVisual) {
         requireAvailable(); String name=Normalizer.normalize(Objects.toString(file.getOriginalFilename(),""),Normalizer.Form.NFKC);
         if(name.isBlank() || name.startsWith(".") || name.endsWith(".") || !name.equals(name.trim()))reject("文件名为空或首尾含不支持的空格、句点，请重新命名后重试");

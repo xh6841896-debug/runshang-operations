@@ -69,6 +69,8 @@ export const routes: RouteRecordRaw[] = [
       { path: "projects/:project/activities/:activity/registration-design", name: "registration-design", component: () => import("../views/RegistrationDesignerView.vue"), props: (route: RouteLocationNormalized) => ({ key: route.path }), meta: { title: "报名页面设计", permission: "project:read" } },
       // 场次入口与控制台在工作区内，独立播放路由使用同样的员工权限但不加载后台外壳。
       { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
+      // AI 工具作为独立员工入口，任务归属由服务端校验。
+      { path: "ai-images", name: "ai-images", component: () => import("../views/AiImagesView.vue"), meta: { title: "AI 生图与分层" } },
       { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },
       { path: "resources", name: "resources", component: () => import("../views/ResourcesView.vue"), meta: { title: "共享资源", permission: "resource:read" } },
       {

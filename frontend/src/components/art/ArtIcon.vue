@@ -18,6 +18,7 @@ import task from '@iconify-icons/ri/task-line';
 import file from '@iconify-icons/ri/file-list-3-line';
 import users from '@iconify-icons/ri/team-line';
 import flag from '@iconify-icons/ri/flag-line';
+import sparkle from '@iconify-icons/ri/sparkling-line';
 import close from '@iconify-icons/ri/close-line';
 import down from '@iconify-icons/ri/arrow-down-s-line';
 import user from '@iconify-icons/ri/user-3-line';
@@ -49,7 +50,7 @@ import eye from '@iconify-icons/ri/eye-line';
 import eyeOff from '@iconify-icons/ri/eye-off-line';
 // 与参考系统相同的 Remix 图标在构建时打包，内网运行不向图标服务发起请求。
 defineProps<{name:string; size?:number}>();
-const icons={menu,refresh,apps,search,fullscreen,translate,bell,message,settings,moon,sun,home,folder,calendar,task,file,users,flag,close,down,user,lock,logout,check,more,book,shield,building,edit,download,play,back,save,undo,redo,add,cursor,pan,ruler,move,rotate,copy,delete:trash,eye,eyeOff} as const;
+const icons={menu,refresh,apps,search,fullscreen,translate,bell,message,settings,moon,sun,home,folder,calendar,task,file,users,flag,sparkle,close,down,user,lock,logout,check,more,book,shield,building,edit,download,play,back,save,undo,redo,add,cursor,pan,ruler,move,rotate,copy,delete:trash,eye,eyeOff} as const;
 function resolve(name:string){return icons[name as keyof typeof icons]||icons.folder;}
 </script>
 <template><Icon :icon="resolve(name)" :width="size||20" :height="size||20" aria-hidden="true" class="art-icon" /></template>

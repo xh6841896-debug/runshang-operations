@@ -110,6 +110,8 @@ services:
       # 渲染密钥只注入后端；首轮累计任务上限1，核对实际CU后才能显式提高。
       APP_VENUE_RENDER_ENDPOINT: ${APP_VENUE_RENDER_ENDPOINT:-}
       APP_VENUE_RENDER_TOKEN: ${APP_VENUE_RENDER_TOKEN:-}
+      # 工作机凭据单独注入后端，空值禁用 AI 任务。
+      APP_AI_IMAGE_WORKER_TOKEN: ${APP_AI_IMAGE_WORKER_TOKEN:-}
       APP_VENUE_RENDER_JOB_LIMIT: ${APP_VENUE_RENDER_JOB_LIMIT:-1}
       # 凭证仅授予目标FC函数调用权限；临时STS凭证同时传入安全令牌。
       ALIBABA_CLOUD_ACCESS_KEY_ID: ${ALIBABA_CLOUD_ACCESS_KEY_ID:-}

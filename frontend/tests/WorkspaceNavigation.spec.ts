@@ -62,7 +62,9 @@ describe("模块导航与页面层级", () => {
     await router.push("/projects"); await router.isReady();
     wrapper = mount(AppShell, { global: { plugins: [router], stubs: { AccountMenu: true, WorkspaceNotifications: true, ElDrawer: true } } });
     await flushPromises();
-    expect(wrapper.findAll(".art-menu-link-row > a").map(a => a.text())).toEqual(["工作台", "赛事大屏"]);
+    // 图片工具与赛事是同级入口，员工无需独立项目权限即可进入工具页。
+    expect(wrapper.findAll(".art-menu-link-row > a").map(a => a.text())).toEqual(["工作台", "赛事大屏", "AI 生图与分层"]);
+    expect(routerFor().resolve("/ai-images").meta.public).not.toBe(true);
     expect(wrapper.findAll(".art-menu-parent").map(a=>a.text())).toEqual(["项目管理","执行协作","共享资源","系统管理"]);
     expect(wrapper.find(".art-menu").text()).not.toContain("系统设置");
     expect(wrapper.get("nav[aria-label='页面位置']").text()).toBe("项目管理");

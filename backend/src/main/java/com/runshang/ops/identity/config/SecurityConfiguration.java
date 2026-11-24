@@ -100,6 +100,33 @@ public class SecurityConfiguration {
         return registration;
     }
 
+    /** GPU 工作机仅凭专用请求头通过独立的无会话过滤链，员工接口仍受 CSRF 保护。 */
+    @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain gpuWorkerChain(HttpSecurity http, ObjectMapper mapper,
+            @Value("${APP_AI_IMAGE_WORKER_TOKEN:}") String workerToken) throws Exception {
+        byte[] expected = workerToken.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        http.securityMatcher("/api/v1/ai-worker/**")
+                .csrf(csrf -> csrf.disable())
+                .requestCache(cache -> cache.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(
+                        org.springframework.security.config.http.SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+                .addFilterBefore((rawRequest, rawResponse, chain) -> {
+                    var request = (jakarta.servlet.http.HttpServletRequest) rawRequest;
+                    var response = (jakarta.servlet.http.HttpServletResponse) rawResponse;
+                    String supplied = java.util.Objects.toString(request.getHeader("X-AI-Worker-Token"), "");
+                    if (expected.length < 32 || !java.security.MessageDigest.isEqual(expected,
+                            supplied.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                        writeSecurityError(response, mapper, HttpServletResponse.SC_FORBIDDEN,
+                                "ACCESS_DENIED", "工作机认证失败", RequestIdFilter.current(request));
+                        return;
+                    }
+                    chain.doFilter(request, response);
+                }, org.springframework.security.web.access.intercept.AuthorizationFilter.class);
+        return http.build();
+    }
+
     /** 组装完整安全过滤链和 URL 级最小权限规则。 */
     @Bean
     SecurityFilterChain securityFilterChain(

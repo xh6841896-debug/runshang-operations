@@ -8,6 +8,7 @@ export const artNavigation:ArtNavigationItem[]=[
  {to:'/materials',label:'材料中心',icon:'file',permission:'project:read',group:'workspace'},
  {to:'/resources',label:'共享资源',icon:'users',permission:'resource:read',group:'resources'},
  {to:'/races',label:'赛事大屏',icon:'flag',permission:'race:read',group:'resources'},
+ {to:'/ai-images',label:'AI 生图与分层',icon:'sparkle',permission:'',group:'resources'},
  {to:'/admin/users',label:'用户管理',icon:'users',permission:'identity:manage',group:'system'},
  {to:'/admin/roles',label:'角色管理',icon:'shield',permission:'identity:manage',group:'system'},
  {to:'/admin/departments',label:'部门管理',icon:'building',permission:'identity:manage',group:'system'},
