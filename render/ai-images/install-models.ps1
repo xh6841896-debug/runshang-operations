@@ -10,7 +10,10 @@ $models=@(
     @{Repo='Comfy-Org/HunyuanVideo_1.5_repackaged'; Path='split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors'; Size=9384670680; Sha256='cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4'}
     @{Repo='Comfy-Org/Qwen-Image-Layered'; Path='split_files/vae/qwen_image_layered_vae.safetensors'; Size=253816616; Sha256='c5320595fc61859ccdd0282184208f7b781c983b8ce4c6bc3e7723a807d3d28d'}
 )
-$models | ForEach-Object -Parallel {
+# 独立下载失败时继续其他文件，最终只接受全部得到校验结果的模型。
+$ErrorActionPreference='Continue'
+$verified=@($models | ForEach-Object -Parallel {
+    $ErrorActionPreference='Stop'
     $repo=$_.Repo
     $modelPath=$_.Path
     $size=$_.Size
@@ -20,6 +23,7 @@ $models | ForEach-Object -Parallel {
         if ((Get-Item -LiteralPath $file).Length -ne $size -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) {
             throw "已安装权重与发行文件不符 $modelPath"
         }
+        Write-Output $modelPath
         return
     }
     New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
@@ -38,9 +42,7 @@ $models | ForEach-Object -Parallel {
     if (!(Test-Path -LiteralPath $part) -or (Get-Item -LiteralPath $part).Length -ne $size) { throw "权重下载未完整 $modelPath" }
     if ((Get-FileHash -LiteralPath $part).Hash -ne $hash) { throw "权重 SHA256 不匹配 $modelPath" }
     Move-Item -LiteralPath $part -Destination $file
-    Write-Output "模型校验通过 $modelPath"
-} -ThrottleLimit 4 -ErrorAction Continue
-foreach ($model in $models) {
-    $file=Join-Path $base ('runtime/models/'+($model.Path -replace '^split_files/',''))
-    if (!(Test-Path -LiteralPath $file)) { throw '仍有模型缺失，续传文件已保留' }
-}
+    Write-Output $modelPath
+} -ThrottleLimit 4)
+$verified | ForEach-Object { Write-Output "模型校验通过 $_" }
+if ($verified.Count -ne $models.Count) { throw '仍有模型缺失或校验失败，续传文件已保留' }
