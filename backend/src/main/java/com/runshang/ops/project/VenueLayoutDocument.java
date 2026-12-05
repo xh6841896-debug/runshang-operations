@@ -70,9 +70,16 @@ final class VenueLayoutDocument {
             number(item,"x",0,300); number(item,"y",0,300); number(item,"width",0.02,300); number(item,"length",0.02,300); number(item,"height",0.01,50); number(item,"rotation",-360,360);
             if(!item.has("model")&&Set.of("DOOR","WINDOW","BACKDROP","TRUSS").contains(item.path("type").asText())&&(item.path("width").asDouble()<.4||item.path("height").asDouble()<.3))fail("框架宽度至少0.4米，高度至少0.3米");
             if(!item.path("seats").isIntegralNumber() || item.path("seats").asInt()<0 || item.path("seats").asInt()>100) fail("座位数应为0至100");
+            double width=item.path("width").asDouble(),depth=item.path("length").asDouble();
+            if(item.has("screenCurve")){
+                if(!item.path("type").asText().equals("SCREEN"))fail("只有屏幕可以设置弧度");
+                number(item,"screenCurve",-120,120);
+                // 增加圆弧拱高，按弯曲后的占地验证越界；宽度仍为屏幕端到端直线距离。
+                depth+=width/2*Math.tan(Math.toRadians(Math.abs(item.path("screenCurve").asDouble()))/4);
+            }
             double radians=Math.toRadians(item.path("rotation").asDouble());
-            double halfX=(Math.abs(Math.cos(radians))*item.path("width").asDouble()+Math.abs(Math.sin(radians))*item.path("length").asDouble())/2;
-            double halfY=(Math.abs(Math.sin(radians))*item.path("width").asDouble()+Math.abs(Math.cos(radians))*item.path("length").asDouble())/2;
+            double halfX=(Math.abs(Math.cos(radians))*width+Math.abs(Math.sin(radians))*depth)/2;
+            double halfY=(Math.abs(Math.sin(radians))*width+Math.abs(Math.cos(radians))*depth)/2;
             double x=item.path("x").asDouble(),y=item.path("y").asDouble();
             if(x-halfX<-.001 || y-halfY<-.001 || x+halfX>room.path("width").asDouble()+.001 || y+halfY>room.path("length").asDouble()+.001) fail("物品“"+item.path("label").asText()+"”超出场地，请调整位置或尺寸");
             if(item.path("height").asDouble()+item.path("bottom").asDouble()>room.path("height").asDouble()) fail("物品高度超过层高");

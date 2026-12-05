@@ -36,9 +36,13 @@ public class MaterialFileController {
     /** 直接归档沿用 JSON 请求的 CSRF 校验，客户端仅提交筛选和目标材料，不能指定存储地址。 */
     @PostMapping("/generated-materials") public ApiResponse<Object> generated(@PathVariable UUID project,@Valid @RequestBody MaterialFileService.GeneratedInput input) { return result(service.archiveGenerated(project,input)); }
     @GetMapping("/materials/{material}/files") public ApiResponse<Object> versions(@PathVariable UUID project,@PathVariable UUID material) { return result(service.versions(project,material)); }
+    /** 可选标识对应一次用户上传操作。网络断开重试沿用标识，主动重新上传使用新标识。 */
     @PostMapping(value="/materials/{material}/files",consumes="multipart/form-data")
     public ApiResponse<Object> upload(@PathVariable UUID project,@PathVariable UUID material,@RequestPart MultipartFile file,
-            @RequestParam @PositiveOrZero long revision,@RequestParam(required=false) @Size(max=1000) String reason) { return result(service.upload(project,material,file,revision,reason)); }
+            @RequestParam @PositiveOrZero long revision,@RequestParam(required=false) @Size(max=1000) String reason,
+            @RequestParam(required=false) @Size(max=1000) String originalPath,@RequestParam(required=false) UUID uploadRequestId) {
+        return result(service.upload(project,material,file,revision,reason,originalPath,uploadRequestId));
+    }
     @PostMapping("/materials/{material}/files/{version}/download") public ResponseEntity<ApiResponse<Object>> download(@PathVariable UUID project,@PathVariable UUID material,@PathVariable UUID version) {
         return ResponseEntity.ok().header("Cache-Control","no-store").body(result(service.download(project,material,version)));
     }

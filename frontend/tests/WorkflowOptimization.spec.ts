@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "../src/stores/auth";
 import { useFormDraft } from "../src/composables/useFormDraft";
 import { ApiError } from "../src/api/http";
+import { emptyProfile, type Resource } from "../src/api/resources";
 import FormDraftNotice from "../src/components/FormDraftNotice.vue";
 import LecturerProfile from "../src/components/projects/LecturerProfile.vue";
 import AgendaCourseware from "../src/components/projects/AgendaCourseware.vue";
@@ -64,6 +65,8 @@ describe("员工草稿", () => {
 });
 
 describe("项目创建与讲师课件操作", () => {
+  // 讲师资料与资源目录共用主档契约，夹具带上正常返回的状态和字段。
+  const lecturer: Resource = {id:"l",kind:"LECTURER",name:"王老师",region:"福州",creditCode:null,profile:{...emptyProfile(),organization:"学院"},status:"ACTIVE",revision:0};
   it("项目四个分区反复切换不残留空白或破坏节点", async () => {
     const project = { id: "p", name: "测试项目", code: "P-1", status: "ACTIVE", canManage: false, executionInitialized: true, snapshot: { typeName: "培训", typeCode: "TRAINING", definition: {} }, enabledModules: ["activities", "lecturers"], revision: 0, departmentName: "部门", managerName: "员工", region: "福州" };
     mocks.request.mockResolvedValue(project);
@@ -98,17 +101,18 @@ describe("项目创建与讲师课件操作", () => {
     expect(wrapper!.get("input[name=name]").attributes("required")).toBeDefined();
   });
   it("讲师活动记录显示活动、议程和授课状态，并保留直达链接", async () => {
-    wrapper = mount(LecturerProfile, { props: { resource: { id: "l", name: "王老师", region: "福州", profile: { organization: "学院" } }, files: [], history: [{ id: "u", projectId: "p", projectName: "培训项目", activityId: "a", activityName: "春季培训", agendaId: "g", agendaName: "专题课程", startsAt: "2035-06-01T01:00:00Z", activityStatus: "PLANNED", confirmedAt: null }] }, global: { stubs: { RouterLink: { props: ["to"], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } });
+    wrapper = mount(LecturerProfile, { props: { resource:lecturer,canEdit:false,files: [], history: [{ id: "u", projectId: "p", projectName: "培训项目", activityId: "a", activityName: "春季培训", agendaId: "g", agendaName: "专题课程", startsAt: "2035-06-01T01:00:00Z", activityStatus: "PLANNED", confirmedAt: null }] }, global: { stubs: { RouterLink: { props: ["to"], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } } });
     await wrapper!.findAll("button").find(button => button.text() === "活动记录")!.trigger("click");
     expect(wrapper!.text()).toContain("春季培训"); expect(wrapper!.text()).toContain("培训项目"); expect(wrapper!.text()).toContain("授课未确认");
     expect(wrapper!.get("a").attributes("data-to")).toContain('/resources/l/activities/p/a');
   });
   it("同名课件按不可变版本分别显示使用统计，文件页保留照片管理入口", async () => {
     mocks.request.mockImplementation(async (path:string)=>path.endsWith("/summary") ? [{sourceId:"v1",usageCount:3,lastActivityName:"春季培训",lastUsedAt:"2035-06-01"}] : []);
-    wrapper=mount(LecturerProfile,{props:{resource:{id:"l",name:"讲师",profile:{}},files:[{id:"v1",name:"同名课程.pdf",category:"课件",version:1,uploaded_at:"2035-01-01"},{id:"v2",name:"同名课程.pdf",category:"课件",version:2,uploaded_at:"2035-02-01"}],history:[]},global:{stubs:{RouterLink:true}}});
+    wrapper=mount(LecturerProfile,{props:{resource:lecturer,canEdit:false,files:[{id:"v1",name:"同名课程.pdf",category:"课件",version:1,uploaded_at:"2035-01-01"},{id:"v2",name:"同名课程.pdf",category:"课件",version:2,uploaded_at:"2035-02-01"}],history:[]},global:{stubs:{RouterLink:true}}});
     await wrapper.findAll("button").find(button=>button.text()==="课件与文件")!.trigger("click");await flushPromises();
     const rows=wrapper.findAll(".courseware-usage");expect(rows[0]!.text()).toContain("已关联 3 场活动");expect(rows[0]!.text()).toContain("春季培训");expect(rows[1]!.text()).toContain("已关联 0 场活动");
-    useAuthStore().user!.permissions.push("resource:manage");await nextTick();expect(wrapper.text()).toContain("管理课件与照片");
+    expect(wrapper.text()).not.toContain("管理课件与照片");
+    await wrapper.setProps({canEdit:true});expect(wrapper.text()).toContain("管理课件与照片");
   });
   it("在议程中选定课件版本，提交项目与议程上下文及当前修订号", async () => {
     const state = { material: { id: "m", revision: 7 }, versions: [], canLink: true, sharedFiles: [{ id: "file-v2", name: "课程", version: 2, uploadedAt: "2035-01-01T00:00:00Z" }] };

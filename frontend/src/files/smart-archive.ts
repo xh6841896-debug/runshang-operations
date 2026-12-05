@@ -1,7 +1,7 @@
-import { fingerprint, fileExtensions } from './upload';
+import { fingerprint, fileExtensions, type FilePolicy } from './upload';
 import { abortArchive, archiveTick, archiveItemLimit, readArchiveSources, safeArchiveFilename, type ArchiveSource, type ArchiveSources } from './archive-sources';
 import { extractArchiveText } from './archive-documents';
-import { analyzeArchivePhoto, compressArchivePhoto, similarArchivePhotos, type PhotoMetric } from './archive-photos';
+import { analyzeArchivePhoto, archiveImageDimensions, compressArchivePhoto, similarArchivePhotos, type PhotoMetric } from './archive-photos';
 
 /** 一键整理只在本机生成可解释计划；跳过录像后才读取字节，所有业务写入留到用户确认整批归档之后。 */
 export type ArchiveRole='PLAN'|'RECORD'|'COURSEWARE'|'PHOTO'|'PUBLICITY'|'INTERNAL'|'OTHER';
@@ -9,8 +9,10 @@ export type ArchiveDecision='keep'|'skip'|'duplicate'|'review';
 export interface ArchiveCandidate {key:string;kind:'LECTURER'|'VENUE';name:string;organization:string;address:string;region:string}
 export interface SmartArchiveEntry {
   id:string;source:ArchiveSource;group:string;role:ArchiveRole;decision:ArchiveDecision;reason:string;sourceHash:string;text:string;aliases:string[];
-  photo?:PhotoMetric;photoOverride?:boolean;preparedFile?:File;preparedSize?:number;speakerKey:string;date:string;categoryId:string;projectId:string;activityId:string;
+  photo?:PhotoMetric;photoOverride?:boolean;resizeOnServer?:boolean;preparedFile?:File;preparedSize?:number;speakerKey:string;date:string;categoryId:string;projectId:string;activityId:string;
   status:'ready'|'uploading'|'saved'|'failed'|'cancelled';progress:number;bytesPerSecond?:number;materialId?:string;sharedId?:string;error:string;
+  // 文件补传与共享关联独立，已入库的材料不会因共享失败重新进入上传队列。
+  repair?:'replace'|'retry';shareError?:string;errorRequestId?:string;alreadyArchived?:boolean;
 }
 export interface SmartArchivePlan {entries:SmartArchiveEntry[];candidates:ArchiveCandidate[];warnings:string[];dispose:()=>Promise<void>}
 export const archiveRoleNames:Record<ArchiveRole,string>={PLAN:'项目方案',RECORD:'过程记录',COURSEWARE:'讲师课件',PHOTO:'现场照片',PUBLICITY:'宣传成果',INTERNAL:'内部凭证',OTHER:'其他材料'};
@@ -80,7 +82,16 @@ function collectClues(plan:SmartArchivePlan){
       if(after){const lecturer=speakerLine(after);if(lecturer)add({kind:'LECTURER',...lecturer,address:'',region:''});}
     }
     const venueIndex=lines.findIndex(line=>/活动场地|活动地点|会议地点|举办地点/.test(line));
-    if(venueIndex>=0){const line=lines[venueIndex]!,same=line.split(/[：:]/).slice(1).join('：'),address=(same || lines[venueIndex+1] || '').trim();if(address.length>=8 && address.length<=500 && /楼|馆|会议室|酒店|园|中心/.test(address))add({kind:'VENUE',name:address.slice(0,160),organization:'',address,region:''});}
+    if(venueIndex>=0){
+      const line=lines[venueIndex]!,next=lines[venueIndex+1]||'',same=line.split(/[：:]/).slice(1).join('：');
+      const venue=(same||next).trim();
+      // 只有紧邻场地的明确地址字段或带门牌的括注才提取为地址；场地名称保留厅室线索。
+      const inline=venue.match(/^(.+?)[（(]([^（）()]*\d+\s*号[^（）()]*)[）)]$/);
+      const name=(inline?.[1]||venue).trim();
+      const address=(next.match(/^(?:详细地址|场地地址|会场地址|地址)[：:]\s*(.+)$/)?.[1]||inline?.[2]||venue).trim();
+      if(name&&address.length>=8&&address.length<=500&&/楼|馆|会议室|酒店|园|中心|路|街|巷|弄/.test(name+' '+address))
+        add({kind:'VENUE',name:name.slice(0,160),organization:'',address,region:''});
+    }
   }
   // 身份只以材料正文及明确姓名为线索；模板“汇报人”等占位词不能生成讲师档案。
   for(const entry of plan.entries.filter(row=>row.decision==='keep' && row.role==='COURSEWARE')){
@@ -110,7 +121,7 @@ export function recommendArchivePhotos(plan:SmartArchivePlan,count=5){
     for(const entry of entries){entry.decision=selected.includes(entry)?'keep':'skip';entry.reason=selected.includes(entry)?'保留活动照片，上传压缩副本。':'未入选本组精选照片；可点保留这张，原图仍在本机。';}
   }
 }
-export async function analyzeSmartArchive(files:File[],options:{signal:AbortSignal;photoCount?:number;progress:(stage:string,current:number,total:number)=>void}):Promise<SmartArchivePlan>{
+export async function analyzeSmartArchive(files:File[],options:{signal:AbortSignal;photoCount?:number;imageResize?:FilePolicy['imageResize'];progress:(stage:string,current:number,total:number)=>void}):Promise<SmartArchivePlan>{
   const {signal,progress}=options;let sources:ArchiveSources|undefined;
   try{
     progress('扫描目录',0,0);sources=await readArchiveSources(files,signal,count=>progress('扫描目录',count,0));
@@ -128,7 +139,17 @@ export async function analyzeSmartArchive(files:File[],options:{signal:AbortSign
         if(duplicate){entry.decision='duplicate';entry.reason=`内容与 ${duplicate.source.path} 完全相同，作为重复副本处理；是否上传以对应文件的处理结果为准。`;duplicate.aliases.push(source.path);continue;}seen.set(identity,entry);
         if(entry.role==='PHOTO'){
           if(++photos>2000){entry.decision='review';entry.reason='本批活动照片超过 2000 张，请按活动分批整理。';continue;}
-          try{entry.photo=await analyzeArchivePhoto(file,signal);if(entry.photo.paperLike){entry.role='RECORD';entry.reason='疑似扫描凭证，自动保留，不参与照片精选。';}}catch(error){if(signal.aborted)throw error;entry.decision='review';entry.reason=error instanceof Error?error.message:'图片无法自动识别。';}
+          try{
+            const resize=options.imageResize;
+            if(resize?.extensions.includes(source.extension)){
+              const {width,height}=await archiveImageDimensions(file,resize.maxSourcePixels);
+              if(Math.max(width,height)>resize.maxSourceEdge)throw Error('图片单边过长，请降低宽高后替换。');
+              // 大于浏览器分析上限的原图交给服务端采样，保留活动照片归属并避免在本机完整解码。
+              if(width*height>80_000_000){entry.resizeOnServer=true;entry.reason='大尺寸原图将在保存时自动缩小。';continue;}
+            }
+            entry.photo=await analyzeArchivePhoto(file,signal);
+            if(entry.photo.paperLike){entry.role='RECORD';entry.reason='疑似扫描凭证，自动保留，不参与照片精选。';}
+          }catch(error){if(signal.aborted)throw error;entry.decision='review';entry.reason=error instanceof Error?error.message:'图片无法自动识别。';}
         }else if((['PLAN','COURSEWARE'].includes(entry.role) || entry.role==='OTHER' && /^(pptx|docx|pdf)$/.test(source.extension)) && textBytes<2_000_000){
           try{entry.text=(await extractArchiveText(file,signal)).slice(0,Math.min(40_000,2_000_000-textBytes));textBytes+=entry.text.length;if(entry.role==='OTHER' && /主讲[：:]|授课人|课程讲义|讲师[：:]/.test(entry.text))entry.role='COURSEWARE';}catch(error){if(signal.aborted)throw error;entry.reason='正文暂不能读取，已按目录和文件名分类；仍可归档原件。';}
         }
@@ -140,11 +161,11 @@ export async function analyzeSmartArchive(files:File[],options:{signal:AbortSign
 }
 export async function loadArchiveUpload(entry:SmartArchiveEntry,signal:AbortSignal){
   abortArchive(signal);if(entry.preparedFile)return entry.preparedFile;let file=await entry.source.open(signal);
-  if(entry.role==='PHOTO')file=await compressArchivePhoto(file,signal);
+  if(entry.role==='PHOTO'&&!entry.resizeOnServer)file=await compressArchivePhoto(file,signal);
   const name=safeArchiveFilename(file.name);return name===file.name?file:new File([file],name,{type:file.type,lastModified:0});
 }
 export async function prepareArchivePhotos(plan:SmartArchivePlan,signal:AbortSignal,progress?:(current:number,total:number)=>void){
-  const photos=plan.entries.filter(entry=>entry.decision==='keep'&&entry.role==='PHOTO');let retained=0;
+  const photos=plan.entries.filter(entry=>entry.decision==='keep'&&entry.role==='PHOTO'&&!entry.resizeOnServer);let retained=0;
   for(let index=0;index<photos.length;index++){
     const entry=photos[index]!;abortArchive(signal);progress?.(index+1,photos.length);
     try{const file=await loadArchiveUpload(entry,signal);entry.preparedSize=file.size;if(retained+file.size<=64*1024**2){entry.preparedFile=file;retained+=file.size;}}

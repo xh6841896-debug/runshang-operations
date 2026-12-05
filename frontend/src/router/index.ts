@@ -51,10 +51,13 @@ export const routes: RouteRecordRaw[] = [
       },
       { path: "projects/:id", name: "project-detail", component: () => import("../views/ProjectDetailView.vue"), meta: { title: "项目详情", permission: "project:read" } },
       // 列表和详情分别拥有模块地址，组件继续复用原项目接口及授权，刷新也不会切换到项目管理。
-      ...(["activities", "tasks", "materials"] as const).map(kind => ({
-        path: kind, name: kind, component: kind==='materials'?() => import("../views/MaterialCenterView.vue"):() => import("../views/WorkflowCenterView.vue"), props: { kind },
-        meta: { title: { activities: "活动管理", tasks: "任务中心", materials: "材料中心" }[kind], permission: "project:read" },
+      ...(["activities", "tasks"] as const).map(kind => ({
+        path: kind, name: kind, component: () => import("../views/WorkflowCenterView.vue"), props: { kind },
+        meta: { title: { activities: "活动管理", tasks: "任务中心" }[kind], permission: "project:read" },
       })),
+      // 三种文件视图共用工作台和导航标签。旧文件地址保留目录、筛选与回收站状态。
+      { path: "materials", name: "materials", component: () => import("../views/MaterialFilesWorkspaceView.vue"), meta: { title: "材料与文件" } },
+      { path: "files", redirect: to => ({ name: "materials", query: { ...to.query, view: "files" }, hash: to.hash }) },
       ...(["activities", "tasks", "materials"] as const).flatMap(kind => [
         { path: `${kind}/:project`, name: `${kind}-project`, component: () => import("../views/WorkflowRecordView.vue"), props: { kind }, meta: { section: kind, title: { activities: "活动安排", tasks: "项目任务", materials: "项目材料" }[kind], permission: "project:read" } },
         { path: `${kind}/:project/:${kind === "activities" ? "activity" : "record"}`, name: `${kind}-detail`, component: () => import("../views/WorkflowRecordView.vue"), props: { kind }, meta: { section: kind, title: { activities: "活动详情", tasks: "任务详情", materials: "材料详情" }[kind], permission: "project:read" } },
@@ -71,6 +74,8 @@ export const routes: RouteRecordRaw[] = [
       { path: "races", name: "races", component: () => import("../views/RacesView.vue"), meta: { title: "赛事大屏", permission: "race:read" } },
       // AI 工具作为独立员工入口，任务归属由服务端校验。
       { path: "ai-images", name: "ai-images", component: () => import("../views/AiImagesView.vue"), meta: { title: "AI 生图与分层" } },
+      // 独立台阶演示只使用样例，进入控制台仍要求赛事管理权限。
+      { path: "races/demo/steps", name: "race-demo", component: () => import("../components/races/RaceVersionPreview.vue"), props: { demo: true }, meta: { title: "演示控制台", permission: "race:manage" } },
       { path: "races/:id", name: "race-control", component: () => import("../views/RaceControlView.vue"), meta: { title: "比赛控制台", permission: "race:read" } },
       { path: "resources", name: "resources", component: () => import("../views/ResourcesView.vue"), meta: { title: "共享资源", permission: "resource:read" } },
       {
@@ -83,7 +88,6 @@ export const routes: RouteRecordRaw[] = [
       {path:'admin/identity',name:'identity',redirect:'/admin/users'},
       ...([['users','employees','用户管理'],['roles','roles','角色管理'],['departments','departments','部门管理'],['logs','audit','操作日志']] as const).map(([path,section,title])=>({path:'admin/'+path,name:'identity-'+path,component:()=>import('../views/IdentityView.vue'),props:{section},meta:{title,permission:'identity:manage'}})),
       {path:'admin/positions',name:'positions',component:()=>import('../views/PositionsView.vue'),meta:{title:'岗位管理',permission:'identity:manage'}},
-      {path:'files',name:'file-center',component:()=>import('../views/FileCenterView.vue'),meta:{title:'文件中心'}},
       // 回收站细分权限由页面和服务端按记录类型复核，不扩大现有管理范围。
       { path: "recycle-bin", name: "recycle-bin", component: () => import("../views/RecycleBinView.vue"), meta: { title: "回收站" } },
       { path: "account/security", name: "personal-security", component: () => import("../views/PersonalSecurityView.vue"), meta: { title: "账号与密码" } },
@@ -148,7 +152,11 @@ router.beforeEach(async (to) => {
   // 临时密码账号只能进入本人改密页，后端对全部 API 独立实施相同限制。
   if (auth.user?.passwordChangeRequired && to.name !== "personal-security") return { name: "personal-security" };
   if (to.path.startsWith("/admin/") && !auth.user?.roles.includes("SYSTEM_ADMIN")) return { name: "forbidden" };
-  if (to.name === "file-center" && !auth.can("project:read") && !auth.can("resource:read")) return {name:"forbidden"};
+  // 共享资源读者可浏览已授权文件，材料清单的项目读权限单独保留。
+  if (to.name === "materials" && !auth.can("project:read")) {
+    if (!auth.can("resource:read")) return { name: "forbidden" };
+    if (to.query.view !== "files") return { name: "materials", query: { view: "files" }, replace: true };
+  }
   if (to.meta.permission && !auth.can(to.meta.permission)) {
     return { name: "forbidden" };
   }

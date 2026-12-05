@@ -1,3 +1,5 @@
+import { placeElement } from './element-layout.js';
+
 export const W=1280,H=1152,TOP=330,ROW=74,X=84,PW=1112,PY=209,PH=877,CY=PY+PH/2;
 export const clamp=x=>Math.max(0,Math.min(1,x));
 export const ease=x=>{const p=clamp(x);return p*p*p*(p*(p*6-15)+10);};
@@ -49,7 +51,7 @@ export class BoardArt {
       c.fillStyle=this.gradient(c,0,210,0,306,[[0,'#096dbb'],[1,'#1044a5']]);c.fillRect(85,210,1110,95);
       c.strokeStyle='#29c9ef';c.lineWidth=1.5;c.strokeRect(84,209,1112,96);
       // 晋级沿用同一张榜框，仅由晋级时间轴接管标题，避免切换时底色与文字位置跳变。
-      if(showSubtitle){c.save();c.translate(640,267);c.transform(1,0,-.12,1,0,0);c.font='900 43px "Microsoft YaHei",sans-serif';c.textAlign='center';c.textBaseline='middle';
+      if(showSubtitle){c.save();placeElement(c,'stage-subtitle',460,244,360,48);c.translate(640,267);c.transform(1,0,-.12,1,0,0);c.font='900 43px "Microsoft YaHei",sans-serif';c.textAlign='center';c.textBaseline='middle';
       c.shadowColor='#003b8e';c.shadowBlur=0;c.shadowOffsetY=4;c.fillStyle='#e5faff';c.fillText('实时排名',0,0);c.restore();}
       this.subtitleLines(c);
       // 外框沿用原设计，内容区切换为会展系统的深蓝光带赛道，去掉三列表头和隔行底色。
@@ -73,7 +75,9 @@ export class BoardArt {
     const ordered=event?[...this.teams].sort((a,b)=>(a.id===event.id)-(b.id===event.id)):this.teams;
     for(const team of ordered){
       const slot=team.from+(team.to-team.from)*motion,age=t-(9+team.to*.16);if(age<0&&!complete)continue;
+      c.save();placeElement(c,`round2-row-${team.to+1}`,116,TOP+team.to*ROW,1044,68);
       this.lane(c,team,TOP+slot*ROW,{alpha:complete?1:ease(age/.3),entrance:complete?1:out(age/.6),event:event?.id===team.id?event:null,elapsed});
+      c.restore();
     }
   }
   /** 晋级时同一行收拢为系统式荣誉卡：进度条退场，队号与队名保留，成绩停靠右侧。 */

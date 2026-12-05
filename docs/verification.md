@@ -18,7 +18,7 @@
 
 ## 本地工程检查
 
-先在 `frontend` 安装锁定依赖，再从仓库根目录执行：
+先在 `frontend` 安装锁定依赖，再从应用目录执行。本仓库的应用目录为 `app/`。
 
 ```powershell
 # 依次检查前端类型、单元测试、构建，准备测试镜像并执行后端 verify。
@@ -66,7 +66,7 @@ pnpm exec playwright test --config playwright.release.config.ts
 
 ## 发布与环境验收
 
-从仓库根目录准备发布产物，并对真实环境文件进行静态检查：
+从应用目录准备发布产物，并对真实环境文件进行静态检查：
 
 ```powershell
 # 校验 Node/pnpm、运行构建检查，输出产物和源码哈希清单。

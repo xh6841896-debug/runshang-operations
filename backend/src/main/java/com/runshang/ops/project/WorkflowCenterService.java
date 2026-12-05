@@ -73,8 +73,11 @@ public class WorkflowCenterService {
         } else {
             from=" FROM project_material r JOIN visible_projects p ON p.id=r.project_id LEFT JOIN iam_employee e ON e.id=r.owner_id LEFT JOIN project_activity a ON a.id=r.activity_id AND a.project_id=p.id LEFT JOIN material_category c ON c.id=r.category_id";
             select="r.id,r.name,r.status,r.required,r.revision,r.supplementary,r.description,r.due_date::text AS \"dueDate\",r.owner_id AS \"ownerId\",e.display_name AS \"ownerName\",r.directory_name AS \"directoryName\",r.activity_id AS \"activityId\",a.name AS \"activityName\",coalesce(c.name,'未分类') AS \"categoryName\","
-                +"(p.status IN ('DRAFT','ACTIVE') AND NOT r.supplementary AND r.final_version_id IS NULL AND r.status NOT IN ('COMPLETED','EXEMPT') AND (p.workspace_manage OR (p.workspace_member AND r.owner_id=p.workspace_actor))) AS \"canUpload\"";
-            where=" WHERE true"+moduleConditions("r"); date="r.due_date";
+                +"(p.status IN ('DRAFT','ACTIVE') AND NOT r.supplementary AND r.status<>'EXEMPT' AND (p.workspace_manage OR (p.workspace_member AND r.owner_id=p.workspace_actor))) AS \"canUpload\"";
+            // 退役的授课依据通过归档查阅；目录统计和末级条目共用项目材料的归档可见条件。
+            where=" WHERE r.agenda_material_kind IS DISTINCT FROM 'EVIDENCE' AND c.name IS DISTINCT FROM '讲师聘请依据'"
+                +moduleConditions("r")+ProjectMaterialService.archiveVisibility("r");
+            date="r.due_date";
             order="CASE WHEN r.status IN ('COMPLETED','EXEMPT') THEN 1 ELSE 0 END,r.required DESC,r.due_date NULLS LAST,r.id";
             if (mine) where+=" AND ((p.workspace_member AND r.owner_id=p.workspace_actor) OR (r.owner_id IS NULL AND p.workspace_manage))";
         }
@@ -91,6 +94,7 @@ public class WorkflowCenterService {
         if (period.equals("UPCOMING")) where+=kind.equals("activities")?" AND r.ends_at>=now()":" AND "+date+" BETWEEN "+TODAY+" AND "+TODAY+"+7";
         if (period.equals("OVERDUE")) where+=" AND "+date+"<"+TODAY;
         if (projectId!=null) { where+=" AND p.id=?"; args.add(projectId); }
+        long offset=(long)page*pageSize;
         if(folder!=null){
             if(folder.owner()!=null){where+=" AND p.id=?";args.add(folder.owner());}
             if(!folder.activity().isEmpty()){where+=folder.activity().equals("project")?" AND r.activity_id IS NULL":" AND r.activity_id=?";if(!folder.activity().equals("project"))args.add(UUID.fromString(folder.activity()));}
@@ -101,21 +105,32 @@ public class WorkflowCenterService {
                 else if(folder.activity().isEmpty()){key="'PROJECT/'||p.id||'/'||coalesce(r.activity_id::text,'project')";label="coalesce(a.name,'项目级材料')";group="p.id,r.activity_id,a.name";}
                 else{key="'PROJECT/'||p.id||'/'||coalesce(r.activity_id::text,'project')||'/'||coalesce(r.category_id::text,'uncategorized')";label="coalesce(c.name,'未分类')";group="p.id,r.activity_id,r.category_id,c.name";}
                 String aggregate=" SELECT "+key+" AS id,"+label+" AS name,count(*) AS count,count(*) FILTER(WHERE r.status IN ('COMPLETED','EXEMPT')) AS completed,count(*) FILTER(WHERE r.status NOT IN ('COMPLETED','EXEMPT')) AS pending"+from+where+" GROUP BY "+group;
-                Long count=jdbc.queryForObject(cte+" SELECT count(*) FROM ("+aggregate+") folders",Long.class,args.toArray());
-                args.add(pageSize);args.add(page*pageSize);
-                var groups=jdbc.queryForList(cte+aggregate+" ORDER BY name,id LIMIT ? OFFSET ?",args.toArray());
-                return Map.of("items",groups,"total",count==null?0:count,"page",page,"pageSize",pageSize,"folders",true,"breadcrumbs",materialTrail(folder));
+                var groups=jdbc.queryForList(cte+aggregate+" ORDER BY name,id LIMIT ? OFFSET ?",pageArgs(args,pageSize,offset));
+                long total=pageTotal(groups.size(),pageSize,offset,cte+" SELECT count(*) FROM ("+aggregate+") folders",args);
+                return Map.of("items",groups,"total",total,"page",page,"pageSize",pageSize,"folders",true,"breadcrumbs",materialTrail(folder));
             }
         }
-        Long total=jdbc.queryForObject(cte+" SELECT count(*)"+from+where,Long.class,args.toArray());
-        args.add(pageSize); args.add(page*pageSize);
-        var rows=jdbc.queryForList(cte+" SELECT "+select+",p.id AS \"projectId\",p.name AS \"projectName\",p.status AS \"projectStatus\",p.workspace_manage AS \"canManage\""+from+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
+        var rows=jdbc.queryForList(cte+" SELECT "+select+",p.id AS \"projectId\",p.name AS \"projectName\",p.status AS \"projectStatus\",p.workspace_manage AS \"canManage\""+from+where+" ORDER BY "+order+" LIMIT ? OFFSET ?",pageArgs(args,pageSize,offset));
+        long total=pageTotal(rows.size(),pageSize,offset,cte+" SELECT count(*)"+from+where,args);
         if (kind.equals("activities")) rows.forEach(row->{
             try { row.put("enabledModules",mapper.readTree((String)row.get("enabledModules"))); }
             catch (JsonProcessingException e) { throw new IllegalStateException("项目模块配置异常",e); }
         });
-        var result=new LinkedHashMap<String,Object>(Map.of("items",rows,"total",total==null?0:total,"page",page,"pageSize",pageSize));
+        var result=new LinkedHashMap<String,Object>(Map.of("items",rows,"total",total,"page",page,"pageSize",pageSize));
         if(folder!=null){result.put("folders",false);result.put("breadcrumbs",materialTrail(folder));}return result;
+    }
+
+    private Object[] pageArgs(List<Object> filters,int pageSize,long offset) {
+        var args=new ArrayList<>(filters);
+        args.add(pageSize);
+        args.add(offset);
+        return args.toArray();
+    }
+
+    /** 短首页和有条目的最后一页可由同一次查询得到准确总数；越界空页仍查询实际总数。 */
+    private long pageTotal(int returned,int pageSize,long offset,String countSql,List<Object> filters) {
+        if (returned<pageSize && (offset==0 || returned>0)) return offset+returned;
+        return Objects.requireNonNull(jdbc.queryForObject(countSql,Long.class,filters.toArray()));
     }
 
     private List<Map<String,String>> materialTrail(FileFolder folder){

@@ -46,15 +46,96 @@ final class FileContentChecks {
                 String stream=ext.equals("doc")?"WordDocument":ext.equals("ppt")?"PowerPoint Document":"Workbook";
                 if(!fs.getRoot().hasEntry(stream) && !(ext.equals("xls") && fs.getRoot().hasEntry("Book"))) reject("Office 内容与扩展名不一致");
                 legacy(fs.getRoot(),0);
+                if(ext.equals("doc")) wordBinary(fs.getRoot());
+                if(ext.equals("xls")) excelBinary(fs.getRoot());
+                if(ext.equals("ppt")) powerpointBinary(fs.getRoot());
             }
         }
         if(ext.equals("zip")) archive(bytes,allowed,max);
+    }
+    /** FIB 标识和目录流验证真实 Word 97–2003 格式；加密的原文无法交给扫描器完整检查。 */
+    private static void wordBinary(DirectoryNode root) throws IOException {
+        if(!(root.getEntry("WordDocument") instanceof DocumentEntry word) || word.getSize()<32)
+            reject("Word 文档内容不完整，请重新另存为 DOCX 或 PDF");
+        try(var input=root.createDocumentInputStream("WordDocument")) {
+            var header=input.readNBytes(32);
+            if(header.length!=32)reject("Word 文档内容不完整，请重新另存为 DOCX 或 PDF");
+            var fib=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+            if(Short.toUnsignedInt(fib.getShort(0))!=0xa5ec) reject("无法识别为 Word 97–2003 文档，请重新另存为 DOCX 或 PDF");
+            int flags=Short.toUnsignedInt(fib.getShort(10));
+            if((flags&0x0100)!=0) reject("此 Word 文档需要密码才能打开，请解除打开密码后重新保存再上传");
+            String table=(flags&0x0200)==0?"0Table":"1Table";
+            if(!root.hasEntry(table) || !(root.getEntry(table) instanceof DocumentEntry))
+                reject("Word 文档缺少必要内容，请重新另存为 DOCX 或 PDF");
+        }
+    }
+    /** BIFF8 逐记录读取边界及工作表类型，旧式宏工作表与加密记录也不能进入档案。 */
+    private static void excelBinary(DirectoryNode root) throws IOException {
+        try(var input=root.createDocumentInputStream(root.hasEntry("Workbook")?"Workbook":"Book")) {
+            boolean workbook=false,afterEnd=false;
+            while(input.available()>0) {
+                if(input.available()<4) {
+                    if(afterEnd) { excelPadding(input); return; }
+                    reject("Excel 文档记录不完整，请重新另存为 XLSX");
+                }
+                int type=input.readUShort(), size=input.readUShort();
+                if(size>input.available())reject("Excel 文档记录不完整，请重新另存为 XLSX");
+                if(afterEnd && type==0 && size==0) { excelPadding(input); return; }
+                if(type==0x002f)reject("此 Excel 文档需要密码才能打开，请解除打开密码后重新保存再上传");
+                if(type==0x0809) {
+                    if(size<4)reject("Excel 文档内容不完整，请重新另存为 XLSX");
+                    int version=input.readUShort(), kind=input.readUShort();
+                    if(kind==0x0040)reject("不允许含 Excel 宏工作表，请另存为不含宏的 XLSX 或 PDF");
+                    if(!workbook && (version!=0x0600 || kind!=0x0005))reject("无法识别为 Excel 97–2003 工作簿，请重新另存为 XLSX");
+                    workbook=true;size-=4;
+                }else if(!workbook)reject("Excel 文档缺少工作簿记录，请重新另存为 XLSX");
+                if(type==0x0085) {
+                    if(size<6)reject("Excel 工作表记录不完整，请重新另存为 XLSX");
+                    input.skipNBytes(5);int sheetType=input.read();size-=6;
+                    if(sheetType==1 || sheetType==6)reject("不允许含 Excel 宏工作表，请另存为不含宏的 XLSX 或 PDF");
+                }
+                input.skipNBytes(size);
+                afterEnd=type==0x000a && size==0;
+            }
+            if(!workbook || !afterEnd)reject("Excel 文档内容不完整，请重新另存为 XLSX");
+        }
+    }
+    // Excel 可在最后一个 EOF 后将 Workbook 流按 OLE 扇区补零，只忽略确实全为零的尾部。
+    private static void excelPadding(InputStream input) throws IOException {
+        for(byte[] chunk=input.readNBytes(8192);chunk.length>0;chunk=input.readNBytes(8192))
+            for(byte value:chunk)if(value!=0)reject("Excel 文档结束后包含无效内容，请重新另存为 XLSX");
+    }
+    /** 根据旧版 PowerPoint 的用户记录和顶层记录识别加密、宏或作为数据流内嵌的 OLE 对象。 */
+    private static void powerpointBinary(DirectoryNode root) throws IOException {
+        if(!root.hasEntry("Current User"))reject("PowerPoint 文档缺少必要内容，请重新另存为 PPTX");
+        try(var user=root.createDocumentInputStream("Current User");var slide=root.createDocumentInputStream("PowerPoint Document")) {
+            if(user.available()<16)reject("PowerPoint 文档内容不完整，请重新另存为 PPTX");
+            user.skipNBytes(2);
+            int userRecord=user.readUShort();user.skipNBytes(8);
+            int marker=user.readInt();
+            if(marker==0xf3d1c4df)reject("此 PowerPoint 文档需要密码才能打开，请解除打开密码后重新保存再上传");
+            if(userRecord!=0x0ff6 || marker!=0xe391c05f)reject("无法识别为 PowerPoint 97–2003 演示文稿，请重新另存为 PPTX");
+            boolean document=false;
+            while(slide.available()>0) {
+                if(slide.available()<8)reject("PowerPoint 文档记录不完整，请重新另存为 PPTX");
+                slide.skipNBytes(2);int type=slide.readUShort();long size=Integer.toUnsignedLong(slide.readInt());
+                if(size>slide.available())reject("PowerPoint 文档记录不完整，请重新另存为 PPTX");
+                if(type==0x1011 || type==0x2f14)reject("不允许含宏、加密或嵌入对象的 PowerPoint 文件");
+                document|=type==0x03e8;
+                slide.skipNBytes(size);
+            }
+            if(!document)reject("PowerPoint 文档缺少演示文稿记录，请重新另存为 PPTX");
+        }
     }
     private static void legacy(DirectoryEntry parent,int depth) {
         if(depth>20) reject("Office 嵌套层级过深");
         for(Entry item:parent) {
             String name=item.getName().toLowerCase(Locale.ROOT);
-            if(name.contains("vba") || name.contains("macro") || name.contains("objectpool") || name.contains("encrypted") || name.equals("package") || name.contains("ole10native")) reject("不允许含宏、加密或嵌入对象的 Office 文件");
+            // Word 常规保存也会留下空 ObjectPool。只有无子项的真实目录属于兼容情况。
+            if(name.equals("objectpool") && item instanceof DirectoryEntry directory && directory.getEntryCount()==0) continue;
+            if(name.contains("vba") || name.contains("macro") || name.contains("objectpool") || name.contains("encrypted")
+                    || name.equals("package") || name.contains("ole10native") || name.equals("ctls") || name.matches("mbd[0-9a-f]{8}"))
+                reject("不允许含宏、加密或嵌入对象的 Office 文件");
             if(item.isDirectoryEntry()) legacy((DirectoryEntry)item,depth+1);
         }
     }

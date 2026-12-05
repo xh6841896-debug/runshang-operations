@@ -20,6 +20,7 @@ const appearance=useAppearancePreferences(), linear=computed(()=>appearance.valu
 const data=ref<Workspace>(),busy=ref(false),error=ref("");
 const filters=reactive({status:"",priority:"",deadline:"",projectId:props.projectId || "",page:0});
 const search=ref(""),projects=ref<Project[]>([]),projectBusy=ref(false),projectError=ref(""),projectTotal=ref(0);
+let projectOptionsLoaded=false;
 const statusTabs=[{value:"",name:"待处理"},{value:"IN_PROGRESS",name:"进行中"},{value:"BLOCKED",name:"已阻塞"}];
 let request=0;
 async function load(){
@@ -30,7 +31,7 @@ async function load(){
 }
 async function findProjects(){
  if(projectBusy.value)return;projectBusy.value=true;projectError.value="";
- try{const response=await projectApi.list(search.value,"",0);projects.value=response.items;projectTotal.value=response.total;}
+ try{const response=await projectApi.list(search.value,"",0);projects.value=response.items;projectTotal.value=response.total;projectOptionsLoaded=true;}
  catch(cause){projects.value=[];projectError.value=cause instanceof ApiError?cause.message:"项目搜索失败。";}
  finally{projectBusy.value=false;}
 }
@@ -45,13 +46,17 @@ function apply(){filters.page=0;void load();}
 function changePageSize(value:number,size:number){filters.page=value;pageSize.value=size;void load();}
 function chooseStatus(value:string){filters.status=value;apply();}
 function itemIcon(kind:string){return ({TASK:"check-square",EXECUTION:"briefcase",ISSUE:"alert",MATERIAL:"file",ACTIVITY:"calendar",CONFIRMATION:"shield",CLOSURE:"folder"} as Record<string,string>)[kind] || "check-square";}
-onMounted(()=>{void load();if(!props.projectId)void findProjects();});
+// 收起时不再预取项目筛选项，首次展开后按当前权限读取，失败仍可手动搜索。
+function openFilters(event:Event){
+ if((event.currentTarget as HTMLDetailsElement).open&&!props.projectId&&!projectOptionsLoaded)void findProjects();
+}
+onMounted(()=>void load());
 </script>
 <template>
  <section class="content-panel execution-section">
   <header class="todo-panel-heading"><h2><AppIcon name="check-square" :size="17" />{{ $t("我的待办") }}</h2><div><span v-if="data" class="todo-total">{{ data.todos.total }}{{ $t(" 项") }}</span><button class="identity-link" :disabled="busy" @click="load">{{ $t("刷新") }}</button></div></header>
   <nav class="todo-tabs" :aria-label="$t('待办分类')"><button v-for="item in statusTabs" :key="item.value" :class="{selected:filters.status===item.value}" :aria-pressed="filters.status===item.value" @click="chooseStatus(item.value)">{{ $t(item.name) }}</button></nav>
-  <details class="todo-filters"><summary>{{ $t("筛选待办") }}</summary>
+  <details class="todo-filters" @toggle="openFilters"><summary>{{ $t("筛选待办") }}</summary>
    <ArtForm v-if="!projectId" class="identity-form execution-filters" @submit.prevent="findProjects"><label>{{ $t("查找项目") }}<input v-model="search" :placeholder="$t('项目名称或编号')" maxlength="160" /></label><button class="secondary-action" :disabled="projectBusy">{{ projectBusy?$t("搜索中…"):$t("搜索项目") }}</button></ArtForm>
    <p v-if="projectError" class="identity-error" role="alert">{{ $t(projectError) }}</p><p v-if="projectTotal>25" class="identity-muted">{{ $t("匹配 ") }}{{ projectTotal }}{{ $t(" 个项目，显示前25个，请缩小搜索范围。") }}</p>
    <ArtForm class="identity-form execution-filters" @submit.prevent="apply"><label v-if="!projectId">{{ $t("项目范围") }}<ArtSelect v-model="filters.projectId"><option value="">{{ $t("全部项目") }}</option><option v-if="filters.projectId && !projects.some(p=>p.id===filters.projectId)" :value="filters.projectId">{{ $t("已选择的项目") }}</option><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option></ArtSelect></label><label>{{ $t("状态") }}<ArtSelect v-model="filters.status"><option value="">{{ $t("全部未完成状态") }}</option><option value="NOT_STARTED">{{ $t("未开始") }}</option><option value="IN_PROGRESS">{{ $t("进行中") }}</option><option value="BLOCKED">{{ $t("已阻塞") }}</option></ArtSelect></label><label>{{ $t("期限") }}<ArtSelect v-model="filters.deadline"><option value="">{{ $t("全部期限") }}</option><option value="OVERDUE">{{ $t("已逾期") }}</option><option value="DUE_SOON">{{ $t("3天内到期") }}</option><option value="UNDATED">{{ $t("未设截止日期") }}</option></ArtSelect></label><label>{{ $t("优先级") }}<ArtSelect v-model="filters.priority"><option value="">{{ $t("全部优先级") }}</option><option value="LOW">{{ $t("低") }}</option><option value="NORMAL">{{ $t("普通") }}</option><option value="HIGH">{{ $t("高") }}</option></ArtSelect></label><button class="primary-action" :disabled="busy">{{ $t("应用筛选") }}</button></ArtForm>

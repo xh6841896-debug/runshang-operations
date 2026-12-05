@@ -9,7 +9,7 @@ import RaceStage from './RaceStage.vue';
 const props=defineProps<{state:RaceState;name:string;screen:'left'|'right';layout:RaceScreenLayout;background?:string}>();
 const emit=defineEmits<{'update:layout':[layout:RaceScreenLayout]}>();
 const preview=ref<'round2'|'final'>('final'),selected=ref('final-name-1');
-// 原版引擎返回未加校准位移的真实几何，坐标输入与拖动使用同一个原版基准。
+// 台阶画布返回未加位移的几何，数值输入和拖动共用这套基准。
 const bounds=ref<Record<string,RaceElementPosition & {width:number;height:number}>>({});
 watch(preview,()=>{bounds.value={};});
 const elements=computed(()=>raceElementDefinitions(preview.value==='final',props.state.teams.length).filter(item=>!Object.keys(bounds.value).length||bounds.value[item.id]).map(item=>({...item,...bounds.value[item.id]})));

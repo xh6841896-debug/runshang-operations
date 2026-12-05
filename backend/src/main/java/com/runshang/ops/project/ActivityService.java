@@ -1,8 +1,12 @@
 package com.runshang.ops.project;
 
 import static com.runshang.ops.project.TemplateCatalogService.*;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runshang.ops.common.exception.ApiException;
 import com.runshang.ops.identity.management.ProjectDirectory;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,15 +20,17 @@ import org.springframework.transaction.annotation.Transactional;
 @PreAuthorize("hasAuthority('project:read')")
 public class ActivityService {
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ResourceService resources;
-    private final ProjectAudit audit; private final ProjectDirectory directory;
-    public ActivityService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit,ProjectDirectory directory) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; this.directory=directory; }
+    private final ProjectAudit audit; private final ProjectDirectory directory; private final ObjectMapper mapper;
+    public ActivityService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit,ProjectDirectory directory,ObjectMapper mapper) {
+        this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; this.directory=directory; this.mapper=mapper;
+    }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> list(UUID project) { access.read(project,"activities"); return jdbc.queryForList("SELECT * FROM project_activity WHERE project_id=? ORDER BY starts_at,id LIMIT 1000",project); }
     @Transactional(readOnly=true)
     public Map<String,Object> detail(UUID project,UUID activity) {
         access.read(project,"activities"); var row=access.activity(project,activity);
         row.put("agenda",jdbc.queryForList("SELECT * FROM activity_agenda WHERE project_id=? AND activity_id=? ORDER BY sort_order,starts_at,id",project,activity));
-        row.put("materials",jdbc.queryForList("SELECT id,agenda_id,name,status,revision,agenda_material_kind FROM project_material WHERE project_id=? AND activity_id=? AND agenda_id IS NOT NULL ORDER BY name,id",project,activity));
+        row.put("materials",jdbc.queryForList("SELECT id,agenda_id,name,status,revision,agenda_material_kind FROM project_material WHERE project_id=? AND activity_id=? AND agenda_id IS NOT NULL AND agenda_material_kind IS DISTINCT FROM 'EVIDENCE' ORDER BY name,id",project,activity));
         row.put("resources",jdbc.queryForList("SELECT subject_kind,subject_id,snapshot::text AS snapshot,internal_review FROM project_resource_usage WHERE project_id=? AND (subject_id=? OR subject_id IN (SELECT id FROM activity_agenda WHERE project_id=? AND activity_id=?))",project,activity,project,activity)); return row;
     }
     public UUID save(UUID project,UUID id,ActivityRequests.Activity input) {
@@ -59,11 +65,24 @@ public class ActivityService {
         audit.record("ACTIVITY_STATE","project_activity",id,project,input.reason(),before,access.activity(project,id));
     }
     /** 复制计划时重新生成业务标识；报名页只成为草稿，原活动的发布凭证及人员记录不转移。 */
-    public UUID copy(UUID project,UUID source,ActivityRequests.Activity input) {
-        return copy(project,source,input,true);
-    }
-    public UUID copy(UUID project,UUID source,ActivityRequests.Activity input,boolean keepLecturers) {
+    public UUID copy(UUID project,UUID source,ActivityRequests.Activity input,boolean keepLecturers,UUID copyRequestId) {
         directory.lockForWrite(); access.write(project,"activities"); var original=access.activity(project,source);
+        UUID actor=directory.actor().employeeId();
+        String fingerprint=null;
+        if (copyRequestId!=null) {
+            fingerprint=copyFingerprint(input,keepLecturers);
+            // 授权后在既有排期锁内读取回执；同一次提交并发重试也只会创建一个副本。
+            var receipts=jdbc.queryForList("""
+                SELECT target_activity_id,request_sha256 FROM activity_copy_receipt
+                WHERE project_id=? AND source_activity_id=? AND actor_id=? AND request_id=?
+                """,project,source,actor,copyRequestId);
+            if (!receipts.isEmpty()) {
+                var receipt=receipts.getFirst();
+                if (!fingerprint.equals(receipt.get("request_sha256")))
+                    throw new ApiException("ACTIVITY_COPY_REQUEST_CHANGED","本次复制已经完成。请先查看活动列表，如需再复制一次，请重新打开复制表单。",HttpStatus.CONFLICT);
+                return (UUID)receipt.get("target_activity_id");
+            }
+        }
         UUID target=save(project,null,input);
         java.time.Instant originalStart=((java.sql.Timestamp)original.get("starts_at")).toInstant();
         var shift=java.time.Duration.between(originalStart,input.startsAt().toInstant());
@@ -83,12 +102,26 @@ public class ActivityService {
         jdbc.update("""
             INSERT INTO activity_registration_page(activity_id,project_id,draft,updated_by)
             SELECT ?,project_id,draft,? FROM activity_registration_page WHERE project_id=? AND activity_id=?
-            """,target,directory.actor().employeeId(),project,source);
+            """,target,actor,project,source);
         if (input.venueId()!=null && input.venueId().equals(original.get("venue_id"))) jdbc.update("""
             INSERT INTO activity_venue_layout(activity_id,project_id,venue_id,document,updated_by)
             SELECT ?,project_id,venue_id,document,? FROM activity_venue_layout WHERE project_id=? AND activity_id=? AND venue_id=?
-            """,target,directory.actor().employeeId(),project,source,input.venueId());
-        audit.record("ACTIVITY_COPY","project_activity",target,project,input.reason(),Map.of("sourceId",source),Map.of("activityId",target)); return target;
+            """,target,actor,project,source,input.venueId());
+        audit.record("ACTIVITY_COPY","project_activity",target,project,input.reason(),Map.of("sourceId",source),Map.of("activityId",target));
+        if (copyRequestId!=null) jdbc.update("""
+            INSERT INTO activity_copy_receipt(project_id,source_activity_id,actor_id,request_id,target_activity_id,request_sha256)
+            VALUES (?,?,?,?,?,?)
+            """,project,source,actor,copyRequestId,target,fingerprint);
+        return target;
+    }
+    /** 回执只保存请求摘要，避免重复存储会议地址、后勤等业务资料。 */
+    private String copyFingerprint(ActivityRequests.Activity input,boolean keepLecturers) {
+        try {
+            byte[] payload=mapper.writeValueAsBytes(List.of(keepLecturers,input));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
+        } catch (JsonProcessingException | NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("无法生成活动复制请求摘要",exception);
+        }
     }
     /** 复制清单要求并平移本地日期，清空完成/豁免/最终文件状态，避免把旧活动证据冒作新活动结果。 */
     private void copyRequirements(UUID project,UUID source,UUID target,Map<UUID,UUID> agendas,
@@ -96,9 +129,10 @@ public class ActivityService {
         var zone=java.time.ZoneId.of("Asia/Shanghai");
         long days=java.time.temporal.ChronoUnit.DAYS.between(previousStart.atZone(zone).toLocalDate(),nextStart.atZone(zone).toLocalDate());
         long existing=Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=?",Long.class,project));
-        long additional=Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=? AND activity_id=? AND agenda_id IS NULL",Long.class,project,source));
+        // 补充归档中的已上传文件和回收记录均属于原活动事实，不计入副本要求。
+        long additional=Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=? AND activity_id=? AND agenda_id IS NULL AND NOT supplementary AND NOT EXISTS (SELECT 1 FROM material_category c WHERE c.name='讲师聘请依据' AND c.id=project_material.category_id)",Long.class,project,source));
         if (existing+additional>2000) fail("MATERIAL_LIMIT","复制后的材料清单超过项目上限，请先整理材料要求");
-        for (var material:jdbc.queryForList("SELECT * FROM project_material WHERE project_id=? AND activity_id=?",project,source)) {
+        for (var material:jdbc.queryForList("SELECT * FROM project_material WHERE project_id=? AND activity_id=? AND NOT supplementary AND agenda_material_kind IS DISTINCT FROM 'EVIDENCE' AND NOT EXISTS (SELECT 1 FROM material_category c WHERE c.name='讲师聘请依据' AND c.id=project_material.category_id)",project,source)) {
             UUID oldAgenda=(UUID)material.get("agenda_id");
             UUID nextAgenda=oldAgenda==null?null:agendas.get(oldAgenda);
             if (oldAgenda!=null && (nextAgenda==null || !keepLecturers)) continue;
@@ -112,7 +146,7 @@ public class ActivityService {
                 UPDATE project_material SET category_id=?,name=?,description=?,required=?,owner_id=?,due_date=?,directory_name=?
                 WHERE project_id=? AND activity_id=? AND agenda_id=? AND agenda_material_kind=?
                 """,material.get("category_id"),material.get("name"),material.get("description"),
-                    "EVIDENCE".equals(material.get("agenda_material_kind")) || Boolean.TRUE.equals(material.get("required")),
+                    Boolean.TRUE.equals(material.get("required")),
                     material.get("owner_id"),shiftedDue,material.get("directory_name"),project,target,nextAgenda,material.get("agenda_material_kind"));
         }
     }
@@ -142,12 +176,6 @@ public class ActivityService {
         else jdbc.update("UPDATE activity_agenda SET name=?,kind=?,sort_order=?,starts_at=?,ends_at=?,lecturer_id=?,description=?,revision=revision+1,confirmed_at=NULL,confirmed_by=NULL WHERE project_id=? AND activity_id=? AND id=?",input.name().trim(),input.kind(),input.sortOrder(),input.startsAt(),input.endsAt(),input.lecturerId(),input.description().trim(),project,activity,id);
         resources.use(project,input.lecturerId(),ResourceService.Kind.LECTURER,"AGENDA_LECTURER",id);
         if (input.lecturerId()!=null) {
-            // 每个授课安排独立生成聘请依据，固定类别被停用也不丢失已确认的业务要求。
-            jdbc.update("""
-                INSERT INTO project_material(project_id,activity_id,agenda_id,agenda_material_kind,name,required,directory_name,category_id)
-                VALUES (?,?,?,'EVIDENCE',?,true,'讲师聘请依据',(SELECT id FROM material_category WHERE name='讲师聘请依据'))
-                ON CONFLICT(agenda_id,agenda_material_kind) WHERE agenda_id IS NOT NULL DO NOTHING
-                """,project,activity,id,"聘请依据："+input.name().trim().substring(0,Math.min(150,input.name().trim().length())));
             // 课件是独立选交项，项目管理者可按实际要求设为必交并指定负责人及期限。
             jdbc.update("""
                 INSERT INTO project_material(project_id,activity_id,agenda_id,agenda_material_kind,name,required,directory_name,category_id)
@@ -155,8 +183,6 @@ public class ActivityService {
                 ON CONFLICT(agenda_id,agenda_material_kind) WHERE agenda_id IS NOT NULL DO NOTHING
                 """,project,activity,id,"课件："+input.name().trim().substring(0,Math.min(150,input.name().trim().length())));
         }
-        if (input.lecturerId()!=null && before!=null && before.get("lecturer_id")==null)
-            jdbc.update("UPDATE project_material SET required=true,status='MISSING',exemption_reason='',exempted_by=NULL,exempted_at=NULL,revision=revision+1 WHERE agenda_id=? AND agenda_material_kind='EVIDENCE' AND NOT EXISTS (SELECT 1 FROM material_file_version f WHERE f.material_id=project_material.id)",id);
         audit.record("AGENDA_SAVE","activity_agenda",id,project,input.reason(),before,agendaRow(project,activity,id)); return id;
     }
     /** 一次事务保存整张议程表；全量版本核对避免覆盖并发新增，失败时整批回滚。 */

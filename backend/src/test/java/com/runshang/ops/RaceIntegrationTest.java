@@ -104,8 +104,12 @@ class RaceIntegrationTest {
                 .andExpect(status().isForbidden());
         write(put(url+"/presentation"),Map.of("revision",1,"presentation","OTHER"),owner)
                 .andExpect(status().isBadRequest());
+        // 停用的展示版本不能重新选择。
+        for (String retired:List.of("MOUNTAIN","CLASSIC"))
+            write(put(url+"/presentation"),Map.of("revision",1,"presentation",retired),owner)
+                    .andExpect(status().isBadRequest());
         long revision=1;
-        for (String mode:List.of("CLASSIC","STEPS","MOUNTAIN","LIVE")) {
+        for (String mode:List.of("STEPS","LIVE")) {
             var body=Map.of("revision",revision,"presentation",mode);
             write(put(url+"/presentation"),body,owner).andExpect(status().isOk());
             write(put(url+"/presentation"),body,owner).andExpect(status().isConflict());
@@ -116,26 +120,30 @@ class RaceIntegrationTest {
                 assertThat(snapshot.path("state").path(unchanged)).isEqualTo(before.path(unchanged));
             }
         }
-        write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN"),owner)
+        write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","STEPS"),owner)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.phase").value("ROUND2"));
-        write(put(url+"/presentation"),Map.of("revision",revision,"presentation","MOUNTAIN",
+        write(put(url+"/presentation"),Map.of("revision",revision,"presentation","STEPS",
                         "demoAction","SCORE","teamNo",1,"delta",30),viewer).andExpect(status().isForbidden());
         for (int delta:List.of(30,-10)) {
-            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN",
+            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","STEPS",
                             "demoAction","SCORE","teamNo",1,"delta",delta),owner).andExpect(status().isOk());
         }
         for (String stage:List.of("QUALIFIED","ROUND3")) {
-            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN","demoAction",stage),owner)
+            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","STEPS","demoAction",stage),owner)
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.finalists[0]").value(1));
         }
         for (int delta:List.of(30,-10)) {
-            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN",
+            write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","STEPS",
                             "demoAction","SCORE","teamNo",1,"delta",delta),owner).andExpect(status().isOk());
         }
-        write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","MOUNTAIN","demoAction","AWARDS"),owner)
+        write(put(url+"/presentation"),Map.of("revision",revision++,"presentation","STEPS","demoAction","AWARDS"),owner)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.awards.firstPrize[0]").value(1));
-        write(put(url+"/presentation"),Map.of("revision",revision,"presentation","STEPS"),owner)
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.state.screenDemo.phase").value("AWARDS"));
+        // 历史彩排继续从已有颁奖阶段接续，正式赛况和分数保持不变。
+        for (String retired:List.of("MOUNTAIN","CLASSIC")) {
+            jdbc.update("UPDATE race_session SET state=jsonb_set(state,'{screenPresentation}',to_jsonb(?::text)) WHERE id=?",retired,race);
+            getAs(url,viewer).andExpect(jsonPath("$.data.state.screenPresentation").value("STEPS"))
+                    .andExpect(jsonPath("$.data.state.screenDemo.phase").value("AWARDS"));
+        }
         var result=data(getAs(url,viewer)).path("state");
         assertThat(result.path("screenDemo").path("teams").get(0).path("round2Score").asInt()).isEqualTo(200);
         assertThat(result.path("screenDemo").path("teams").get(0).path("round3Score").asInt()).isEqualTo(20);

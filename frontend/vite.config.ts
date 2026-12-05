@@ -5,10 +5,6 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { mountainProjection } from "./race-engine/variants/mountain-projection-build";
-
-// 彩排复用已上线山体模型的渲染类，正式构建和开发服务共用同一静态入口。
-const mountain = mountainProjection();
 
 // 版本只从当前检出的源码生成，工作区有未提交改动时明确标记，避免把开发构建冒作已发布提交。
 function sourceVersion() {
@@ -20,10 +16,10 @@ function sourceVersion() {
 
 // 本地开发服务只监听回环地址，并把 /api 原样代理到 Spring Boot。
 export default defineConfig(({ mode }) => ({
-  define: { __RUNSHANG_BUILD__: JSON.stringify(sourceVersion()), __RACE_MOUNTAIN_PROJECTION__: JSON.stringify(mountain.entryPath) },
+  define: { __RUNSHANG_BUILD__: JSON.stringify(sourceVersion()) },
   // H5 静态文件可由自有 HTTPS 网关提供，避免共享域名的静态规则截走请求；业务路径仍固定在 /hwpx/。
   base: mode === "hwpx" ? process.env.H5_ASSET_BASE || "/hwpx/" : "/",
-  plugins: [vue(), mountain.plugin, {
+  plugins: [vue(), {
     name: "precompressed-static-assets",
     apply: "build",
     // 压缩最终落盘的公共脚本和样式，保留本机已验证的传输优化及原文件回退。

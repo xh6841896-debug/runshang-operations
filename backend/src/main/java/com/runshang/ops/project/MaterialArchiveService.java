@@ -44,41 +44,61 @@ public class MaterialArchiveService {
     private Snapshot snapshot(UUID project) {
         directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
         var p=projects.require(project);projects.requireAction(project,"project:export",false);projects.requireAction(project,"project:file:read",false);
-        var files=jdbc.queryForList("""
-            SELECT m.id,m.name,m.directory_name,m.supplementary,f.filename,f.object_key,f.size_bytes,f.sha256
-            FROM project_material m JOIN material_file_version f ON f.id=m.final_version_id AND f.material_id=m.id AND f.project_id=m.project_id
-            WHERE m.project_id=? AND f.deleted_at IS NULL ORDER BY m.directory_name,m.id
-            """,project);
+        var files=availableFiles(project);
         long size=files.stream().mapToLong(f -> ((Number)f.get("size_bytes")).longValue()).sum();
         if (size>250*1024*1024L || files.size()>2000) throw new ApiException("ARCHIVE_LIMIT","材料包超过 250MB 或 2000 个文件，请按材料项分别下载",HttpStatus.BAD_REQUEST);
         Map<String,Object> manifest=new LinkedHashMap<>();
         manifest.put("generatedAt",Instant.now().toString()); manifest.put("project",p);
-        manifest.put("scope","当前项目全部清单及当前定稿版本；未定稿版本不计入验收文件，关闭后补充材料单独归档");
-        manifest.put("materials",jdbc.queryForList("SELECT id,name,required,status,directory_name,material_date,original_path,supplement_reason,exemption_reason,final_version_id FROM project_material WHERE project_id=? ORDER BY created_at,id",project));
+        manifest.put("scope","当前项目材料清单及全部可用附件；关闭后补充材料单独归档");
+        var materials=jdbc.queryForList("""
+            SELECT m.id,m.name,m.required,m.status,m.directory_name,m.material_date,m.original_path,
+                   m.supplement_reason,m.exemption_reason,m.final_version_id
+            FROM project_material m WHERE m.project_id=?
+            """+ProjectMaterialService.archiveVisibility("m")+" ORDER BY m.created_at,m.id",project);
+        var fileCounts=new HashMap<Object,Integer>();
+        for(var file:files)fileCounts.merge(file.get("id"),1,Integer::sum);
+        for(var material:materials)material.put("file_count",fileCounts.getOrDefault(material.get("id"),0));
+        manifest.put("materials",materials);
         manifest.put("indicators",jdbc.queryForList("SELECT name,unit,target,actual,calculation,explanation FROM project_indicator WHERE project_id=? ORDER BY created_at,id",project));
         manifest.put("work",jdbc.queryForList("SELECT id,kind,name,status,progress,result FROM project_work WHERE project_id=? ORDER BY created_at,id",project));
         return new Snapshot(files,manifest,size);
+    }
+    /** 普通材料收录所有可用文件；补充归档仍按历史单件引用，返回前按同一规则复核。 */
+    private List<Map<String,Object>> availableFiles(UUID project) {
+        return jdbc.queryForList("""
+            SELECT m.id,m.name,m.directory_name,m.supplementary,f.id AS version_id,f.recycle_revision,
+                   f.filename,f.object_key,f.size_bytes,f.sha256,f.original_path
+            FROM project_material m JOIN material_file_version f ON f.material_id=m.id AND f.project_id=m.project_id
+            WHERE m.project_id=? AND (NOT m.supplementary OR f.id=m.final_version_id) AND %s
+            ORDER BY m.directory_name,m.id,f.version
+            """.formatted(ProjectMaterialService.COLLECTABLE_FILE),project);
     }
     private byte[] build(UUID project,List<Map<String,Object>> files,Map<String,Object> manifest,long size) {
         try (var bytes=new ByteArrayOutputStream(); var zip=new ZipOutputStream(bytes,StandardCharsets.UTF_8)) {
             // Office、照片等已有压缩，直接封装以缩短等待时间。
             zip.setLevel(Deflater.NO_COMPRESSION);
             zip.putNextEntry(new ZipEntry("材料清单与统计.json")); zip.write(mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest)); zip.closeEntry();
-            // 提供可直接阅读的清单；原始定稿文件保持原样，JSON继续供完整性核对与系统处理。
+            // 提供可直接阅读的清单；附件保持原样，JSON继续供完整性核对与系统处理。
             zip.putNextEntry(new ZipEntry("材料清单.xlsx"));zip.write(readableManifest(manifest));zip.closeEntry();
-            zip.putNextEntry(new ZipEntry("阅读说明.txt"));zip.write(("材料包阅读顺序\r\n\r\n1. 打开“材料清单.xlsx”，查看项目概况、材料状态、指标和执行记录。\r\n2. 按清单中的归档目录查看定稿文件，UUID子目录用于避免重名覆盖。\r\n3. 缺失、未定稿与免交材料仍在清单中列出，文件内容未被重排或修改。\r\n4. “材料清单与统计.json”保留结构化原始清单，供系统核验。\r\n").getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("阅读说明.txt"));zip.write(("材料包阅读顺序\r\n\r\n1. 打开“材料清单.xlsx”，查看项目概况、材料状态、指标和执行记录。\r\n2. 按清单中的归档目录查看附件，UUID子目录用于避免重名覆盖。\r\n3. 缺失与免交材料仍在清单中列出，文件内容保持原样。\r\n4. “材料清单与统计.json”保留结构化原始清单，供系统核验。\r\n").getBytes(StandardCharsets.UTF_8));zip.closeEntry();
             for (var file:files) {
                 byte[] content=store.read((String)file.get("object_key"),((Number)file.get("size_bytes")).longValue());
                 if (!MaterialFileService.hash(content).equals(file.get("sha256"))) throw new ApiException("FILE_INTEGRITY_FAILED","材料校验失败，已中止导出，请联系管理员",HttpStatus.CONFLICT);
                 String folder="历史材料".equals(file.get("directory_name"))?"历史材料":Boolean.TRUE.equals(file.get("supplementary"))?"关闭后补充材料":(String)file.get("directory_name");
-                // UUID 子目录防止重名覆盖；所有路径再次归一化，不能生成 ZIP 路径穿越条目。
-                zip.putNextEntry(new ZipEntry(segment(folder)+"/"+file.get("id")+"/"+segment((String)file.get("filename"))));
+                // 同一材料可有重名文件。文件编号防覆盖，相对目录再次净化以隔离用户路径。
+                String path=segment(folder)+"/"+file.get("id")+"/";
+                if(!Boolean.TRUE.equals(file.get("supplementary")))path+=file.get("version_id")+"/"+relativeFolder((String)file.get("original_path"));
+                zip.putNextEntry(new ZipEntry(path+segment((String)file.get("filename"))));
                 zip.write(content); zip.closeEntry();
             }
             zip.finish();
             transactions.executeWithoutResult(tx -> {
-            directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project); projects.require(project);projects.requireAction(project,"project:export",false);projects.requireAction(project,"project:file:read",false);
-            audit.record("MATERIAL_ARCHIVE_EXPORT","project",project,project,"导出结构化验收材料包",null,Map.of("files",files.size(),"bytes",size));
+                directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
+                projects.require(project);projects.requireAction(project,"project:export",false);projects.requireAction(project,"project:file:read",false);
+                // 只复核本次读取的文件，包括回收修订号；新上传的附件可以留给下次导出。
+                if(!files.isEmpty() && !new HashSet<>(availableFiles(project)).containsAll(files))
+                    throw new ApiException("FILE_SELECTION_CHANGED","材料文件在导出期间已变化，请刷新后重新导出",HttpStatus.CONFLICT);
+                audit.record("MATERIAL_ARCHIVE_EXPORT","project",project,project,"导出结构化验收材料包",null,Map.of("files",files.size(),"bytes",size));
             });
             return bytes.toByteArray();
         } catch (java.io.IOException e) { throw new ApiException("ARCHIVE_FAILED","材料包生成失败",HttpStatus.SERVICE_UNAVAILABLE); }
@@ -86,6 +106,13 @@ public class MaterialArchiveService {
     private String segment(String value) {
         String safe=value.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}]","_").replace("..","_");
         return safe.isBlank()?"材料":safe;
+    }
+    private String relativeFolder(String path) {
+        if(path==null)return "";
+        var parts=path.split("/");
+        var result=new StringBuilder();
+        for(int i=0;i<parts.length-1;i++)result.append(segment(parts[i])).append('/');
+        return result.toString();
     }
     /** 工作簿使用统一字号、冻结表头、交替底色和适应长文本的行高，避免直接交付难读的JSON。 */
     private byte[] readableManifest(Map<String,Object> manifest) throws java.io.IOException {
@@ -95,7 +122,7 @@ public class MaterialArchiveService {
             var summary=workbook.createSheet("项目概况");var columns=SpreadsheetStyle.columns("项目","内容");style.header(summary,columns,36);
             var facts=List.of(Map.<String,Object>of("项目","项目名称","内容",Objects.toString(project.get("name"),"")),Map.<String,Object>of("项目","项目编号","内容",Objects.toString(project.get("code"),"")),Map.<String,Object>of("项目","生成时间","内容",manifest.get("generatedAt")),Map.<String,Object>of("项目","收录范围","内容",manifest.get("scope")));
             for(int i=0;i<facts.size();i++)style.row(summary,i+1,columns,facts.get(i));summary.setColumnWidth(1,80*256);style.finish(summary,columns);
-            manifestSheet(workbook,style,manifest,"materials","材料清单",new String[]{"name","required","status","directory_name","material_date","original_path","exemption_reason","supplement_reason","final_version_id"},new String[]{"材料名称","必须提交","材料状态","归档目录","材料日期","原始路径","免交说明","补充说明","定稿标识"});
+            manifestSheet(workbook,style,manifest,"materials","材料清单",new String[]{"name","required","status","directory_name","material_date","original_path","exemption_reason","supplement_reason","file_count"},new String[]{"材料名称","必须提交","材料状态","归档目录","材料日期","原始路径","免交说明","补充说明","附件数"});
             manifestSheet(workbook,style,manifest,"indicators","指标统计",new String[]{"name","unit","target","actual","calculation","explanation"},new String[]{"指标","单位","目标","实际","计算口径","依据"});
             manifestSheet(workbook,style,manifest,"work","执行记录",new String[]{"name","kind","status","progress","result"},new String[]{"事项名称","类型","状态","进度","执行结果"});
             workbook.write(bytes);return bytes.toByteArray();

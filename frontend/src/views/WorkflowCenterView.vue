@@ -27,8 +27,14 @@ function reset() { search.value = ""; state.value = ""; period.value = ""; mine.
 const search = ref(""); const state = ref(""); const period = ref(""); const mine = ref(false);
 const page = computed(() => Math.max(0, Number(route.query.page) || 0));
 // 分页条数跟随个人偏好并写入返回地址，切换条数回到首页，服务器仍负责限额与授权。
-const defaultPageSize=useDefaultPageSize();
-const pageSize=computed(()=>[10,20,25,50,100].includes(Number(route.query.pageSize))?Number(route.query.pageSize):defaultPageSize.value);
+const preferredPageSize=useDefaultPageSize();
+// 任务和活动接口最多 50 条；保留材料的 100 条及用户保存的全局偏好。
+const maxPageSize=computed(()=>props.kind==="materials"?100:50);
+const defaultPageSize=computed(()=>Math.min(preferredPageSize.value,maxPageSize.value));
+const pageSize=computed(()=>{
+  const requested=Number(route.query.pageSize);
+  return [10,20,25,50,100].includes(requested)?Math.min(requested,maxPageSize.value):defaultPageSize.value;
+});
 const result = ref<WorkflowPage>(); const revision=ref(0); const loading = ref(false); const error = ref("");
 let request = 0;
 const states = computed(() => props.kind === "activities"
@@ -77,7 +83,7 @@ watch(() => [props.kind, route.fullPath], (_value,previous) => {
       <div v-else-if="result" :key="revision" class="art-filter-content">
         <WorkflowTable v-if="result.items.length" :kind="props.kind" :items="result.items" :busy="loading || Boolean(error)" @updated="load" @working="working = $event" />
         <div v-else class="workflow-empty"><p>{{ search || state || period || mine ? $t("没有符合条件的记录") : $t("暂无{0}",[title === '活动管理' ? '活动' : props.kind === 'tasks' ? '任务' : '材料']) }}</p><RouterLink class="identity-link" to="/projects">{{ $t("查看项目") }}</RouterLink></div>
-        <PaginationControl class="workflow-pagination" :page="page" :page-size="pageSize" :total="result.total" :busy="locked" @change="apply" />
+        <PaginationControl class="workflow-pagination" :page="page" :page-size="pageSize" :max-page-size="maxPageSize" :total="result.total" :busy="locked" @change="apply" />
       </div></Transition>
     </section>
     </section>

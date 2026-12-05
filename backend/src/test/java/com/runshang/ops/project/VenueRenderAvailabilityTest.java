@@ -39,6 +39,8 @@ class VenueRenderAvailabilityTest {
     @Test void pausedBudgetIsVisibleWithoutCallingCloudOrDatabase() {
         var status=service(0).availability();
         assertThat(status.available()).isFalse();assertThat(status.message()).contains("已暂停");
+        // 暂停任务时仍返回单场景规则，供员工检查现有方案数量。
+        assertThat(status.maxObjects()).isEqualTo(VenueRenderClient.MAX_RENDER_OBJECTS);
         verifyNoInteractions(client,safety,jdbc);
     }
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "../fixtures/isolated-test";
+import { project } from "../fixtures/art-design-data";
 
 /** 全部接口使用隔离夹具；只检验布局、滚动与分页，不读取真实员工或修改业务数据。 */
 async function prepare(page:Page) {
@@ -30,6 +31,40 @@ test("settings remain reachable from page bottom and preserve workspace preferen
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("runshang.workspace-widgets.v1:layout-employee")!))).toEqual({weather:false,calendar:false,updates:true});
   await expect(page.locator("body")).not.toHaveClass(/el-popup-parent--hidden/);
   expect((await sidebar.boundingBox())!.y).toBe(0);
+});
+
+// 审计请求未返回时项目和待办仍可操作；待办项目筛选在打开后再查询。
+test("workspace shows projects and todos before pending activity and audit requests",async({page})=>{
+  await prepare(page);
+  let projectRequests=0,releaseDetails=()=>{};
+  const details=new Promise<void>(resolve=>{releaseDetails=resolve;});
+  await page.route("**/api/v1/projects?**",route=>{
+    projectRequests++;
+    return route.fulfill({json:{code:"OK",data:{items:[project],page:0,total:1}}});
+  });
+  await page.route(url=>url.pathname==="/api/v1/projects/"+project.id+"/audit",async route=>{
+    await details;
+    await route.fulfill({status:503,json:{code:"TEMPORARILY_UNAVAILABLE",message:"动态暂时不可用"}});
+  });
+  await page.route(url=>url.pathname==="/api/v1/projects/"+project.id+"/activities",async route=>{
+    await details;
+    await route.fulfill({json:{code:"OK",data:[]}});
+  });
+  try {
+    await page.goto("/");
+    await expect(page.locator(".dashboard-project-list").getByText(project.name,{exact:true})).toBeVisible();
+    await expect(page.locator(".task-row")).toHaveCount(5);
+    await expect(page.locator(".project-updates").getByText("正在读取动态…",{exact:true})).toBeVisible();
+    expect(projectRequests).toBe(1);
+    const response=page.waitForResponse(result=>new URL(result.url()).pathname==="/api/v1/projects");
+    await page.getByText("筛选待办",{exact:true}).click();
+    await response;
+    expect(projectRequests).toBe(2);
+  } finally {
+    releaseDetails();
+  }
+  await expect(page.locator(".project-updates").getByText("部分动态未能读取，请重试。",{exact:true})).toBeVisible();
+  await expect(page.locator(".dashboard-project-list").getByText(project.name,{exact:true})).toBeVisible();
 });
 
 for(const width of [1440,1920,2560,3840,390]) {

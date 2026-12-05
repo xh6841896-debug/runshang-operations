@@ -7,7 +7,7 @@
     tls {$ACME_EMAIL}
     encode zstd gzip
     # 单独设置防嵌入头，避免包含删头操作的全局 header 延迟覆盖动画入口的 SAMEORIGIN。
-    @denyFraming not path /race-engine/index.html /race-engine/variants/index.html
+    @denyFraming not path /race-engine/variants/index.html
     header @denyFraming X-Frame-Options DENY
     # 网关统一设置 HTTPS 防护头；不记录含短时签名的 URL 或请求正文。
     header {
@@ -50,7 +50,8 @@
         # 仅原版只读渲染器允许本站嵌入；登录和业务页面仍保持 DENY，外部站点无权嵌入。
         @raceEngine path /race-engine/*
         handle @raceEngine {
-            @raceEntry path /race-engine/index.html /race-engine/variants/index.html
+            # 仅定稿台阶播放器可由同源赛事页面嵌入。
+            @raceEntry path /race-engine/variants/index.html
             header @raceEntry X-Frame-Options SAMEORIGIN
             header @raceEntry Content-Security-Policy "frame-ancestors 'self'"
             header Cache-Control no-cache

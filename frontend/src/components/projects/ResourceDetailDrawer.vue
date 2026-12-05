@@ -70,7 +70,7 @@ watch([() => props.resource.id, () => props.refreshKey], () => { ++requestNumber
 <template>
   <el-drawer v-model="open" :title="$t($t(resourceLabels[resource.kind]) + $t('详情'))" direction="rtl" size="min(520px, 100vw)" class="resource-detail-drawer" :close-on-click-modal="true" destroy-on-close @closed="emit('close')">
     <!-- 讲师按活动及不可变课件版本组织，其他资源保留现有详情。 -->
-    <LecturerProfile v-if="resource.kind === 'LECTURER'" :resource="resource" :files="files" :history="history" :return-to="route.fullPath" :files-loading="filesBusy" :history-loading="historyBusy" :files-error="filesError" :history-error="historyError" @files="emit('files', resource)" @retry-files="loadFiles()" @retry-history="loadHistory()" />
+    <LecturerProfile v-if="resource.kind === 'LECTURER'" :resource="resource" :can-edit="canEdit" :files="files" :history="history" :return-to="route.fullPath" :files-loading="filesBusy" :history-loading="historyBusy" :files-error="filesError" :history-error="historyError" @files="emit('files', resource)" @retry-files="loadFiles()" @retry-history="loadHistory()" />
     <div v-else class="resource-detail-content">
       <div class="detail-resource-head"><span class="resource-symbol"><AppIcon :name="icon" /></span><span class="resource-label">{{ category }}</span><span class="resource-status" :class="{ disabled: resource.status !== 'ACTIVE' }">{{ $t(status) }}</span></div>
       <h2 class="drawer-resource-title">{{ resource.name }}</h2>

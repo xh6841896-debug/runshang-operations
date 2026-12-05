@@ -5,7 +5,7 @@ const modules = ["activities", "lecturers", "roster", "attendance", "evaluation"
 const activity = (id: string, name: string) => ({ id, name, kind: "集中培训", delivery_mode: "OFFLINE", starts_at: "2026-10-16T01:00:00Z", ends_at: "2026-10-16T09:00:00Z", region: "福州", capacity: null, roster_deadline: null, venue_id: null, venue_details: "", logistics: "", meeting_url: "", status: "PLANNED", result: "", revision: 0 });
 const project = { id: "activity-project", name: "活动流程测试项目", code: "ACT-2026", status: "ACTIVE", revision: 1, canManage: true, executionInitialized: true, departmentId: "department", departmentName: "运营部", managerId: "manager", managerName: "测试负责人", region: "福州", startDate: "2026-10-16", endDate: "2026-10-30", members: [], enabledModules: modules, snapshot: { typeName: "培训项目", definition: { modules, stages: [], tasks: [], milestones: [], indicators: [], materials: [], evaluationQuestions: [], confirmationRole: "SYSTEM_ADMIN" } } };
 const envelope = (data: unknown) => ({ code: "OK", message: "成功", data, requestId: "activity-center-test", timestamp: new Date().toISOString() });
-async function prepare(page: Page, enabledModules = modules) {
+async function prepare(page: Page, enabledModules = modules, copyAttempts?: Array<{ id: string | null; body: unknown }>) {
   const rows = [activity("activity-a", "第一场培训"), activity("activity-b", "第二场培训")];
   const seen: string[] = [];
   await page.route("**/api/v1/**", async r => {
@@ -17,6 +17,16 @@ async function prepare(page: Page, enabledModules = modules) {
     if (path.endsWith("/activity-project")) return r.fulfill({ json: envelope({ ...project, enabledModules }) });
     if (path.endsWith("/confirmation")) return r.fulfill({ json: envelope({ canConfirm: false, confirmers: [], eligibleEmployees: [] }) });
     if (path.endsWith("/closure")) return r.fulfill({ json: envelope({ risks: [], canConfirm: false, confirmers: [] }) });
+    if (copyAttempts && path.endsWith("/activity-a/copy") && r.request().method() === "POST") {
+      const body=r.request().postDataJSON();
+      copyAttempts.push({id:new URL(r.request().url()).searchParams.get("copyRequestId"),body});
+      // 首次服务端已保存，浏览器只丢失响应；重试领回旧结果。
+      if(copyAttempts.length===1) {
+        rows.push(activity("activity-copied",body.name));
+        return r.abort("connectionreset");
+      }
+      return r.fulfill({json:envelope("activity-copied")});
+    }
     if (path.endsWith("/activities")) {
       if (r.request().method() === "POST") { rows.push(activity("activity-new", r.request().postDataJSON().name)); return r.fulfill({ json: envelope("activity-new") }); }
       return r.fulfill({ json: envelope(rows) });
@@ -35,6 +45,23 @@ async function prepare(page: Page, enabledModules = modules) {
   });
   return seen;
 }
+
+test("复制活动断线后沿用同一次提交并进入已生成的副本",async({page})=>{
+  const attempts: Array<{id:string|null;body:unknown}>=[];
+  await prepare(page,modules,attempts);
+  await page.goto("/activities/activity-project/activity-a?activityTab=agenda");
+  await page.getByRole("button",{name:"活动更多操作",exact:true}).click();
+  await page.getByRole("button",{name:"复制活动计划",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"复制活动计划",exact:true});
+  const save=dialog.getByRole("button",{name:"保存并安排议程",exact:true});
+  await save.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await save.click();
+  await expect(page).toHaveURL(/\/activities\/activity-project\/activity-copied\?activityTab=agenda/);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]?.id).toMatch(/^[\da-f-]{36}$/);
+  expect(attempts[1]).toEqual(attempts[0]);
+});
 
 test("活动只有一个项目入口，选定第二场后各业务分区保持同一范围", async ({ page }, info) => {
   const seen = await prepare(page);

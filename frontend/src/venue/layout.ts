@@ -1,4 +1,5 @@
 import { geometryFits, type VenueGeometry } from "./blueprint";
+import { footprintDepth, screenPoints } from "./screen-curve";
 
 /** 唯一坐标系为俯视米制：x向右、y向下，旋转围绕物品中心；三维映射到x/z地面。 */
 export type ObjectType = "TABLE" | "ROUND_TABLE" | "CHAIR" | "STAGE" | "LECTERN" | "SCREEN" | "BOOTH" | "CHECKIN" | "NAMEPLATE" | "OBSTACLE" | "DOOR" | "EXIT" | "SOFA" | "COFFEE_TABLE" | "SPEAKER" | "CUSTOM" | "WINDOW" | "BACKDROP" | "TRUSS";
@@ -7,7 +8,7 @@ export interface VenueModel { vertices: number[]; indices: number[];finish?:'sto
 export interface VenueVisual { assetId:string; fit:"contain"|"cover"; brightness:number }
 export interface VenueOpening { kind:"single"|"double"|"glass"|"open"|"window"; angle:number }
 /** needsReview记录人工估算构件，允许保存但在建模检查中逐项核实；固定建筑与活动锁定独立。 */
-export interface VenueObject { id: string; type: ObjectType; x: number; y: number; width: number; length: number; height: number; rotation: number; label: string; color: string; locked: boolean; groupId: string; seats: number; role?:'structure'|'event'; needsReview?:boolean; bottom?:number; visual?:VenueVisual; opening?:VenueOpening; shape?: "box" | "cylinder" | "ellipsoid"; model?: VenueModel; definitionName?: string; tableId?: string; seatId?: string; rosterId?: string }
+export interface VenueObject { id: string; type: ObjectType; x: number; y: number; width: number; length: number; height: number; rotation: number; label: string; color: string; locked: boolean; groupId: string; seats: number; role?:'structure'|'event'; needsReview?:boolean; bottom?:number; visual?:VenueVisual; screenCurve?:number; opening?:VenueOpening; shape?: "box" | "cylinder" | "ellipsoid"; model?: VenueModel; definitionName?: string; tableId?: string; seatId?: string; rosterId?: string }
 /** 结构归属与位置锁定分开：锁住桌椅不会将其从活动物料中移除；旧底图保留已有固定构件识别。 */
 export function isStructure(item:VenueObject){return item.role?item.role==='structure':['OBSTACLE','DOOR','WINDOW'].includes(item.type)||item.locked&&/固定|柱|窗|楼梯|门楣/.test(item.definitionName||item.label);}
 // 文档只保存米制几何及参考图的有限变换；图纸由私有草稿引用，不嵌入图片、临时URL或外部资源。
@@ -38,7 +39,7 @@ export function newDocument(): VenueDocument { return { schemaVersion: 1, name: 
 export function createObject(type: ObjectType, x: number, y: number, extra: Partial<VenueObject> = {}): VenueObject { const preset = objectPresets[type]; return { ...preset, id: newId(), type, x, y, rotation: 0, locked: ["OBSTACLE","DOOR","WINDOW"].includes(type), groupId: "", role:["OBSTACLE","DOOR","WINDOW"].includes(type)?"structure":"event", ...(type==="WINDOW"?{bottom:.9,opening:{kind:"window" as const,angle:0}}:type==="DOOR"?{opening:{kind:"double" as const,angle:0}}:{}), ...extra }; }
 export const copyDocument = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 export const round = (n: number) => Math.round(n * 1000) / 1000;
-export function corners(o: VenueObject): [number, number][] { const angle = o.rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle); return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => [o.x + a! * o.width / 2 * c - b! * o.length / 2 * s, o.y + a! * o.width / 2 * s + b! * o.length / 2 * c]); }
+export function corners(o: VenueObject): [number, number][] { const angle = o.rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle),depth=footprintDepth(o); return [[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => [o.x + a! * o.width / 2 * c - b! * depth / 2 * s, o.y + a! * o.width / 2 * s + b! * depth / 2 * c]); }
 export function outside(o: VenueObject, doc: VenueDocument) { return corners(o).some(([x,y]) => x < -.001 || y < -.001 || x > doc.room.width + .001 || y > doc.room.length + .001); }
 export function intersects(a: VenueObject, b: VenueObject) {
   const ac = corners(a), bc = corners(b);
@@ -47,6 +48,7 @@ export function intersects(a: VenueObject, b: VenueObject) {
   return true;
 }
 export interface LayoutIssue { id: string; other?: string; message: string; blocking: boolean }
+const COLLISION_WARNING_LIMIT = 120;
 export function layoutIssues(doc: VenueDocument): LayoutIssue[] {
   if (![doc.room.width,doc.room.length,doc.room.height,doc.room.grid].every(v=>Number.isFinite(v) && v>0) || doc.room.width>300 || doc.room.length>300 || doc.room.height>50) return [{id:"",message:"请填写有效的场地长宽高和网格间距",blocking:true}];
   const result: LayoutIssue[] = [], buckets = new Map<string, VenueObject[]>(), pairs = new Set<string>();
@@ -59,10 +61,27 @@ export function layoutIssues(doc: VenueDocument): LayoutIssue[] {
     // 离地值来自数值输入和三维操纵器，同样属于保存前必须校验的几何边界。
     if(o.bottom!==undefined&&(!Number.isFinite(o.bottom)||o.bottom<0))result.push({id:o.id,message:`${o.label}：离地高度必须为非负数`,blocking:true});
     if (o.height+(o.bottom||0) > doc.room.height) result.push({ id: o.id, message: `${o.label}：超过场地层高`, blocking: true });
-    // 地毯、石材细纹与顶灯不参与布置碰撞；它们的尺寸和高度仍经过上面的校验。
-    if (o.model?.decorative||o.model?.overhead||["NAMEPLATE","SCREEN"].includes(o.type)) continue;
+    // 碰撞提示满额后停止配对，后续物品仍逐个检查尺寸、边界和高度。
+    // 地毯、石材细纹、顶灯、桌签和屏幕也只经过上述单件校验。
+    if (result.length >= COLLISION_WARNING_LIMIT || o.model?.decorative || o.model?.overhead || ["NAMEPLATE","SCREEN"].includes(o.type)) continue;
     const points = corners(o), minX = Math.floor(Math.min(...points.map(p=>p[0]))/2), maxX = Math.floor(Math.max(...points.map(p=>p[0]))/2), minY = Math.floor(Math.min(...points.map(p=>p[1]))/2), maxY = Math.floor(Math.max(...points.map(p=>p[1]))/2);
-    for (let x = minX; x <= maxX; x++) for (let y = minY; y <= maxY; y++) { const key = `${x}:${y}`, list = buckets.get(key) || []; for (const other of list) { const pair = [o.id,other.id].sort().join(":"); if (pairs.has(pair)) continue; pairs.add(pair); if ((o.bottom||0)+o.height>(other.bottom||0)+.001 && (other.bottom||0)+other.height>(o.bottom||0)+.001 && intersects(o,other) && result.length < 120) result.push({ id: o.id, other: other.id, message: `${o.label} 与 ${other.label} ${[o.type,other.type].some(t=>t === "DOOR" || t === "EXIT") ? '遮挡出入口' : '可能重叠'}`, blocking: false }); } list.push(o); buckets.set(key,list); }
+    for (let x = minX; x <= maxX && result.length < COLLISION_WARNING_LIMIT; x++) {
+      for (let y = minY; y <= maxY && result.length < COLLISION_WARNING_LIMIT; y++) {
+        const key = `${x}:${y}`, list = buckets.get(key) || [];
+        for (const other of list) {
+          const pair = [o.id,other.id].sort().join(":");
+          if (pairs.has(pair)) continue;
+          pairs.add(pair);
+          const verticallyOverlaps = (o.bottom||0)+o.height>(other.bottom||0)+.001 && (other.bottom||0)+other.height>(o.bottom||0)+.001;
+          if (!verticallyOverlaps || !intersects(o,other)) continue;
+          const warning = [o.type,other.type].some(t=>t === "DOOR" || t === "EXIT") ? "遮挡出入口" : "可能重叠";
+          result.push({ id: o.id, other: other.id, message: `${o.label} 与 ${other.label} ${warning}`, blocking: false });
+          if (result.length >= COLLISION_WARNING_LIMIT) break;
+        }
+        list.push(o);
+        buckets.set(key,list);
+      }
+    }
   }
   return result;
 }
@@ -114,7 +133,18 @@ export function escapeXml(value: string) { return value.replace(/[&<>"']/g,c=>({
 export function layoutSvg(doc: VenueDocument, pixels?:{width:number;height:number}) { const {width,length}=doc.room; const geometry=doc.room.geometry; const ground=geometry
   ? `<polygon points="${geometry.outline.map(p=>`${p.x},${p.y}`).join(" ")}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>${geometry.walls.map(w=>`<line x1="${w.start.x}" y1="${w.start.y}" x2="${w.end.x}" y2="${w.end.y}" stroke="#48637a" stroke-width="${w.thickness}"/>`).join("")}`
   : `<rect x="0" y="0" width="${width}" height="${length}" fill="#fff" stroke="#6d7c8e" stroke-width=".04"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${width+2} ${length+2}" width="${pixels?.width ?? (width+2)*80}" height="${pixels?.height ?? (length+2)*80}">${ground}${doc.objects.filter(o=>!o.model?.decorative&&!o.model?.overhead).map(o=>`<g transform="translate(${o.x} ${o.y}) rotate(${o.rotation})"><${o.type === "ROUND_TABLE" ? `ellipse cx="0" cy="0" rx="${o.width/2}" ry="${o.length/2}"` : `rect x="${-o.width/2}" y="${-o.length/2}" width="${o.width}" height="${o.length}"`} fill="${/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#aaaaaa'}" stroke="#465366" stroke-width=".02"/><text x="0" y=".04" text-anchor="middle" font-family="sans-serif" font-size="${Math.min(.18,o.width/Math.max(2,o.label.length))}" fill="#1f2c3c">${escapeXml(o.label)}</text></g>`).join("")}<text x="0" y="-.4" font-family="sans-serif" font-size=".25">${escapeXml(doc.name)} · ${width}m × ${length}m${doc.room.estimated?' · 估算底图':''}</text></svg>`; }
+  // 弧形屏沿实际占地导出，平面图和 PNG 使用同一条轮廓。
+  const items=doc.objects.filter(o=>!o.model?.decorative&&!o.model?.overhead).map(o=>{
+    const shape=o.type==='SCREEN'&&o.screenCurve
+      ? `polygon points="${screenPoints(o)}"`
+      : o.type==='ROUND_TABLE'
+        ? `ellipse cx="0" cy="0" rx="${o.width/2}" ry="${o.length/2}"`
+        : `rect x="${-o.width/2}" y="${-o.length/2}" width="${o.width}" height="${o.length}"`;
+    const color=/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#aaaaaa';
+    return `<g transform="translate(${o.x} ${o.y}) rotate(${o.rotation})"><${shape} fill="${color}" stroke="#465366" stroke-width=".02"/><text x="0" y=".04" text-anchor="middle" font-family="sans-serif" font-size="${Math.min(.18,o.width/Math.max(2,o.label.length))}" fill="#1f2c3c">${escapeXml(o.label)}</text></g>`;
+  }).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 ${width+2} ${length+2}" width="${pixels?.width ?? (width+2)*80}" height="${pixels?.height ?? (length+2)*80}">${ground}${items}<text x="0" y="-.4" font-family="sans-serif" font-size=".25">${escapeXml(doc.name)} · ${width}m × ${length}m${doc.room.estimated?' · 估算底图':''}</text></svg>`;
+}
 export function downloadBlob(name: string, content: Blob) { const url=URL.createObjectURL(content), a=document.createElement("a"); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 export function csvValue(value: unknown) { const text=String(value); return `"${(/^(?:[\s\uFEFF]*[=+\-@]|[\t\r])/.test(text)?"'":"")+text.replace(/"/g,'""')}"`; }
 
@@ -127,12 +157,15 @@ export function distribute(items: VenueObject[], axis: "x" | "y") {
   const gap=(end-start-list.reduce((n,item)=>n+size(item),0))/(list.length-1);
   let cursor=start;for(const item of list){item[axis]=round(cursor+size(item)/2);cursor+=size(item)+gap;}
 }
+/** 两个画布共用临时位置；仅提供本次手势实际编辑的转角和离地值。 */
+export type VenueDragPose = Pick<VenueObject,"id"|"x"|"y"> & Partial<Pick<VenueObject,"rotation"|"bottom">>;
 /** 三维操纵器以首件为支点，整组从拖动前快照计算，避免逐帧累积误差或拆散桌椅。 */
 export function transformSelection(objects:VenueObject[],ids:string[],anchorId:string,target:{x:number;y:number;rotation:number;bottom?:number}){
   const anchor=objects.find(o=>o.id===anchorId);if(!anchor)return [];
   // 同组选中项共用高度差，保留台上物品的相对离地高度；锁定项仍排除。
   const angle=(target.rotation-anchor.rotation)*Math.PI/180;
-  return objects.filter(o=>ids.includes(o.id)&&!o.locked).map(o=>{const x=o.x-anchor.x,y=o.y-anchor.y;return {id:o.id,x:round(target.x+x*Math.cos(angle)-y*Math.sin(angle)),y:round(target.y+x*Math.sin(angle)+y*Math.cos(angle)),rotation:round(o.rotation+target.rotation-anchor.rotation),...(target.bottom!==undefined?{bottom:round((o.bottom||0)+target.bottom-(anchor.bottom||0))}:{})};});
+  const selected=new Set(ids),cos=Math.cos(angle),sin=Math.sin(angle);
+  return objects.filter(o=>selected.has(o.id)&&!o.locked).map(o=>{const x=o.x-anchor.x,y=o.y-anchor.y;return {id:o.id,x:round(target.x+x*cos-y*sin),y:round(target.y+x*sin+y*cos),rotation:round(o.rotation+target.rotation-anchor.rotation),...(target.bottom!==undefined?{bottom:round((o.bottom||0)+target.bottom-(anchor.bottom||0))}:{})};});
 }
 /** 框选保留旋转物品，只要包围盒与选区相交即可，避免细小桌签难以选中。 */
 export function selectWithin(objects:VenueObject[],rect:{x:number;y:number;width:number;height:number}) {

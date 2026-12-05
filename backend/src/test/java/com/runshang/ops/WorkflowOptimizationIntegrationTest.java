@@ -104,16 +104,50 @@ class WorkflowOptimizationIntegrationTest {
         UUID[] ids=projectActivity(); UUID lecturer=lecturer(); agenda(ids,lecturer);
         jdbc.update("INSERT INTO activity_roster(project_id,activity_id,name) VALUES (?,?,'来源参会人')",ids[0],ids[1]);
         jdbc.update("INSERT INTO project_material(project_id,activity_id,name,required,description) VALUES (?,?,'签到记录',true,'每场均需收集')",ids[0],ids[1]);
+        // 同一活动的归档材料分为正常归档与已回收；两者都不应被复制成待办。
+        UUID[] archived=historicalFile(ids[0]),recycled=historicalFile(ids[0]);
+        jdbc.update("UPDATE project_material SET activity_id=? WHERE id IN (?,?)",ids[1],archived[0],recycled[0]);
+        write(post("/api/v1/files/PROJECT/"+recycled[1]+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
         jdbc.update("INSERT INTO activity_registration_page(activity_id,project_id,draft,published_version,updated_by) VALUES (?,?,'{\"title\":\"活动报名\"}',1,?)",ids[1],ids[0],owner.id());
         var input=new HashMap<String,Object>(Map.of("name","复制后的活动","kind","TRAINING","startsAt","2035-06-08T08:00:00+08:00","endsAt","2035-06-08T17:00:00+08:00","region","测试地区","capacity",50,"revision",0));
         UUID target=UUID.fromString(data(write(post("/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/copy"),input,owner)).asText());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_roster WHERE activity_id=?",Long.class,target)).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE activity_id=? AND required",Long.class,target)).isEqualTo(2);
+        // 讲师课件默认选交。复制保留课件和必交签到要求，并保留各自的必交状态。
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE activity_id=? AND name='签到记录' AND required",Long.class,target)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE activity_id=? AND agenda_material_kind='COURSEWARE' AND NOT required",Long.class,target)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE activity_id=?",Long.class,target)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT published_version FROM activity_registration_page WHERE activity_id=?",Integer.class,target)).isZero();
         assertThat(jdbc.queryForObject("SELECT draft->>'title' FROM activity_registration_page WHERE activity_id=?",String.class,target)).isEqualTo("活动报名");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version f JOIN project_material m ON m.id=f.material_id WHERE m.activity_id=?",Long.class,target)).isZero();
         UUID noLecturer=UUID.fromString(data(write(post("/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/copy?keepLecturers=false"),input,owner)).asText());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM activity_agenda WHERE activity_id=? AND lecturer_id IS NOT NULL",Long.class,noLecturer)).isZero();
+    }
+
+    @Test void copyRequestRetryCommitsOnceAndKeepsIntentionalCopiesSeparate() throws Exception {
+        UUID[] ids=projectActivity();
+        String copy="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/copy?copyRequestId=";
+        String request=copy+UUID.randomUUID();
+        var input=new HashMap<String,Object>(Map.of("name","幂等复制活动","kind","TRAINING","startsAt","2035-06-08T08:00:00+08:00",
+            "endsAt","2035-06-08T17:00:00+08:00","region","测试地区","capacity",50,"revision",0));
+        var invalid=new HashMap<>(input);
+        invalid.put("endsAt",input.get("startsAt"));
+        write(post(request),invalid,owner).andExpect(status().isBadRequest());
+        // 模拟原请求尚在提交时发起的网络重试；校验失败不占用提交标识。
+        String target;
+        try (var requests=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var first=requests.submit(()->data(write(post(request),input,owner)).asText());
+            var second=requests.submit(()->data(write(post(request),input,owner)).asText());
+            target=first.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(second.get(20,java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(target);
+        }
+        assertThat(data(write(post(request),input,owner)).asText()).isEqualTo(target);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_activity WHERE project_id=? AND name=?",Long.class,ids[0],input.get("name"))).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM business_audit_log WHERE project_id=? AND resource_id=? AND action='ACTIVITY_COPY'",Long.class,ids[0],target)).isEqualTo(1L);
+        write(post(request+"&keepLecturers=false"),input,owner).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACTIVITY_COPY_REQUEST_CHANGED"));
+        User outside=user("PROJECT_MEMBER",department());
+        write(post(request),input,outside).andExpect(status().isNotFound());
+        assertThat(data(write(post(copy+UUID.randomUUID()),input,owner)).asText()).isNotEqualTo(target);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_activity WHERE project_id=? AND name=?",Long.class,ids[0],input.get("name"))).isEqualTo(2L);
     }
 
     @Test void agendaUploadUsesExistingScannerBoundaryAndSameProjectMaterial() throws Exception {
@@ -143,8 +177,22 @@ class WorkflowOptimizationIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.duplicate").value(i==1));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE project_id=? AND archive_import_id=? AND supplementary AND status='COMPLETED' AND original_path='2020/企业/历史.pdf' AND final_version_id IS NOT NULL",Long.class,ids[0],importId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM project_record WHERE id=?",String.class,ids[0])).isEqualTo("CLOSED");
-        var check=Map.of("importId",importId,"sha256",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(clean.bytes())),"activityId",ids[1]);
-        write(post(root+"/check"),List.of(check),owner).andExpect(jsonPath("$.data[0].duplicate").value(true));
+        String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(clean.bytes()));
+        UUID material=jdbc.queryForObject("SELECT id FROM project_material WHERE project_id=? AND archive_import_id=?",UUID.class,ids[0],importId);
+        UUID noActivity=UUID.randomUUID(),byContent=UUID.randomUUID();
+        Map<String,Object> check=Map.of("importId",importId,"sha256",sha,"activityId",ids[1]);
+        // 整批核对保留输入顺序和未命中项。项目级文件不能命中活动文件，历史编号优先于传入指纹。
+        var checks=new ArrayList<Map<String,Object>>();
+        checks.add(Map.of("importId",noActivity,"sha256",sha));
+        checks.add(Map.of("importId",importId,"sha256","0".repeat(64),"activityId",other[1]));
+        checks.add(Map.of("importId",byContent,"sha256",sha,"activityId",ids[1]));
+        checks.add(check);
+        while(checks.size()<500)checks.add(Map.of("importId",UUID.randomUUID(),"sha256","0".repeat(64)));
+        write(post(root+"/check"),checks,owner).andExpect(jsonPath("$.data.length()").value(500))
+            .andExpect(jsonPath("$.data[0].importId").value(noActivity.toString())).andExpect(jsonPath("$.data[0].duplicate").value(false))
+            .andExpect(jsonPath("$.data[1].materialId").value(material.toString())).andExpect(jsonPath("$.data[2].importId").value(byContent.toString()))
+            .andExpect(jsonPath("$.data[2].materialId").value(material.toString())).andExpect(jsonPath("$.data[3].materialId").value(material.toString()))
+            .andExpect(jsonPath("$.data[499].duplicate").value(false));
         User outside=user("PROJECT_MEMBER",department());write(post(root+"/check"),List.of(check),outside).andExpect(status().isNotFound());
         mvc.perform(multipart(root).file(new org.springframework.mock.web.MockMultipartFile("file","历史.pdf","application/pdf",clean.bytes()))
             .param("name","越界归档").param("categoryId",category.toString()).param("materialDate","2020-01-01").param("activityId",other[1].toString()).param("originalPath","bad.pdf").param("importId",UUID.randomUUID().toString())
@@ -204,12 +252,38 @@ class WorkflowOptimizationIntegrationTest {
     @Test void historicalResourceResolutionIsIdempotentAndFlagsAmbiguousNames() throws Exception {
         UUID[] ids=projectActivity();String name="历史讲师-"+UUID.randomUUID(),root="/api/v1/projects/"+ids[0]+"/historical-materials/resources";
         var candidate=Map.of("key","teacher-1","kind","LECTURER","name",name,"organization","示例甲公司","address","","region","");
-        UUID id=UUID.fromString(data(write(post(root),Map.of("confirmed",true,"candidates",List.of(candidate)),owner)).get(0).path("id").asText());
-        write(post(root),Map.of("confirmed",true,"candidates",List.of(candidate)),owner).andExpect(jsonPath("$.data[0].id").value(id.toString())).andExpect(jsonPath("$.data[0].created").value(false));
+        write(post(root),Map.of("confirmed",true,"candidates",List.of(candidate)),owner)
+            .andExpect(jsonPath("$.data[0].reason").value("NO_MATCH")).andExpect(jsonPath("$.data[0].id").doesNotExist());
+        UUID id=UUID.fromString(data(write(post(root),Map.of("confirmed",true,"allowCreate",true,"candidates",List.of(candidate)),owner)).get(0).path("id").asText());
+        // 同一讲师会出现在不同项目的材料里，规范化姓名后均复用同一个主档。
+        String secondRoot="/api/v1/projects/"+projectActivity()[0]+"/historical-materials/resources";
+        var repeated=new HashMap<>(candidate);repeated.put("name",name.replace("讲师","讲　师"));
+        write(post(secondRoot),Map.of("confirmed",true,"candidates",List.of(repeated)),owner)
+            .andExpect(jsonPath("$.data[0].id").value(id.toString())).andExpect(jsonPath("$.data[0].created").value(false));
         var conflict=new HashMap<>(candidate);conflict.put("organization","示例乙公司");
-        write(post(root),Map.of("confirmed",true,"candidates",List.of(conflict)),owner).andExpect(jsonPath("$.data[0].ambiguous").value(true)).andExpect(jsonPath("$.data[0].id").doesNotExist());
+        write(post(root),Map.of("confirmed",true,"allowCreate",true,"candidates",List.of(conflict)),owner).andExpect(jsonPath("$.data[0].reason").value("RESOURCE_CONFLICT")).andExpect(jsonPath("$.data[0].id").doesNotExist());
+        conflict.put("organization","");
+        write(post(root),Map.of("confirmed",true,"allowCreate",true,"candidates",List.of(conflict)),owner)
+            .andExpect(jsonPath("$.data[0].reason").value("ORGANIZATION_REQUIRED")).andExpect(jsonPath("$.data[0].id").doesNotExist());
         assertThat(jdbc.queryForObject("SELECT profile->>'organization' FROM business_resource WHERE id=?",String.class,id)).isEqualTo("示例甲公司");
         write(post(root),Map.of("confirmed",false,"candidates",List.of(candidate)),owner).andExpect(status().isBadRequest());
+    }
+    /** 不同材料的会场别名复用主档，同一门牌下的不同会场和不完整地址保留待确认。 */
+    @Test void historicalVenueResolutionMatchesAddressWithoutMergingDifferentRooms() throws Exception {
+        String root="/api/v1/projects/"+projectActivity()[0]+"/historical-materials/resources";
+        String address="福州市仓山区归档验证路"+Math.abs((long)UUID.randomUUID().hashCode())+"号";
+        var venue=Map.of("key","venue-1","kind","VENUE","name","归档验证会场Ａ厅","organization","","address",address+" A厅","region","");
+        UUID id=UUID.fromString(data(write(post(root),Map.of("confirmed",true,"allowCreate",true,"candidates",List.of(venue)),owner)).get(0).path("id").asText());
+        var alias=new HashMap<>(venue);alias.put("name","历史活动会场 A厅");alias.put("address",address+"　Ａ厅");
+        write(post(root),Map.of("confirmed",true,"candidates",List.of(alias)),owner)
+            .andExpect(jsonPath("$.data[0].id").value(id.toString())).andExpect(jsonPath("$.data[0].created").value(false));
+        alias.put("name","历史活动会场Ｂ厅");
+        write(post(root),Map.of("confirmed",true,"allowCreate",true,"candidates",List.of(alias)),owner)
+            .andExpect(jsonPath("$.data[0].reason").value("RESOURCE_CONFLICT")).andExpect(jsonPath("$.data[0].id").doesNotExist());
+        alias.put("address","归档验证会场楼上");
+        write(post(root),Map.of("confirmed",true,"allowCreate",true,"candidates",List.of(alias)),owner)
+            .andExpect(jsonPath("$.data[0].reason").value("ADDRESS_REQUIRED")).andExpect(jsonPath("$.data[0].id").doesNotExist());
+        assertThat(jdbc.queryForObject("SELECT name FROM business_resource WHERE id=?",String.class,id)).isEqualTo(venue.get("name"));
     }
     /** 在完整授权集合上汇总和分页，项目、活动、分类逐层定位，不泄露其他部门材料。 */
     @Test void materialAndFileDirectoriesGroupBeforePaginationAndKeepScope() throws Exception {
@@ -221,13 +295,39 @@ class WorkflowOptimizationIntegrationTest {
         getAs("/api/v1/files/browse?source=PROJECT&search="+name+"&pageSize=1",owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].count").value(3));
         getAs("/api/v1/files/browse?folder="+folder+"&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(1));
         getAs("/api/v1/files/browse?folder="+leaf+"&pageSize=1",owner).andExpect(jsonPath("$.data.folders").value(false)).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(1)).andExpect(jsonPath("$.data.items[0].object_key").doesNotExist());
+        // 短首页可推得总数，清理数据后落到越界空页仍返回准确总数。
+        getAs("/api/v1/files/browse?folder="+leaf+"&pageSize=3",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(2));
+        getAs("/api/v1/files/browse?folder="+leaf+"&page=2&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items").isEmpty());
         getAs("/api/v1/workflow/materials?folder=&search="+name,owner).andExpect(jsonPath("$.data.folders").value(true)).andExpect(jsonPath("$.data.items[0].count").value(3));
         getAs("/api/v1/workflow/materials?folder="+folder+"&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2));
         getAs("/api/v1/workflow/materials?folder="+leaf+"&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.folders").value(false));
+        // 同时覆盖跳到后续短页、越界空页和搜索首页无结果，目录与末级清单都保持准确总数。
+        getAs("/api/v1/workflow/materials?folder="+leaf+"&pageSize=3",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(2));
+        getAs("/api/v1/workflow/materials?folder="+leaf+"&page=2&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items").isEmpty());
+        getAs("/api/v1/workflow/materials?folder="+folder+"&pageSize=3",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items.length()").value(2));
+        getAs("/api/v1/workflow/materials?folder="+folder+"&page=2&pageSize=1",owner).andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items").isEmpty());
+        getAs("/api/v1/workflow/materials?folder=&search=不存在-"+ids[0],owner).andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.items").isEmpty());
         User outside=user("PROJECT_MEMBER",department());
         getAs("/api/v1/files/browse?folder="+leaf,outside).andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.breadcrumbs.length()").value(1));
         getAs("/api/v1/workflow/materials?folder="+folder,outside).andExpect(status().isNotFound());
         getAs("/api/v1/files/browse?folder=PROJECT/../escape",owner).andExpect(status().isBadRequest());
+    }
+    @Test void fileSearchKeepsProjectVisibilityAndPerProjectActionsAcrossSources() throws Exception {
+        UUID[] permitted=projectActivity(),hidden=projectActivity();
+        UUID[] first=historicalFile(permitted[0]),second=historicalFile(hidden[0]);
+        jdbc.update("UPDATE project_record SET name='搜索权限验证' WHERE id IN (?,?)",permitted[0],hidden[0]);
+        UUID library=resourceFile(lecturer(),"搜索权限验证资源.pdf");
+        var admin=data(getAs("/api/v1/files?search=搜索权限验证",owner));
+        // 同一关键词同时匹配项目名称和资源文件名；管理动作仍由各自原有权限决定。
+        assertThat(admin.path("items").findValuesAsText("id")).containsExactlyInAnyOrder(first[1].toString(),second[1].toString(),library.toString());
+        assertThat(admin.path("items").findValues("canTrash")).allMatch(JsonNode::asBoolean);
+        User member=user("PROJECT_MEMBER",department());
+        jdbc.update("INSERT INTO project_membership(project_id,employee_id,responsibility) VALUES (?,?,'MEMBER')",permitted[0],member.id());
+        var result=data(getAs("/api/v1/files?source=PROJECT&search=搜索权限验证",member));
+        assertThat(result.path("items").findValuesAsText("id")).containsExactly(first[1].toString());
+        assertThat(result.path("items").get(0).path("canTrash").asBoolean()).isFalse();
+        getAs("/api/v1/files/browse?folder=PROJECT/"+hidden[0],member)
+            .andExpect(jsonPath("$.data.total").value(0)).andExpect(jsonPath("$.data.breadcrumbs.length()").value(1));
     }
     /** 中心入口移除不替代服务端授权，当前项目普通成员不能绕过页面创建活动、任务或材料清单。 */
     @Test void ordinaryMemberCannotCreateThroughProjectBusinessApis() throws Exception {
@@ -258,9 +358,15 @@ class WorkflowOptimizationIntegrationTest {
         UUID[] ids=projectActivity(),file=historicalFile(ids[0]);String root="/api/v1/files/PROJECT/"+file[1];
         write(post(root+"/trash"),Map.of("revision",0),user("PROJECT_MEMBER",department())).andExpect(status().is4xxClientError());
         write(post(root+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        // 同一文件在回收站时，批量核对仍返回冲突，避免用重新上传绕过恢复流程。
+        String sha=file[1].toString().replace("-","").repeat(2);
+        write(post("/api/v1/projects/"+ids[0]+"/historical-materials/check"),List.of(Map.of("importId",UUID.randomUUID(),"sha256",sha)),owner)
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FILE_IN_RECYCLE_BIN"));
         getAs("/api/v1/files/browse?folder=PROJECT/"+ids[0]+"/project/uncategorized",owner).andExpect(jsonPath("$.data.total").value(0));
         getAs("/api/v1/files/browse?recycled=true&source=PROJECT&search=归档课件-"+file[1],owner).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].recycleRevision").value(1));
-        write(post("/api/v1/projects/"+ids[0]+"/materials/"+file[0]+"/files/"+file[1]+"/download"),Map.of(),owner).andExpect(status().isNotFound());
+        String original="/api/v1/projects/"+ids[0]+"/materials/"+file[0]+"/files/"+file[1];
+        write(post(original+"/download"),Map.of(),owner).andExpect(status().isNotFound());
+        write(post(original+"/content"),Map.of(),owner).andExpect(status().isNotFound());
         write(post(root+"/restore"),Map.of("revision",0),owner).andExpect(status().isConflict());
         write(post(root+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM material_file_version WHERE id=?",Boolean.class,file[1])).isTrue();
@@ -273,6 +379,236 @@ class WorkflowOptimizationIntegrationTest {
         getAs("/api/v1/resources/"+lecturer+"/files",owner).andExpect(jsonPath("$.data.length()").value(0));
         org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong());
     }
+    /** 文件中心批量回收后，材料中心只剩有效归档和独立材料要求；恢复原件即恢复目录。 */
+    @Test void materialDirectoryFollowsArchivedFileTrashAndRestore() throws Exception {
+        UUID project=projectActivity()[0];
+        UUID[] first=historicalFile(project),second=historicalFile(project);
+        String ownerFolder="PROJECT/"+project+"/project",leaf=ownerFolder+"/uncategorized";
+        String materials="/api/v1/workflow/materials?folder=";
+        getAs(materials+ownerFolder,owner).andExpect(jsonPath("$.data.items[0].count").value(2));
+
+        String firstFile="/api/v1/files/PROJECT/"+first[1];
+        write(post(firstFile+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs(materials+leaf,owner).andExpect(jsonPath("$.data.total").value(1))
+            .andExpect(jsonPath("$.data.items[0].id").value(second[0].toString()));
+        var trashFolder=Map.of("action","TRASH","folder",leaf,"source","PROJECT","search","","items",List.of(),"confirmed",true);
+        write(post("/api/v1/files/batch"),trashFolder,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.changed").value(1));
+        getAs("/api/v1/files/browse?folder="+ownerFolder,owner).andExpect(jsonPath("$.data.total").value(0));
+        getAs(materials+ownerFolder,owner).andExpect(jsonPath("$.data.total").value(0));
+        getAs(materials+leaf,owner).andExpect(jsonPath("$.data.items").isEmpty());
+        getAs(materials+"&projectId="+project,owner).andExpect(jsonPath("$.data.total").value(0));
+        getAs("/api/v1/workflow/materials?projectId="+project,owner).andExpect(jsonPath("$.data.total").value(0));
+
+        write(post(firstFile+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        getAs(materials+ownerFolder,owner).andExpect(jsonPath("$.data.items[0].id").value(leaf))
+            .andExpect(jsonPath("$.data.items[0].count").value(1));
+        getAs(materials+leaf,owner).andExpect(jsonPath("$.data.items[0].id").value(first[0].toString()))
+            .andExpect(jsonPath("$.data.items[0].status").value("COMPLETED"));
+
+        jdbc.update("INSERT INTO project_material(project_id,name,required) VALUES (?,'待收集的签到表',true)",project);
+        write(post("/api/v1/files/batch"),trashFolder,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data.changed").value(1));
+        getAs(materials+leaf,owner).andExpect(jsonPath("$.data.total").value(1))
+            .andExpect(jsonPath("$.data.items[0].name").value("待收集的签到表"))
+            .andExpect(jsonPath("$.data.items[0].status").value("MISSING"))
+            .andExpect(jsonPath("$.data.items[0].canUpload").value(true));
+    }
+
+    /** 项目详情也按归档原件状态显示材料，同时保留无附件的正式要求。 */
+    @Test void projectMaterialListFollowsArchivedFileTrash() throws Exception {
+        UUID project=projectActivity()[0];UUID[] file=historicalFile(project);
+        String materials="/api/v1/projects/"+project+"/materials";
+        jdbc.update("INSERT INTO project_material(project_id,name,required) VALUES (?,'待收集的签到表',true)",project);
+        getAs(materials,owner).andExpect(jsonPath("$.data.total").value(2));
+        write(post("/api/v1/files/PROJECT/"+file[1]+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs(materials,owner).andExpect(jsonPath("$.data.total").value(1))
+            .andExpect(jsonPath("$.data.items[0].name").value("待收集的签到表"));
+        write(post("/api/v1/files/PROJECT/"+file[1]+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        getAs(materials,owner).andExpect(jsonPath("$.data.total").value(2));
+    }
+
+    /** 报表的定稿数量和材料总数同步反映回收与恢复。 */
+    @Test void reportCountsDoNotIncludeArchivedFilesInRecycleBin() throws Exception {
+        UUID project=projectActivity()[0];UUID[] file=historicalFile(project);
+        String report="/api/v1/projects/reports?projectId="+project;
+        jdbc.update("INSERT INTO project_material(project_id,name,required) VALUES (?,'待收集的手册',true)",project);
+        getAs(report,owner).andExpect(jsonPath("$.data.summary.materials").value(2))
+            .andExpect(jsonPath("$.data.summary.completed_materials").value(1));
+        write(post("/api/v1/files/PROJECT/"+file[1]+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs(report,owner).andExpect(jsonPath("$.data.summary.completed_materials").value(0))
+            .andExpect(jsonPath("$.data.summary.materials").value(1));
+        write(post("/api/v1/files/PROJECT/"+file[1]+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        getAs(report,owner).andExpect(jsonPath("$.data.summary.completed_materials").value(1));
+    }
+
+    /** 活动材料按可用附件收集，同名不同目录可并存，导出和回收都以真实附件为准。 */
+    @Test void ordinaryActivityMaterialCollectionAcceptsAllFilesAndFollowsRecycle() throws Exception {
+        UUID[] ids=projectActivity(); UUID material=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_material(id,project_id,activity_id,name,required) VALUES (?,?,?,'设计资料',true)",material,ids[0],ids[1]);
+        byte[] content={1,2,3};
+        org.mockito.Mockito.doReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("主画面.pdf","application/pdf",content))
+            .when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.when(objects.read(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong())).thenReturn(content);
+        String root="/api/v1/projects/"+ids[0]+"/materials/"+material+"/files";
+        var files=new ArrayList<String>();
+        for(String folder:List.of("初版","修订版")){
+            var result=mvc.perform(multipart(root).file(new org.springframework.mock.web.MockMultipartFile("file","主画面.pdf","application/pdf",content))
+                .param("revision",Integer.toString(files.size())).param("originalPath","设计/"+folder+"/主画面.pdf")
+                .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())).andExpect(status().isOk());
+            files.add(data(result).asText());
+            getAs(root,owner).andExpect(jsonPath("$.data.material.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.data.canUpload").value(true)).andExpect(jsonPath("$.data.material.final_version_id").isEmpty());
+        }
+        getAs(root,owner).andExpect(jsonPath("$.data.versions[0].originalPath").value("设计/修订版/主画面.pdf"))
+            .andExpect(jsonPath("$.data.versions[1].originalPath").value("设计/初版/主画面.pdf"));
+        byte[] archive=write(post("/api/v1/projects/"+ids[0]+"/material-archive"),Map.of(),owner)
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(archive),java.nio.charset.StandardCharsets.UTF_8)){
+            List<String> paths=new ArrayList<>();
+            for(var entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry())paths.add(entry.getName());
+            assertThat(paths).anyMatch(path->path.endsWith("/设计/初版/主画面.pdf"))
+                .anyMatch(path->path.endsWith("/设计/修订版/主画面.pdf"));
+        }
+        write(post("/api/v1/files/PROJECT/"+files.getFirst()+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs(root,owner).andExpect(jsonPath("$.data.material.status").value("COMPLETED"));
+        write(post("/api/v1/files/PROJECT/"+files.getLast()+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs(root,owner).andExpect(jsonPath("$.data.material.status").value("MISSING")).andExpect(jsonPath("$.data.versions").isEmpty());
+        write(post("/api/v1/files/PROJECT/"+files.getFirst()+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        getAs(root,owner).andExpect(jsonPath("$.data.material.status").value("COMPLETED")).andExpect(jsonPath("$.data.versions.length()").value(1));
+    }
+
+    /** 上传收到未知结果时可复用已入库版本，同时保留修订、账号隔离和回收站保护。 */
+    @Test void ordinaryUploadRetryReturnsTheOriginalAuthorizedReceipt() throws Exception {
+        UUID project=projectActivity()[0],material=UUID.randomUUID();
+        jdbc.update("INSERT INTO project_material(id,project_id,name,required) VALUES (?,?,'普通上传回执',true)",material,project);
+        byte[] bytes={1,2,3};
+        org.mockito.Mockito.doReturn(new com.runshang.ops.project.files.FileSafety.CleanFile("材料.pdf","application/pdf",bytes))
+            .when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        var file=new org.springframework.mock.web.MockMultipartFile("file","材料.pdf","application/pdf",bytes);
+        var uri="/api/v1/projects/"+project+"/materials/"+material+"/files";
+        UUID operation=UUID.randomUUID();
+        var first=mvc.perform(multipart(uri).file(file).param("revision","0").param("uploadRequestId",operation.toString())
+            .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())).andExpect(status().isOk());
+        String versionId=data(first).asText();
+        mvc.perform(multipart(uri).file(file).param("revision","0").param("uploadRequestId",operation.toString())
+            .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(versionId));
+        var another=user("SYSTEM_ADMIN",department());
+        mvc.perform(multipart(uri).file(file).param("revision","0").param("uploadRequestId",operation.toString())
+            .cookie(another.session(),another.csrf()).header("X-XSRF-TOKEN",another.token()))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REVISION_CONFLICT"));
+        getAs(uri,owner).andExpect(jsonPath("$.data.versions.length()").value(1)).andExpect(jsonPath("$.data.material.revision").value(1));
+        org.mockito.Mockito.verify(safety).prepare(org.mockito.ArgumentMatchers.any());
+        write(post("/api/v1/files/PROJECT/"+versionId+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        mvc.perform(multipart(uri).file(file).param("revision","0").param("uploadRequestId",operation.toString())
+            .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token()))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FILE_IN_RECYCLE_BIN"));
+    }
+
+    /** 实际导出 ZIP，核对回收的补充归档不会以已完成的条目写进材料清单。 */
+    @Test void exportedMaterialManifestFollowsArchivedFileTrash() throws Exception {
+        UUID project=projectActivity()[0];UUID[] file=historicalFile(project);
+        jdbc.update("INSERT INTO project_material(project_id,name,required) VALUES (?,'待收集的手册',true)",project);
+        write(post("/api/v1/files/PROJECT/"+file[1]+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        byte[] archive=write(post("/api/v1/projects/"+project+"/material-archive"),Map.of(),owner)
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(archive),java.nio.charset.StandardCharsets.UTF_8)){
+            assertThat(zip.getNextEntry().getName()).isEqualTo("材料清单与统计.json");
+            var materials=mapper.readTree(zip.readAllBytes()).path("materials");
+            assertThat(materials.size()).isEqualTo(1);
+            assertThat(materials.get(0).path("name").asText()).isEqualTo("待收集的手册");
+        }
+        org.mockito.Mockito.verify(objects,org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    /** 讲师详情仅展示可查看的项目课件，回收的课件也不能通过旧编号创建新引用。 */
+    @Test void lecturerProjectCoursewareCannotBeListedOrLinkedAfterTrash() throws Exception {
+        UUID[] ids=projectActivity();UUID teacher=lecturer(),sourceAgenda=agenda(ids,teacher);
+        UUID material=jdbc.queryForObject("SELECT id FROM project_material WHERE agenda_id=? AND agenda_material_kind='COURSEWARE'",UUID.class,sourceAgenda);
+        UUID version=UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description)
+            VALUES (?,?,?,1,?,'隔离课件.pdf','application/pdf',3,?,?,'隔离夹具')
+            """,version,ids[0],material,"test/courseware/"+version,"0".repeat(64),owner.id());
+        String projectFiles="/api/v1/resources/"+teacher+"/courseware/project-files";
+        String agendaRoot="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda";
+        String target=data(write(post(agendaRoot),Map.of("name","第二场课","kind","COURSE","sortOrder",2,
+            "startsAt","2035-06-01T10:00:00+08:00","endsAt","2035-06-01T11:00:00+08:00","lecturerId",teacher,
+            "description","隔离课件复用","revision",0),owner)).asText();
+        getAs(projectFiles,owner).andExpect(jsonPath("$.data[0].id").value(version.toString()));
+        String filePath="/api/v1/files/PROJECT/"+version;
+        write(post(filePath+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        getAs(projectFiles,owner).andExpect(jsonPath("$.data").isEmpty());
+        write(post(agendaRoot+"/"+target+"/courseware"),Map.of("materialVersionId",version,"revision",0),owner)
+            .andExpect(status().isNotFound());
+        write(post(filePath+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        getAs(projectFiles,owner).andExpect(jsonPath("$.data[0].id").value(version.toString()));
+        write(post(agendaRoot+"/"+target+"/courseware"),Map.of("materialVersionId",version,"revision",0),owner)
+            .andExpect(status().isOk());
+    }
+
+    /** 普通回收提示恢复；永久删除释放导入编号，重新归档时可以用同一个稳定编号。 */
+    @Test void permanentlyDeletedImportCanBeArchivedAgain() throws Exception {
+        UUID project=projectActivity()[0];UUID[] file=historicalFile(project);
+        UUID importId=jdbc.queryForObject("SELECT archive_import_id FROM project_material WHERE id=?",UUID.class,file[0]);
+        String filePath="/api/v1/files/PROJECT/"+file[1];
+        var check=List.of(Map.of("importId",importId,"sha256",file[1].toString().replace("-","").repeat(2)));
+        String checkPath="/api/v1/projects/"+project+"/historical-materials/check";
+        write(post(filePath+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        write(post(checkPath),check,owner).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FILE_IN_RECYCLE_BIN"));
+        write(post("/api/v1/files/batch"),Map.of("action","PURGE","folder","","source","PROJECT","search","",
+            "items",List.of(Map.of("id",file[1],"revision",1)),"confirmed",true),owner).andExpect(status().isOk());
+        write(post(checkPath),check,owner).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].duplicate").value(false));
+        UUID category=jdbc.queryForObject("SELECT id FROM material_category WHERE status='ACTIVE' LIMIT 1",UUID.class);
+        var clean=new com.runshang.ops.project.files.FileSafety.CleanFile("隔离归档.pdf","application/pdf",new byte[]{1,2,3});
+        org.mockito.Mockito.doReturn(clean).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        var uploaded=data(mvc.perform(multipart("/api/v1/projects/"+project+"/historical-materials")
+            .file(new org.springframework.mock.web.MockMultipartFile("file",clean.name(),clean.type(),clean.bytes()))
+            .param("name","隔离归档").param("categoryId",category.toString()).param("materialDate","2025-02-21")
+            .param("originalPath","2025/隔离归档.pdf").param("importId",importId.toString())
+            .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())));
+        assertThat(uploaded.path("duplicate").asBoolean()).isFalse();
+        assertThat(uploaded.path("materialId").asText()).isNotEqualTo(file[0].toString());
+    }
+
+    /** 源课件正常时，目标关联已回收必须提示恢复；恢复后重试保留原版本编号。 */
+    @Test void linkingRecycledCoursewareCopyDoesNotReportSuccess() throws Exception {
+        UUID[] ids=projectActivity();UUID teacher=lecturer(),agenda=agenda(ids,teacher),source=resourceFile(teacher,"同一课件.pdf");
+        String link="/api/v1/projects/"+ids[0]+"/activities/"+ids[1]+"/agenda/"+agenda+"/courseware";
+        String version=data(write(post(link),Map.of("resourceFileId",source,"revision",0),owner)).asText();
+        String file="/api/v1/files/PROJECT/"+version;
+        write(post(file+"/trash"),Map.of("revision",0),owner).andExpect(status().isOk());
+        // 回收最后一份课件和恢复会改变收集状态，修订号须随之推进。
+        write(post(link),Map.of("resourceFileId",source,"revision",2),owner).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("FILE_IN_RECYCLE_BIN"));
+        write(post(file+"/restore"),Map.of("revision",1),owner).andExpect(status().isOk());
+        assertThat(data(write(post(link),Map.of("resourceFileId",source,"revision",3),owner)).asText()).isEqualTo(version);
+        write(post(file+"/trash"),Map.of("revision",2),owner).andExpect(status().isOk());
+        write(post("/api/v1/files/batch"),Map.of("action","PURGE","folder","","source","PROJECT","search","",
+            "items",List.of(Map.of("id",version,"revision",3)),"confirmed",true),owner).andExpect(status().isOk());
+        write(post(link),Map.of("resourceFileId",source,"revision",4),owner).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("COURSEWARE_LINK_PURGED"));
+    }
+
+    /** 导出下载期间用真实回收字段模拟另一请求的状态更新；返回前必须丢弃已经读出的旧原件。 */
+    @Test void exportRefusesAFileRecycledWhileReadingTheArchive() throws Exception {
+        UUID project=projectActivity()[0],category=jdbc.queryForObject("SELECT id FROM material_category WHERE status='ACTIVE' LIMIT 1",UUID.class);
+        var clean=new com.runshang.ops.project.files.FileSafety.CleanFile("隔离定稿.pdf","application/pdf",new byte[]{1,2,3});
+        org.mockito.Mockito.doReturn(clean).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+        var saved=data(mvc.perform(multipart("/api/v1/projects/"+project+"/historical-materials")
+            .file(new org.springframework.mock.web.MockMultipartFile("file",clean.name(),clean.type(),clean.bytes()))
+            .param("name","隔离定稿").param("categoryId",category.toString()).param("materialDate","2025-02-21")
+            .param("originalPath","2025/隔离定稿.pdf").param("importId",UUID.randomUUID().toString())
+            .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())));
+        UUID material=UUID.fromString(saved.path("materialId").asText());
+        UUID version=jdbc.queryForObject("SELECT final_version_id FROM project_material WHERE id=?",UUID.class,material);
+        org.mockito.Mockito.when(objects.read("materials/"+project+"/"+version,3L)).thenAnswer(call->{
+            jdbc.update("UPDATE material_file_version SET deleted_at=now(),deleted_by=?,recycle_revision=recycle_revision+1 WHERE id=?",owner.id(),version);
+            return clean.bytes();
+        });
+        write(post("/api/v1/projects/"+project+"/material-archive"),Map.of(),owner).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("FILE_SELECTION_CHANGED"));
+    }
+
     /** 下载整目录和勾选文件使用同一授权，ZIP 有真实目录与原字节，读取期间撤权则丢弃结果。 */
     @Test void fileBatchDownloadKeepsDirectoriesAndRechecksRevocation() throws Exception {
         UUID[] ids=projectActivity(),file=historicalFile(ids[0]);byte[] bytes={1,2,3};String key="test/historical/"+file[1];
@@ -389,6 +725,93 @@ class WorkflowOptimizationIntegrationTest {
         jdbc.update("UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=now(),status='COMPLETED' WHERE id=?",version,owner.id(),material);
         return new UUID[]{material,version};
     }
+
+    /** 使用真实项目、活动、快照和权限，核对 Word 内容、行复制和无权限调用。 */
+    @Test void activityDocumentsUseSavedFactsAndAllowPaperOverrides() throws Exception {
+        UUID[] ids=projectActivity();
+        jdbc.update("UPDATE project_record SET enabled_modules='[\"activities\",\"lecturers\",\"roster\",\"evaluation\"]'::jsonb WHERE id=?",ids[0]);
+        UUID teacher=lecturer();
+        jdbc.update("UPDATE business_resource SET profile=profile || '{\"organization\":\"示例研究中心\",\"position\":\"研究员\",\"phone\":\"13900000000\"}'::jsonb WHERE id=?",teacher);
+        UUID partner=UUID.randomUUID();
+        jdbc.update("INSERT INTO business_resource(id,kind,name,profile,status) VALUES (?,'PARTNER','示例主办单位','{}','ACTIVE')",partner);
+        String activityRoot="/api/v1/projects/"+ids[0]+"/activities/"+ids[1];
+        write(post(activityRoot+"/partners"),Map.of("resourceId",partner,"role","HOST","duties","负责会务协调","revision",0),owner)
+            .andExpect(status().isOk());
+        UUID session=agenda(ids,teacher);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE agenda_id=? AND agenda_material_kind='EVIDENCE'",Long.class,session)).isZero();
+        getAs("/api/v1/material-categories",owner).andExpect(jsonPath("$.data[?(@.name == '新闻报道（公众号）')].status").value(org.hamcrest.Matchers.hasItem("ACTIVE")));
+
+        var samples=new LinkedHashMap<String,byte[]>();
+        samples.put("plan",word(activityRoot,"PLAN",Map.of("background","围绕 & <节能> 开展交流", "audience","园区企业","notes","提前签到")));
+        samples.put("agenda",word(activityRoot,"AGENDA",Map.of()));
+        samples.put("evaluation",word(activityRoot,"EVALUATION",Map.of("courses",List.of("节能实务案例","创建台账"),"choices",List.of("技术交流","行业经验"))));
+        for (var entry:samples.entrySet()) {
+            try (var doc=new org.apache.poi.xwpf.usermodel.XWPFDocument(new java.io.ByteArrayInputStream(entry.getValue()))) {
+                String content=String.join("\n",doc.getParagraphs().stream().map(paragraph->paragraph.getText()).toList());
+                assertThat(content).contains("工作流活动").doesNotContain("跨境电商","助力万企","13900000000","{{");
+                switch(entry.getKey()) {
+                    case "plan" -> {
+                        assertThat(content).contains("围绕 & <节能> 开展交流","园区企业","示例主办单位","负责会务协调","提前签到","课程安排");
+                        assertThat(doc.getTables().getFirst().getRows().get(1).getTableCells().get(1).getText()).contains("课程","课程说明");
+                        assertThat(doc.getTables().getFirst().getRows().get(1).getTableCells().get(2).getText()).contains("示例研究中心","研究员");
+                    }
+                    case "agenda" -> assertThat(content).contains("09:00—10:00 课程","示例研究中心","研究员");
+                    case "evaluation" -> assertThat(content).contains("总体评价","节能实务案例","创建台账","技术交流","行业经验","意见和建议");
+                    default -> throw new AssertionError(entry.getKey());
+                }
+            }
+            // 仅保留在构建目录，用同一个 HTTP 响应样本验证 Word 渲染，不提交样稿。
+            var scratch=java.nio.file.Path.of("target","activity-document-qa");
+            java.nio.file.Files.createDirectories(scratch);
+            java.nio.file.Files.write(scratch.resolve(entry.getKey()+".docx"),entry.getValue());
+        }
+        User outside=user("PROJECT_MEMBER",department());
+        write(post(activityRoot+"/documents/PLAN"),Map.of(),outside).andExpect(status().isNotFound());
+        write(post("/api/v1/projects/"+ids[0]+"/activities/"+UUID.randomUUID()+"/documents/PLAN"),Map.of(),owner)
+            .andExpect(status().isNotFound());
+    }
+
+    /** 共享批次继续复用扫描入口、字段校验、逐行授权和重复提交保护。 */
+    @Test void lecturerAndVenueImportReuseSharedResourceValidation() throws Exception {
+        var sheets=Map.of("LECTURER",List.of(List.of("姓名","讲师类型","机构名称","职务"),List.of("导入讲师","机构","实际机构","讲师顾问"),List.of("错误讲师","未知类型","","")),
+                          "VENUE",List.of(List.of("场地名称","场地类型","场地地址","容纳人数"),List.of("导入场地","报告厅","园区一号楼","80"),List.of("错误场地","会议室","","70")));
+        String root="/api/v1/resources/imports";
+        for (var entry:sheets.entrySet()) {
+            write(post(root+"/template?kind="+entry.getKey()),Map.of(),owner).andExpect(status().isOk());
+            byte[] xlsx;
+            try (var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(); var bytes=new java.io.ByteArrayOutputStream()) {
+                var sheet=workbook.createSheet();
+                for (int index=0;index<entry.getValue().size();index++) {
+                    var row=sheet.createRow(index); var values=entry.getValue().get(index);
+                    for (int col=0;col<values.size();col++) row.createCell(col).setCellValue(values.get(col));
+                }
+                workbook.write(bytes); xlsx=bytes.toByteArray();
+            }
+            String type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            var clean=new com.runshang.ops.project.files.FileSafety.CleanFile("资源.xlsx",type,xlsx);
+            org.mockito.Mockito.doReturn(clean).when(safety).prepare(org.mockito.ArgumentMatchers.any());
+            var upload=new org.springframework.mock.web.MockMultipartFile("file","资源.xlsx",type,xlsx);
+            var preview=data(mvc.perform(multipart(root).file(upload).param("kind",entry.getKey())
+                .cookie(owner.session(),owner.csrf()).header("X-XSRF-TOKEN",owner.token())));
+            assertThat(preview.path("rows").get(0).path("error").asText()).isEmpty();
+            assertThat(preview.path("rows").get(1).path("error").asText()).isNotBlank();
+            var selected=Map.of("batchId",preview.path("batchId").asText(),"rows",List.of(2),"duplicatesConfirmed",false,"reason","");
+            var saved=data(write(post(root+"/commit"),selected,owner)).get(0);
+            assertThat(saved.path("success").asBoolean()).isTrue();
+            assertThat(data(write(post(root+"/commit"),selected,owner)).get(0).path("id")).isEqualTo(saved.path("id"));
+            String field=entry.getKey().equals("LECTURER")?"organization":"address";
+            assertThat(jdbc.queryForObject("SELECT profile->>? FROM business_resource WHERE id=?",String.class,field,UUID.fromString(saved.path("id").asText())))
+                .isEqualTo(entry.getValue().get(1).get(2));
+        }
+        User outside=user("PROJECT_MEMBER",department());
+        write(post(root+"/template?kind=VENUE"),Map.of(),outside).andExpect(status().isForbidden());
+    }
+
+    private byte[] word(String activityRoot,String kind,Map<String,Object> body) throws Exception {
+        return write(post(activityRoot+"/documents/"+kind),body,owner).andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control","no-store")).andReturn().getResponse().getContentAsByteArray();
+    }
+
     UUID[] projectActivity() {
         UUID type=UUID.randomUUID(),project=UUID.randomUUID(),activity=UUID.randomUUID();
         jdbc.update("INSERT INTO project_type(id,code,name,status) VALUES (?,?,?,'ACTIVE')",type,"WF_"+type,"工作流回归");

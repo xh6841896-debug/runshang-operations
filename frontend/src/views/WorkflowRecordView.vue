@@ -21,7 +21,8 @@ const section = computed(() => workspaceSection(route)); const back = computed((
 const backLabel=computed(()=>/\/projects\//.test(back.value)?'项目':sectionLabels[section.value]);
 const selected = computed({ get: () => String(route.params.activity || ""), set: () => {} });
 provide(projectActivityKey, selected);
-const tabNames: Record<string, string> = { agenda: "议程安排", roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价", materials: "本场材料" };
+// 活动深链的面包屑与栏目名称保持一致。
+const tabNames: Record<string, string> = { plan: "活动方案", agenda: "议程安排", roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价", materials: "本场材料" };
 const title = computed(() => record.value?.name || (serviceMode.value ? '企业服务' : props.kind === "activities" ? "活动安排" : props.kind === "tasks" ? route.params.record ? "任务详情" : "项目任务" : route.params.record ? "材料详情" : "项目材料"));
 useWorkspaceTrail(() => {
   const root = { label: backLabel.value || "活动管理", to: back.value };

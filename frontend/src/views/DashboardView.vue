@@ -14,7 +14,7 @@ import ProjectStatusBadge from '../components/projects/ProjectStatusBadge.vue';
 import ProjectProgress from '../components/projects/ProjectProgress.vue';
 import AppIcon from '../components/AppIcon.vue';
 import PageState from '../components/PageState.vue';
-import { workspaceOverview, updateLabel, type WorkspaceOverview } from '../api/workspace';
+import { workspaceProjects, workspaceCalendar, workspaceUpdates, updateLabel, type WorkspaceProjects, type WorkspaceSection, type CalendarEntry, type ProjectUpdate } from '../api/workspace';
 import { useAuthStore } from '../stores/auth';
 import { ApiError } from '../api/http';
 import { dateLocale } from '../locales';
@@ -23,7 +23,9 @@ import '../styles/projects.css';
 import '../styles/execution.css';
 
 const auth=useAuthStore(),widgets=useWorkspacePreferences(),art=useArtPreferences();
-const data=ref<WorkspaceOverview>(),busy=ref(false),error=ref(''),creating=ref(false),arranging=ref(false);
+const data=ref<WorkspaceProjects>(),busy=ref(false),error=ref(''),creating=ref(false),arranging=ref(false);
+const calendar=ref<WorkspaceSection<CalendarEntry>>(),calendarBusy=ref(false),calendarError=ref('');
+const updates=ref<WorkspaceSection<ProjectUpdate>>(),updatesBusy=ref(false),updatesError=ref('');
 const {layout,reset:resetLayout}=useDashboardLayout();
 const widgetLabels:Record<DashboardWidget,string>={projects:'项目进展',todos:'我的待办',calendar:'日程日历',updates:'项目动态'};
 type Column='main'|'aside';
@@ -41,9 +43,34 @@ const recentProjects=computed(()=>[...(data.value?.projects||[])].sort((a,b)=>Nu
 const now=new Date(),dateLabel=computed(()=>new Intl.DateTimeFormat(dateLocale(),{year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(now));
 const greeting=computed(()=>now.getHours()<12?'上午好':now.getHours()<18?'下午好':'晚上好');
 let request=0;
-async function load(){const current=++request;busy.value=true;error.value='';data.value=undefined;try{const result=await workspaceOverview();if(current===request)data.value=result;}catch(cause){if(current===request)error.value=cause instanceof ApiError?cause.message:'工作台加载失败。';}finally{if(current===request)busy.value=false;}}
-watch(()=>[auth.user?.id,auth.can('project:read')],()=>{if(auth.can('project:read'))void load();},{immediate:true});
-onBeforeUnmount(()=>request++);
+async function load(){const current=++request;busy.value=true;error.value='';data.value=undefined;try{const result=await workspaceProjects();if(current===request)data.value=result;}catch(cause){if(current===request)error.value=cause instanceof ApiError?cause.message:'工作台加载失败。';}finally{if(current===request)busy.value=false;}}
+// 按面板读取数据；关掉面板或切换账号时，旧请求的结果不能覆盖当前视图。
+let calendarRequest=0,updatesRequest=0;
+async function loadCalendar(){
+ const current=++calendarRequest,projects=data.value?.projects;
+ calendar.value=undefined;calendarError.value='';calendarBusy.value=false;
+ if(!projects||!widgets.value.calendar)return;
+ calendarBusy.value=true;
+ try{const result=await workspaceCalendar(projects);if(current===calendarRequest)calendar.value=result;}
+ catch(cause){if(current===calendarRequest)calendarError.value=cause instanceof ApiError?cause.message:'日程读取失败。';}
+ finally{if(current===calendarRequest)calendarBusy.value=false;}
+}
+async function loadUpdates(){
+ const current=++updatesRequest,projects=data.value?.projects;
+ updates.value=undefined;updatesError.value='';updatesBusy.value=false;
+ if(!projects||!widgets.value.updates)return;
+ updatesBusy.value=true;
+ try{const result=await workspaceUpdates(projects);if(current===updatesRequest)updates.value=result;}
+ catch(cause){if(current===updatesRequest)updatesError.value=cause instanceof ApiError?cause.message:'动态读取失败。';}
+ finally{if(current===updatesRequest)updatesBusy.value=false;}
+}
+watch([data,()=>widgets.value.calendar],()=>void loadCalendar());
+watch([data,()=>widgets.value.updates],()=>void loadUpdates());
+watch([()=>auth.user?.id,()=>auth.can('project:read')],([,allowed])=>{
+ if(allowed)void load();
+ else{request++;data.value=undefined;}
+},{immediate:true});
+onBeforeUnmount(()=>{request++;calendarRequest++;updatesRequest++;});
 </script>
 <template>
  <div class="page-wrap redesigned-dashboard">
@@ -64,8 +91,8 @@ onBeforeUnmount(()=>request++);
        <footer class="dashboard-project-scope">{{$t('最近更新的授权项目，优先显示未结束项目')}}</footer>
       </section>
       <WorkspaceTodosPanel v-else-if="id==='todos'" :initial-page-size="5" />
-      <WorkspaceCalendar v-else-if="id==='calendar'" :events="data?.events||[]" :busy="busy" :error="$t(error)" :partial="data?.calendarPartial" @retry="load" />
-      <section v-else-if="id==='updates'" class="content-panel project-updates"><header class="widget-heading"><h2>{{$t('项目动态')}}</h2><button class="identity-link" :disabled="busy" @click="load">{{$t('刷新')}}</button></header><div class="updates-body"><p v-if="busy" role="status">{{$t('正在读取动态…')}}</p><p v-else-if="error" role="alert">{{$t(error)}}</p><p v-else-if="!data?.updates.length">{{$t('暂无项目动态')}}</p><ol v-else class="updates-list"><li v-for="item in data.updates.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{item.actorName||$t('系统')}}</strong> {{$t(updateLabel(item.action))}}<small>{{item.projectName}}</small></RouterLink></li></ol><p v-if="data?.updatesPartial" role="status">{{$t('部分动态未能读取，请重试。')}}</p></div></section>
+      <WorkspaceCalendar v-else-if="id==='calendar'" :events="calendar?.items||[]" :busy="busy||calendarBusy" :error="$t(error||calendarError)" :partial="calendar?.partial" @retry="error?load():loadCalendar()" />
+      <section v-else-if="id==='updates'" class="content-panel project-updates"><header class="widget-heading"><h2>{{$t('项目动态')}}</h2><button class="identity-link" :disabled="busy||updatesBusy" @click="error?load():loadUpdates()">{{$t('刷新')}}</button></header><div class="updates-body"><p v-if="busy||updatesBusy" role="status">{{$t('正在读取动态…')}}</p><p v-else-if="error||updatesError" role="alert">{{$t(error||updatesError)}}</p><p v-else-if="!updates?.items.length">{{$t('暂无项目动态')}}</p><ol v-else class="updates-list"><li v-for="item in updates.items.slice(0,5)" :key="item.id"><RouterLink :to="{path:'/projects/'+item.projectId,query:{tab:'audit'}}"><strong>{{item.actorName||$t('系统')}}</strong> {{$t(updateLabel(item.action))}}<small>{{item.projectName}}</small></RouterLink></li></ol><p v-if="updates?.partial" role="status">{{$t('部分动态未能读取，请重试。')}}</p></div></section>
      </article>
     </VueDraggable>
    </div>

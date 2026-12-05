@@ -11,7 +11,7 @@ import { useFormFeedback } from "../../composables/useFormFeedback";
 import { useFormExit } from "../../composables/useFormExit";
 import ResourceFields from "./ResourceFields.vue";
 /** 选择器仅查询当前授权范围的名称和地区；新增主档仍须独立的资源读写权限。 */
-const props=defineProps<{kind:ResourceKind;label:string;projectId?:string;name?:string;selectedLabel?:string}>();
+const props=withDefaults(defineProps<{kind:ResourceKind;label:string;projectId?:string;name?:string;selectedLabel?:string;disabled?:boolean;clearable?:boolean}>(),{clearable:true});
 const emit=defineEmits<{selected:[value:ResourceOption | undefined]}>();
 const selected=defineModel<string|null>({required:true});
 const auth=useAuthStore(), canCreate=computed(()=>auth.can("resource:read") && auth.can("resource:manage"));
@@ -23,7 +23,7 @@ async function search(value=query.value, more=false){
  catch(cause){if(current===request){if(!more)rows.value=[];error.value=cause instanceof ApiError?cause.message:"资源搜索失败。";}}
  finally{if(current===request)busy.value=false;}
 }
-function choose(value:string|null){selected.value=value||null;selectedOption.value=rows.value.find(item=>item.id===value);emit("selected",selectedOption.value);}
+function choose(value:string|null){if(props.disabled)return;selected.value=value||null;selectedOption.value=rows.value.find(item=>item.id===value);emit("selected",selectedOption.value);}
 const creating=ref(false),saving=ref(false),saveError=ref("");
 const form=ref(empty());
 function empty(){return {kind:props.kind,name:"",region:"",creditCode:"",profile:emptyProfile(),status:"ACTIVE",revision:0,duplicateReviewed:false,reason:""};}
@@ -40,11 +40,12 @@ async function save(){
 </script>
 <template>
  <fieldset class="resource-picker"><legend>{{ label }}</legend>
- <div class="resource-picker-control"><el-select :model-value="selected" :name="name" :aria-label="label" filterable remote clearable :remote-method="search" :loading="busy" :placeholder="$t('输入名称或地区搜索')" @visible-change="(value:boolean)=>{if(value && !rows.length)search()}" @change="choose">
- <el-option v-if="selected && !rows.some(item=>item.id===selected)" :value="selected" :label="selectedOption?.name || selectedLabel || $t('当前已关联资源')" />
+ <!-- 当前值由宿主确认，候选项加载失败时仍显示已关联资源的名称。 -->
+ <div class="resource-picker-control"><el-select :model-value="selected" :name="name" :aria-label="label" filterable remote :clearable="clearable" :disabled="disabled" :remote-method="search" :loading="busy" :placeholder="$t('输入名称或地区搜索')" @visible-change="(value:boolean)=>{if(value && !rows.length)search()}" @change="choose">
+ <el-option v-if="selected && !rows.some(item=>item.id===selected)" :value="selected" :label="(selectedOption?.id===selected ? selectedOption.name : selectedLabel) || $t('当前已关联资源')" />
  <el-option v-for="item in rows" :key="item.id" :value="item.id" :label="item.name + (item.region ? ' · '+item.region : '')" />
  <template #footer><button v-if="(page+1)*25<total" type="button" class="identity-link" :disabled="busy" @click="search(query,true)">{{ $t("加载更多结果") }}</button></template>
- </el-select><button v-if="canCreate" type="button" class="identity-link" @click="create">{{ $t("新建") }}{{ $t(resourceLabels[kind]) }}</button></div>
+ </el-select><button v-if="canCreate" type="button" class="identity-link" :disabled="disabled" @click="create">{{ $t("新建") }}{{ $t(resourceLabels[kind]) }}</button></div>
  <p v-if="error" role="alert" class="identity-error">{{ $t(error) }} <button type="button" class="identity-link" @click="search()">{{ $t("重试") }}</button></p>
  <!-- 新增表单挂到 body，避免在宿主业务表单中形成嵌套 form 或提交宿主。 -->
  <el-dialog v-if="creating" append-to-body :model-value="true" :before-close="requestClose" :title="$t('新建')+$t(resourceLabels[kind])" width="min(700px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" @close="creating=false">

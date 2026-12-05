@@ -66,7 +66,7 @@ test('跨项目中心移除重复新建入口，归档入口仍遵循管理权�
  await page.route('**/api/v1/workflow/materials?**',route=>route.fulfill({json:envelope({items:[],total:0,page:0,pageSize:10,folders:true,breadcrumbs:[{id:'',name:'全部项目'}]})}));
  for(const role of [true,false]){
   administrator=role;
-  for(const [path,title,create] of [['/activities','活动管理','新建活动'],['/tasks','任务中心','新建任务'],['/materials','材料中心','新增材料']]){
+  for(const [path,title,create] of [['/activities','活动管理','新建活动'],['/tasks','任务中心','新建任务'],['/materials','材料与文件','新增材料']]){
    await page.goto(path!);await expect(page.getByRole('heading',{name:title!,exact:true})).toBeVisible({timeout:15000});await expect(page.getByRole('button',{name:create!,exact:true})).toHaveCount(0);
    if(path==='/materials')await expect(page.getByRole('button',{name:'历史批量归档',exact:true})).toHaveCount(administrator?1:0);
   }

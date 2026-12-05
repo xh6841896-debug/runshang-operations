@@ -14,7 +14,7 @@
 
 [![CI · main](https://github.com/xh6841896-debug/runshang-operations/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/xh6841896-debug/runshang-operations/actions/workflows/ci.yml?query=branch%3Amain)
 
-[本地运行](docs/development.md) · [架构与取舍](docs/architecture.md) · [测试与发布](docs/verification.md) · [部署维护](deploy/server-trial/README.md)
+[文档索引](docs/README.md) · [本地运行](docs/development.md) · [架构与取舍](docs/architecture.md) · [测试与发布](docs/verification.md) · [部署维护](deploy/server-trial/README.md)
 
 新增[赛事大屏](docs/赛事大屏.md)独立入口，可直接创建比赛场次，为 1、3 号屏分别设置主视觉，并在另一台电脑统一计分。关联项目选填，中间屏仍使用现场独立竞赛系统。
 
@@ -78,7 +78,7 @@ scripts/                                  验证、构建、配置预检与环�
 
 准备 JDK 21、Maven 3.9+、Node.js 24、pnpm 11.19.0，以及可以运行 Linux 容器的 Docker。精确依赖以 [pom.xml](backend/pom.xml) 和 [pnpm-lock.yaml](frontend/pnpm-lock.yaml) 为准。
 
-在仓库根目录启动开发依赖：
+各终端先进入本仓库的 `app/` 目录。启动开发依赖：
 
 ```powershell
 # 复制后先填写自己的开发密码；已有配置直接沿用。
@@ -108,7 +108,7 @@ pnpm dev
 ## 怎么验证
 
 ```powershell
-# 安装前端依赖后，从仓库根目录检查类型、单元测试、构建和后端集成测试。
+# 安装前端依赖后，从应用目录检查类型、单元测试、构建和后端集成测试。
 ./scripts/verify.ps1
 ```
 

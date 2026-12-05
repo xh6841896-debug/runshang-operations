@@ -42,7 +42,7 @@ onBeforeUnmount(() => { alive = false; });
 watch(() => [props.items, auth.user?.id], () => { selected.value = []; confirming.value = false; });
 function location(row: WorkflowRecord, tab = "agenda") { return workflowLocation(props.kind, row, tab, route.fullPath); }
 function text(row: WorkflowRecord, column: string): string {
-  return column === "name" ? row.name : column === "project" ? row.projectName : column === "date" ? workflowDate(props.kind === "activities" ? row.startsAt : row.dueDate) : column === "owner" ? (props.kind === "activities" ? row.region : row.ownerName) || "—" : column === "status" ? translateUi(labels[row.status] || row.status) : `${row.progress || 0}%`;
+  return column === "name" ? row.name : column === "project" ? row.projectName : column === "date" ? workflowDate(props.kind === "activities" ? row.startsAt : row.dueDate) : column === "owner" ? (props.kind === "activities" ? row.region : row.ownerName) || "—" : column === "status" ? translateUi(props.kind==='materials'&&row.status==='COMPLETED'?'已收集':labels[row.status]||row.status) : `${row.progress || 0}%`;
 }
 async function exportRows() {
   // Excel 生成期间只禁用导出按钮，避免重复下载，同时不锁住原有业务操作。
@@ -93,6 +93,6 @@ function updated() { editing.value = undefined; files.value = undefined; emit("u
         </div></template>
     </ArtBusinessTable>
     <WorkProgressDialog v-if="editing" :project-id="editing.projectId" :work="editing" :can-manage="editing.canManage" @close="editing = undefined" @saved="updated" />
-    <MaterialFilesDialog v-if="files" :project-id="files.projectId" :item="files" :can-edit="files.canManage && ['DRAFT', 'ACTIVE'].includes(files.projectStatus)" @close="updated" />
+    <MaterialFilesDialog v-if="files" :project-id="files.projectId" :item="files" @close="updated" />
   </div>
 </template>

@@ -18,7 +18,7 @@ const revision=ref(props.session.revision),dirty=ref(false),busy=ref(false),mess
 const editingSide=ref<RaceScreen>();
 const previewState=computed(()=>({...props.session.state,leftLayout:layouts.value.left,rightLayout:layouts.value.right}));
 const presentation=computed(()=>props.session.state.screenPresentation??'LIVE');
-const versions=['CLASSIC','STEPS','MOUNTAIN'] as const;
+// 屏幕管理只发布仍提供的两套彩排，正式模式由独立按钮恢复。
 const demo=computed(()=>props.session.state.screenDemo??defaultRaceDemo());
 const demoFinal=computed(()=>demo.value.phase==='ROUND3');
 const scoreTeams=computed(()=>demoFinal.value?demo.value.teams.filter(team=>demo.value.finalists.includes(team.no)):demo.value.teams);
@@ -56,10 +56,9 @@ function reload(){error.value='';layouts.value={left:{...props.session.state.lef
     <div>
       <strong>{{ presentation==='LIVE'?$t('当前播放正式画面'):$t('投屏演示中')+' · '+$t(racePresentationNames[presentation]) }}</strong>
       <p class="race-help">{{ $t('切换会同步到两个播放窗口，演示使用示例成绩。') }}</p>
-      <p v-if="presentation==='MOUNTAIN'&&demoFinal" class="race-help">{{ $t('卡片显示山体舞台参考，当前分数及动效请查看独立播放窗口。') }}</p>
     </div>
     <div v-if="session.canManage" class="identity-actions" role="group" :aria-label="$t('投屏演示')">
-      <button v-for="version in versions" :key="version" type="button" class="secondary-action" :aria-pressed="presentation===version" :disabled="disabled||busy" @click="switchPresentation(version)">{{ $t(racePresentationNames[version]) }}</button>
+      <button type="button" class="secondary-action" :aria-pressed="presentation==='STEPS'" :disabled="disabled||busy" @click="switchPresentation('STEPS')">{{ $t('台阶动画版') }}</button>
       <button v-if="presentation!=='LIVE'" type="button" class="primary-action" :disabled="disabled||busy" @click="switchPresentation('LIVE')">{{ $t('恢复正式画面') }}</button>
     </div>
   </div>

@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component;
 public class VenueRenderClient {
     private final ObjectMapper mapper;
     private final String endpoint,token,accessKeyId,accessKeySecret,securityToken;
+    // 单次提交的物品数与云端 contract.py 对齐，独立于布局编辑上限和可用任务额度。
+    static final int MAX_RENDER_OBJECTS=600;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build();
     public record Result(byte[] png,Map<String,Object> metadata) {}
     public VenueRenderClient(ObjectMapper mapper,@Value("${APP_VENUE_RENDER_ENDPOINT:}") String endpoint,@Value("${APP_VENUE_RENDER_TOKEN:}") String token,
@@ -36,14 +38,15 @@ public class VenueRenderClient {
     JsonNode scene(JsonNode document,JsonNode camera) {
         var doc=VenueLayoutDocument.validate(document);
         if(doc.path("room").path("estimated").asBoolean() || !doc.path("room").has("geometry")) throw invalid("请先校准并应用场地底图");
-        if(doc.path("objects").size()>300)throw invalid("首轮写实渲染最多支持300件物品");
         var result=mapper.createObjectNode();var safe=result.putObject("document");safe.put("schemaVersion",1);
         var room=safe.putObject("room");for(String key:List.of("width","length","height","estimated","geometry","appearance"))if(doc.path("room").has(key))room.set(key,doc.path("room").path(key));
         var objects=safe.putArray("objects");
         for(var item:doc.path("objects")) {
+            // 桌签只留在本机方案。按实际进入渲染快照的物品计数，避免把排除的桌签占用额度。
             if(item.path("type").asText().equals("NAMEPLATE"))continue;
+            if(objects.size()>=MAX_RENDER_OBJECTS)throw invalid("单次云端写实渲染最多支持 "+MAX_RENDER_OBJECTS+" 件可渲染物品");
             var target=objects.addObject();
-            for(String key:List.of("type","shape","model","x","y","width","length","height","rotation","color","bottom","opening","visual"))if(item.has(key))target.set(key,item.path(key));
+            for(String key:List.of("type","shape","model","x","y","width","length","height","rotation","color","bottom","opening","visual","screenCurve"))if(item.has(key))target.set(key,item.path(key));
         }
         result.putNull("camera");
         if(camera!=null && !camera.isNull()) {

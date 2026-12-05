@@ -1,5 +1,6 @@
 import { chooseOption } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
+import { strToU8, zipSync } from "fflate";
 // 界面用例模拟存储返回值；真实权限、快照时间边界和默认关闭规则由后端集成测试覆盖。
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1kAAAAASUVORK5CYII=";
 const profile={contact:"",phone:"",address:"",industry:"",businessStatus:"",expertise:"",organization:"",resourceType:"个人",capacity:0,facilities:"",logistics:"",notes:""};
@@ -34,6 +35,7 @@ test("resource read permission does not expose write actions even for system adm
  await expect(page.getByRole("button",{name:"Excel 导入企业"})).toHaveCount(0);
  await page.getByRole("button",{name:"测试讲师",exact:true}).click();
  await expect(page.getByRole("button",{name:"编辑资料"})).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"添加照片",exact:true})).toHaveCount(0);
  await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();
  await expect(page.getByRole('button',{name:'管理课件与照片',exact:true})).toHaveCount(0);
  await expect(page.getByRole('dialog',{name:'讲师详情'}).locator('input[type=file]')).toHaveCount(0);
@@ -51,7 +53,7 @@ test("lecturer image upload preserves multipart and refreshes private gallery",a
  });
  await page.route("**/api/v1/resources/resource-1/files/file-1/preview",r=>r.fulfill({json:envelope({url:`data:image/png;base64,${png}`})}));
  await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"测试讲师",exact:true}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
- await dialog.locator("input[type=file]").setInputFiles({name:"讲师.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+ await dialog.locator(".upload-queue input[type=file]").setInputFiles({name:"讲师.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
  // 新队列直接显示选中的文件，并提供图片裁剪，文件仍由显式保存提交。
  await expect(dialog.getByRole("button",{name:"裁剪图片",exact:true})).toBeVisible();
  // 文件分类支持自由输入与预设，使用当前自动补全浮层选择，不能按固定值下拉的内部结构操作。
@@ -69,7 +71,7 @@ test("document selection defaults to courseware and retains failure for retry",a
  await prepare(page);
  await page.route("**/api/v1/resources/resource-1/files",r=>r.request().method()==="GET"?r.fulfill({json:envelope([])}):r.fulfill({status:503,json:{code:"FILES_UNAVAILABLE",message:"文件服务暂不可用"}}));
  await page.goto("/resources?kind=LECTURER");await page.getByRole("button",{name:"测试讲师",exact:true}).click();await page.getByRole("navigation",{name:"讲师详情",exact:true}).getByRole("button",{name:"课件与文件",exact:true}).click();await page.getByRole("button",{name:"管理课件与照片",exact:true}).click();const dialog=page.getByRole("dialog",{name:"讲师照片与课件"});
- await dialog.locator("input[type=file]").setInputFiles({name:"课程资料.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-test")});
+ await dialog.locator(".upload-queue input[type=file]").setInputFiles({name:"课程资料.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-test")});
  await expect(dialog.locator(".upload-file-info .art-input-select input")).toHaveValue("课件");
  await dialog.getByRole("button",{name:"开始保存",exact:true}).click();
  await expect(dialog.getByRole("alert")).toContainText("文件服务暂不可用");
@@ -111,8 +113,8 @@ test("resource details slide from the right and preserve keyboard focus and real
  // 默认列表与卡片共用详情，卡片专属外观断言先通过真实切换按钮进入对应排列。
  await page.getByRole('button',{name:'卡片视图',exact:true}).click();
  const card=page.locator(".resource-card"), trigger=page.getByRole("button",{name:"查看测试讲师详情"});
- await expect(card.locator(".resource-card-top svg")).toHaveCount(1);
- await expect(card.locator(".resource-lines svg")).toHaveCount(3);
+ await expect(card.locator(".lecturer-avatar")).toHaveText("测");
+ await expect(card.locator(".resource-lines svg")).toHaveCount(2);
  await expect(card).toContainText("李老师");await expect(card).toContainText("企业服务中心");
  await test.info().attach("resource-cards", {body:await page.screenshot({path:test.info().outputPath("resources-cards.png"),fullPage:true}),contentType:"image/png"});
  await trigger.focus();await page.keyboard.press("Enter");
@@ -125,6 +127,94 @@ test("resource details slide from the right and preserve keyboard focus and real
  await expect.poll(async()=>{const rect=await drawer.boundingBox();return rect?Math.round(rect.x+rect.width):0;}).toBe(page.viewportSize()?.width);
  await test.info().attach("resource-drawer", {body:await page.screenshot({path:test.info().outputPath("resources-drawer.png"),fullPage:true}),contentType:"image/png"});
  await page.keyboard.press("Escape");await expect(drawer).toBeHidden();await expect(trigger).toBeFocused();
+});
+
+// PPTX 在真实浏览器解包并重编码图片；仅模拟已授权文件读写，验证同一主档头像和上传失败的恢复。
+test("lecturer photo can be selected from PPTX and replaced from disk",async({page}, info)=>{
+ await prepare(page,["PROJECT_MEMBER"],["workspace:view","resource:read","resource:manage","resource:file:read"]);
+ if(info.project.name==="mobile-chromium")await page.setViewportSize({width:320,height:740});
+ const photoUrl=await page.evaluate(()=>{
+  const canvas=document.createElement("canvas"); canvas.width=64; canvas.height=80;
+  const context=canvas.getContext("2d")!;
+  context.fillStyle="#284577"; context.fillRect(0,0,64,80);
+  context.fillStyle="#dba370"; context.fillRect(19,12,26,32);
+  return canvas.toDataURL("image/png");
+ });
+ const image=Buffer.from(photoUrl.split(",")[1]!,"base64");
+ const introduction="企业碳管理、低碳合规和第三方核查领域的技术服务与培训工作。".repeat(20)+"完整介绍到此结束。";
+ const teacher={id:"resource-1",kind:"LECTURER",name:"测试讲师",region:"广东省 / 广州市",creditCode:null,profile:{...profile,expertise:introduction,organization:"企业服务中心",contact:"李老师"},status:"ACTIVE",revision:0,coverId:null as string|null};
+ const pptx=Buffer.from(zipSync({
+  "ppt/slides/slide1.xml":strToU8("<p:sld><a:p><a:t>课程目录</a:t></a:p></p:sld>"),
+  "ppt/slides/slide2.xml":strToU8("<p:sld><a:p><a:t>主讲：测试讲师</a:t></a:p></p:sld>"),
+  "ppt/slides/_rels/slide2.xml.rels":strToU8('<Relationships><Relationship Id="photo" Target="../media/photo.png"/></Relationships>'),
+  "ppt/media/photo.png":image
+ }));
+ const savedFiles=[{id:"slide-1",name:"课程介绍",filename:"课程介绍.pptx",category:"课件",content_type:"application/vnd.openxmlformats-officedocument.presentationml.presentation",size_bytes:pptx.length,uploaded_at:"2026-11-27T00:00:00Z"}];
+ let uploadAttempts=0;
+ await page.route("**/api/v1/resources?*",route=>route.fulfill({json:envelope({items:[teacher],total:1})}));
+ await page.route("**/api/v1/resource-files/policy",route=>route.fulfill({json:envelope({available:true,maxBytes:1048576,extensions:["png","jpg","pptx"]})}));
+ await page.route("**/api/v1/resources/resource-1/files",route=>{
+  if(route.request().method()==="GET")return route.fulfill({json:envelope(savedFiles)});
+  const attempt=++uploadAttempts, body=route.request().postDataBuffer()?.toString();
+  expect(body).toContain("讲师照片");
+  if(attempt<=2)expect(body).toContain("从 PPTX 第 2 页选取：课程介绍.pptx");
+  if(attempt===1)return route.fulfill({status:503,json:{code:"FILES_UNAVAILABLE",message:"文件服务暂不可用"}});
+  const filename=attempt===2?"讲师照片.jpg":"新照片.png",id=`photo-${attempt-1}`;
+  expect(body).toContain(`filename="${filename}"`);
+  savedFiles.push({id,name:filename,filename,category:"讲师照片",content_type:attempt===2?"image/jpeg":"image/png",size_bytes:image.length,uploaded_at:"2026-11-27T00:00:00Z"});
+  return route.fulfill({json:envelope(id)});
+ });
+ await page.route("**/api/v1/resources/resource-1/files/slide-1/content",route=>route.fulfill({contentType:"application/octet-stream",body:pptx}));
+ await page.route("**/api/v1/resources/resource-1/files/photo-*/preview",route=>route.fulfill({json:envelope({url:photoUrl})}));
+ await page.route("**/api/v1/resources/resource-1/photo",route=>{
+  const fileId=`photo-${teacher.revision+1}`;
+  expect(route.request().postDataJSON()).toEqual({fileId,revision:teacher.revision});
+  teacher.coverId=fileId;teacher.revision++;
+  return route.fulfill({json:envelope(teacher)});
+ });
+ await page.goto("/resources?kind=LECTURER");
+ const row=page.getByRole("row").filter({hasText:"测试讲师"}), summary=row.locator(".resource-expertise");
+ await expect(row.locator(".lecturer-avatar")).toHaveText("测");
+ await expect(summary).toHaveCSS("-webkit-line-clamp","2");
+ expect(await summary.evaluate(el=>el.scrollHeight>el.clientHeight)).toBeTruthy();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ if(info.project.name==="chromium")await page.screenshot({path:info.outputPath("lecturers-list.png")});
+ await row.getByRole("button",{name:"测试讲师",exact:true}).click();
+ const drawer=page.getByRole("dialog",{name:"讲师详情",exact:true});
+ await expect(drawer.getByText(introduction,{exact:true})).toBeVisible();
+ await expect(drawer.getByText(introduction,{exact:true})).toHaveCount(1);
+ expect(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+ await drawer.getByRole("button",{name:"添加照片",exact:true}).click();
+ const gallery=page.getByRole("dialog",{name:"讲师照片与课件",exact:true});
+ await gallery.getByRole("button",{name:"从 PPTX 选照片"}).click();
+ const preview=page.getByRole("dialog",{name:"课程介绍.pptx"});
+ await expect(preview.getByText("2 / 2",{exact:true})).toBeVisible();
+ await preview.getByRole("button",{name:"上一页"}).click();
+ await expect(preview.getByText("本页无可用图片，可翻页查看。")).toBeVisible();
+ await preview.getByRole("button",{name:"下一页"}).click();
+ const usePhoto=preview.getByRole("button",{name:"用作主照片，第 1 张图片"});
+ await usePhoto.click();
+ await expect(preview.getByRole("alert")).toContainText("文件服务暂不可用");
+ expect(teacher.revision).toBe(0);
+ await usePhoto.click();
+ await expect(preview).toBeHidden();
+ await expect(gallery.getByText("主照片已更新。")).toBeVisible();
+ await gallery.locator("input[type=file][hidden]").setInputFiles({name:"新照片.png",mimeType:"image/png",buffer:image});
+ await expect(gallery.getByText("新照片.png",{exact:true})).toBeVisible();
+ expect(teacher.revision).toBe(2);
+ await gallery.locator(".el-dialog__headerbtn").click();
+ await expect(drawer.getByRole("img",{name:"测试讲师"})).toBeVisible();
+ if(info.project.name==="chromium"){
+  await drawer.locator(".el-drawer__body").evaluate(body=>body.scrollTop=0);
+  await page.screenshot({path:info.outputPath("lecturer-details.png")});
+ }
+ await page.keyboard.press("Escape");
+ await expect(drawer).toBeHidden();
+ await expect(row.getByRole("img",{name:"测试讲师"})).toBeVisible();
+ await page.getByRole("button",{name:"卡片视图",exact:true}).click();
+ await expect(page.locator(".resource-card").getByRole("img",{name:"测试讲师"})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ if(info.project.name==="chromium")await page.screenshot({path:info.outputPath("lecturer-card.png")});
 });
 test("failed detail sections can retry without replacing errors with empty results",async({page})=>{
  await prepare(page);let attempts=0;

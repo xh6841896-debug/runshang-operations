@@ -12,3 +12,5 @@ overrides:
 
   # GHSA-68fv-2mgg-jv7q：只替换受影响的 source-map-js，保留其他依赖版本。
   'source-map-js@<1.2.2': '1.2.2'
+  # GHSA-37g9-w4hg-h9qr：更新 happy-dom 的测试用 WebSocket 依赖，不改变生产入口。
+  'ws@>=8.0.0 <8.23.0': '8.23.0'

@@ -33,11 +33,12 @@ describe('材料目录与文件操作',()=>{
  });
  it('文件可选择批量下载，删除经确认且携带版本，之后可从文件回收站恢复',async()=>{
   vi.mocked(fileDirectoryApi.list).mockImplementation(async filters=>filters.recycled?{...root,folders:false,items:[{...file,deletedAt:'2026-10-29',recycleRevision:1}]}:{...root,folders:false,items:[file]});
-  const {wrapper}=await render(FileCenterView,'/files');await wrapper.get('input[aria-label="选择活动议程.docx"]').setValue(true);
+  const {wrapper,router}=await render(FileCenterView,'/files');await wrapper.get('input[aria-label="选择活动议程.docx"]').setValue(true);
   await wrapper.findAll('button').find(item=>item.text().startsWith('下载所选'))!.trigger('click');await flushPromises();expect(fileDirectoryApi.archive).toHaveBeenCalledWith('',[file.id],'',{}, {search:''});
   await wrapper.findAll('button').find(item=>item.text()==='删除')!.trigger('click');expect(fileDirectoryApi.recycle).not.toHaveBeenCalled();
   await wrapper.findAll('button').find(item=>item.text()==='移入回收站')!.trigger('click');await flushPromises();expect(fileDirectoryApi.batch).toHaveBeenCalledWith(expect.objectContaining({action:'TRASH',items:[{id:file.id,revision:0}],confirmed:true}));
-  await wrapper.findAll('button').find(item=>item.text()==='文件回收站')!.trigger('click');await flushPromises();await wrapper.findAll('button').find(item=>item.text()==='恢复文件')!.trigger('click');await flushPromises();
+  // 文件工作台通过路由切换到回收站，列表继续使用同一恢复能力。
+  await router.push('/materials?view=files&recycled=true');await flushPromises();await wrapper.findAll('button').find(item=>item.text()==='恢复文件')!.trigger('click');await flushPromises();
   expect(fileDirectoryApi.recycle).toHaveBeenLastCalledWith(expect.objectContaining({id:file.id,recycleRevision:1}),true);wrapper.unmount();
  });
  it('读取失败可重试，只有查看权限时不显示删除按钮',async()=>{

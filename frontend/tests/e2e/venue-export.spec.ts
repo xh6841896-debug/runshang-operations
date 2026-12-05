@@ -5,11 +5,16 @@ import { readFile, copyFile } from 'node:fs/promises';
 import { createObject, newDocument, type VenueDocument } from '../../src/venue/layout';
 
 /** 数据只来自隔离夹具，但 SVG 光栅化、Three.js/WebGL 和 PNG 下载都使用真实实现，不访问存储或写业务库。 */
-async function fixture(page:Page, editable=false, configure?:()=>Promise<void>){
+async function fixture(page:Page, editable=false, configure?:()=>Promise<void>, seats=0){
   await prepareArtPage(page);let document=newDocument(), revision=0;document.name='4K 验收场地';document.room.estimated=false;
   document.objects=editable
     ? [createObject('TABLE',3,3,{label:'会议长桌'}),createObject('ROUND_TABLE',8,4),createObject('CHAIR',3,3.75),createObject('CHECKIN',8,6.8)]
     : [createObject('TABLE',5,6,{label:'会议长桌'}),createObject('CHAIR',5,7),createObject('SOFA',8,11)];
+  // 容量样本使用规则座位阵列，使不同物件数量的浏览器采样可重复。
+  if(seats) {
+    document.room.length=45; document.room.width=32;
+    document.objects=Array.from({length:seats},(_,i)=>createObject('CHAIR',1+i%32,1+Math.floor(i/32)));
+  }
   if(editable) document.room.length=9;
   await page.route('**/api/v1/auth/me',route=>route.fulfill({json:envelope({...user,permissions:['resource:read','project:read',...(editable?['resource:manage']:[])]})}));
   await page.route('**/api/v1/resources/*/layout',route=>{
@@ -321,6 +326,34 @@ test('点选机位与朝向同步人眼预览，提交当前坐标且切换机�
  await page.getByRole('button',{name:'提交云端渲染',exact:true}).click();await expect.poll(()=>sent?.camera).toEqual({x:3,y:7,targetX:8,targetY:2,eyeHeight:1.7});
 });
 
+test('云端渲染提交丢失响应时使用原任务而不再次扣额度',async({page})=>{
+ const attempts:unknown[]=[];
+ const jobs=new Map<string,{id:string;status:string;createdAt:string;message:string;imageAvailable:boolean}>();
+ let historyVisible=false;
+ await fixture(page,true,async()=>{
+  await page.route('**/api/v1/venue-render/status',route=>route.fulfill({json:envelope({available:true,message:'就绪'})}));
+  await page.route('**/api/v1/venue-render/jobs?*',route=>route.fulfill({json:envelope(historyVisible?[...jobs.values()]:[])}));
+  await page.route('**/api/v1/venue-render/jobs',route=>{
+   const payload=route.request().postDataJSON();
+   attempts.push(payload);
+   // 首次建单已成功，但代理中断响应，任务列表暂时也不可见。
+   if(!jobs.has(payload.id))jobs.set(payload.id,{id:payload.id,status:'QUEUED',createdAt:'2026-11-12T00:00:00Z',message:'',imageAvailable:false});
+   if(attempts.length===1)return route.abort('connectionreset');
+   historyVisible=true;
+   return route.fulfill({json:envelope(jobs.get(payload.id))});
+  });
+ });
+ await confirmRectangle(page);await enterRender(page);
+ await page.getByRole('button',{name:'提交云端渲染',exact:true}).click();
+ await expect(page.locator('.render-submit [role="alert"]')).toBeVisible();
+ await page.getByLabel('机位名称',{exact:true}).fill('后续机位');
+ await page.locator('.render-submit button.primary-action').click();
+ await expect.poll(()=>attempts.length).toBe(2);
+ expect(attempts[1]).toEqual(attempts[0]);
+ expect(jobs.size).toBe(1);
+ await expect(page.getByRole('button',{name:'提交云端渲染',exact:true})).toBeDisabled();
+});
+
 /** 跨域私有附件由浏览器直接保存，验证实际PNG字节而非仅确认按钮出现。 */
 test('已保存的渲染图片可以下载PNG，不创建收费任务',async({page})=>{
  let paid=0;
@@ -498,6 +531,124 @@ async function planPosition(page:Page,x:number,y:number){const svg=page.locator(
 // 原生色盘因平台不同而异，直接发送颜色控件的 input 事件，仍经过真实 v-model 与操作按钮。
 async function setColor(page:Page,label:string,value:string){await page.getByLabel(label,{exact:true}).focus();await page.getByLabel(label,{exact:true}).evaluate((input:HTMLInputElement,value)=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));},value);}
 
+// 真实指针从桌面内起框，确认跨类型选区写入同一个组，并且重新点选可整组移动。
+test('从桌面起框可以把两排桌椅编为同一组',async({page})=>{
+  const {doc}=await editingFixture(page);await showPlan(page);
+  const start=await planPosition(page,6,5),end=await planPosition(page,14.5,10);
+  const rect=(await page.locator('.plan-svg').boundingBox())!;
+  await page.mouse.move(rect.x+start.x,rect.y+start.y);await page.keyboard.down('Shift');
+  try {
+    await page.mouse.down();await page.mouse.move(rect.x+end.x,rect.y+end.y,{steps:8});await page.mouse.up();
+  }finally{await page.keyboard.up('Shift');}
+  await expect(page.locator('.plan-object.selected')).toHaveCount(4);
+  await page.getByRole('button',{name:'编为一组',exact:true}).click();await saveLayout(page);
+  const group=doc.objects[0]!.groupId;
+  expect(group).toBeTruthy();expect(doc.objects.slice(0,4).map(item=>item.groupId)).toEqual(Array(4).fill(group));
+  expect(doc.objects[4]!.groupId).toBe('');
+  const svg=page.locator('.plan-svg');
+  await svg.click({position:await planPosition(page,24,15)});
+  await svg.click({position:await planPosition(page,6,6.2)});
+  await expect(page.locator('.plan-object.selected')).toHaveCount(4);
+  const previous=doc.objects.slice(0,4).map(item=>item.x);
+  await page.keyboard.press('ArrowRight');await saveLayout(page);
+  expect(doc.objects.slice(0,4).map(item=>item.x)).toEqual(previous.map(x=>x+.1));
+});
+
+test('未分组的桌椅从空白起框一起编组',async({page})=>{
+  const {doc}=await editingFixture(page);
+  // 模拟刚摆完、尚未分组的一排桌椅，重新载入确保选区来自真实画布。
+  doc.objects.slice(0,4).forEach(item=>{item.groupId='';});
+  await page.reload();await openCategory(page,'已存素材');await showPlan(page);
+  const start=await planPosition(page,4,4),end=await planPosition(page,14.5,10);
+  const rect=(await page.locator('.plan-svg').boundingBox())!;
+  await page.mouse.move(rect.x+start.x,rect.y+start.y);
+  await page.mouse.down();await page.mouse.move(rect.x+end.x,rect.y+end.y,{steps:8});await page.mouse.up();
+  await expect(page.locator('.plan-object.selected')).toHaveCount(4);
+  await page.getByRole('button',{name:'编为一组',exact:true}).click();await saveLayout(page);
+  const group=doc.objects[0]!.groupId;
+  expect(group).toBeTruthy();expect(doc.objects.slice(0,4).map(item=>item.groupId)).toEqual(Array(4).fill(group));
+});
+
+test('大场景整组拖动实时预览，松手保存最后落点并可一次撤销',async({page})=>{
+  test.setTimeout(90000);
+  const {doc}=await editingFixture(page);
+  doc.objects[4]!.groupId='unit-a';
+  doc.objects.push(...Array.from({length:600},(_,i)=>createObject('CHAIR',2+(i%40)*.6,10+Math.floor(i/40)*.62,{
+    label:`布置椅 ${i+1}`,groupId:i<30?'unit-a':'',
+  })));
+  const before=structuredClone(doc.objects);
+  await page.reload();await openCategory(page,'已存素材');await showPlan(page);
+  const visibility=page.locator('.studio-menu').filter({hasText:'显隐'});
+  await visibility.locator('summary').click();
+  await visibility.getByLabel('智能吸附',{exact:true}).uncheck();
+  await visibility.getByLabel('平面中的三维小窗',{exact:true}).uncheck();
+  await visibility.locator('summary').click();
+  const svg=page.locator('.plan-svg');
+  await expect(svg.locator('.plan-object')).toHaveCount(before.length);
+  const pose=async(label:string)=>(await svg.locator('.plan-object').filter({hasText:label}).first().getAttribute('transform'))!;
+  const start=await planPosition(page,6,5),preview=await planPosition(page,7.4,5.6);
+  const rect=(await svg.boundingBox())!;
+  await page.mouse.move(rect.x+start.x,rect.y+start.y);
+  await page.mouse.down();
+  await page.mouse.move(rect.x+preview.x,rect.y+preview.y);
+  await expect.poll(async()=>Number((await pose('基准长桌')).match(/^translate\(([^ ]+)/)?.[1])).toBeCloseTo(7.4,1);
+  await expect.poll(async()=>Number((await pose('A椅')).match(/^translate\(([^ ]+)/)?.[1])).toBeCloseTo(7.4,1);
+  expect(await pose('锁定椅')).toContain('translate(19 12)');
+  await expect(page.locator('.studio-save-state')).toContainText('方案已保存');
+
+  // 最后一条移动和释放在同一浏览器回调内派发，验证还没进入动画帧的落点也会写入。
+  await svg.evaluate((el:SVGSVGElement)=>{
+    const final=el.createSVGPoint();final.x=9;final.y=8;
+    const screen=final.matrixTransform(el.getScreenCTM()!);
+    const event={bubbles:true,pointerId:1,pointerType:'mouse',clientX:screen.x,clientY:screen.y};
+    el.dispatchEvent(new PointerEvent('pointermove',{...event,buttons:1}));
+    el.dispatchEvent(new PointerEvent('pointerup',event));
+  });
+  await page.mouse.up();
+  await saveLayout(page);
+  for(const [index,item] of doc.objects.entries()){
+    const original=before[index]!;
+    if(original.groupId==='unit-a'&&!original.locked){
+      expect(item.x-original.x).toBeCloseTo(3,1);
+      expect(item.y-original.y).toBeCloseTo(3,1);
+    }else expect(item).toEqual(original);
+  }
+  await page.getByRole('button',{name:'撤销',exact:true}).click();
+  await saveLayout(page);
+  expect(doc.objects).toEqual(before);
+});
+
+// 使用真实属性面板与画布，验证角度、平面出图、保存重载和直屏恢复。
+test('弧形屏幕保存在方案中并支持恢复直屏',async({page})=>{
+  const {doc}=await editingFixture(page);await showPlan(page);await treeSelect(page,'主屏幕');
+  const angle=page.getByLabel('屏幕弧度(°)');
+  await expect(angle).toHaveValue('0');
+  await angle.fill('60');await angle.press('Tab');
+  const screen=page.locator('.plan-object').filter({hasText:'主屏幕'});
+  await expect(screen.locator('polygon')).toBeVisible();
+  await angle.fill('121');await angle.press('Tab');
+  await expect(angle).toHaveValue('60');
+  await saveLayout(page);expect(doc.objects.find(item=>item.type==='SCREEN')?.screenCurve).toBe(60);
+  await showThree(page);await expect(page.locator('.three-host canvas').first()).toBeVisible();
+  await page.reload();await openCategory(page,'已存素材');await showPlan(page);await treeSelect(page,'主屏幕');
+  await expect(angle).toHaveValue('60');
+  await openExport(page);
+  const downloading=page.waitForEvent('download');
+  await page.getByRole('button',{name:'导出平面SVG',exact:true}).click();
+  const exported=await readFile((await (await downloading).path())!,'utf8');
+  expect(exported).toMatch(/translate\(14 2\) rotate\(0\)"><polygon points="/);
+  await page.getByRole('button',{name:'返回编辑',exact:true}).click();
+  await treeSelect(page,'主屏幕');await angle.fill('0');await angle.press('Tab');
+  await expect(screen.locator('polygon')).toHaveCount(0);
+  await saveLayout(page);expect(doc.objects.find(item=>item.type==='SCREEN')?.screenCurve).toBeUndefined();
+  // 窄屏也能操作属性面板，反向弯曲应写回同一个角度字段。
+  await page.setViewportSize({width:412,height:915});
+  if(!await angle.isVisible())await page.getByRole('button',{name:'显示属性面板',exact:true}).click();
+  await angle.fill('-45');await angle.blur();
+  await expect(angle).toHaveValue('-45');
+  await saveLayout(page);expect(doc.objects.find(item=>item.type==='SCREEN')?.screenCurve).toBe(-45);
+});
+
 test('基准对齐保留整组关系，净距阵列先预览并可撤销',async({page},info)=>{
   const {doc}=await editingFixture(page);await treeSelect(page,'基准长桌');await treeSelect(page,'目标长桌',true);await moreAction(page,'对齐与阵列');
   const panel=page.getByRole('region',{name:'基准对齐与阵列'});await panel.getByLabel('基准物品',{exact:true}).selectOption(doc.objects[0]!.id);await panel.getByRole('button',{name:'左边缘',exact:true}).click();await saveLayout(page);
@@ -542,8 +693,13 @@ test('三维滚轮连续放大和反向缩小，倍率受限且能找回场地',
   await canvas.hover();await page.mouse.wheel(0,-100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeGreaterThan(115);
   let previous=await scale();
   for(let i=0;i<5;i++){await page.mouse.wheel(0,-100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeGreaterThan(previous);previous=await scale();}
-  // 正向动画尚未结束时反向，画面必须立刻朝缩小方向走。
-  await page.mouse.wheel(0,100 * await page.evaluate(()=>devicePixelRatio));await expect.poll(scale).toBeLessThan(previous);
+  // 同一帧读倍率并派发反向滚轮，避免取样后旧动画继续放大导致错误比较。
+  const beforeReverse=await canvas.evaluate(el=>{
+    const value=Number(document.querySelector<HTMLInputElement>('.studio-zoom-control input[type=range]')?.value);
+    el.dispatchEvent(new WheelEvent('wheel',{deltaY:100*devicePixelRatio,cancelable:true}));
+    return value;
+  });
+  await expect.poll(scale).toBeLessThan(beforeReverse);
   await slider.evaluate(el=>{const input=el as HTMLInputElement;for(const value of [1000,500,1500]){input.value=String(value);input.dispatchEvent(new Event('input',{bubbles:true}));}});
   await expect.poll(scale).toBe(1500);await slider.fill('2000');await expect.poll(scale).toBe(2000);
   await expect(page.getByRole('button',{name:'放大画布',exact:true})).toBeDisabled();await canvas.hover();await page.mouse.wheel(0,-1000);await page.waitForTimeout(300);expect(await scale()).toBe(2000);
@@ -618,14 +774,16 @@ test('主视觉上传失败只显示一次错误，保留原屏幕',async({page}
 
 /** 矮窗口、窄窗口均能直接提交；多条历史通过真实滚轮滚到末尾，查看图片后回到预览。 */
 test('渲染按钮常驻，历史卡片可滚动查看与保存',async({page},info)=>{
-  await editingFixture(page);let submissions=0;
+  const {doc}=await editingFixture(page);let submissions=0;
   const jobs=Array.from({length:18},(_,i)=>({id:'history-'+i,status:'SUCCEEDED',createdAt:'2026-11-16T00:00:00Z',imageAvailable:true,message:'已保存',metadata:{cameraName:'历史机位 '+(i+1)}}));
-  await page.route('**/api/v1/venue-render/status',route=>route.fulfill({json:envelope({available:true,message:''})}));
+  await page.route('**/api/v1/venue-render/status',route=>route.fulfill({json:envelope({available:true,message:'',maxObjects:600})}));
   await page.route('**/api/v1/venue-render/jobs?*',route=>route.fulfill({json:envelope(jobs)}));
   await page.route('**/api/v1/venue-render/jobs',route=>{submissions++;return route.fulfill({json:envelope('new-job')});});
   const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5FoAAAAASUVORK5CYII=';
   await page.route('**/api/v1/venue-render/jobs/*/image',route=>route.fulfill({json:envelope(image)}));
   await page.setViewportSize({width:1440,height:742});await enterRender(page);
+  // 真页面从状态接口取得上限，并在提交旁展示当前可渲染件数。
+  await expect(page.locator('.render-scene-summary')).toContainText(doc.objects.filter(item=>item.type!=='NAMEPLATE').length+' / 600 件可渲染物品');
   const submit=page.getByRole('button',{name:'提交云端渲染',exact:true});await expect(submit).toBeInViewport();await expect(submit).toBeEnabled();await submit.click();expect(submissions).toBe(1);
   const result=page.locator('.render-result');await result.hover();await page.mouse.wheel(0,4000);await expect.poll(()=>result.evaluate(el=>el.scrollTop)).toBeGreaterThan(100);
   const last=page.locator('.render-job-card').last();await expect(last.getByRole('heading',{name:'历史机位 18',exact:true})).toBeInViewport();await expect(submit).toBeInViewport();
@@ -752,4 +910,30 @@ test('模糊图纸可放弃识别改用尺寸建模，参考图可隐藏和锁�
   await page.getByRole('button',{name:'解锁移动参考图',exact:true}).click();await expect(page.locator('.blueprint-manual-status')).toContainText('拖动参考图对齐');await dragBuilding(page,[5,4],[6,5]);await expect(page.locator('.blueprint-svg image')).toHaveAttribute('x','1');await expect(page.locator('.blueprint-svg image')).toHaveAttribute('y','1');await page.getByRole('button',{name:'锁定参考图',exact:true}).click();await dragBuilding(page,[7,7],[8,8]);await expect(page.locator('.blueprint-svg image')).toHaveAttribute('x','1');
   await page.getByRole('button',{name:'两点校准参考图',exact:true}).click();await pickPlan(page,50,50);await pickPlan(page,550,50);const picked=await page.locator('.blueprint-svg>circle').evaluateAll(els=>els.map(el=>({x:Number(el.getAttribute('cx')),y:Number(el.getAttribute('cy'))})));const span=Math.hypot(picked[1]!.x-picked[0]!.x,picked[1]!.y-picked[0]!.y);await page.getByLabel('参考线实际距离(m)').fill('20');await page.getByRole('button',{name:'仅校准参考图',exact:true}).click();await expect.poll(async()=>Number(await page.locator('.blueprint-svg image').getAttribute('width'))).toBeCloseTo(600*20/span,4);await saveLayout(page);expect(saved().room.width).toBe(20);expect(saved().room.geometry!.outline[1]!.x).toBe(20);
   await page.setViewportSize({width:412,height:851});await model.getByRole('heading',{name:'场地建模',exact:true}).scrollIntoViewIfNeeded();await expect(model.getByRole('heading',{name:'场地建模',exact:true})).toBeInViewport();await expect(page.locator('.blueprint-svg')).toBeAttached();
+});
+
+// 展示实际工作台后连续缩放并采样浏览器帧间隔，指标包括软件渲染和自动化驱动开销。
+for(const seats of [32,256,768]) test('场地连续缩放采样 '+seats,async({page})=>{
+  test.setTimeout(90000);
+  const start=Date.now();
+  test.skip(process.env.RUNSHANG_PROFILE!=='1','按需执行性能采样');
+  await fixture(page,false,undefined,seats);
+  const ready=Date.now()-start;
+  const plan=page.locator('.plan-svg');
+  await plan.hover();
+  const sampling=plan.evaluate(()=>new Promise<number[]>(resolve=>{
+    const samples:number[]=[]; let last=performance.now();
+    function frame(now:number) {
+      samples.push(now-last); last=now;
+      if(samples.length<90) requestAnimationFrame(frame); else resolve(samples);
+    }
+    requestAnimationFrame(frame);
+  }));
+  const scale=page.getByLabel('当前缩放',{exact:true});
+  const initial=await scale.textContent();
+  await page.mouse.wheel(0,-50);
+  await expect(scale).not.toHaveText(initial!);
+  for(let i=1;i<24;i++){await page.mouse.wheel(0,i%2?50:-50);await page.waitForTimeout(30);}
+  const samples=(await sampling).slice(1).sort((a,b)=>a-b);
+  console.log('VENUE_PROFILE',JSON.stringify({seats,ready,p95Frame:samples[Math.ceil(samples.length*.95)-1],maxFrame:samples.at(-1)}));
 });

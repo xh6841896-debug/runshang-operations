@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 import org.springframework.http.HttpStatus;
 
-/** 三套投屏画面共用彩排快照。规则只操作示例队伍，无法写入正式计分、晋级或颁奖结果。 */
+/** 两套投屏画面共用彩排快照。规则只操作示例队伍，无法写入正式计分、晋级或颁奖结果。 */
 record RaceScreenDemo(String phase, List<RaceState.Team> teams, List<Integer> finalists, RaceState.AwardResult awards) {
     static RaceScreenDemo initial() {
         var teams=IntStream.rangeClosed(1,10).mapToObj(no->

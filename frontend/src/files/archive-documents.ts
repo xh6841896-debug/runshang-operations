@@ -5,7 +5,7 @@ import { archiveImageDimensions } from './archive-photos';
 /** 文档只作为数据读取：Office 仅提取有界 XML/栅格图片，PDF 由本机隔离 worker 渲染，不执行宏、链接或文档指令。 */
 export interface DocumentPage {text:string;images:Blob[]}
 export interface LocalDocument {count:number;page:(index:number,images?:boolean)=>Promise<DocumentPage>;close:()=>Promise<void>}
-export const canPreviewDocument=(name:string)=>/\.(pdf|pptx|docx|txt|md)$/i.test(name);
+export const canPreviewDocument=(name:string)=>/\.(pdf|pptx|docx|txt|md|csv)$/i.test(name);
 export function decodedXml(value:string){return value.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi,(_,entity:string)=>{
   const named:Record<string,string>={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
   if(entity[0]!=='#')return named[entity.toLowerCase()] || '';
@@ -69,11 +69,16 @@ export async function openOfficeDocument(file:Blob,extension:string,signal?:Abor
     }};
   }catch(error){await reader.close();throw error;}
 }
+/** 解析模块是公共静态资源，可与受保护的文件下载并行；这里不会打开或解析文件。 */
+export function preparePdfEngine(){
+  return Promise.all([import('pdfjs-dist'),import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
+}
 export async function loadPdf(file:Blob,signal?:AbortSignal){
   abortArchive(signal);
-  const [pdfjs,worker]=await Promise.all([import('pdfjs-dist'),import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
+  const [[pdfjs,worker],bytes]=await Promise.all([preparePdfEngine(),file.arrayBuffer()]);
+  abortArchive(signal);
   pdfjs.GlobalWorkerOptions.workerSrc=worker.default;
-  const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),useWasm:false,enableXfa:false,useSystemFonts:true,maxImageSize:20_000_000,canvasMaxAreaInBytes:32*1024**2,disableAutoFetch:true});
+  const task=pdfjs.getDocument({data:new Uint8Array(bytes),useWasm:false,enableXfa:false,useSystemFonts:true,maxImageSize:20_000_000,canvasMaxAreaInBytes:32*1024**2,disableAutoFetch:true});
   const stop=()=>{void task.destroy();};signal?.addEventListener('abort',stop,{once:true});
   // 无人值守整理不能停在密码询问；加密文档保留原件，交由用户另行打开。
   task.onPassword=(updatePassword:(value:string|Error)=>void)=>updatePassword(Error('加密 PDF 不进行自动读取，请下载原件查看。'));

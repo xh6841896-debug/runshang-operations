@@ -6,8 +6,10 @@ export type EditScope='selection'|'sameType';
 export interface ArrayOptions {rows:number;columns:number;gapX:number;gapY:number}
 /** 选择、对齐与阵列以组合为最小单元，避免只选中一把椅子就拆散桌椅的相对位置。 */
 export function expandGroups(objects:VenueObject[],ids:string[]){
-  const groups=new Set(objects.filter(o=>ids.includes(o.id)&&o.groupId).map(o=>o.groupId));
-  return objects.filter(o=>ids.includes(o.id)||!!o.groupId&&groups.has(o.groupId));
+  // 框选数百件物品时也只扫描两遍物品表。
+  const selected=new Set(ids);
+  const groups=new Set(objects.filter(o=>selected.has(o.id)&&o.groupId).map(o=>o.groupId));
+  return objects.filter(o=>selected.has(o.id)||!!o.groupId&&groups.has(o.groupId));
 }
 export function selectionBounds(items:VenueObject[]){
   const boxes=items.map(bounds);return {left:Math.min(...boxes.map(b=>b.left)),right:Math.max(...boxes.map(b=>b.right)),top:Math.min(...boxes.map(b=>b.top)),bottom:Math.max(...boxes.map(b=>b.bottom))};

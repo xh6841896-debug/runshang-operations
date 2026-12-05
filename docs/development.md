@@ -2,7 +2,7 @@
 
 [返回项目首页](../README.md)
 
-以下命令使用 PowerShell。每段命令注明执行目录，前后端分别使用一个终端。只启动 PostgreSQL 和 Redis 就能开发基础业务；HTTPS 与文件流程使用[本机预发布配置](../deploy/local-staging/README.md)。
+以下命令使用 PowerShell。本仓库的应用目录为 `app/`，独立源码检出的应用目录为其根目录。前后端分别使用一个终端。只启动 PostgreSQL 和 Redis 就能开发基础业务；HTTPS 与文件流程使用[本机预发布配置](../deploy/local-staging/README.md)。
 
 ## 工具与版本
 
@@ -14,7 +14,7 @@
 | pnpm | 11.19.0 | [frontend/package.json](../frontend/package.json) 的 `packageManager` |
 | Docker | 支持 Linux 容器 | `docker info` |
 
-不要使用另一个 pnpm 版本重新生成锁文件。下面的命令从源码仓库根目录开始；访问私有仓库需要自己的 GitHub 授权。
+不要使用另一个 pnpm 版本重新生成锁文件。使用独立源码仓库时，访问私有仓库需要自己的 GitHub 授权。
 
 ```powershell
 git clone https://github.com/xh6841896-debug/runshang-operations.git
@@ -27,7 +27,7 @@ git rev-parse HEAD
 ## 启动开发依赖
 
 ```powershell
-# 在仓库根目录执行。首次复制后编辑 .env，填入各自独立的本地密码。
+# 从应用目录执行。首次复制后编辑 .env，填入各自独立的本地密码。
 Copy-Item deploy/.env.example deploy/.env
 # 已有 .env 时保留原配置，避免覆盖正在使用的数据库身份。
 docker login dhi.io
@@ -41,7 +41,7 @@ Dockerfile 固定了 PostgreSQL 与 Redis 的底座。DHI 认证使用自己的 
 
 ## 启动后端
 
-在新终端进入仓库根目录，设置当前进程的环境变量。下面通过交互读取密码，不把真实值写进命令历史或源码；这些变量随终端进程结束而消失。
+在新终端进入应用目录，设置当前进程的环境变量。下面通过交互读取密码，不把真实值写进命令历史或源码；这些变量随终端进程结束而消失。
 
 ```powershell
 # 运行身份、迁移身份分别对应 deploy/.env 的 APP_DB_* 与 POSTGRES_*。
@@ -66,7 +66,7 @@ mvn spring-boot:run
 
 ## 启动前端
 
-在另一个终端，从仓库根目录执行：
+在另一个终端，从应用目录执行：
 
 ```powershell
 Set-Location frontend

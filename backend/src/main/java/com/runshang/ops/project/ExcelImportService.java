@@ -65,7 +65,7 @@ public class ExcelImportService {
                     if (mapped instanceof EvaluationRequests.Response response) evaluation.validateAnswers(questions,response.answers());
                     if (mapped instanceof ResourceService.Input enterprise && !enterprise.creditCode().isBlank()
                             && Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource WHERE credit_code=?",Long.class,enterprise.creditCode()))>0) error="统一社会信用代码已存在，请关联或合并现有企业";
-                    if (mapped instanceof ResourceService.Input enterprise && enterprise.creditCode().isBlank()) warning="无信用代码，请核对名称及地区；疑似重复将进入待复核队列";
+                    if (mapped instanceof ResourceService.Input enterprise && enterprise.kind()==ResourceService.Kind.ENTERPRISE && enterprise.creditCode().isBlank()) warning="无信用代码，请核对名称及地区；疑似重复将进入待复核队列";
                     String phone=values.getOrDefault("手机号","").replace(" ","").replace("-","");
                     if (!phone.isBlank()) {
                         boolean repeated=!phones.add(phone);
@@ -100,7 +100,7 @@ public class ExcelImportService {
             Map<String,String> data=mapper.readValue(row.get("data").toString(),new TypeReference<>() {});
             Object input=inputs.input(kind,data,duplicates,reason,questions(project,activity,kind,subject));
             UUID id=switch(kind) {
-                case "ENTERPRISE" -> resources.save(null,(ResourceService.Input)input);
+                case "ENTERPRISE","LECTURER","VENUE" -> resources.save(null,(ResourceService.Input)input);
                 case "ROSTER" -> roster.save(project,activity,null,(ActivityRequests.Roster)input);
                 case "ONLINE" -> online.create(project,activity,(OnlineParticipationService.Input)input);
                 case "EVALUATION" -> evaluation.response(project,activity,subject,(EvaluationRequests.Response)input);
@@ -118,11 +118,11 @@ public class ExcelImportService {
         try { return mapper.readTree((String)rows.getFirst().get("questions")); } catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
     }
     static String module(String kind) { return switch(kind) { case "ROSTER" -> "roster"; case "ATTENDANCE","ONLINE" -> "attendance"; case "EVALUATION" -> "evaluation"; default -> throw new ApiException("IMPORT_KIND","导入类型无效",HttpStatus.BAD_REQUEST); }; }
-    /** 企业主档只允许管理员；评价允许活动结束后补录，其他执行导入要求活动仍在计划中。 */
+    /** 共享主档只允许资源管理员；评价允许活动结束后补录，其他执行导入要求活动仍在计划中。 */
     private void authorize(UUID project,UUID activity,String kind) {
-        if (kind.equals("ENTERPRISE")) {
+        if (ExcelImportMapper.sharedResource(kind)) {
             directory.lockForWrite();
-            if (!directory.admin() || project!=null || activity!=null) throw new ApiException("RESOURCE_IMPORT_FORBIDDEN","仅管理员可导入共享企业主档",HttpStatus.FORBIDDEN);
+            if (!directory.admin() || project!=null || activity!=null || !directory.canManageResources()) throw new ApiException("RESOURCE_IMPORT_FORBIDDEN","仅具备资源维护权限的系统管理员可导入共享主档",HttpStatus.FORBIDDEN);
         } else {
             access.write(project,module(kind));
             if (kind.equals("EVALUATION")) { if ("CANCELLED".equals(access.activity(project,activity).get("status"))) fail("ACTIVITY_CANCELLED","已取消活动不能导入评价"); }

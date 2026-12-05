@@ -363,7 +363,9 @@ class ProjectExecutionIntegrationTest {
         write(put(root+"/"+agenda),body,manager).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("LECTURER_HISTORY"));
         write(post(root+"/"+agenda+"/cancel"),revisionBody(3),manager).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT cancelled FROM activity_agenda WHERE id=?",Boolean.class,agenda)).isTrue();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE agenda_id=? AND status='EXEMPT'",Long.class,agenda)).isEqualTo(2);
+        // 课件随取消转为免交；议程已不再自动生成聘请依据。
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE agenda_id=? AND status='EXEMPT' AND agenda_material_kind='COURSEWARE'",Long.class,agenda)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_material WHERE agenda_id=? AND agenda_material_kind='EVIDENCE'",Long.class,agenda)).isZero();
         body.put("lecturerId",replacement); body.put("revision",0); created(write(post(root),body,manager));
         write(post(root+"/"+agenda+"/confirm"),revisionBody(4),manager).andExpect(status().isBadRequest());
     }
@@ -382,7 +384,7 @@ class ProjectExecutionIntegrationTest {
             .param("revision",Long.toString(revision+1)).param("reason","a".repeat(1001)).cookie(manager.session(),manager.csrf()).header("X-XSRF-TOKEN",manager.token()))
             .andExpect(status().isBadRequest());
     }
-    /** 指派成员可以上传本人材料，其他成员、已定稿材料及冻结项目仍不可写，管理权限不会随上传开放。 */
+    /** 指派成员可以向本人材料继续追加，旧定稿不会锁住收集，冻结和改派继续阻挡写入。 */
     @Test void assignedMaterialOwnerCanUploadWithoutGainingManagementRights() throws Exception {
         UUID p=active(),m=material(p); User assigned=user("PROJECT_MEMBER",department),other=user("PROJECT_MEMBER",department);
         add(p,assigned); add(p,other); jdbc.update("UPDATE project_material SET owner_id=? WHERE id=?",assigned.id(),m);
@@ -397,15 +399,15 @@ class ProjectExecutionIntegrationTest {
         uploadMaterial(p,m,revision+1,other).andExpect(status().isForbidden());
         write(post(root+"/final-version"),Map.of("versionId",file,"revision",revision+1),assigned).andExpect(status().isForbidden());
         jdbc.update("UPDATE project_material SET final_version_id=?,status='COMPLETED' WHERE id=?",file,m);
-        getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(false));
-        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MATERIAL_LOCKED"));
-        jdbc.update("UPDATE project_material SET final_version_id=NULL,status='UPLOADED' WHERE id=?",m);
+        getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(true));
+        created(uploadMaterial(p,m,revision+1,assigned));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM material_file_version WHERE material_id=?",Long.class,m)).isEqualTo(2L);
         jdbc.update("UPDATE project_record SET status='PENDING_CLOSE' WHERE id=?",p);
         getAs(root+"/files",assigned).andExpect(jsonPath("$.data.canUpload").value(false));
-        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_READ_ONLY_STATE"));
+        uploadMaterial(p,m,revision+2,assigned).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PROJECT_READ_ONLY_STATE"));
         jdbc.update("UPDATE project_record SET status='ACTIVE' WHERE id=?",p);
         jdbc.update("UPDATE project_membership SET left_at=now() WHERE project_id=? AND employee_id=? AND left_at IS NULL",p,assigned.id());
-        uploadMaterial(p,m,revision+1,assigned).andExpect(status().isNotFound());
+        uploadMaterial(p,m,revision+2,assigned).andExpect(status().isNotFound());
     }
 
     /** 扫描期间材料改派后重新鉴权，旧负责人不能提交文件版本或留下上传审计。 */
@@ -719,10 +721,27 @@ class ProjectExecutionIntegrationTest {
             {"schemaVersion":1,"name":"渲染集成场地","room":{"width":12,"length":18,"height":6,"estimated":false,"grid":0.1,
             "geometry":{"outline":[{"x":0,"y":0},{"x":12,"y":0},{"x":12,"y":18},{"x":0,"y":18}],"walls":[]}},"objects":[]}
             """);
+        var objects=((com.fasterxml.jackson.databind.node.ObjectNode)doc).withArray("objects");
+        var chair=(com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree("""
+            {"id":"chair","type":"CHAIR","label":"椅子","groupId":"","locked":false,"color":"#abcdef",
+             "x":3,"y":4,"width":0.5,"length":0.5,"height":0.9,"rotation":0,"seats":1}
+            """);
+        for(int index=0;index<600;index++)objects.add(chair.deepCopy().put("id","chair-"+index));
+        objects.add(chair.deepCopy().put("id","nameplate").put("type","NAMEPLATE").put("label","个人桌签"));
+        getAs("/api/v1/venue-render/status",admin).andExpect(jsonPath("$.data.maxObjects").value(600));
+        // 超限先于入队，不能占任务配额；个人桌签不进入持久化的渲染快照。
+        UUID oversized=UUID.randomUUID();
+        objects.add(chair.deepCopy().put("id","oversized"));
+        write(post("/api/v1/venue-render/jobs"),Map.of("id",oversized,"venueId",venue,"document",doc),admin)
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VENUE_RENDER_INVALID"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM venue_render_job WHERE id=?",Long.class,oversized)).isZero();
+        objects.remove(objects.size()-1);
         var input=Map.of("id",id,"venueId",venue,"document",doc);
         write(post("/api/v1/venue-render/jobs"),input,admin).andExpect(status().isAccepted()).andExpect(jsonPath("$.data.status").value("QUEUED"));
         write(post("/api/v1/venue-render/jobs"),input,admin).andExpect(status().isAccepted());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM venue_render_job WHERE id=?",Long.class,id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT jsonb_array_length(scene->'document'->'objects') FROM venue_render_job WHERE id=?",Integer.class,id)).isEqualTo(600);
+        assertThat(jdbc.queryForObject("SELECT scene::text FROM venue_render_job WHERE id=?",String.class,id)).doesNotContain("个人桌签","NAMEPLATE");
         getAs("/api/v1/venue-render/jobs/"+id,admin).andExpect(status().isOk());
         getAs("/api/v1/venue-render/jobs/"+id+"/image",admin).andExpect(status().isConflict());
         var outsider=user("EMPLOYEE",department(null));

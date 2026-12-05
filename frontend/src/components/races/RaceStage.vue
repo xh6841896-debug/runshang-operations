@@ -4,7 +4,7 @@ import type { RaceElementPosition, RaceScreenLayout, RaceState } from '../../api
 import { moveRaceElement, raceElementDefinitions, raceElementPosition, type RaceElementDefinition } from '../../utils/raceLayout';
 import RaceWall from './RaceWall.vue';
 
-/** 校准复用原版播放组件，只叠加编辑手柄；正式展示不再根据赛制切换视觉设计。 */
+/** 校准复用台阶播放画布，在对应位置叠加编辑手柄。 */
 const props=defineProps<{state:RaceState;name:string;screen:'left'|'right';layout:RaceScreenLayout;background?:string;revision?:number;editable?:boolean;selected?:string;still?:boolean}>();
 type Bounds=Record<string,RaceElementPosition & {width:number;height:number}>;
 const emit=defineEmits<{move:[layout:RaceScreenLayout];select:[id:string];bounds:[elements:Bounds];applied:[revision:number];mediaError:[]}>();
@@ -40,6 +40,6 @@ function keyboard(event:KeyboardEvent,element:RaceElementDefinition){
   </section>
 </template>
 <style scoped>
-/* 手柄只存在于校准预览，背景、卡片和进度条全部由原版渲染器绘制。 */
+/* 手柄只存在于校准预览，舞台元素由台阶画布返回几何位置。 */
 .race-original-stage{position:relative;width:100%;height:100%;overflow:hidden}.race-original-stage>.race-wall{height:100%;aspect-ratio:auto}.race-calibration-handle{position:absolute;z-index:5;min-height:0;padding:0;border:1px dashed transparent;background:transparent;color:#fff;touch-action:none;cursor:move}.race-calibration-handle:hover,.race-calibration-handle:focus-visible,.race-calibration-handle.is-selected{border-color:#7bc9ff;outline:1px solid #112e49}.race-calibration-handle>span{position:absolute;left:0;top:0;padding:2px 5px;background:#163f69;color:#fff;font-size:10px;white-space:nowrap;pointer-events:none;opacity:0}.race-calibration-handle:hover>span,.race-calibration-handle.is-selected>span{opacity:1}
 </style>

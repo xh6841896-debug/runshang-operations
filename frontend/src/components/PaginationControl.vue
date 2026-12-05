@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
 /** 所有列表共用零起始页码；更换每页条数回到首页，防止保留越界页。 */
-const props = defineProps<{ page: number; pageSize: number; total?: number; hasNext?: boolean; busy?: boolean }>();
+const props = defineProps<{ page: number; pageSize: number; total?: number; hasNext?: boolean; busy?: boolean; maxPageSize?: number }>();
 const emit = defineEmits<{ change: [page: number, pageSize: number] }>();
 // 无总数接口只展示当前页，不能把当前已取条数伪装成所有记录的总数。
 const pages = computed(() => Math.max(1, Math.ceil((props.total ?? 0) / props.pageSize)));
 // 首页可选择较短的待办分页，当前条数始终出现在选项中，其他列表保留既有选择。
-const pageSizes = computed(() => [...new Set([props.pageSize,10,20,25,50,100])].sort((left,right)=>left-right));
+// 个别中心的接口有独立分页上限，菜单只显示后端实际接收的选项。
+const pageSizes = computed(() => [...new Set([props.pageSize,10,20,25,50,100])].filter(size=>size<=(props.maxPageSize??Infinity)).sort((left,right)=>left-right));
 const nextDisabled = computed(() => props.total === undefined ? !props.hasNext : props.page + 1 >= pages.value);
 function resize(event: Event) { emit("change", 0, Number((event.target as HTMLSelectElement).value)); }
 </script>

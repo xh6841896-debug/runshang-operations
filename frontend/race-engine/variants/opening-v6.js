@@ -3,6 +3,7 @@ import { FilmField,FilmTitle,curve } from './film-composite.js';
 import { MascotHost } from './mascot-host.js';
 import { BoardArt,W,H,X,PY,PW,PH,CY,ease,clamp,SCORE_TIMING } from './board-art.js';
 import { FILM } from './motion-timing.js';
+import { placeElement } from './element-layout.js';
 
 export const OPENING_LENGTH=FILM.length;
 export const CHAPTERS=[
@@ -34,6 +35,13 @@ export class CinematicOpening {
   pause(){if(this.recording)return;clearTimeout(this.loopTimer);cancelAnimationFrame(this.raf);this.playing=false;this.sound.stop();this.report();}
   seek(t){if(this.recording)return;this.pause();cancelAnimationFrame(this.feedback);this.event=null;this.scoreBusy=false;this.time=clamp(t/OPENING_LENGTH)*OPENING_LENGTH;this.render();this.report();}
   board(){this.seek(OPENING_LENGTH);}
+  /** 榜框是缓存层，校准副标题时同步重绘缓存以保持与手柄对齐。 */
+  setLayout(elements){
+    this.canvas.raceElements=elements;
+    this.plate.raceElements=elements;
+    this.plate.raceBounds=this.canvas.raceBounds;
+    const context=this.plate.getContext('2d');context.clearRect(0,0,W,H);this.art.panel(context,16);
+  }
   tick=()=>{
     this.time=Math.min(OPENING_LENGTH,(performance.now()-this.started)/1000);this.render();
     if(performance.now()-(this.reported||0)>100){this.reported=performance.now();this.report();}
@@ -45,7 +53,7 @@ export class CinematicOpening {
     if(t>3){c.save();c.globalAlpha=curve((t-3)/.7,.3,0,.2,1);c.drawImage(this.wings,0,0);c.restore();}
     if(t>=FILM.close)this.openBoard(t);
     if(t>=FILM.teams)this.art.rows(c,t+9-FILM.teams,this.event);
-    this.title.render(c,t);
+    c.save();placeElement(c,'stage-title',400,137,480,64);this.title.render(c,t);c.restore();
     this.host.render(c,t,this.event);
     this.present();
     // 完整榜单仅保留边缘小幅光流，观看数字时避免持续大面积扫光。
@@ -90,10 +98,11 @@ export class CinematicOpening {
     return `第 ${target.from+1} 名队伍 ${sign}${Math.abs(this.event.delta)}：${target.old} → ${target.score} · ${target.from===target.to?'名次保持':`第 ${target.from+1} 名 → 第 ${target.to+1} 名`}`;
   }
   /** 套用统一的彩排榜单。连续单队变化沿用滚分和换位动画，初次打开或补同步直接显示当前成绩。 */
-  syncDemoScores(teams,animate){
+  syncDemoScores(teams,animate,finalists=[]){
     const old=new Map(this.art.teams.map(team=>[team.id,team]));
     this.board();
-    this.art.teams=[...teams].sort((a,b)=>b.round2Score-a.round2Score||a.no-b.no).map((team,to)=>{
+    const finalistOrder=no=>finalists.includes(no)?finalists.indexOf(no):Infinity;
+    this.art.teams=[...teams].sort((a,b)=>finalistOrder(a.no)-finalistOrder(b.no)||b.round2Score-a.round2Score||(b.tiebreak??0)-(a.tiebreak??0)||a.no-b.no).map((team,to)=>{
       const previous=old.get(team.no-1);
       return {id:team.no-1,name:team.name,score:team.round2Score,old:previous?.score??team.round2Score,from:previous?.to??to,to};
     });

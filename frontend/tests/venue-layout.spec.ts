@@ -37,6 +37,17 @@ describe("venue geometry and batch layout", () => {
   it("detects a rotated object outside the room", () => { const doc=newDocument(), o=createObject("TABLE",.6,3,{width:2,length:1,rotation:90}); expect(outside(o,doc)).toBe(false); o.rotation=45; expect(outside(o,doc)).toBe(true); doc.objects=[o]; expect(layoutIssues(doc).some(v=>v.blocking)).toBe(true); });
   it("builds stable group counts for classroom and roundtable presets", () => { const common={rows:2,columns:3,startX:2,startY:3,gapX:1,gapY:1,width:1.8,length:.6,height:.75,chairs:3}; const values=generateBatch({...common,pattern:"CLASSROOM"}); expect(values).toHaveLength(24); expect(new Set(values.map(v=>v.groupId)).size).toBe(6); expect(values.filter(o=>o.type==="CHAIR")).toHaveLength(18); expect(new Set(values.map(o=>o.id)).size).toBe(24); const round=generateBatch({...common,rows:1,columns:1,chairs:8,pattern:"ROUND"}); expect(round).toHaveLength(9); expect(round[0]?.length).toBe(1.8); });
   it("detects overlap and exit obstruction but permits a nameplate on a table", () => { const doc=newDocument(); doc.objects=[createObject("TABLE",3,3),createObject("CHAIR",3,3),createObject("NAMEPLATE",3,3),createObject("EXIT",3,3)]; const values=layoutIssues(doc); expect(values.some(v=>v.message.includes("遮挡出入口"))).toBe(true); expect(values.some(v=>v.message.includes("桌签"))).toBe(false); expect(inventory(doc).reduce((n,v)=>n+v.quantity,0)).toBe(4); });
+  it("stops dense collision warnings at the existing cap and still checks later objects", () => {
+    // 16 把重叠的椅子已产生 120 个提示。其余重叠项不追加，最后的超高物品仍阻止保存。
+    const doc=newDocument();
+    const chairs=Array.from({length:32},()=>createObject("CHAIR",3,3));
+    const tall=createObject("TABLE",6,6,{height:4});
+    doc.objects=[...chairs,tall];
+    const issues=layoutIssues(doc);
+    expect(issues).toHaveLength(121);
+    expect(issues[119]).toMatchObject({id:chairs[15]!.id,other:chairs[14]!.id,blocking:false});
+    expect(issues[120]).toMatchObject({id:tall.id,blocking:true});
+  });
   it("orients U-shape side tables and roundtable chairs toward the meeting",()=> { const common={rows:3,columns:3,startX:3,startY:3,gapX:1,gapY:1.3,width:1.8,length:.6,height:.75,chairs:3}; const u=generateBatch({...common,pattern:"U"}),left=u.find(o=>o.label==="2排1组")!,chair=u.find(o=>o.label==="2排1组-1号")!; expect(left.rotation).toBe(90); expect(chair.x).toBeLessThan(left.x); const circle=generateBatch({...common,pattern:"ROUND",rows:1,columns:1,chairs:8}); expect(circle[1]?.rotation).toBe(-90); });
   it("exports names as escaped text and protects spreadsheet cells", () => { const doc=newDocument(); doc.name="<script>"; doc.objects=[createObject("NAMEPLATE",2,2,{label:'<img onerror="alert(1)">'})]; const svg=layoutSvg(doc); expect(svg).not.toContain("<script>"); expect(svg).not.toContain("<img"); expect(svg).toContain("&lt;img"); expect(csvValue("=1+1")).toBe('"\'=1+1"'); });
   it("rejects excessive batch input before allocating objects", () => { expect(()=>generateBatch({pattern:"CLASSROOM",rows:1000,columns:1000,startX:0,startY:0,gapX:0,gapY:0,width:1,length:1,height:1,chairs:3})).toThrow("最多300组"); });

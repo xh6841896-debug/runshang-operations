@@ -81,13 +81,53 @@ def cloth(width, depth, height, round_table, mat):
     return obj
 
 
+def screen_arc(item, span=1):
+    """使用与编辑器相同的弦宽、圆弧和前后方向，正弧度的两端朝向局部 -Y。"""
+    half = math.radians(abs(item["screenCurve"]))/2
+    radius = item["width"]/(2*math.sin(half))
+    mid = item["width"]/4*math.tan(half/2)
+    sign = math.copysign(1,item["screenCurve"])
+    angles = [(i/12-1)*half*span for i in range(25)]
+    return [(radius*math.sin(angle),sign*(mid-2*radius*math.sin(angle/2)**2)) for angle in angles]
+
+
+def curved_screen_body(item, mat):
+    """将屏幕占地沿层高挤出，厚度和贴图使用同一条圆弧。"""
+    arc, half_depth, height = screen_arc(item), item["length"]/2, item["height"]
+    outline = [(x,y-half_depth) for x,y in arc]+[(x,y+half_depth) for x,y in reversed(arc)]
+    length = len(outline)
+    points = [(x,y,z) for z in (0,height) for x,y in outline]
+    faces = [tuple(reversed(range(length))),tuple(range(length,2*length))]
+    for index in range(length):
+        other = (index+1)%length
+        faces.append((index,other,other+length,index+length))
+    return mesh("弧形屏体",points,faces,mat)
+
+
+def curved_screen_face(item, span, height, gap, mat):
+    """画面覆盖圆弧的一段，UV 沿弧长均匀分布，保留完整显示和铺满裁剪。"""
+    center = item["height"]/2
+    arc = screen_arc(item,span)
+    vertices = [(x,y-item["length"]/2-gap,center+z) for x,y in arc for z in (-height/2,height/2)]
+    faces = [(2*i,2*i+2,2*i+3,2*i+1) for i in range(len(arc)-1)]
+    face = mesh("弧形屏幕正面",vertices,faces,mat)
+    # 灯光掠过曲面时连续过渡，避免随圆弧采样出现一条条亮纹。
+    for polygon in face.data.polygons:
+        polygon.use_smooth = True
+    return face
+
+
 def furniture(item, mats):
     """物品局部坐标整体旋转后放到平面图位置，始终使用同一套真实长宽高。"""
     before = set(bpy.context.scene.objects)
     kind,w,d,h = item["type"],item["width"],item["length"],item["height"]
     color = tuple(int(item["color"][i:i+2],16)/255 for i in (1,3,5))
     chosen = material("物品颜色",color,.65)
-    if "model" in item:
+    if kind == "SCREEN" and item.get("screenCurve"):
+        curved_screen_body(item,mats["dark"])
+        if "visual" not in item:
+            curved_screen_face(item,.98,h*.97,.01,mats["screen"])
+    elif "model" in item:
         values,indices = item["model"]["vertices"],item["model"]["indices"]
         mesh("自定义数值几何",[(values[i]*w,values[i+2]*d,values[i+1]*h) for i in range(0,len(values),3)],
              [indices[i:i+3] for i in range(0,len(indices),3)],chosen)
@@ -157,9 +197,15 @@ def visual_surface(item):
     with TemporaryDirectory(prefix="venue-visual-") as directory:
         path=Path(directory)/("visual.png" if visual["mime"]=="image/png" else "visual.jpg")
         path.write_bytes(base64.b64decode(visual["image"],validate=True));image=bpy.data.images.load(str(path),check_existing=False);image.pack()
+    curved = screen and item.get("screenCurve")
     width,height=(item["width"]*.98,item["height"]*.97) if screen else (item["width"]-.3,item["height"]-.25)
-    ratio=image.size[0]/image.size[1];target=width/height;u=v=1
-    if visual["fit"]=="contain":width*=min(1,ratio/target);height*=min(1,target/ratio)
+    if curved:
+        half = math.radians(abs(curved))/2
+        width *= half/math.sin(half)
+    ratio=image.size[0]/image.size[1];target=width/height;u=v=1;span=.98
+    if visual["fit"]=="contain":
+        width_scale=min(1,ratio/target)
+        width*=width_scale;height*=min(1,target/ratio);span*=width_scale
     else:u=min(1,target/ratio);v=min(1,ratio/target)
     mat=material("屏幕主视觉" if screen else "印刷主视觉",(1,1,1),.3 if screen else .95)
     texture=mat.node_tree.nodes.new("ShaderNodeTexImage");texture.image=image;shader=mat.node_tree.nodes.get("Principled BSDF")
@@ -168,9 +214,17 @@ def visual_surface(item):
         mat.node_tree.links.new(texture.outputs["Color"],shader.inputs["Emission Color"]);shader.inputs["Emission Strength"].default_value=visual["brightness"]
     # 屏幕示意面的最前沿在-.01米，主视觉必须更靠前，避免云端被示意面遮住而预览正常。
     y=-item["length"]/2-(.016 if screen else .008);center=item["height"]/2
-    obj=mesh("主视觉正面",[(-width/2,y,center-height/2),(width/2,y,center-height/2),(width/2,y,center+height/2),(-width/2,y,center+height/2)],[(0,1,2,3)],mat)
-    uv=obj.data.uv_layers.new(name="UVMap")
-    for loop,coordinate in zip(uv.data,[((1-u)/2,(1-v)/2),((1+u)/2,(1-v)/2),((1+u)/2,(1+v)/2),((1-u)/2,(1+v)/2)]):loop.uv=coordinate
+    if curved:
+        obj = curved_screen_face(item,span,height,.016,mat)
+        uv = obj.data.uv_layers.new(name="UVMap")
+        last = len(obj.data.vertices)//2-1
+        for loop in obj.data.loops:
+            index = loop.vertex_index
+            uv.data[loop.index].uv = ((1-u)/2+u*(index//2)/last,(1-v)/2+v*(index%2))
+    else:
+        obj=mesh("主视觉正面",[(-width/2,y,center-height/2),(width/2,y,center-height/2),(width/2,y,center+height/2),(-width/2,y,center+height/2)],[(0,1,2,3)],mat)
+        uv=obj.data.uv_layers.new(name="UVMap")
+        for loop,coordinate in zip(uv.data,[((1-u)/2,(1-v)/2),((1+u)/2,(1-v)/2),((1+u)/2,(1+v)/2),((1-u)/2,(1+v)/2)]):loop.uv=coordinate
 
 
 def render(scene_data, output):

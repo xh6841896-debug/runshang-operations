@@ -5,7 +5,7 @@ import { useRoute, type RouteLocationNormalizedLoaded, type RouteLocationRaw } f
 export interface WorkspaceCrumb { label: string; to?: RouteLocationRaw }
 interface Trail { owner: symbol; path: string; items: WorkspaceCrumb[] }
 const trailKey: InjectionKey<Ref<Trail | undefined>> = Symbol("workspace-trail");
-export const sectionLabels: Record<string, string> = { projects: "项目管理", activities: "活动管理", tasks: "任务中心", materials: "材料中心", resources: "共享资源", races: "赛事大屏", "ai-images": "AI 生图与分层", settings: "系统设置" };
+export const sectionLabels: Record<string, string> = { projects: "项目管理", activities: "活动管理", tasks: "任务中心", materials: "材料与文件", resources: "共享资源", races: "赛事大屏", "ai-images": "AI 生图与分层", settings: "系统设置" };
 export function provideWorkspaceTrail() { const trail = ref<Trail>(); provide(trailKey, trail); return trail; }
 export function readWorkspaceTrail() { return inject(trailKey, undefined); }
 export function useWorkspaceTrail(items: () => WorkspaceCrumb[]) {

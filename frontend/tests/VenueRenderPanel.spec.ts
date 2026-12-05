@@ -1,11 +1,12 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { newDocument } from "../src/venue/layout";
+import { createObject, newDocument } from "../src/venue/layout";
 import VenueRenderPanel from "../src/components/projects/VenueRenderPanel.vue";
 import VenueCameraPicker from "../src/components/projects/VenueCameraPicker.vue";
 
 const request=vi.hoisted(()=>vi.fn());
-vi.mock("../src/api/http",()=>({apiRequest:request}));
+// 保留真实错误类型，让组件测试仍能区分业务拒绝与结果未确认。
+vi.mock("../src/api/http",async importOriginal=>({...await importOriginal<typeof import("../src/api/http")>(),apiRequest:request}));
 afterEach(()=>vi.clearAllMocks());
 
 /** 命名机位写回当前方案，选择或保存机位不触发云端计费。 */
@@ -43,6 +44,29 @@ it("校准后才允许提交，并携带当前层高、家具转角和场地范�
   const sent=request.mock.calls.find(([path])=>path==="/venue-render/jobs");
   const body=JSON.parse(sent![1].body);expect(body.venueId).toBe("venue");expect(body.document.room.height).toBe(8);expect(body.camera.eyeHeight).toBe(1.6);
   wrapper.unmount();
+});
+
+/** 以服务端上限计算可提交件数；桌签保留在编辑方案，超限时不能误发付费任务。 */
+it("600 件可渲染物品可以提交，增加到 601 件后提前拦截",async()=>{
+  request.mockImplementation(async(path:string)=>path.endsWith('status')?{available:true,message:'就绪',maxObjects:600}:[]);
+  const document=newDocument();
+  document.room.estimated=false;
+  document.room.geometry={outline:[{x:0,y:0},{x:12,y:0},{x:12,y:18},{x:0,y:18}],walls:[]};
+  document.objects=Array.from({length:600},()=>createObject('CHAIR',1,1));
+  document.objects.push(createObject('NAMEPLATE',1,1));
+  const wrapper=mount(VenueRenderPanel,{props:{document,venueId:'venue',project:'',activity:'',editable:true,disabled:false},
+    global:{mocks:{$t:(value:string,params:unknown[]=[])=>value.replace(/\{(\d+)\}/g,(_,index)=>String(params[Number(index)]))}}});
+  await flushPromises();
+  const submit=wrapper.findAll('button').find(button=>button.text()==='提交云端渲染')!;
+  expect(wrapper.text()).toContain('600 / 600 件可渲染物品');
+  expect(submit.attributes('disabled')).toBeUndefined();
+  await submit.trigger('click');await flushPromises();
+  const submissions=()=>request.mock.calls.filter(([path,options])=>path==='/venue-render/jobs'&&options?.method==='POST');
+  expect(submissions()).toHaveLength(1);
+  await wrapper.setProps({document:{...document,objects:[...document.objects,createObject('CHAIR',1,1)]}});
+  expect(wrapper.text()).toContain('当前有 601 件可渲染物品，云端上限为 600 件。请减少 1 件后再提交。');
+  expect(submit.attributes('disabled')).toBeDefined();
+  await submit.trigger('click');expect(submissions()).toHaveLength(1);wrapper.unmount();
 });
 
 /** 机位预览与付费提交使用同一组坐标；换位置本身不产生请求。 */

@@ -62,7 +62,10 @@ public class FileOperationsService {
         if(purge) {
             jdbc.update("UPDATE "+table+" SET purged_at=now(),recycle_revision=recycle_revision+1 WHERE id=?",id);
             if(source.equals("PROJECT"))jdbc.update("UPDATE project_material SET archive_import_id=NULL WHERE final_version_id=? AND archive_import_id IS NOT NULL",id);
-        } else jdbc.update("UPDATE "+table+" SET deleted_at="+(restore?"NULL":"now()")+",deleted_by=?,recycle_revision=recycle_revision+1 WHERE id=?",restore?null:directory.actor().employeeId(),id);
+        } else {
+            jdbc.update("UPDATE "+table+" SET deleted_at="+(restore?"NULL":"now()")+",deleted_by=?,recycle_revision=recycle_revision+1 WHERE id=?",restore?null:directory.actor().employeeId(),id);
+            if(source.equals("PROJECT"))ProjectMaterialService.reconcileCollectedState(jdbc,(UUID)row.get("project_id"),(UUID)row.get("material_id"));
+        }
         // 审计只保存发生变化的生命周期信息，不把内部对象键带到用户可见的项目日志。
         audit.record("FILE_"+action,table,id,(UUID)row.get("project_id"),purge?"永久清空文件":restore?"恢复文件":"文件移入回收站",
                 Map.of("filename",row.get("filename"),"state",row.get("deleted_at")==null?"ACTIVE":"RECYCLED","revision",revision),

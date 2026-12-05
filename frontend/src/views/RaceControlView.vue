@@ -70,7 +70,7 @@ async function run(value:RaceCommand) {
   const scoreBefore=tiebreak?extraBefore:before?(final?before.round3Score:before.round2Score):0;
   actionError.value=""; notice.value="";
   try {
-    await command(value);
+    if(!await command(value))return;
     const team=session.value?.state.teams.find(t=>t.no===value.teamNo),scoreAfter=tiebreak?(session.value?.state.tiebreakScores?.[value.teamNo || 0] || 0):team?(final?team.round3Score:team.round2Score):0,delta=scoreAfter-scoreBefore;
     notice.value=(value.action==='SCORE' || value.action==='JUDGE_QUESTION') && team
       ? `${String(team.no).padStart(2,'0')}号队 · ${team.name} ${delta>0?'+':''}${delta} 分，当前 ${scoreAfter} 分。服务端已保存，播放端状态请看下方确认。`

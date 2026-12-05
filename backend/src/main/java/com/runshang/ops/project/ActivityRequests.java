@@ -30,7 +30,7 @@ public final class ActivityRequests {
     public record Agenda(@NotBlank @Size(max=160) String name,@NotBlank @Size(max=100) String kind,
             @Min(0) @Max(10000) int sortOrder,@NotNull OffsetDateTime startsAt,@NotNull OffsetDateTime endsAt,UUID lecturerId,
             @Size(max=2000) String description,@NotNull @PositiveOrZero Long revision,boolean conflictAcknowledged,@Size(max=1000) String reason) {
-        // 自定义文字只改变议程分类；讲师排期和聘请依据仍以明确的讲师关联执行。
+        // 自定义文字只改变议程分类；讲师排期仍以明确的讲师关联执行。
         public Agenda { kind=kind==null?null:kind.trim(); description=description==null?"":description; }
     }
     /** 整批议程携带活动及每条原修订号；数组顺序就是显示顺序，不接受跨场次记录。 */

@@ -42,9 +42,10 @@ public class MaterialFileService {
     private final PrivateObjectStore store;
     private final ModuleAccess access;
     private final ProjectExportService exports;
+    private final ProjectMaterialService materials;
     private final TransactionTemplate transactions;
-    public MaterialFileService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit,FileSafety safety,PrivateObjectStore store,PlatformTransactionManager transactionManager,ModuleAccess access,ProjectExportService exports) {
-        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit; this.safety=safety; this.store=store; this.transactions=new TransactionTemplate(transactionManager); this.access=access; this.exports=exports;
+    public MaterialFileService(JdbcTemplate jdbc,ProjectDirectory directory,ProjectService projects,ProjectAudit audit,FileSafety safety,PrivateObjectStore store,PlatformTransactionManager transactionManager,ModuleAccess access,ProjectExportService exports,ProjectMaterialService materials) {
+        this.jdbc=jdbc; this.directory=directory; this.projects=projects; this.audit=audit; this.safety=safety; this.store=store; this.transactions=new TransactionTemplate(transactionManager); this.access=access; this.exports=exports; this.materials=materials;
     }
     /** 生成、扫描与入库之间重验权限；活动完成后仍可归档，但已关闭项目不能改写原材料。 */
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
@@ -102,39 +103,116 @@ public class MaterialFileService {
     public Map<String,Object> versions(UUID project,UUID material) {
         var current=projects.require(project); var item=material(project,material);
         return Map.of("uploadEnabled",safety.available(),"canUpload",projects.canUploadMaterial(current,item.get("owner_id"))
-                && item.get("final_version_id")==null && !"EXEMPT".equals(item.get("status")) && !Boolean.TRUE.equals(item.get("supplementary")),"material",item,
+                && !Boolean.TRUE.equals(item.get("retired_evidence")) && !"EXEMPT".equals(item.get("status")) && !Boolean.TRUE.equals(item.get("supplementary")),"material",item,
                 "versions",jdbc.queryForList("""
                     SELECT f.id,f.version,f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",f.sha256,
-                        f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description,
+                        f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",f.description,f.original_path AS "originalPath",
+                        EXISTS (SELECT 1 FROM material_review_event r WHERE r.version_id=f.id AND r.action='VOID') AS "voided",
                         f.source_resource_file_id AS "sourceResourceFileId",f.source_material_version_id AS "sourceMaterialVersionId"
                     FROM material_file_version f JOIN iam_employee e ON e.id=f.uploaded_by
-                    WHERE f.project_id=? AND f.material_id=? AND f.deleted_at IS NULL ORDER BY f.version DESC
+                    WHERE f.project_id=? AND f.material_id=? AND f.deleted_at IS NULL AND f.purged_at IS NULL ORDER BY f.version DESC
                     """,project,material),"reviews",jdbc.queryForList("""
                     SELECT r.id,r.version_id AS "versionId",r.action,r.recipient,r.feedback,r.resolution,r.occurred_on::text AS "occurredOn",e.display_name AS "actorName"
                     FROM material_review_event r JOIN iam_employee e ON e.id=r.actor_id WHERE r.project_id=? AND r.material_id=? ORDER BY r.occurred_at DESC,r.id
                     """,project,material));
     }
-    /** 两次授权夹住慢速扫描和上传，提交时重查版本；撤权或并发修改后不发布文件引用。 */
+    /** 保存已扫描的成图副本。复制前后复核项目管理权限，重复请求返回已有条目。 */
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
-    public UUID upload(UUID project,UUID material,MultipartFile file,long expected,String reason) {
-        transactions.executeWithoutResult(tx -> uploadable(project,material,expected));
-        var clean=safety.prepare(file); UUID version=UUID.randomUUID();
-        store.put("materials/"+project+"/"+version,clean.bytes(),clean.type());
-        return transactions.execute(tx -> {
-            var before=uploadable(project,material,expected);
-            return append(project,material,version,clean,reason,before);
+    public UUID archiveAiImage(UUID project,UUID source,String name,java.util.function.Supplier<byte[]> cleanPng) {
+        UUID existing=transactions.execute(tx -> aiImageArchiveTarget(project,source));
+        if (existing!=null) return existing;
+        byte[] bytes=cleanPng.get();
+        var clean=new FileSafety.CleanFile("AI 成图.png","image/png",bytes);
+        UUID version=UUID.randomUUID();
+        String key="materials/"+project+"/"+version;
+        record ArchiveResult(UUID id,boolean added) {}
+        ArchiveResult result;
+        try {
+            store.put(key,bytes,clean.type());
+            result=transactions.execute(tx -> {
+                UUID found=aiImageArchiveTarget(project,source);
+                if (found!=null) return new ArchiveResult(found,false);
+                String reason="从个人成图图库归档";
+                UUID item=materials.save(project,null,new MaterialRequests.Item(name,"",false,null,null,null,null,null,null,
+                    "AI 成图",null,reason,null));
+                jdbc.update("UPDATE project_material SET ai_image_job_id=? WHERE project_id=? AND id=?",source,project,item);
+                append(project,item,version,clean,reason,null);
+                return new ArchiveResult(item,true);
+            });
+        } catch (RuntimeException error) {
+            discardUnreferencedObject(key);
+            throw error;
+        }
+        // 并发请求先完成归档时，仅丢弃本次独立对象。
+        if (!result.added()) discardUnreferencedObject(key);
+        return result.id();
+    }
+
+    private void discardUnreferencedObject(String key) {
+        try { store.remove(key); }
+        catch (ApiException ignored) { /* 私有孤立文件遵循现有运维清理流程。 */ }
+    }
+
+    private UUID aiImageArchiveTarget(UUID project,UUID source) {
+        lock(project,false);
+        return jdbc.query("SELECT id FROM project_material WHERE project_id=? AND ai_image_job_id=?",
+            (row,index)->row.getObject(1,UUID.class),project,source).stream().findFirst().orElse(null);
+    }
+
+    /** 在两次授权事务中先核对本次操作的回执，再对真正的新上传校验修订号。 */
+    @Transactional(propagation=Propagation.NOT_SUPPORTED)
+    public UUID upload(UUID project,UUID material,MultipartFile file,long expected,String reason,String originalPath,UUID uploadRequestId) {
+        // 相对路径只作为展示及导出资料，不作为存储键；入口沿用历史归档的路径安全检查。
+        if(originalPath!=null)validateOriginalPath(originalPath);
+        UUID existing=transactions.execute(tx -> {
+            var before=uploadable(project,material);
+            UUID receipt=uploadReceipt(material,uploadRequestId);
+            if(receipt==null)revision(before,expected);
+            return receipt;
         });
+        if(existing!=null)return existing;
+        var clean=safety.prepare(file); UUID version=UUID.randomUUID();
+        String key="materials/"+project+"/"+version;
+        store.put(key,clean.bytes(),clean.type());
+        UUID saved=transactions.execute(tx -> {
+            var before=uploadable(project,material);
+            UUID receipt=uploadReceipt(material,uploadRequestId);
+            if(receipt!=null)return receipt;
+            revision(before,expected);
+            return append(project,material,version,clean,reason,before,hash(clean.bytes()),originalPath,uploadRequestId);
+        });
+        // 并发重试各自生成独立对象键，只有确定事务复用了另一份时才删除本次对象。
+        if(!version.equals(saved))discardUnreferencedObject(key);
+        return saved;
     }
     private Map<String,Object> uploadable(UUID project,UUID material,long expected) {
-        // 上传前和扫描后的提交事务均复核身份、项目行锁及本人材料职责，不授予清单、定稿或送审权限。
+        var before=uploadable(project,material);
+        revision(before,expected);
+        return before;
+    }
+    private Map<String,Object> uploadable(UUID project,UUID material) {
+        // 上传前和提交时均复核身份、项目行锁及本人材料职责，重试也不能越过授权。
         directory.lockForProjectWrite(); jdbc.queryForList("SELECT id FROM project_record WHERE id=? FOR UPDATE",project);
         var current=projects.require(project); var before=material(project,material);
         if (!Set.of("DRAFT","ACTIVE").contains(current.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前项目状态不允许此文件操作");
         if (!projects.canUploadMaterial(current,before.get("owner_id"))) throw new ApiException("MATERIAL_UPLOAD_FORBIDDEN","只能上传本人负责的材料",HttpStatus.FORBIDDEN);
-        revision(before,expected);
-        if (before.get("final_version_id")!=null || "EXEMPT".equals(before.get("status"))) fail("MATERIAL_LOCKED","请先取消定稿或撤销豁免后上传新版本");
+        // 历史聘请依据只留归档，旧链接也不能上传新版本。
+        if (Boolean.TRUE.equals(before.get("retired_evidence"))) fail("MATERIAL_ARCHIVED","该历史材料仅供查档");
+        if ("EXEMPT".equals(before.get("status"))) fail("MATERIAL_LOCKED","请先撤销豁免后上传文件");
         if (Boolean.TRUE.equals(before.get("supplementary"))) fail("SUPPLEMENT_IMMUTABLE","补充归档只能追加新材料，不可修改已有归档");
         return before;
+    }
+    private UUID uploadReceipt(UUID material,UUID requestId) {
+        if(requestId==null)return null;
+        var rows=jdbc.queryForList("""
+            SELECT id,deleted_at,purged_at FROM material_file_version
+            WHERE material_id=? AND uploaded_by=? AND upload_request_id=?
+            """,material,directory.actor().employeeId(),requestId);
+        if(rows.isEmpty())return null;
+        var receipt=rows.getFirst();
+        if(receipt.get("purged_at")!=null)throw new ApiException("FILE_UPLOAD_REMOVED","该次上传的文件已永久删除，请重新选择文件上传",HttpStatus.CONFLICT);
+        if(receipt.get("deleted_at")!=null)throw new ApiException("FILE_IN_RECYCLE_BIN","该次上传的文件已在回收站，请先恢复",HttpStatus.CONFLICT);
+        return (UUID)receipt.get("id");
     }
     /** 关闭后另建补充材料及独立版本，任何原材料定稿指针和文件都不改变。 */
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
@@ -176,7 +254,7 @@ public class MaterialFileService {
                 INSERT INTO project_material(id,project_id,name,category_id,directory_name,supplementary,material_date,activity_id,original_path,archive_import_id)
                 VALUES (?,?,?,?,'历史材料',true,?,?,?,?)
                 """,id,project,name.trim(),category,date,activity,path,importId);
-            append(project,id,version,clean,"历史批量归档",null);
+            append(project,id,version,clean,"历史批量归档",null,sha);
             jdbc.update("UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=now(),status='COMPLETED' WHERE id=?",version,directory.actor().employeeId(),id);
             audit.record("MATERIAL_HISTORICAL_IMPORT","project_material",id,project,"历史材料独立归档",null,material(project,id));
             return Map.of("materialId",id,"duplicate",false);
@@ -186,12 +264,19 @@ public class MaterialFileService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> historicalCheck(UUID project,List<HistoricalCheck> entries) {
         projects.requireManage(projects.require(project));
-        return entries.stream().map(entry -> {
-            UUID id=historicalDuplicate(project,entry.activityId(),entry.sha256(),entry.importId());
-            // 恢复只信任本次服务端核验出的材料编号，不接受恢复 JSON 自报的已保存状态。
-            Map<String,Object> result=new LinkedHashMap<>();result.put("importId",entry.importId());result.put("duplicate",id!=null);
-            if(id!=null)result.put("materialId",id);return result;
-        }).toList();
+        if(entries.isEmpty())return List.of();
+        var matches=historicalDuplicates(project,entries);
+        var results=new ArrayList<Map<String,Object>>(entries.size());
+        // 恢复只信任本次服务端核验出的材料编号，按请求顺序返回每一项，包括未命中的文件。
+        for(int index=0;index<entries.size();index++){
+            UUID id=matches.get(index);
+            Map<String,Object> result=new LinkedHashMap<>();
+            result.put("importId",entries.get(index).importId());
+            result.put("duplicate",id!=null);
+            if(id!=null)result.put("materialId",id);
+            results.add(result);
+        }
+        return results;
     }
     public record HistoricalCheck(@jakarta.validation.constraints.NotNull UUID importId,@jakarta.validation.constraints.Pattern(regexp="[0-9a-f]{64}") @jakarta.validation.constraints.NotNull String sha256,UUID activityId) {}
     private void historicalAccess(UUID project,UUID category,UUID activity) {
@@ -208,28 +293,64 @@ public class MaterialFileService {
         }
     }
     private UUID historicalDuplicate(UUID project,UUID activity,String sha,UUID importId) {
-        var rows=jdbc.queryForList("""
-            SELECT m.id,EXISTS(SELECT 1 FROM material_file_version removed WHERE removed.id=m.final_version_id AND removed.deleted_at IS NOT NULL) AS recycled
-            FROM project_material m WHERE m.project_id=? AND (m.archive_import_id=? OR
-                (m.activity_id IS NOT DISTINCT FROM CAST(? AS uuid) AND EXISTS(SELECT 1 FROM material_file_version f WHERE f.material_id=m.id AND f.sha256=? AND f.purged_at IS NULL))) LIMIT 1
-            """,project,importId,activity,sha);
-        if(!rows.isEmpty() && Boolean.TRUE.equals(rows.getFirst().get("recycled")))throw new ApiException("FILE_IN_RECYCLE_BIN","相同归档文件已在回收站，请先恢复，避免重复上传",HttpStatus.CONFLICT);
-        return rows.isEmpty()?null:(UUID)rows.getFirst().get("id");
+        return historicalDuplicates(project,List.of(new HistoricalCheck(importId,sha,activity))).getFirst();
+    }
+    /** 优先核对项目内的原导入编号，再按同项目、同活动查内容指纹；单文件提交与整批预检共用该口径。 */
+    private List<UUID> historicalDuplicates(UUID project,List<HistoricalCheck> entries) {
+        String sql="""
+            WITH imported AS (
+                SELECT input.*,m.id AS imported_id,m.final_version_id AS imported_file
+                FROM unnest(?::uuid[],?::text[],?::uuid[]) WITH ORDINALITY AS input(import_id,sha256,activity_id,position)
+                LEFT JOIN project_material m ON m.project_id=? AND m.archive_import_id=input.import_id
+            ), hash_matches AS (
+                SELECT DISTINCT ON (r.position) r.position,m.id,m.final_version_id
+                FROM imported r JOIN material_file_version f ON f.project_id=? AND f.sha256=r.sha256 AND f.purged_at IS NULL
+                JOIN project_material m ON m.id=f.material_id AND m.project_id=f.project_id
+                    AND m.activity_id IS NOT DISTINCT FROM r.activity_id
+                WHERE r.imported_id IS NULL
+                ORDER BY r.position,m.id
+            )
+            SELECT coalesce(r.imported_id,h.id) AS id,final_file.deleted_at IS NOT NULL AS recycled
+            FROM imported r
+            LEFT JOIN hash_matches h ON h.position=r.position
+            LEFT JOIN material_file_version final_file ON final_file.id=coalesce(r.imported_file,h.final_version_id)
+            ORDER BY r.position
+            """;
+        return jdbc.query(connection -> {
+            var statement=connection.prepareStatement(sql);
+            statement.setArray(1,connection.createArrayOf("uuid",entries.stream().map(HistoricalCheck::importId).toArray(UUID[]::new)));
+            statement.setArray(2,connection.createArrayOf("text",entries.stream().map(HistoricalCheck::sha256).toArray(String[]::new)));
+            statement.setArray(3,connection.createArrayOf("uuid",entries.stream().map(HistoricalCheck::activityId).toArray(UUID[]::new)));
+            statement.setObject(4,project);
+            statement.setObject(5,project);
+            return statement;
+        },(row,index) -> {
+            if(row.getBoolean("recycled"))throw new ApiException("FILE_IN_RECYCLE_BIN","相同归档文件已在回收站，请先恢复，避免重复上传",HttpStatus.CONFLICT);
+            return row.getObject("id",UUID.class);
+        });
     }
     private static void validateOriginalPath(String path) {
         if(path==null || path.isBlank() || path.length()>1000 || path.matches(".*[\\\\\\p{Cntrl}].*") || path.startsWith("/") || path.matches("^[a-zA-Z]:.*")
                 || Arrays.stream(path.split("/",-1)).anyMatch(part -> part.isBlank() || part.equals(".") || part.equals(".."))) fail("ARCHIVE_PATH_INVALID","请使用不含上级目录或控制字符的相对路径");
     }
     private UUID append(UUID project,UUID material,UUID id,FileSafety.CleanFile file,String reason,Map<String,Object> before) {
+        return append(project,material,id,file,reason,before,hash(file.bytes()));
+    }
+    // 历史归档复用扫描后从同一份文件字节计算的指纹，减少持有项目行锁时的工作。
+    private UUID append(UUID project,UUID material,UUID id,FileSafety.CleanFile file,String reason,Map<String,Object> before,String sha) {
+        return append(project,material,id,file,reason,before,sha,null,null);
+    }
+    private UUID append(UUID project,UUID material,UUID id,FileSafety.CleanFile file,String reason,Map<String,Object> before,String sha,String originalPath,UUID uploadRequestId) {
         Integer count=jdbc.queryForObject("SELECT count(*) FROM material_file_version WHERE material_id=?",Integer.class,material);
         if (count==null || count>=200) fail("FILE_VERSION_LIMIT","单项材料最多保存 200 个版本");
         String key="materials/"+project+"/"+id;
         // 私有对象先保存，事务失败最多留下不可下载的孤立对象；运维按数据库引用清理，禁止公开桶。
         jdbc.update("""
-            INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)
-            """,id,project,material,count+1,key,file.name(),file.type(),file.bytes().length,hash(file.bytes()),directory.actor().employeeId(),ProjectAudit.optionalReason(reason));
-        jdbc.update("UPDATE project_material SET status='UPLOADED',revision=revision+1,updated_at=now() WHERE id=?",material);
+            INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description,original_path,upload_request_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,id,project,material,count+1,key,file.name(),file.type(),file.bytes().length,sha,directory.actor().employeeId(),ProjectAudit.optionalReason(reason),originalPath,uploadRequestId);
+        // 扫描、对象保存与入库完成后即算已收集，随后仍能追加其他文件。
+        jdbc.update("UPDATE project_material SET status='COMPLETED',revision=revision+1,updated_at=now() WHERE id=?",material);
         audit.record("MATERIAL_FILE_UPLOAD","material_file_version",id,project,reason,before,Map.of("materialId",material,"version",count+1,"filename",file.name(),"sizeBytes",file.bytes().length));
         return id;
     }
@@ -258,9 +379,9 @@ public class MaterialFileService {
             if (before.get("final_version_id")!=null) fail("MATERIAL_FINAL","请先取消原定稿后再选择新版本");
         } else if (before.get("final_version_id")==null) fail("MATERIAL_NOT_FINAL","当前材料尚未定稿");
         jdbc.update("""
-            UPDATE project_material SET final_version_id=?,finalized_by=?,finalized_at=CASE WHEN ? THEN now() ELSE NULL END,
-                status=?,revision=revision+1,updated_at=now() WHERE id=?
-            """,input.versionId(),input.versionId()==null?null:directory.actor().employeeId(),input.versionId()!=null,input.versionId()==null?"UPLOADED":"COMPLETED",material);
+            UPDATE project_material m SET final_version_id=?,finalized_by=?,finalized_at=CASE WHEN ? THEN now() ELSE NULL END,
+                status=CASE WHEN m.status='EXEMPT' THEN m.status ELSE %s END,revision=revision+1,updated_at=now() WHERE id=?
+            """.formatted(ProjectMaterialService.COLLECTED_STATE),input.versionId(),input.versionId()==null?null:directory.actor().employeeId(),input.versionId()!=null,material);
         audit.record(input.versionId()==null?"MATERIAL_UNFINALIZE":"MATERIAL_FINALIZE","project_material",material,project,input.reason(),before,material(project,material));
     }
     public void review(UUID project,UUID material,Review input) {
@@ -272,7 +393,8 @@ public class MaterialFileService {
         if (Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM material_review_event WHERE version_id=? AND action='VOID'",Long.class,input.versionId()))>0) fail("VERSION_VOID","版本已作废，不能继续送审");
         UUID id=UUID.randomUUID();
         jdbc.update("INSERT INTO material_review_event(id,project_id,material_id,version_id,action,recipient,feedback,resolution,occurred_on,actor_id) VALUES (?,?,?,?,?,?,?,?,?,?)",id,project,material,input.versionId(),input.action(),input.recipient().trim(),input.feedback().trim(),input.resolution().trim(),input.occurredOn(),directory.actor().employeeId());
-        jdbc.update("UPDATE project_material SET status=?,revision=revision+1,updated_at=now() WHERE id=?",input.action().equals("SUBMITTED")?"PENDING":"UPLOADED",material);
+        // 兼容旧客户端追加历史事件，但送审或反馈不改变已收集状态，作废按剩余附件核算。
+        jdbc.update("UPDATE project_material m SET status=CASE WHEN m.status='EXEMPT' THEN m.status ELSE "+ProjectMaterialService.COLLECTED_STATE+" END,revision=revision+1,updated_at=now() WHERE id=?",material);
         audit.record("MATERIAL_REVIEW_"+input.action(),"material_review_event",id,project,input.reason(),null,input);
     }
     private void lock(UUID project,boolean closed) {
@@ -281,7 +403,11 @@ public class MaterialFileService {
         if (closed?!"CLOSED".equals(p.get("status")):!Set.of("DRAFT","ACTIVE").contains(p.get("status"))) fail("PROJECT_READ_ONLY_STATE","当前项目状态不允许此文件操作");
     }
     private Map<String,Object> material(UUID project,UUID material) {
-        var rows=jdbc.queryForList("SELECT * FROM project_material WHERE project_id=? AND id=?",project,material);
+        var rows=jdbc.queryForList("""
+            SELECT m.*, (m.agenda_material_kind IS NOT DISTINCT FROM 'EVIDENCE' OR EXISTS
+            (SELECT 1 FROM material_category c WHERE c.id=m.category_id AND c.name='讲师聘请依据')) AS retired_evidence
+            FROM project_material m WHERE m.project_id=? AND m.id=?
+            """,project,material);
         if (rows.isEmpty()) missing(); return rows.getFirst();
     }
     private Map<String,Object> version(UUID project,UUID material,UUID version) {

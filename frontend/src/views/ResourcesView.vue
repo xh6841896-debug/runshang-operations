@@ -18,7 +18,7 @@ import { useWorkspaceTrail } from "../composables/useWorkspaceNavigation";
 import { useFormDraft } from "../composables/useFormDraft";
 import FormDraftNotice from "../components/FormDraftNotice.vue";
 import { apiRequest } from "../api/http";
-import { resourceApi, resourceLabels, resourceCategory, emptyProfile, type Resource, type ResourceKind } from "../api/resources";
+import { resourceApi, resourceLabels, resourceCategory, partnerTypes, emptyProfile, type Resource, type ResourceKind } from "../api/resources";
 import { useAuthStore } from "../stores/auth";
 import PageState from "../components/PageState.vue";
 import AppIcon from "../components/AppIcon.vue";
@@ -29,6 +29,7 @@ import ResourceFilesDialog from "../components/projects/ResourceFilesDialog.vue"
 import ExcelImportDialog from "../components/projects/ExcelImportDialog.vue";
 import EnterpriseMergeDialog from "../components/projects/EnterpriseMergeDialog.vue";
 import ResourceTable from "../components/projects/ResourceTable.vue";
+import LecturerAvatar from "../components/projects/LecturerAvatar.vue";
 import ViewModeSwitch from "../components/ViewModeSwitch.vue";
 import ArtInputSelect from "../components/art/ArtInputSelect.vue";
 import "../styles/identity.css";
@@ -37,7 +38,7 @@ import "../styles/projects.css";
 // 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
 const formFeedback = useFormFeedback();
 
-/** 共享主档按独立权限协作维护；企业合并与导入仍由管理员操作，服务端保留审计和项目使用范围。 */
+/** 共享主档按独立权限协作维护；企业合并和共享资源导入仍由管理员操作，服务端保留审计和项目使用范围。 */
 const auth = useAuthStore(), admin = computed(() => !!auth.user?.roles.includes("SYSTEM_ADMIN"));
 const appearance=useAppearancePreferences(), linear=computed(()=>appearance.value==='linear');
 const canEdit = computed(() => auth.can("resource:manage"));
@@ -52,8 +53,10 @@ watch(view,value=>{if(auth.user?.id)try{localStorage.setItem(`runshang.resource-
 const filtersOpen=ref(false);
 const region=ref(String(route.query.region||'')),category=ref(String(route.query.category||'')),state=ref(String(route.query.status||''));
 const filterCount=computed(()=>[region.value,category.value,state.value].filter(Boolean).length);
-const categoryOptions=computed(()=>[...new Set([...(kind.value==='LECTURER'?['个人','机构']:kind.value==='VENUE'?['培训教室','会议室','报告厅','活动场地']:kind.value==='PARTNER'?['协办单位','服务机构','行业协会']:['制造业','商贸流通','物流运输','信息技术','专业服务']),...rows.value.map(resourceCategory)])]);
+const categoryOptions=computed(()=>[...new Set([...(kind.value==='LECTURER'?['个人','机构']:kind.value==='VENUE'?['培训教室','会议室','报告厅','活动场地']:kind.value==='PARTNER'?partnerTypes:['制造业','商贸流通','物流运输','信息技术','专业服务']),...rows.value.map(resourceCategory)])]);
 function clearFilters(){search.value='';region.value='';category.value='';state.value='';page.value=0;void load();}
+// 切换目录时，批次始终绑定本次打开的共享资源类别。
+const importKind = computed(() => kind.value === "PARTNER" ? undefined : kind.value);
 const importing = ref(false), attachAfterSave = ref(false);
 const fileResource = ref<Resource>(), merging = ref<Resource>();
 const form = ref(empty());
@@ -85,8 +88,18 @@ function resourceIntroduction(item: Resource) {
 }
 function resourceMeta(item: Resource) {
   if (item.kind === "VENUE") return item.profile.capacity + " 人";
-  if (item.kind === "LECTURER") return item.profile.organization || item.profile.resourceType;
   return resourceCategory(item);
+}
+// 照片服务返回最新主档，原位更新已打开的详情和行，避免重建触发按钮导致焦点丢失。
+function refreshPhoto(saved: Resource) {
+  rows.value = rows.value.map(item => item.id === saved.id ? saved : item);
+  if (detailResource.value?.id === saved.id) detailResource.value = saved;
+  if (fileResource.value?.id === saved.id) fileResource.value = saved;
+  detailRefreshKey.value++;
+}
+function refreshFiles() {
+  detailRefreshKey.value++;
+  void load();
 }
 function resourceStatus(item: Resource) { return ({ ACTIVE: "启用", DISABLED: "停用", REVIEW: "待复核", MERGED: "已合并" })[item.status] || item.status; }
 function empty() { return { kind: kind.value, name: "", region: "", creditCode: "", profile: emptyProfile(), status: "ACTIVE", revision: 0, duplicateReviewed: false, reason: "" }; }
@@ -107,7 +120,15 @@ async function load(fromRoute = false) {
     if (JSON.stringify(route.query) !== JSON.stringify(query)) { await router.replace({ path: "/resources", query }); return; }
   }
   const current = ++requestNumber; busy.value = true; error.value = ""; rows.value = []; total.value = 0;
-  try { const result = await resourceApi.list(kind.value, search.value, page.value, pageSize.value,{region:region.value,category:category.value,status:state.value}); if (current === requestNumber) { rows.value = result.items; total.value = result.total; detailResource.value = result.items.find(item => item.id === route.query.resource) || (detailResource.value?.id === route.query.resource ? detailResource.value : undefined); } }
+  try {
+    const result = await resourceApi.list(kind.value, search.value, page.value, pageSize.value,{region:region.value,category:category.value,status:state.value});
+    if (current === requestNumber) {
+      rows.value = result.items; total.value = result.total;
+      detailResource.value = result.items.find(item => item.id === route.query.resource) || (detailResource.value?.id === route.query.resource ? detailResource.value : undefined);
+      // 附件上传可能改变缺省头像，照片设置冲突后也需要重新取到当前修订号。
+      if (fileResource.value) fileResource.value = result.items.find(item => item.id === fileResource.value?.id) ?? fileResource.value;
+    }
+  }
   catch (cause) { if (current === requestNumber) error.value = formFeedback.message(cause, "资源读取失败。"); }
   finally { if (current === requestNumber) busy.value = false; }
 }
@@ -122,8 +143,8 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
 </script>
 <template>
   <div class="page-wrap identity-page resource-page" :class="{'directory-page':linear}">
-    <WorkspacePageHeader v-if="linear" :title="$t(resourcePageTitle)"><template #actions><button v-if="admin && canEdit && kind === 'ENTERPRISE'" class="secondary-action" :disabled="busy" @click="importing=true"><AppIcon name="file" :size="16" />{{ $t("导入企业") }}</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />{{ $t("新增") }}{{ $t(resourceLabels[kind]) }}</button></template></WorkspacePageHeader>
-    <header v-else class="page-heading"><div><h1>{{ $t(resourcePageTitle) }}</h1></div><div class="resource-heading-actions"><button v-if="admin && canEdit && kind === 'ENTERPRISE'" class="secondary-action" :disabled="busy" @click="importing = true"><AppIcon name="file" :size="16" />{{ $t("Excel 导入企业") }}</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />{{ $t("新增") }}{{ $t(resourceLabels[kind]) }}</button></div></header>
+    <WorkspacePageHeader v-if="linear" :title="$t(resourcePageTitle)"><template #actions><button v-if="admin && canEdit && importKind" class="secondary-action" :disabled="busy" @click="importing=true"><AppIcon name="file" :size="16" />{{ $t("导入") }}{{ $t(resourceLabels[kind]) }}</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />{{ $t("新增") }}{{ $t(resourceLabels[kind]) }}</button></template></WorkspacePageHeader>
+    <header v-else class="page-heading"><div><h1>{{ $t(resourcePageTitle) }}</h1></div><div class="resource-heading-actions"><button v-if="admin && canEdit && importKind" class="secondary-action" :disabled="busy" @click="importing = true"><AppIcon name="file" :size="16" />{{ $t("Excel 导入") }}{{ $t(resourceLabels[kind]) }}</button><button v-if="canEdit" class="primary-action" @click="edit()"><AppIcon name="plus" :size="16" />{{ $t("新增") }}{{ $t(resourceLabels[kind]) }}</button></div></header>
     <div class="resource-directory-layout">
     <section class="identity-panel resource-library">
 
@@ -147,10 +168,23 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
         <PageState v-else-if="!rows.length" kind="empty" :title="$t('暂无匹配资源')" />
         <ResourceTable v-else-if="view==='list'" :rows="rows" :kind="kind" @open="showDetails" />
         <div v-else class="resource-grid">
-          <article v-for="(item, index) in rows" :key="item.id" class="resource-card">
-            <div class="resource-card-top"><span class="resource-symbol" :class="{ purple: index % 2 === 1 }"><AppIcon :name="resourceIcon(item.kind)" /></span><span class="resource-label">{{ resourceCategory(item) }}</span></div>
-            <h2>{{ item.name }}</h2><p class="resource-introduction">{{ resourceIntroduction(item) || '—' }}</p>
-            <div class="resource-lines"><span><AppIcon name="pin" :size="14" /><span>{{ item.region || '—' }}</span></span><span><AppIcon name="user" :size="14" /><span>{{ item.profile.contact || '—' }}</span></span><span><AppIcon name="folder" :size="14" /><span>{{ resourceMeta(item) || '—' }}</span></span></div>
+          <article v-for="(item, index) in rows" :key="item.id" class="resource-card" :class="{'lecturer-card':item.kind==='LECTURER'}">
+            <template v-if="item.kind==='LECTURER'">
+              <div class="resource-card-top lecturer-card-head">
+                <LecturerAvatar :resource="item" />
+                <div><h2>{{ item.name }}</h2><p>{{ [item.profile.organization, resourceCategory(item)].filter(Boolean).join(' · ') }}</p></div>
+              </div>
+              <p class="resource-introduction">{{ item.profile.expertise?.trim() || $t('暂无擅长领域介绍') }}</p>
+              <div v-if="item.region || item.profile.contact" class="resource-lines">
+                <span v-if="item.region"><AppIcon name="pin" :size="14" /><span>{{ item.region }}</span></span>
+                <span v-if="item.profile.contact"><AppIcon name="user" :size="14" /><span>{{ item.profile.contact }}</span></span>
+              </div>
+            </template>
+            <template v-else>
+              <div class="resource-card-top"><span class="resource-symbol" :class="{ purple: index % 2 === 1 }"><AppIcon :name="resourceIcon(item.kind)" /></span><span class="resource-label">{{ resourceCategory(item) }}</span></div>
+              <h2>{{ item.name }}</h2><p class="resource-introduction">{{ resourceIntroduction(item) || '—' }}</p>
+              <div class="resource-lines"><span><AppIcon name="pin" :size="14" /><span>{{ item.region || '—' }}</span></span><span><AppIcon name="user" :size="14" /><span>{{ item.profile.contact || '—' }}</span></span><span><AppIcon name="folder" :size="14" /><span>{{ resourceMeta(item) || '—' }}</span></span></div>
+            </template>
             <div class="resource-card-footer"><span class="resource-status" :class="{ disabled: item.status !== 'ACTIVE' }">{{ $t(resourceStatus(item)) }}</span><button class="identity-link resource-detail-link" :aria-label="$t('查看') + item.name + $t('详情')" @click="showDetails(item, $event)">{{ $t("查看详情") }}<AppIcon name="arrow" :size="15" /></button></div>
           </article>
         </div>
@@ -159,9 +193,9 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
     </section></div>
     <RecycleActionDialog v-if="trashResource" kind="RESOURCE" :id="trashResource.id" :name="trashResource.name" :revision="trashResource.revision" @close="trashResource = undefined" @saved="trashResource = undefined; closeDetails(); notice = '资源已移入回收站。'; load()" />
     <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :can-edit="canEdit" :can-merge="admin && canEdit" :refresh-key="detailRefreshKey" @close="closeDetails" @edit="edit" @files="fileResource = $event" @merge="merging = $event" @trash="trashResource = $event" />
-    <ExcelImportDialog v-if="importing && admin && canEdit" kind="ENTERPRISE" @close="importing = false" @saved="load" />
+    <ExcelImportDialog v-if="importing && admin && canEdit && importKind" :key="importKind" :kind="importKind" @close="importing = false" @saved="load" />
     <EnterpriseMergeDialog v-if="merging" :source="merging" @close="merging = undefined" @saved="merging = undefined; notice = '企业已合并。'; load()" />
-    <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :resource-revision="fileResource.revision" :cover-id="fileResource.coverId" :can-edit="canEdit" @updated="load(); detailRefreshKey++" @close="fileResource = undefined" />
+    <ResourceFilesDialog v-if="fileResource" :resource-id="fileResource.id" :resource-kind="fileResource.kind" :resource-name="fileResource.name" :resource-revision="fileResource.revision" :cover-id="fileResource.coverId" :can-edit="canEdit" :can-read-files="auth.can('resource:file:read')" @updated="refreshFiles" @photo-updated="refreshPhoto" @close="fileResource = undefined" />
     <!-- 编辑状态仅保留取消和保存；新建后仍可继续添加附件，避免在阅读与编辑状态混入重复操作。 -->
     <el-dialog :before-close="closeResource" v-if="editing" :model-value="true" :title="$t(`${id ? $t('编辑') : $t('新增')}${$t(resourceLabels[kind])}`)" width="min(760px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="editing = false"><ArtForm v-field-errors="formFeedback" class="identity-form" @submit.prevent="save"><FormDraftNotice :draft="draft" /><p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p><ResourceFields v-model="form" :kind="kind" /><div class="identity-form-actions"><button type="button" class="secondary-action" :disabled="busy" @click="closeResource">{{ $t("取消") }}</button><button type="submit" class="primary-action" :disabled="busy" @click="attachAfterSave=false">{{ $t("保存资料") }}</button><button v-if="!id" type="submit" class="secondary-action" :disabled="busy" @click="attachAfterSave=true">{{ $t("保存并添加附件") }}</button></div></ArtForm></el-dialog>
 
@@ -172,6 +206,13 @@ function changePageSize(next: number, size: number) { page.value = next; pageSiz
 
 
 <style scoped>
+/* 讲师卡片把身份和头像放在首行，机构与类别同组，地区和联系人仅在有值时显示。 */
+.lecturer-card .lecturer-card-head{--lecturer-avatar-size:52px;justify-content:flex-start;margin-bottom:12px}
+.lecturer-card-head>div:last-child{min-width:0;flex:1}
+.resource-page .lecturer-card .lecturer-card-head h2{margin:0;font-size:15px}
+.lecturer-card-head p{margin:3px 0 0;font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lecturer-card .resource-lines{margin-top:12px;padding-top:10px}
+.lecturer-card .resource-card-footer{padding-top:12px}
 /* 复刻设计稿的分类、三列卡片和右下详情入口；主档照片与完整业务资料在右侧抽屉查看。 */
 .resource-heading-actions{display:flex;gap:10px;flex-wrap:wrap}.resource-page .identity-tabs{flex-wrap:wrap;overflow:visible}.resource-page .identity-panel-body{padding:0}.resource-toolbar{padding:20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.resource-search-field{position:relative;display:block;flex:1;min-width:180px;max-width:560px}.resource-search-field>.app-icon{position:absolute;left:12px;top:12px;color:var(--rs-text-secondary)}.resource-search-field input{box-sizing:border-box;width:100%;height:40px;padding:9px 12px 9px 37px;font:inherit;border:1px solid var(--rs-border-strong);border-radius:6px;background:var(--rs-surface);color:var(--rs-text)}.resource-toolbar-end{display:flex;align-items:center;gap:16px;margin-left:auto}.resource-count{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);white-space:nowrap}.resource-filter-toggle{display:flex;align-items:center;gap:6px}.resource-filters{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:0 20px 20px;border-bottom:1px solid var(--rs-border)}.resource-filter{display:grid;gap:7px;flex:1;min-width:140px;max-width:260px;font-size:var(--rs-font-size-body)}.resource-filter>input{height:40px;box-sizing:border-box;padding:8px 12px;border:1px solid var(--rs-border-strong);border-radius:6px;font:inherit;color:var(--rs-text);background:var(--rs-surface)}.resource-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.resource-page .resource-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:4px 20px 20px;margin:0}.resource-page .resource-card{display:flex;flex-direction:column;min-width:0;background:var(--rs-surface);border:1px solid var(--rs-border);border-radius:8px;padding:20px;transition:border-color .16s,transform .16s}.resource-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.resource-symbol{display:grid;place-items:center;width:32px;height:32px;flex:none;background:var(--rs-primary-soft);color:var(--rs-primary);border-radius:7px}.resource-symbol.purple{background:var(--rs-surface-subtle);color:#7052a5}.resource-label{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);padding:3px 7px;border-radius:4px;background:var(--rs-surface-subtle);border:1px solid var(--rs-border);overflow-wrap:anywhere}.resource-page .resource-card h2{margin:16px 0 7px;font-size:14px;font-weight:600;line-height:1.6;overflow-wrap:anywhere}.resource-page .resource-card .resource-introduction{font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);line-height:1.8;min-height:20px;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.resource-lines{margin-top:17px;border-top:1px solid var(--rs-border);padding-top:14px;display:grid;gap:8px}.resource-lines>span{display:flex;align-items:flex-start;gap:7px;font-size:var(--rs-font-size-body);color:var(--rs-text-secondary);line-height:1.6}.resource-lines .app-icon{flex:none;margin-top:2px}.resource-lines>span>span{overflow-wrap:anywhere}.resource-card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:20px}.resource-status{font-size:var(--rs-font-size-body);color:var(--rs-success)}.resource-status.disabled{color:var(--rs-text-secondary)}.resource-detail-link{display:inline-flex;align-items:center;gap:7px}.resource-page .resource-detail-link{padding:4px 0;min-height:36px;font-size:var(--rs-font-size-body)}.resource-page .identity-pagination{margin:0;padding:14px 20px;border-top:1px solid var(--rs-border);justify-content:flex-end}.resource-card:focus-within{border-color:var(--rs-primary)}
 @media(max-width:1120px){.resource-page .resource-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

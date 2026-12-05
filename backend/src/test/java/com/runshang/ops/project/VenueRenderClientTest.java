@@ -24,6 +24,39 @@ class VenueRenderClientTest {
         assertThat(result.path("document").path("objects").path(0).path("rotation").asInt()).isEqualTo(30);
         assertThat(result.toString()).doesNotContain("内部姓名","私有项目名称","tableId","rosterId");
     }
+    /** 独立桌签不发给渲染器，超过实际可渲染物品上限时在入队前拒绝。 */
+    @Test void countsOnlyRenderableObjectsAndRejectsTheNextItem() throws Exception {
+        var doc=document();
+        var objects=doc.withArray("objects");
+        var table=(ObjectNode)objects.get(0);
+        objects.removeAll();
+        for(int index=0;index<600;index++)objects.add(table.deepCopy().put("id","table-"+index));
+        objects.add(table.deepCopy().put("id","desk-label").put("type","NAMEPLATE").put("label","个人桌签"));
+        var result=client.scene(doc,null).path("document").path("objects");
+        assertThat(result.size()).isEqualTo(600);
+        assertThat(result.toString()).doesNotContain("NAMEPLATE","个人桌签");
+
+        objects.add(table.deepCopy().put("id","overflow"));
+        assertThatThrownBy(()->client.scene(doc,null)).hasMessageContaining("600 件可渲染物品");
+    }
+    /** 屏幕弧度从方案保留到渲染输入，并且遵守角度上限与弯曲后的占地边界。 */
+    @Test void curvedScreenSurvivesSaveAndRenderValidation() throws Exception {
+        var doc=document();
+        var screen=(ObjectNode)doc.withArray("objects").get(0);
+        screen.put("type","SCREEN").put("screenCurve",-60).put("width",4).put("length",.15).put("rotation",0);
+        assertThat(VenueLayoutDocument.validate(doc).at("/objects/0/screenCurve").asInt()).isEqualTo(-60);
+        assertThat(client.scene(doc,null).at("/document/objects/0/screenCurve").asInt()).isEqualTo(-60);
+
+        screen.put("type","TABLE");
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("只有屏幕");
+        screen.put("type","SCREEN").put("screenCurve",121);
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("screenCurve");
+
+        screen.put("screenCurve",0).put("y",.2);
+        assertThat(VenueLayoutDocument.validate(doc).at("/objects/0/screenCurve").asInt()).isZero();
+        screen.put("screenCurve",120);
+        assertThatThrownBy(()->VenueLayoutDocument.validate(doc)).hasMessageContaining("超出场地");
+    }
     @Test void refusesUncalibratedOrOutsideCameraBeforeNetwork() throws Exception {
         var doc=document();((ObjectNode)doc.path("room")).put("estimated",true);
         assertThatThrownBy(()->client.scene(doc,null)).hasMessageContaining("校准");

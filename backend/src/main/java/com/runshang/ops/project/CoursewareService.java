@@ -35,7 +35,7 @@ public class CoursewareService {
         var result=new LinkedHashMap<>(materials.versions(project,(UUID)material.get("id")));
         result.put("canLink",projects.canManage(projects.require(project)) && "ACTIVE".equals(projects.require(project).get("status"))
             && "PLANNED".equals(access.activity(project,activity).get("status")) && !Boolean.TRUE.equals(row.get("cancelled"))
-            && material.get("final_version_id")==null && !"EXEMPT".equals(material.get("status")));
+            && !"EXEMPT".equals(material.get("status")));
         result.put("sharedFiles",sharedFiles(project,agenda,(UUID)row.get("lecturer_id")));
         result.put("lecturerId",row.get("lecturer_id"));
         return result;
@@ -62,6 +62,8 @@ public class CoursewareService {
             source=jdbc.queryForMap("SELECT * FROM resource_file_version WHERE id=? AND deleted_at IS NULL",resourceSource);
         } else {
             source=sourceMaterial(input.materialVersionId(),lecturer);
+            // 历史使用记录可保留，新的关联必须使用当前可读、未回收的来源版本。
+            if(source.get("deleted_at")!=null || source.get("purged_at")!=null) missing();
             // 复制原件引用同样属于读取来源资料，不能用目标项目权限绕过来源授权。
             projects.requireAction((UUID)source.get("project_id"),"project:file:read",false);
             resourceSource=(UUID)source.get("source_resource_file_id");
@@ -69,8 +71,16 @@ public class CoursewareService {
             if (materialSource==null && resourceSource==null) materialSource=(UUID)source.get("id");
         }
         UUID material=(UUID)row.get("materialId");
-        var existing=jdbc.queryForList("SELECT id FROM material_file_version WHERE material_id=? AND ((?::uuid IS NOT NULL AND source_resource_file_id=?) OR (?::uuid IS NOT NULL AND (source_material_version_id=? OR id=?)))",material,resourceSource,resourceSource,materialSource,materialSource,materialSource);
-        if (!existing.isEmpty()) return (UUID)existing.getFirst().get("id");
+        var existing=jdbc.queryForList("SELECT id,deleted_at,purged_at FROM material_file_version WHERE material_id=? AND ((?::uuid IS NOT NULL AND source_resource_file_id=?) OR (?::uuid IS NOT NULL AND (source_material_version_id=? OR id=?))) ORDER BY deleted_at NULLS FIRST,id",material,resourceSource,resourceSource,materialSource,materialSource,materialSource);
+        if (!existing.isEmpty()) {
+            // 归档来源仍存在也不能把已删除的目标版本当作本次关联成功。
+            var linked=existing.getFirst();
+            if(linked.get("purged_at")!=null)
+                throw new ApiException("COURSEWARE_LINK_PURGED","这份课件关联已永久删除，可重新上传课件",HttpStatus.CONFLICT);
+            if(linked.get("deleted_at")!=null)
+                throw new ApiException("FILE_IN_RECYCLE_BIN","同一课件已在当前议程的文件回收站，请先恢复后再关联",HttpStatus.CONFLICT);
+            return (UUID)linked.get("id");
+        }
         return append(project,material,source,resourceSource,materialSource,"关联讲师课件版本");
     }
     /** 项目课件上传只写本项目材料；扫描前后重验模块、议程和修订号，不额外授予共享库维护权。 */
@@ -94,7 +104,8 @@ public class CoursewareService {
             INSERT INTO material_file_version(id,project_id,material_id,version,object_key,filename,content_type,size_bytes,sha256,uploaded_by,description,source_resource_file_id,source_material_version_id)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,id,project,material,count+1,file.get("object_key"),file.get("filename"),file.get("content_type"),file.get("size_bytes"),file.get("sha256"),directory.actor().employeeId(),reason,resourceSource,materialSource);
-        jdbc.update("UPDATE project_material SET status='UPLOADED',revision=revision+1,updated_at=now() WHERE id=?",material);
+        // 议程课件也按实际文件完成收集，后续仍可关联或上传补充课件。
+        jdbc.update("UPDATE project_material SET status='COMPLETED',revision=revision+1,updated_at=now() WHERE id=?",material);
         audit.record("COURSEWARE_LINK","material_file_version",id,project,reason,null,Map.of("materialId",material,"filename",file.get("filename"),"version",count+1));
         return id;
     }
@@ -109,7 +120,7 @@ public class CoursewareService {
             FROM material_file_version f JOIN project_material m ON m.id=f.material_id JOIN activity_agenda g ON g.id=m.agenda_id
                 JOIN project_activity a ON a.id=g.activity_id JOIN project_record p ON p.id=m.project_id
             WHERE
-            """+ProjectService.SCOPE+" AND g.lecturer_id=? AND m.agenda_material_kind='COURSEWARE' AND f.source_resource_file_id IS NULL AND f.source_material_version_id IS NULL AND "+modules()+" ORDER BY f.uploaded_at DESC,f.id LIMIT 500",args.toArray());
+            """+ProjectService.SCOPE+" AND g.lecturer_id=? AND m.agenda_material_kind='COURSEWARE' AND f.source_resource_file_id IS NULL AND f.source_material_version_id IS NULL AND f.deleted_at IS NULL AND f.purged_at IS NULL AND "+modules()+" ORDER BY f.uploaded_at DESC,f.id LIMIT 500",args.toArray());
     }
     @PreAuthorize("hasAuthority('resource:read') and hasAuthority('project:read')")
     @Transactional(readOnly=true)
@@ -158,7 +169,7 @@ public class CoursewareService {
         access.write(project,"activities"); access.write(project,"lecturers"); access.activeActivity(project,activity);
         var row=readAgenda(project,activity,agenda); if (Boolean.TRUE.equals(row.get("cancelled"))) fail("AGENDA_CANCELLED","已取消议程不能关联课件");
         var material=material(project,agenda); revision(material,expected);
-        if (material.get("final_version_id")!=null || "EXEMPT".equals(material.get("status"))) fail("MATERIAL_LOCKED","请先取消定稿或撤销豁免后关联课件");
+        if ("EXEMPT".equals(material.get("status"))) fail("MATERIAL_LOCKED","请先撤销豁免后关联课件");
         row.put("materialId",material.get("id")); return row;
     }
     private Map<String,Object> material(UUID project,UUID agenda) {

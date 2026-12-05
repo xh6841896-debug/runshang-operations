@@ -42,6 +42,47 @@ test('议程批量录入排序保留输入，项目入口统一且返回原位�
  if(info.project.name==='mobile-chromium')expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });
 
+test('讲师课件批量读取遇到单文件失败时，其他文件照常上传并可单独补选',async({page})=>{
+ await prepareArtPage(page);
+ const teacher={...resource,kind:'LECTURER',name:'上传验证讲师'};
+ const uploaded:string[]=[];
+ await page.addInitScript(()=>{
+  const original=File.prototype.arrayBuffer;
+  let first=true;
+  // 仅隔离本地读取异常，后续队列和上传仍使用真实页面与 XHR。
+  File.prototype.arrayBuffer=function(){
+   if(this.name==='unreadable.pdf'&&first){first=false;return Promise.reject(new DOMException('unavailable','NotReadableError'));}
+   return original.call(this);
+  };
+ });
+ await page.route('**/api/v1/resources?*',route=>route.fulfill({json:envelope({items:[teacher],total:1,page:0})}));
+ await page.route('**/api/v1/resource-files/policy',route=>route.fulfill({json:envelope({available:true,maxBytes:1024,extensions:['pdf']})}));
+ await page.route(`**/api/v1/resources/${teacher.id}/files`,route=>{
+  if(route.request().method()==='GET')return route.fulfill({json:envelope([])});
+  uploaded.push(route.request().postDataBuffer()!.toString().match(/filename="([^"]+)"/)?.[1]||'');
+  return route.fulfill({json:envelope('saved')});
+ });
+ await page.goto('/resources?kind=LECTURER');
+ await page.getByRole('button',{name:teacher.name,exact:true}).click();
+ const drawer=page.getByRole('dialog',{name:'讲师详情',exact:true});
+ await drawer.getByRole('button',{name:'课件与文件',exact:true}).click();
+ await drawer.getByRole('button',{name:'管理课件与照片',exact:true}).click();
+ const queue=page.getByRole('dialog',{name:'讲师照片与课件',exact:true}).getByRole('region',{name:'文件上传队列'});
+ const choose=queue.getByLabel('选择上传文件',{exact:true});
+ const file=(name:string)=>({name,mimeType:'application/pdf',buffer:Buffer.from('%PDF-fixture')});
+ await choose.setInputFiles([file('first.pdf'),file('unreadable.pdf'),file('last.pdf')]);
+ const failed=queue.locator('li').filter({hasText:'unreadable.pdf'});
+ await expect(failed.getByRole('alert')).toContainText('文件读取失败');
+ await queue.getByRole('button',{name:'开始保存',exact:true}).click();
+ await expect(queue.locator('li').filter({hasText:'last.pdf'}).getByRole('status')).toHaveText('已保存');
+ expect(uploaded).toEqual(['first.pdf','last.pdf']);
+ await failed.getByRole('button',{name:'移除',exact:true}).click();
+ await choose.setInputFiles(file('unreadable.pdf'));
+ await queue.getByRole('button',{name:'开始保存',exact:true}).click();
+ await expect(queue.locator('li').filter({hasText:'unreadable.pdf'}).getByRole('status')).toHaveText('已保存');
+ expect(uploaded).toEqual(['first.pdf','last.pdf','unreadable.pdf']);
+});
+
 test('资源列表卡片独立切换，筛选、讲师电话与指定主照片可用',async({page},info)=>{
  await prepareArtPage(page);let photo=false;let filtered=false;
  const teacher={...resource,kind:'LECTURER',name:'陈老师',coverId:null as string|null,profile:{...resource.profile,resourceType:'个人',organization:'海关学院',expertise:'出口退税',lecturerPhone:'13900139000',contact:'王助理',phone:'13800138000'}};
@@ -66,7 +107,7 @@ test('资源列表卡片独立切换，筛选、讲师电话与指定主照片�
  if(info.project.name==='chromium'){const search=await page.getByRole('searchbox',{name:'搜索资源',exact:true}).boundingBox(),button=await page.getByRole('button',{name:'搜索',exact:true}).boundingBox();expect(Math.abs(search!.y-button!.y)).toBeLessThan(3);await page.screenshot({path:info.outputPath('resource-toolbar.png')});}
  await page.getByRole('button',{name:'陈老师',exact:true}).click();
  const drawer=page.getByRole('dialog',{name:'讲师详情',exact:true});await expect(drawer.getByRole('link',{name:'13900139000',exact:true})).toHaveAttribute('href','tel:13900139000');
- await expect(drawer.getByText('海关学院',{exact:true}).first()).toBeVisible();if(info.project.name==='chromium')await page.screenshot({path:info.outputPath('lecturer-profile.png')});
+ await expect(drawer.getByText('海关学院 · 个人',{exact:true})).toBeVisible();if(info.project.name==='chromium')await page.screenshot({path:info.outputPath('lecturer-profile.png')});
  await drawer.getByRole('button',{name:'课件与文件',exact:true}).click();await drawer.getByRole('button',{name:'管理课件与照片',exact:true}).click();
  const files=page.getByRole('dialog',{name:'讲师照片与课件',exact:true});await files.getByRole('button',{name:'设为主照片',exact:true}).click();await expect(files.getByRole('button',{name:'已设为主照片',exact:true})).toBeDisabled();expect(photo).toBeTruthy();
  // 其他资源没有头像，名称区域仍须伸展，不能继承头像的固定宽度。
@@ -87,7 +128,8 @@ test('项目采用单层导航并与任务中心共用业务操作',async({page}
  const properties=await page.locator('.project-overview-properties').boundingBox();expect(properties!.y).toBeLessThan(650);
  if(info.project.name==='chromium')await page.screenshot({path:info.outputPath('project-overview.png')});
  await page.getByRole('navigation',{name:'项目分区',exact:true}).getByRole('link',{name:'材料',exact:true}).click();
- await expect(page.locator('.project-tab-surface')).toBeVisible();
+ // 切换动画期间前后分区会短暂共存，等材料清单实际出现再继续。
+ await expect(page.getByRole('heading',{name:'材料清单',exact:true})).toBeVisible();
  await page.getByRole('navigation',{name:'项目分区',exact:true}).getByRole('link',{name:'任务',exact:true}).click();
  await expect(page.getByRole('button',{name:'新增任务',exact:true})).toBeVisible();
  await page.getByRole('link',{name:'进入任务中心',exact:true}).click();

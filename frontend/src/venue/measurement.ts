@@ -58,9 +58,16 @@ export function distanceGuides(doc:VenueDocument,item:VenueObject):DistanceGuide
 /** 两种画布共用米制吸附结果；参考线来自实际命中的约束，而不是装饰线。 */
 export interface SnapGuide { from:[number,number]; to:[number,number]; label:string; kind:'wall'|'object'|'spacing' }
 export function snapDrag(items:VenueObject[],others:VenueObject[],dx:number,dy:number,grid:number,tolerance:number,room?:VenueDocument['room']) {
+  return createDragSnap(items,others,grid,room)(dx,dy,tolerance);
+}
+type Bounds = ReturnType<typeof bounds>;
+/** 拖动期间固定物品不会移动，包围盒只在手势开始时算一次，保留原有吸附优先顺序。 */
+export function createDragSnap(items:VenueObject[],others:VenueObject[],grid:number,room?:VenueDocument['room']) {
+  const targets=others.filter(o=>!o.model?.decorative&&!o.model?.overhead).map(o=>({...bounds(o),x:o.x,y:o.y}));
+  return (dx:number,dy:number,tolerance:number)=>applyDragSnap(items,targets,dx,dy,grid,tolerance,room);
+}
+function applyDragSnap(items:VenueObject[],targets:(Bounds&{x:number;y:number})[],dx:number,dy:number,grid:number,tolerance:number,room?:VenueDocument['room']) {
   if(!items.length)return {x:dx,y:dy,guides:[] as SnapGuide[]};
-  // 饰面是视觉细节，外接框不能成为墙面吸附或等间距参照。
-  others=others.filter(o=>!o.model?.decorative&&!o.model?.overhead);
   const anchor=items[0]!;
   let x=grid>0?round(Math.round((anchor.x+dx)/grid)*grid-anchor.x):dx;
   let y=grid>0?round(Math.round((anchor.y+dy)/grid)*grid-anchor.y):dy;
@@ -71,22 +78,33 @@ export function snapDrag(items:VenueObject[],others:VenueObject[],dx:number,dy:n
     if(axis==='x'){x=dx+correction;bestX=Math.abs(correction);guideX=guide;}
     else{y=dy+correction;bestY=Math.abs(correction);guideY=guide;}
   };
+  function alignX(source:number,target:number,a:Bounds,b:Bounds) {
+    const correction=target-source;
+    if(Math.abs(correction)<bestX){
+      consider('x',correction,{from:[target,Math.min(a.top,b.top)],to:[target,Math.max(a.bottom,b.bottom)],label:'边缘 / 中心对齐',kind:'object'});
+    }
+  }
+  function alignY(source:number,target:number,a:Bounds,b:Bounds) {
+    const correction=target-source;
+    if(Math.abs(correction)<bestY){
+      consider('y',correction,{from:[Math.min(a.left,b.left),target],to:[Math.max(a.right,b.right),target],label:'边缘 / 中心对齐',kind:'object'});
+    }
+  }
   for(const item of items){
     const a=bounds({...item,x:item.x+dx,y:item.y+dy});
-    for(const other of others){
-      const b=bounds(other);
-      // 相邻边接触、同侧边和中心共线都可吸附；整组始终只应用同一个平移量。
-      for(const [source,target] of [[a.left,b.left],[a.right,b.right],[a.left,b.right],[a.right,b.left],[item.x+dx,other.x]] as [number,number][])
-        consider('x',target-source,{from:[target,Math.min(a.top,b.top)],to:[target,Math.max(a.bottom,b.bottom)],label:'边缘 / 中心对齐',kind:'object'});
-      for(const [source,target] of [[a.top,b.top],[a.bottom,b.bottom],[a.top,b.bottom],[a.bottom,b.top],[item.y+dy,other.y]] as [number,number][])
-        consider('y',target-source,{from:[Math.min(a.left,b.left),target],to:[Math.max(a.right,b.right),target],label:'边缘 / 中心对齐',kind:'object'});
+    for(const b of targets){
+      // 只给更近的命中创建参考线，避免整组拖动为每个未命中组合分配临时对象。
+      alignX(a.left,b.left,a,b);alignX(a.right,b.right,a,b);
+      alignX(a.left,b.right,a,b);alignX(a.right,b.left,a,b);alignX(item.x+dx,b.x,a,b);
+      alignY(a.top,b.top,a,b);alignY(a.bottom,b.bottom,a,b);
+      alignY(a.top,b.bottom,a,b);alignY(a.bottom,b.top,a,b);alignY(item.y+dy,b.y,a,b);
     }
   }
   if(items.length===1){
     const a=bounds({...anchor,x:anchor.x+dx,y:anchor.y+dy});
     for(const axis of ['x','y'] as const){
       const horizontal=axis==='x',start=horizontal?'left':'top',end=horizontal?'right':'bottom';
-      const row=others.map(bounds).filter(b=>horizontal?b.top<a.bottom&&b.bottom>a.top:b.left<a.right&&b.right>a.left).sort((p,q)=>p[start]-q[start]);
+      const row=targets.filter(b=>horizontal?b.top<a.bottom&&b.bottom>a.top:b.left<a.right&&b.right>a.left).sort((p,q)=>p[start]-q[start]);
       for(let i=1;i<row.length;i++){
         const left=row[i-1]!,right=row[i]!,gap=right[start]-left[end];if(gap<0)continue;
         const size=a[end]-a[start],center=(a[start]+a[end])/2;

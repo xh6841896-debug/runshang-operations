@@ -1,6 +1,7 @@
 import { ease,clamp } from './board-art.js';
 import { curve } from './film-composite.js';
-import { summitLevel } from './summit-rules.js';
+import { boundedScore,summitLevel } from './summit-rules.js';
+import { placeElement } from './element-layout.js';
 
 export const TEAM_COLORS=['#39d9ff','#ffbe70','#c2a4ff','#64eac4','#ff9cbd'];
 // 每队保留自身色相，渐变只改变明暗和饱和度，不再共用同一条彩虹色。
@@ -74,7 +75,8 @@ export class SummitStage {
   /** 队色渐变从名字下半部延伸到底部，先画底衬再画文字，保持白色笔画完整清楚。 */
   nameLine(c,index,x,y){const colors=TEAM_GRADIENTS[index];c.fillStyle=this.gradient(c,x-104,0,x+104,0,[[0,colors[0]+'00'],[.08,colors[0]+'bb'],[.55,colors[1]+'dd'],[.92,colors[2]+'cc'],[1,colors[2]+'00']]);c.beginPath();c.roundRect(x-104,y,208,24,2);c.fill();}
   teamLabel(c,index,team,value,alpha=1){
-    const x=pedestalX(index);c.save();c.translate(0,PEDESTAL_SHIFT_Y);c.globalAlpha=alpha;c.textAlign='center';c.textBaseline='alphabetic';
+    const x=pedestalX(index);c.save();placeElement(c,`final-name-${index+1}`,x-104,970+PEDESTAL_SHIFT_Y,208,131);
+    c.translate(0,PEDESTAL_SHIFT_Y);c.globalAlpha=alpha;c.textAlign='center';c.textBaseline='alphabetic';
     // 编号独占名字上方的位置，放大为26px，并加蓝银底牌，八字名称仍使用完整208px宽度。
     c.fillStyle='#104996c0';c.strokeStyle='#9fd6ff60';c.lineWidth=1;c.beginPath();c.roundRect(x-101,970,38,29,4);c.fill();c.stroke();c.fillStyle='#e5f7ff';c.font='700 26px Arial,sans-serif';c.fillText('0'+(index+1),x-82,993);
     this.nameLine(c,index,x,1006);
@@ -104,7 +106,7 @@ export class SummitStage {
   }
   /** 分数滚动结束后才逐阶移动，大幅加减分经过中间档位，落地时只反馈本队。 */
   teamState(index,team,event,now){
-    if(!event||event.index!==index)return{point:this.position(index,summitLevel(team.score)),value:team.score,rotation:0};
+    if(!event||event.index!==index)return{point:this.position(index,summitLevel(boundedScore(team.score))),value:team.score,rotation:0};
     const age=(now-event.at)/1000,count=ease((age-.12)/.65),steps=Math.abs(event.toLevel-event.fromLevel),direction=Math.sign(event.toLevel-event.fromLevel),travel=clamp((age-.8)/Math.max(.32,steps*.28));
     let point=this.position(index,event.toLevel),rotation=0;
     if(steps&&travel<1){const distance=travel*steps,passed=Math.floor(distance),q=distance-passed,a=this.position(index,event.fromLevel+passed*direction),b=this.position(index,event.fromLevel+(passed+1)*direction),p=ease(q);point={x:mix(a.x,b.x,p),y:mix(a.y,b.y,p)-Math.sin(q*Math.PI)*25,height:mix(a.height,b.height,p)};rotation=Math.sin(q*Math.PI*2)*.035;}
@@ -128,12 +130,19 @@ export class SummitStage {
   }
   render(c,t,teams,event,{reveal=1,textAlpha=1,peopleAlpha=1,arrival=1,beamTime=-1,trophyReveal=1}={}){
     this.steps(c,t,reveal);this.drawTrophy(c,t,trophyReveal);
-    for(let i=0;i<5;i++)this.pedestal(c,i,t,ease(arrival/.15),clamp((arrival-i*.045)/(1-i*.045)));
-    for(let i=0;i<5;i++)this.tractorBeam(c,i,beamTime);
+    const position=(index)=>placeElement(c,`final-progress-${index+1}`,pedestalX(index)-85,798+PEDESTAL_SHIFT_Y,170,170);
+    for(let i=0;i<teams.length;i++){
+      c.save();position(i);
+      this.pedestal(c,i,t,ease(arrival/.15),clamp((arrival-i*.045)/(1-i*.045)));
+      this.tractorBeam(c,i,beamTime);c.restore();
+    }
     const now=performance.now(),states=teams.map((team,index)=>this.teamState(index,team,event,now));
-    for(let i=0;i<5;i++){this.teamLabel(c,i,teams[i],states[i].value,textAlpha);}
+    for(let i=0;i<teams.length;i++){this.teamLabel(c,i,teams[i],states[i].value,textAlpha);}
     // 先画高处角色，再画低处角色，五条轨迹横向分开，不因同阶而相互覆盖。
-    states.map((state,index)=>({...state,index})).sort((a,b)=>a.point.y-b.point.y).forEach(state=>{const mood=event?.index===state.index?(event.new>event.old?'cheer':'encourage'):'idle';this.mascot(c,state.index,state.point,t,peopleAlpha,state.rotation,mood);});
+    states.map((state,index)=>({...state,index})).sort((a,b)=>a.point.y-b.point.y).forEach(state=>{
+      const mood=event?.index===state.index?(event.new>event.old?'cheer':'encourage'):'idle';
+      c.save();position(state.index);this.mascot(c,state.index,state.point,t,peopleAlpha,state.rotation,mood);c.restore();
+    });
     if(event){
       const age=(now-event.at)/1000,a=ease(age/.15)*(1-ease((age-event.duration+.5)/.5)),positive=event.new>event.old,x=pedestalX(event.index);
       c.save();c.translate(0,PEDESTAL_SHIFT_Y);c.globalAlpha=a;c.fillStyle=positive?'#075b62':'#643a5c';c.strokeStyle=positive?'#63f2da':'#ffa7b7';c.lineWidth=1;c.beginPath();c.roundRect(x-41,918,82,31,8);c.fill();c.stroke();c.fillStyle=positive?'#a2ffec':'#ffd1da';c.font='700 21px Arial,sans-serif';c.textAlign='center';c.fillText((positive?'+':'−')+Math.abs(event.new-event.old),x,941);c.restore();

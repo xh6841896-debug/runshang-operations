@@ -24,23 +24,53 @@ describe('智能归档整批提交',()=>{
   }
   it('无需逐文件勾选即可提交，归档前核验服务端且失败重试不重复上传',async()=>{
     const wrapper=await render();vi.mocked(uploadFile).mockRejectedValueOnce(Error('响应中断'));
-    await wrapper.get('.smart-footer .primary-action').trigger('click');await flushPromises();await vi.waitFor(()=>expect(wrapper.text()).toContain('部分文件尚未完成'));
+    await wrapper.get('.smart-footer .primary-action').trigger('click');await flushPromises();
+    // 失败行直接显示在需处理列表，点击同一行重试，并用幂等核对避免发两次原件。
+    const retry=await vi.waitFor(()=>{
+      const row=wrapper.get('.smart-file-list[aria-label="需处理"] .smart-file-row');
+      expect(row.text()).toContain('响应中断');
+      return row.get('button');
+    });
     expect(uploadFile).toHaveBeenCalledOnce();const body=vi.mocked(uploadFile).mock.calls[0]![1];expect(body.get('materialDate')).toBe('2025-02-21');expect(body.get('categoryId')).toBe(category);
     const original=vi.mocked(apiRequest).getMockImplementation()!;
     vi.mocked(apiRequest).mockImplementation(async(path,options)=>path.endsWith('/historical-materials/check')?[{importId:JSON.parse(String(options?.body))[0].importId,duplicate:true,materialId:material}]:original(path,options));
-    await wrapper.get('.smart-footer .primary-action').trigger('click');await vi.waitFor(()=>expect(wrapper.text()).toContain('本批归档完成'));expect(uploadFile).toHaveBeenCalledOnce();expect(wrapper.emitted('saved')).toHaveLength(1);wrapper.unmount();
+    expect(retry.text()).toBe('重试');await retry.trigger('click');await vi.waitFor(()=>expect(wrapper.text()).toContain('本批归档完成'));expect(uploadFile).toHaveBeenCalledOnce();expect(wrapper.emitted('saved')).toHaveLength(1);wrapper.unmount();
   });
   it('处理明细使用正式分页事件，不把大量文件拉成一张长清单',async()=>{
-    const wrapper=await render(30);await wrapper.get('.smart-summary button').trigger('click');expect(wrapper.findAll('.smart-details li')).toHaveLength(25);
-    await wrapper.findAll('.smart-details .pagination-buttons button').find(button=>button.text()==='下一页')!.trigger('click');expect(wrapper.findAll('.smart-details li')).toHaveLength(5);wrapper.unmount();
+    const wrapper=await render(30);const files=wrapper.get('.smart-file-list[aria-label="待归档"]');
+    expect(files.findAll('li')).toHaveLength(25);expect(files.text()).toContain('活动方案0.txt');
+    await wrapper.findAll('.smart-results .pagination-buttons button').find(button=>button.text()==='下一页')!.trigger('click');
+    expect(files.findAll('li')).toHaveLength(5);expect(files.text()).not.toContain('活动方案0.txt');wrapper.unmount();
   },15000);
+  it('预检问题从多个文件夹集中显示，替换一份后留在问题列表',async()=>{
+    // 文件来源各在不同目录；替换后只更新待归档计划，不提前发送本批材料。
+    const wrapper=await render();
+    const add=wrapper.get('input[aria-label="选择上传文件"]');
+    const files=['活动一/签到表.xls','活动二/会议记录.doc'].map(relative=>{
+      const file=new File(['待更换'],relative.split('/').pop()!);
+      Object.defineProperty(file,'webkitRelativePath',{value:relative});
+      return file;
+    });
+    Object.defineProperty(add.element,'files',{configurable:true,value:files});
+    await add.trigger('change');
+    await vi.waitFor(()=>expect(wrapper.get('.smart-file-list[aria-label="需处理"]').findAll('li')).toHaveLength(2));
+    await wrapper.get('.smart-file-row button').trigger('click');
+    const replacement=wrapper.get('input[aria-label="选择替换文件"]');
+    Object.defineProperty(replacement.element,'files',{value:[new File(['可归档'], '签到表.txt')]});
+    await replacement.trigger('change');
+    await vi.waitFor(()=>{
+      const rows=wrapper.get('.smart-file-list[aria-label="需处理"]').findAll('li');
+      expect(rows).toHaveLength(1);expect(rows[0]!.text()).toContain('会议记录.doc');
+    });
+    expect(uploadFile).not.toHaveBeenCalled();wrapper.unmount();
+  });
   it('归档改进：最多两个上传并行，显示发送后等待状态且整批只刷新一次',async()=>{
     const release:(()=>void)[]=[];
     vi.mocked(uploadFile).mockImplementation(<T>(_path:string,_body:FormData,progress:(value:number)=>void)=>new Promise<T>(resolve=>{progress(100);release.push(()=>resolve({materialId:material,duplicate:false} as T));}));
     const wrapper=await render(3);await wrapper.get('.smart-summary button').trigger('click');
     await wrapper.get('.smart-footer .primary-action').trigger('click');
     await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledTimes(2));
-    expect(wrapper.text()).toContain('文件已发送，正在校验和保存');expect(wrapper.emitted('saved')).toBeUndefined();
+    expect(wrapper.findAll('.smart-status').filter(node=>node.text()==='正在校验和保存')).toHaveLength(2);expect(wrapper.emitted('saved')).toBeUndefined();
     release[0]!();await vi.waitFor(()=>expect(uploadFile).toHaveBeenCalledTimes(3));
     release[1]!();release[2]!();await vi.waitFor(()=>expect(wrapper.text()).toContain('本批归档完成'));
     expect(wrapper.emitted('saved')).toHaveLength(1);wrapper.unmount();

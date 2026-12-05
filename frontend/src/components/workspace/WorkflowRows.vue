@@ -30,7 +30,7 @@ function closeFiles() { files.value = undefined; emit("updated"); }
           <span v-if="row.activityName">{{ row.activityName }}</span>
         </div>
       </div>
-      <span class="workflow-status" :class="{ 'workflow-status-attention': row.status === 'BLOCKED' || row.status === 'MISSING' }">{{ $t($t(labels[row.status]) || row.status) }}</span>
+      <span class="workflow-status" :class="{ 'workflow-status-attention': row.status === 'BLOCKED' || row.status === 'MISSING' }">{{ $t(kind==='materials'&&row.status==='COMPLETED'?'已收集':labels[row.status]||row.status) }}</span>
       <div class="workflow-row-actions">
         <template v-if="props.kind === 'activities'">
           <RouterLink class="identity-link" :to="location(row)">{{ $t("议程") }}</RouterLink>
@@ -44,5 +44,5 @@ function closeFiles() { files.value = undefined; emit("updated"); }
     </li>
   </ul>
   <WorkProgressDialog v-if="editing" :project-id="editing.projectId" :work="editing" :can-manage="editing.canManage" @close="editing = undefined" @saved="saved" />
-  <MaterialFilesDialog v-if="files" :project-id="files.projectId" :item="files" :can-edit="files.canManage && ['DRAFT', 'ACTIVE'].includes(files.projectStatus)" @close="closeFiles" />
+  <MaterialFilesDialog v-if="files" :project-id="files.projectId" :item="files" @close="closeFiles" />
 </template>

@@ -3,7 +3,7 @@ import {prepareArtPage} from '../fixtures/art-design-server';
 import {project,activity,envelope} from '../fixtures/art-design-data';
 
 // 只验证本轮四项视觉与输入反馈：真实列表、表单、候选浮层及窄屏，不访问正式业务数据。
-test('文件中心保留搜索与来源，移除格式和上传日期筛选',async({page})=>{
+test('已上传文件保留搜索与来源，移除格式和上传日期筛选',async({page})=>{
  await prepareArtPage(page);let query:URL|undefined;
  await page.route('**/api/v1/files/browse?**',route=>{query=new URL(route.request().url());return route.fulfill({json:envelope({items:[{id:'PROJECT/test',name:'test1',canDownload:true,count:11,sizeBytes:4487770}],total:1,page:0,pageSize:10,folders:true,breadcrumbs:[{id:'',name:'全部文件'}]})});});
  await page.goto('/files?extension=pdf&uploadedAfter=2026-11-04');await expect(page.getByRole('button',{name:'打开test1',exact:true})).toBeVisible();
@@ -20,8 +20,10 @@ test('议程字号一致，手动展开保留全部预设且自由输入可直�
  await page.route(`**/api/v1/projects/${project.id}/activities/${activity.id}`,route=>route.fulfill({json:envelope({agenda:[row],materials:[],resources:[]})}));
  await page.route(`**/api/v1/projects/${project.id}/activities/${activity.id}/agenda/${row.id}`,route=>{saved=route.request().postDataJSON();return route.fulfill({json:envelope(row.id)});});
  await page.goto(`/projects/${project.id}?tab=activities&activity=${activity.id}&activityTab=agenda`);
- const text=page.locator('.agenda-record-list > li').first();await expect(text.getByText(row.name,{exact:true})).toBeVisible();
- const sizes=await text.locator('strong,small,p').evaluateAll(nodes=>nodes.filter(node=>node.textContent?.trim()).map(node=>parseFloat(getComputedStyle(node).fontSize)));expect(Math.min(...sizes)).toBeGreaterThanOrEqual(14);
+ // 跟随真实议程卡片的语义而非旧列表样式名，继续检查标题和说明的字号。
+ const title=page.getByRole('heading',{name:row.name,exact:true});
+ const text=page.getByRole('listitem').filter({has:title});await expect(title).toBeVisible();
+ const sizes=await text.locator('h5,p').evaluateAll(nodes=>nodes.filter(node=>node.textContent?.trim()).map(node=>parseFloat(getComputedStyle(node).fontSize)));expect(sizes.length).toBeGreaterThan(1);expect(Math.min(...sizes)).toBeGreaterThanOrEqual(14);
  await page.getByRole('button',{name:'编辑议程',exact:true}).click();const dialog=page.getByRole('dialog',{name:'维护议程',exact:true});
  await dialog.getByRole('button',{name:'展开类型预设选项',exact:true}).click();for(const name of ['签到','致辞','政策宣讲','课程','互动'])await expect(page.getByRole('option',{name,exact:true})).toBeVisible();
  const option=page.getByRole('option',{name:'签到',exact:true});expect(await option.evaluate(node=>getComputedStyle(node).listStyleType)).toBe('none');

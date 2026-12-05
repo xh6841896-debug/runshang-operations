@@ -19,6 +19,7 @@ const HistoricalResourceLinkDialog=defineAsyncComponent(()=>import('../component
 
 /** 文件中心按授权虚拟目录浏览；路由保留位置，刷新、返回和从材料中心进入均可直接定位。 */
 const route=useRoute(),router=useRouter(),auth=useAuthStore(),defaultSize=useDefaultPageSize();
+const emit=defineEmits<{working:[value:boolean]}>();
 const result=ref<FileDirectoryPage>(),search=ref(''),source=ref(''),error=ref(''),notice=ref(''),loading=ref(false),working=ref(false);
 // 目录打包与实际传输分别提示；原生单文件下载交由浏览器下载列表管理。
 const favorites=ref<{folder:string;label:string;canOpen?:boolean}[]>([]);
@@ -29,10 +30,15 @@ async function favorite(){favoriteBusy.value=true;try{await fileDirectoryApi.fav
 async function removeFavorite(path:string){favoriteBusy.value=true;try{await fileDirectoryApi.favorite(path,true);await loadFavorites();}catch(cause){error.value=cause instanceof Error?cause.message:'收藏移除失败，请重试。';}finally{favoriteBusy.value=false;}}
 const selected=ref<string[]>([]),mode=ref<'grid'|'list'>('grid'),linking=ref<DirectoryFile>();
 type Action='TRASH'|'RESTORE'|'PURGE';
-const confirming=ref<{action:Action;rows:DirectoryFile[];folder:string;label:string}>(),purgeConfirmed=ref(false);
+const confirming=ref<{action:Action;rows:DirectoryFile[];folder:string;search:string;source:string;label:string}>(),purgeConfirmed=ref(false);
 const contextMenu=ref<InstanceType<typeof ArtContextMenu>>(),contextFile=ref<DirectoryFile>(),contextFolder=ref<DirectoryFolder>();
 const preview=ref<{endpoint:string;name:string}>();
 const folder=computed(()=>typeof route.query.folder==='string'?route.query.folder:'');
+// 查询框是未提交输入，文件列表和批量操作统一以路由中的已应用筛选为准。
+const applied=computed(()=>({
+ search:typeof route.query.search==='string'?route.query.search:'',
+ source:typeof route.query.source==='string'?route.query.source:'',
+}));
 const recycled=computed(()=>route.query.recycled==='true'),page=computed(()=>Math.max(0,Number(route.query.page)||0));
 const size=computed(()=>[10,20,25,50,100].includes(Number(route.query.pageSize))?Number(route.query.pageSize):defaultSize.value);
 const files=computed(()=>result.value?.folders?[]:result.value?.items as DirectoryFile[]||[]);
@@ -53,25 +59,26 @@ const contextItems=computed<ArtMenuItem[]>(()=>{
 let request=0;
 async function load(){
  const current=++request;loading.value=true;error.value='';selected.value=[];result.value=undefined;
- try{const next=await fileDirectoryApi.list({folder:folder.value,search:search.value,source:source.value,page:page.value,pageSize:size.value,recycled:recycled.value});if(current===request)result.value=next;}
+ try{const next=await fileDirectoryApi.list({folder:folder.value,...applied.value,page:page.value,pageSize:size.value,recycled:recycled.value});if(current===request)result.value=next;}
  catch(cause){if(current===request)error.value=cause instanceof Error?cause.message:'文件目录读取失败，请重试。';}
  finally{if(current===request)loading.value=false;}
 }
-function navigate(path=folder.value,nextPage=0,nextSize=size.value,trash=recycled.value){
+function navigate(path=folder.value,nextPage=0,nextSize=size.value,trash=recycled.value,filters=applied.value){
  if(working.value)return;
- const query={...(path?{folder:path}:{}),...(search.value?{search:search.value}:{}),...(source.value?{source:source.value}:{}),...(nextPage?{page:String(nextPage)}:{}),...(nextSize!==defaultSize.value?{pageSize:String(nextSize)}:{}),...(trash?{recycled:'true'}:{})};
- if(JSON.stringify(route.query)===JSON.stringify(query))void load();else void router.push({path:'/files',query});
+ const query={...(path?{folder:path}:{}),view:'files',...(filters.search?{search:filters.search}:{}),...(filters.source?{source:filters.source}:{}),...(nextPage?{page:String(nextPage)}:{}),...(nextSize!==defaultSize.value?{pageSize:String(nextSize)}:{}),...(trash?{recycled:'true'}:{})};
+ if(JSON.stringify(route.query)===JSON.stringify(query))void load();else void router.push({path:'/materials',query});
 }
+function applySearch(path=folder.value){navigate(path,0,size.value,recycled.value,{search:search.value,source:source.value});}
 function openFolder(path:string){notice.value='';navigate(path);}
 function toggle(row:DirectoryFile){selected.value=selected.value.includes(row.id)?selected.value.filter(id=>id!==row.id):[...selected.value,row.id];}
 function selectAll(){selected.value=allSelected.value?[]:selectable.value.map(row=>row.id);}
 function canSelect(row:DirectoryFile){return recycled.value?!!(row.canRestore||row.canPurge):!!(row.canTrash||row.canDownload&&row.canExport);}
-function ask(action:Action,rows:DirectoryFile[]=selectedRows.value,directory?:DirectoryFolder){purgeConfirmed.value=false;confirming.value={action,rows:[...rows],folder:directory?.id||folder.value,label:directory?`“${directory.name}”内的 ${directory.count} 个文件`:rows.length===1?`“${rows[0]!.filename}”`:rows.length?`所选 ${rows.length} 个文件`:'当前筛选范围内有权永久删除的全部文件'};}
+function ask(action:Action,rows:DirectoryFile[]=selectedRows.value,directory?:DirectoryFolder){purgeConfirmed.value=false;confirming.value={action,rows:[...rows],folder:directory?.id||folder.value,...applied.value,label:directory?`“${directory.name}”内的 ${directory.count} 个文件`:rows.length===1?`“${rows[0]!.filename}”`:rows.length?`所选 ${rows.length} 个文件`:'当前筛选范围内有权永久删除的全部文件'};}
 async function performBatch(){
  const value=confirming.value;if(!value||busy.value||value.action==='PURGE'&&!purgeConfirmed.value)return;
  working.value=true;error.value='';
  try{
-  const result=await fileDirectoryApi.batch({action:value.action,folder:value.folder,source:source.value,search:search.value,items:value.rows.map(row=>({id:row.id,revision:row.recycleRevision})),confirmed:true});
+  const result=await fileDirectoryApi.batch({action:value.action,folder:value.folder,source:value.source,search:value.search,items:value.rows.map(row=>({id:row.id,revision:row.recycleRevision})),confirmed:true});
   confirming.value=undefined;notice.value=`已${value.action==='TRASH'?'移入回收站':value.action==='RESTORE'?'恢复':'永久清空'} ${result.changed} 个文件。${result.retainedShared?'其他位置仍引用的原件已保留。':''}${result.cleanupPending?'列表已清空，部分私有对象的空间释放暂未完成。':''}`;
   working.value=false;if(!recycled.value&&value.action==='TRASH'&&folder.value)navigate('');else await load();
  }catch(cause){error.value=cause instanceof Error?cause.message:'文件操作失败，请刷新后重试。';}finally{working.value=false;}
@@ -88,30 +95,31 @@ function previewFile(row:DirectoryFile){if(row.canDownload&&canPreviewDocument(r
 async function download(row:DirectoryFile,play=false){if(busy.value)return;working.value=true;error.value='';try{const value=await apiRequest<{url:string}>(fileEndpoint(row),{method:'POST'});if(play){video.value={url:value.url,name:row.filename};return;}const link=document.createElement('a');link.href=value.url;link.rel='noreferrer';link.referrerPolicy='no-referrer';link.click();}catch(cause){error.value=cause instanceof Error?cause.message:'下载失败，请重试。';}finally{working.value=false;}}
 async function downloadGroup(path=folder.value,ids:string[]=[]){
  if(busy.value)return;working.value=true;error.value='';
- try{await fileDirectoryApi.archive(path,ids,source.value,{}, {search:search.value});}
+ try{await fileDirectoryApi.archive(path,ids,applied.value.source,{}, {search:applied.value.search});}
  catch(cause){if(!(cause instanceof DOMException&&cause.name==='AbortError'))error.value=cause instanceof Error?cause.message:'文件包下载失败，请重试。';}
  finally{working.value=false;}
 }
 
 async function recycle(row:DirectoryFile,restore=false){if(busy.value)return;working.value=true;error.value='';try{await fileDirectoryApi.recycle(row,restore);confirming.value=undefined;notice.value=restore?'文件已恢复。':'文件已移入回收站，可随时恢复。';working.value=false;if(!restore&&folder.value)navigate('');else await load();}catch(cause){error.value=cause instanceof Error?cause.message:'文件状态更新失败，请刷新后重试。';}finally{working.value=false;}}
 function manage(row:DirectoryFile){if(row.source==='RESOURCE')resourceFiles.value=row;else void router.push({path:'/projects/'+row.projectId,query:{tab:'materials',focus:row.materialId}});}
-watch(()=>route.fullPath,()=>{search.value=typeof route.query.search==='string'?route.query.search:'';source.value=typeof route.query.source==='string'?route.query.source:'';void load();},{immediate:true});
+watch(()=>route.fullPath,()=>{if(route.path==='/materials'&&route.query.view!=='files')return;search.value=applied.value.search;source.value=applied.value.source;confirming.value=undefined;void load();},{immediate:true});
+watch(working,value=>emit('working',value));
+defineExpose({load});
 onBeforeUnmount(()=>{request++;});
 </script>
 <template>
- <div class="page-wrap file-directory">
-  <header class="page-heading"><div><h1>文件中心</h1><p class="identity-muted">按项目、活动和材料分类浏览归档文件。</p></div><div class="directory-actions"><button class="secondary-action" :disabled="busy" @click="search='';source='';navigate('',0,size,!recycled)">{{ recycled?'返回文件':'文件回收站' }}</button><button class="secondary-action" :disabled="busy" @click="load">刷新</button></div></header>
+ <div class="file-directory">
   <nav v-if="favorites.length&&!recycled" class="identity-actions" aria-label="常用目录"><strong>收藏目录</strong><span v-for="item in favorites" :key="item.folder"><button class="identity-link" :disabled="busy||item.canOpen===false" @click="openFolder(item.folder)">{{ item.label }}</button> <button type="button" class="identity-link" :disabled="favoriteBusy" :aria-label="'移除收藏'+item.label" @click="removeFavorite(item.folder)">移除</button></span></nav>
   <section class="content-panel directory-panel">
-   <div class="directory-toolbar"><nav aria-label="文件位置"><button v-for="(item,index) in trail" :key="item.id" :disabled="busy||index===trail.length-1" @click="openFolder(item.id)">{{ item.name }}<span v-if="index<trail.length-1" aria-hidden="true"> / </span></button></nav><div class="directory-actions"><button v-if="folder&&!recycled" class="secondary-action" :disabled="busy||favoriteBusy" @click="favorite">{{ favorites.some(item=>item.folder===folder)?'取消收藏':'收藏本目录' }}</button><button :aria-pressed="mode==='grid'" :disabled="busy" class="secondary-action" @click="mode='grid'">缩略图</button><button :aria-pressed="mode==='list'" :disabled="busy" class="secondary-action" @click="mode='list'">列表</button></div></div>
-   <form class="directory-search" @submit.prevent="navigate()"><label><span class="sr-only">搜索文件</span><input v-model="search" type="search" maxlength="100" placeholder="搜索文件、项目、活动或分类" :disabled="busy" /></label><label><span class="sr-only">文件来源</span><ArtSelect v-model="source" :disabled="busy" @change="navigate('')"><option value="">全部来源</option><option v-if="auth.can('project:read')" value="PROJECT">项目材料</option><option v-if="auth.can('resource:read')" value="RESOURCE">共享资源</option></ArtSelect></label><button class="primary-action" :disabled="busy">搜索</button><button v-if="search" type="button" class="secondary-action" :disabled="busy" @click="search='';navigate()">清空</button></form>
+   <div class="directory-toolbar"><nav aria-label="文件位置"><button v-for="(item,index) in trail" :key="item.id" :disabled="busy||index===trail.length-1" @click="openFolder(item.id)">{{ item.name }}<span v-if="index<trail.length-1" aria-hidden="true"> / </span></button></nav><div class="directory-actions"><button v-if="folder&&!recycled" class="secondary-action" :disabled="busy||favoriteBusy" @click="favorite">{{ favorites.some(item=>item.folder===folder)?'取消收藏':'收藏本目录' }}</button><button :aria-pressed="mode==='grid'" :disabled="busy" class="secondary-action" @click="mode='grid'">缩略图</button><button :aria-pressed="mode==='list'" :disabled="busy" class="secondary-action" @click="mode='list'">列表</button><button class="identity-link" :disabled="busy" @click="load">刷新</button></div></div>
+   <form class="directory-search" @submit.prevent="applySearch()"><label><span class="sr-only">搜索文件</span><input v-model="search" type="search" maxlength="100" placeholder="搜索文件、项目、活动或分类" :disabled="busy" /></label><label><span class="sr-only">文件来源</span><ArtSelect v-model="source" :disabled="busy" @change="applySearch('')"><option value="">全部来源</option><option v-if="auth.can('project:read')" value="PROJECT">项目材料</option><option v-if="auth.can('resource:read')" value="RESOURCE">共享资源</option></ArtSelect></label><button class="primary-action" :disabled="busy">搜索</button><button v-if="search" type="button" class="secondary-action" :disabled="busy" @click="search='';applySearch()">清空</button></form>
    <div class="directory-toolbar"><span class="identity-muted">共 {{ result?.total||0 }} {{ result?.folders?'个目录':'个文件' }}<span v-if="recycled"> · 普通删除后可恢复，永久清空后不可恢复</span></span><div class="directory-actions"><!-- 网格隐藏表头，全选放在始终可见的工具栏，避免用户找不到批量操作。 --><label v-if="files.length"><input type="checkbox" aria-label="选择本页全部文件" :checked="allSelected" :disabled="busy||!selectable.length" @change="selectAll" />全选本页</label><button v-if="selectedRows.length&&!recycled&&selectedRows.every(row=>row.canDownload&&row.canExport)" class="secondary-action" :disabled="busy" @click="downloadGroup(folder,selected)">下载所选（{{ selected.length }}）</button><button v-if="folder&&!recycled" class="secondary-action" :disabled="busy" @click="downloadGroup()">下载本目录</button><button v-if="selectedRows.length&&!recycled&&selectedRows.every(row=>row.canTrash)" class="secondary-action" :disabled="busy" @click="ask('TRASH')">批量删除（{{ selectedRows.length }}）</button><button v-if="selectedRows.length&&recycled&&selectedRows.every(row=>row.canRestore)" class="secondary-action" :disabled="busy" @click="ask('RESTORE')">恢复所选</button><button v-if="selectedRows.length&&recycled&&selectedRows.every(row=>row.canPurge)" class="secondary-action" :disabled="busy" @click="ask('PURGE')">永久删除所选</button><button v-if="recycled&&canClear&&(result?.total||0)>0" class="secondary-action" :disabled="busy" @click="ask('PURGE',[])">清空文件回收站</button></div></div>
    <p v-if="notice" class="identity-muted" role="status">{{ notice }}</p><p v-if="error" role="alert" class="identity-error">{{ error }} <button :disabled="busy" class="identity-link" @click="load">重试</button></p>
    <PageState v-if="loading" kind="loading" title="正在读取文件目录" />
    <template v-else-if="result">
     <DirectoryFolders v-if="result.folders&&folders.length" :items="folders" :mode="mode" :busy="busy" downloadable @open="openFolder" @download="downloadGroup($event)" @context="folderContext" />
     <div v-else-if="files.length" class="identity-table-scroll"><table class="identity-table directory-files" :class="{'directory-file-grid':mode==='grid'&&!recycled}" aria-label="归档文件"><thead><tr><th>选择</th><th>文件名称</th><th>所属项目或资源</th><th>大小</th><th>操作</th></tr></thead><tbody><tr v-for="row in files" :key="row.id" @dblclick="!recycled&&previewFile(row)" @contextmenu="fileContext($event,row)"><td><input type="checkbox" :aria-label="'选择'+row.filename" :checked="selected.includes(row.id)" :disabled="busy||!canSelect(row)" @change="toggle(row)" /></td><td><AppIcon name="file" :size="mode==='grid'?30:18" /><button v-if="!recycled&&row.canDownload&&canPreviewDocument(row.filename)" class="identity-link file-name" :disabled="busy" @click="previewFile(row)">{{ row.filename }}</button><strong v-else class="file-name">{{ row.filename }}</strong></td><td>{{ row.ownerName }}</td><td>{{ (row.sizeBytes/1024**2).toFixed(2) }} MB</td><td><div class="identity-row-actions"><template v-if="!recycled"><button v-if="row.canDownload&&canPreviewDocument(row.filename)" class="identity-link" :disabled="busy" @click="previewFile(row)">预览</button><button v-if="row.canDownload" class="identity-link" :disabled="busy" @click="download(row)">下载</button><button v-if="row.canDownload&&row.contentType.startsWith('video/')" class="identity-link" :disabled="busy" @click="download(row,true)">播放视频</button><button class="identity-link" :disabled="busy" @click="manage(row)">管理源文件</button><button v-if="row.historical&&auth.can('resource:manage')&&auth.can('resource:read')" class="identity-link" :disabled="busy" @click="linking=row">关联讲师</button><button v-if="row.canTrash" class="identity-link" :disabled="busy" @click="ask('TRASH',[row])">删除</button></template><template v-else><button v-if="row.canRestore" class="identity-link" :disabled="busy" @click="recycle(row,true)">恢复文件</button><button v-if="row.canPurge" class="identity-link" :disabled="busy" @click="ask('PURGE',[row])">永久删除</button></template></div></td></tr></tbody></table></div>
-    <PageState v-else kind="empty" :title="search?'没有符合条件的文件或目录':recycled?'文件回收站为空':'此目录暂无文件'" />
+    <PageState v-else kind="empty" :title="applied.search?'没有符合条件的文件或目录':recycled?'文件回收站为空':'此目录暂无文件'" />
     <PaginationControl :page="page" :page-size="size" :total="result.total" :busy="busy" @change="(next,count)=>navigate(folder,next,count)" />
    </template>
   </section>

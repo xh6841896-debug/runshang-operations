@@ -105,3 +105,31 @@ test("任务进度弹窗读取完整记录而非列表摘要", async ({ page }) 
   await expect(dialog.locator("textarea[name=result]")).toHaveValue("从完整记录读取的结果");
   await expect(dialog.locator("input[name=progress]")).toHaveValue("55");
 });
+
+test("任务和活动中心兼容每页 100 条的偏好及旧链接，材料保留 100 条", async ({ page }) => {
+  await fixture(page);
+  await page.addInitScript(() => localStorage.setItem("runshang.user-preferences.v1:operator", JSON.stringify({ pageSize: 100 })));
+  const sizes: Array<[string, number]> = [];
+  await page.route(/\/api\/v1\/workflow\/(tasks|activities)\?/, async route => {
+    const url = new URL(route.request().url()), size = Number(url.searchParams.get("pageSize"));
+    const kind = url.pathname.split("/").at(-1)!;
+    sizes.push([kind, size]);
+    // 复用真实服务的查询限制，超限必定返回同样的 400。
+    if (size > 50) return route.fulfill({ status: 400, json: { code: "INVALID_PAGE", message: "查询条件或页码超出范围" } });
+    return route.fallback();
+  });
+  await page.goto("/tasks");
+  await expect(page.getByRole("link", { name: "准备会场", exact: true })).toBeVisible();
+  const size = page.getByRole("combobox", { name: "每页显示条数", exact: true });
+  await size.click();
+  await expect(page.getByRole("option", { name: "50 条", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "100 条", exact: true })).toHaveCount(0);
+  await page.goto("/activities?pageSize=100");
+  await expect(page.getByRole("link", { name: "专题培训", exact: true })).toBeVisible();
+  expect(sizes).toEqual([["tasks", 50], ["activities", 50]]);
+  const requested=page.waitForRequest(request=>new URL(request.url()).pathname==="/api/v1/workflow/materials");
+  await page.goto("/materials");
+  expect(new URL((await requested).url()).searchParams.get("pageSize")).toBe("100");
+  await page.getByRole("combobox",{name:"每页显示条数",exact:true}).click();
+  await expect(page.getByRole("option",{name:"100 条",exact:true})).toBeVisible();
+});

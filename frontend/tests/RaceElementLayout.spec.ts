@@ -25,7 +25,7 @@ describe('赛事元素校准',()=>{
     const state:RaceState={rulesVersion:2,phase:'ROUND3',finalSection:'REQUIRED',teams:Array.from({length:10},(_,i)=>({no:i+1,name:`队伍${i+1}`,round2Score:0,round3Score:0})),finalists:[1,2,3,4,5],finishers:[],leftBackground:null,rightBackground:null,reducedMotion:false};
     const wrapper=mount(RaceStage,{props:{state,name:'校准彩排',screen:'left',layout:defaultRaceLayout()}});
     // 新赛制仍使用原版 iframe，只有引擎报告真实几何后才生成校准手柄。
-    expect(wrapper.get('iframe').attributes('src')).toContain('race-engine/index.html');
+    expect(wrapper.get('iframe').attributes('src')).toContain('race-engine/variants/index.html?variant=steps');
     expect(wrapper.find('[data-element="final-name-1"]').exists()).toBe(false);
     expect(wrapper.emitted('move')).toBeUndefined();
     await wrapper.setProps({editable:true});

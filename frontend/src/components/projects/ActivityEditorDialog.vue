@@ -18,6 +18,8 @@ const formFeedback = useFormFeedback();
 const props = defineProps<{ projectId: string; defaultRegion?: string; item?: Activity; copy?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [id: string] }>();
 const item = props.item;
+// 同一复制表单的网络重试沿用请求标识；重新打开表单才开始一次新复制。
+const copyRequestId = props.copy && item ? crypto.randomUUID() : null;
 const form = ref({ name: props.copy && item ? `${item.name}（副本）` : item?.name || "", kind: activityTypeName(item?.kind || "集中培训"), deliveryMode: activityDelivery(item), startsAt: localDateTime(item?.starts_at), endsAt: localDateTime(item?.ends_at), region: item?.region ?? props.defaultRegion ?? "", capacity: (item?.capacity ?? null) as number | string | null, rosterDeadline: localDateTime(item?.roster_deadline), venueId: item?.venue_id || null, venueDetails: item?.venue_details || "", logistics: item?.logistics || "", meetingUrl: item?.meeting_url || "", revision: item?.revision || 0 });
 const busy = ref(false), error = ref("");
 const { requestClose } = useFormExit(() => form.value, () => emit("close"));
@@ -48,7 +50,8 @@ async function save() {
   try {
     const venueId = form.value.venueId;
     const venueDetails = venueId ? (venueId === item?.venue_id ? item?.venue_details || "" : "") : form.value.venueDetails;
-    const id = await apiRequest<string>(`/projects/${props.projectId}/activities${props.copy && item ? `/${item.id}/copy?keepLecturers=${keepLecturers.value}` : item ? `/${item.id}` : ""}`, { method: item && !props.copy ? "PUT" : "POST", body: JSON.stringify({ ...form.value, venueId, venueDetails, capacity: form.value.capacity === null || form.value.capacity === "" ? null : Number(form.value.capacity), startsAt: new Date(form.value.startsAt).toISOString(), endsAt: new Date(form.value.endsAt).toISOString(), rosterDeadline: form.value.rosterDeadline ? new Date(form.value.rosterDeadline).toISOString() : null }) });
+    const path = copyRequestId && item ? `/${item.id}/copy?keepLecturers=${keepLecturers.value}&copyRequestId=${copyRequestId}` : item ? `/${item.id}` : "";
+    const id = await apiRequest<string>(`/projects/${props.projectId}/activities${path}`, { method: item && !props.copy ? "PUT" : "POST", body: JSON.stringify({ ...form.value, venueId, venueDetails, capacity: form.value.capacity === null || form.value.capacity === "" ? null : Number(form.value.capacity), startsAt: new Date(form.value.startsAt).toISOString(), endsAt: new Date(form.value.endsAt).toISOString(), rosterDeadline: form.value.rosterDeadline ? new Date(form.value.rosterDeadline).toISOString() : null }) });
     await draft.clear();
     emit("saved", id);
   } catch (cause) { error.value = formFeedback.message(cause, "活动保存失败，请检查日期。"); }

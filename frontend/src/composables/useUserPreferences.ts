@@ -36,5 +36,7 @@ export function useDefaultPageSize() { return ref(useUserPreferences().value.pag
 /** 默认首页只能选有权限的业务入口，不把个人偏好当作授权。 */
 export function preferredHome() {
   const auth = useAuthStore(), home = useUserPreferences().value.home;
-  return ["/projects", "/activities", "/tasks", "/materials"].includes(home) && !auth.can("project:read") || home === "/races" && !auth.can("race:read") ? "/" : home;
+  return ["/projects", "/activities", "/tasks"].includes(home) && !auth.can("project:read")
+    || home === "/materials" && !auth.can("project:read") && !auth.can("resource:read")
+    || home === "/races" && !auth.can("race:read") ? "/" : home;
 }

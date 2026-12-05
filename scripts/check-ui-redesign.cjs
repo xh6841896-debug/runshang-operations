@@ -2,8 +2,17 @@
 const { chromium, expect } = require("../frontend/node_modules/@playwright/test");
 const fs = require("node:fs"), path = require("node:path");
 const output = path.resolve(__dirname, "../../local-runtime-4916cb8/qa");
+// 试用凭据优先取自当前应用目录，也可读取迁移前或源码副本所在工作区的配置。
+const credentialPaths = [
+  "../.tools/trial/credentials.json",
+  "../../04_开发代码/.tools/trial/credentials.json",
+  "../../../app/.tools/trial/credentials.json",
+  "../../../04_开发代码/.tools/trial/credentials.json",
+];
+const credentialPath = credentialPaths.map(relative => path.resolve(__dirname, relative)).find(file => fs.existsSync(file));
+if (!credentialPath) throw new Error("找不到本机试用配置，请先按本地运行文档准备试用环境");
+const credentials = JSON.parse(fs.readFileSync(credentialPath, "utf8").replace(/^\uFEFF/, ""));
 fs.mkdirSync(output, { recursive: true });
-const credentials = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../04_开发代码/.tools/trial/credentials.json"), "utf8").replace(/^\uFEFF/, ""));
 const browserPath = path.join(process.env.LOCALAPPDATA, "ms-playwright/chromium-1234/chrome-win64/chrome.exe");
 const base = "http://127.0.0.1:5173";
 

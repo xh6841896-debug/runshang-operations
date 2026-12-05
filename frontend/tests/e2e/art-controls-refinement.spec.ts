@@ -21,9 +21,9 @@ for(const width of [390,1440]){
   await page.setViewportSize({width,height:1000});await prepareArtPage(page);await page.route('**/api/v1/resource-files/policy',route=>route.fulfill({json:envelope({available:true,maxBytes:52428800,extensions:['pdf','png','zip','txt']})}));
   await page.goto('/materials');await page.getByRole('button',{name:'历史批量归档',exact:true}).click();const dialog=page.getByRole('dialog',{name:'历史材料智能归档',exact:true});
   await expect(dialog.getByRole('button',{name:'选择整个文件夹',exact:true})).toBeVisible();const input=dialog.getByLabel('选择上传文件',{exact:true});await expect(input).toHaveCSS('opacity','0');await expect(input).toHaveCSS('width','1px');
-  await input.setInputFiles({name:'合成归档.txt',mimeType:'text/plain',buffer:Buffer.from('活动时间：2025年2月21日\n合成归档')});await expect(dialog.getByText('已自动整理。确认整批归属后即可一键归档，不需要逐个勾选文件。',{exact:true})).toBeVisible({timeout:30000});
+  await input.setInputFiles({name:'合成归档.txt',mimeType:'text/plain',buffer:Buffer.from('活动时间：2025年2月21日\n合成归档')});await expect(dialog.getByRole('heading',{name:'归档预览',exact:true})).toBeVisible({timeout:30000});
   const button=await dialog.getByRole('button',{name:'搜索',exact:true}).boundingBox(),field=await dialog.locator('.smart-search').boundingBox();if(width>800)expect(button!.width).toBeLessThan(field!.width/2);
-  await dialog.getByRole('button',{name:'查看处理明细与少量待确认项',exact:true}).click();await expect(dialog.getByText('合成归档.txt',{exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:/一键归档/})).toBeDisabled();
+  await expect(dialog.locator('.smart-file-row').getByText('合成归档.txt',{exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:/^归档 \d+ 份$/})).toBeDisabled();
   await page.screenshot({path:info.outputPath('archive-layout.png'),fullPage:true,animations:'disabled'});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await dialog.locator('.el-dialog__headerbtn').click();await page.goto('/templates');await expect(page.locator('.identity-table-scroll')).toHaveCSS('border-top-width','0px');await expect(page.locator('.art-native-table')).toHaveCSS('border-top-width','0px');
  });
@@ -64,7 +64,7 @@ test('深色下拉与个人日程颜色跟随主题，归档浮层不出现白�
  await page.goto('/');await page.getByRole('button',{name:'切换主题',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
  const expected=await page.evaluate(()=>{const node=document.createElement('i');node.style.color='var(--rs-danger)';document.body.append(node);const color=getComputedStyle(node).color;node.remove();return color;});
  await expect(page.locator('.calendar-event-mark[data-color=danger]')).toHaveCSS('background-color',expected);
- await page.goto('/materials');await page.getByRole('button',{name:'历史批量归档',exact:true}).click();const dialog=page.getByRole('dialog',{name:'历史材料智能归档',exact:true});await dialog.getByLabel('选择上传文件',{exact:true}).setInputFiles({name:'合成归档.txt',mimeType:'text/plain',buffer:Buffer.from('活动时间：2025年2月21日')});await expect(dialog.getByText('已自动整理。确认整批归属后即可一键归档，不需要逐个勾选文件。',{exact:true})).toBeVisible({timeout:30000});await dialog.getByRole('combobox',{name:'目标项目',exact:true}).click();
+ await page.goto('/materials');await page.getByRole('button',{name:'历史批量归档',exact:true}).click();const dialog=page.getByRole('dialog',{name:'历史材料智能归档',exact:true});await dialog.getByLabel('选择上传文件',{exact:true}).setInputFiles({name:'合成归档.txt',mimeType:'text/plain',buffer:Buffer.from('活动时间：2025年2月21日')});await expect(dialog.getByRole('heading',{name:'归档预览',exact:true})).toBeVisible({timeout:30000});await dialog.getByRole('combobox',{name:'目标项目',exact:true}).click();
  const surface=await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--rs-surface').trim());await expect(page.locator('.el-popper.art-select-dropdown').filter({visible:true})).toHaveCSS('background-color',surface.startsWith('#')?'rgb(22, 22, 24)':surface);
  await page.screenshot({path:info.outputPath('archive-dark.png'),fullPage:true,animations:'disabled'});
 });

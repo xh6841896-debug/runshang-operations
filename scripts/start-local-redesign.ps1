@@ -5,7 +5,14 @@ $ErrorActionPreference='Stop'
 $sourceRoot=Split-Path -Parent $PSScriptRoot
 $temporaryRoot=Split-Path -Parent $sourceRoot
 $workspaceRoot=Split-Path -Parent $temporaryRoot
-$toolsRoot=Join-Path $workspaceRoot '04_开发代码/.tools'
+# 优先使用当前应用的本机工具，兼容从既有工作区复制出来的试用源码。
+$toolsRoot=@(
+  (Join-Path $sourceRoot '.tools')
+  (Join-Path $temporaryRoot '04_开发代码/.tools')
+  (Join-Path $workspaceRoot 'app/.tools')
+  (Join-Path $workspaceRoot '04_开发代码/.tools')
+) | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'trial/credentials.json') -PathType Leaf } | Select-Object -First 1
+if(!$toolsRoot){throw '找不到本机试用配置，请先按本地运行文档准备试用环境'}
 $runtimeRoot=Join-Path $temporaryRoot 'local-runtime-4916cb8'
 $c=Get-Content -LiteralPath (Join-Path $toolsRoot 'trial/credentials.json') -Raw | ConvertFrom-Json
 $oldPg="runshang-trial-pg-$($c.suffix)";$oldRedis="runshang-trial-redis-$($c.suffix)"

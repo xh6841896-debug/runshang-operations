@@ -1,11 +1,12 @@
-/* 同一帧透明前景叠加两张独立原图，尺寸跟随 1280×1152 的侧屏比例。 */
+/* 同一帧透明前景叠加共用主视觉，两屏均完整保留 1280×1152 的原图。 */
 .film-studio.embedded{padding:16px}
 .film-studio.embedded .workspace{grid-template-columns:minmax(0,1fr) 228px;gap:16px}
 .embedded .preview-area{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center;background:#050f2a}
 .embedded .preview-area:not([data-screen="both"]){grid-template-columns:minmax(0,min(100%,calc(92dvh * 10 / 9)));justify-content:center}
 .embedded .stage{margin:0;background-position:center;background-repeat:no-repeat;background-size:100% 100%}
-.embedded .stage-left{background-image:url("/race-engine/visuals/screen-1.png")}
-.embedded .stage-right{background-image:url("/race-engine/visuals/screen-3.png")}
+/* 加赛提示跟随单块画布缩放，保留榜单和台阶的位置。 */
+.embedded .race-phase-note{position:absolute;inset:auto 6% 3%;padding:.45em 1em;border:1px solid #7addfc80;border-radius:.45em;background:#06183eee;color:#ecf9ff;font-size:clamp(10px,2.2vw,26px);text-align:center}
+.embedded .stage:is(.stage-left,.stage-right){background-image:url("/race-engine/visuals/side-screen-trade.png")}
 .embedded [data-screen="right"] .stage-left,.embedded [data-screen="left"] .stage-right{display:none}
 .embedded .preview-area:fullscreen{grid-template-columns:repeat(2,minmax(0,min(50vw,calc(100vh * 10 / 9))));justify-content:center;background:#02091e}
 .embedded .preview-area:fullscreen:not([data-screen="both"]){grid-template-columns:minmax(0,min(100vw,calc(100vh * 10 / 9)))}

@@ -12,8 +12,48 @@ let submissionId:string=crypto.randomUUID(),sequence=0;
 const errorElement=ref<HTMLElement>();
 watch(error,async value=>{if(value){await nextTick();errorElement.value?.focus();}});
 const endpoint=computed(()=>`/public/surveys/${encodeURIComponent(String(route.params.token))}`);
-async function load(){const current=++sequence,target=endpoint.value;loading.value=true;error.value='';survey.value=undefined;submitted.value=false;submissionId=crypto.randomUUID();try{const result=await apiRequest<PublicSurvey>(target);if(current!==sequence)return;survey.value=result;document.title=survey.value.name;try{const key='runshang.survey-submission.v1:'+survey.value!.id;submissionId=sessionStorage.getItem(key)||submissionId;sessionStorage.setItem(key,submissionId);submitted.value=sessionStorage.getItem(key+':done')==='true';}catch{/* 拒绝会话存储时仍允许本页填写和使用同一提交标识重试。 */}changed.value=false;answers.value={};}catch(cause){error.value=cause instanceof Error?cause.message:'问卷暂时无法读取，请稍后重试。';}finally{if(current===sequence)loading.value=false;}}
-async function submit(){if(!survey.value||sending.value)return;error.value='';const missing=survey.value.questions.find(question=>question.required&&(answers.value[question.code]===undefined||answers.value[question.code]===''||Array.isArray(answers.value[question.code])&&!(answers.value[question.code] as string[]).length));if(missing){error.value='请填写必答题：'+missing.title;return;}sending.value=true;try{await apiRequest(endpoint.value,{method:'POST',body:JSON.stringify({submissionId,revision:survey.value.revision,answers:answers.value})});submitted.value=true;answers.value={};try{sessionStorage.setItem('runshang.survey-submission.v1:'+survey.value.id+':done','true');}catch{/* 提交成功以服务端回执为准，本地存储不可用不改变结果。 */}}catch(cause){changed.value=cause instanceof ApiError&&cause.code==='SURVEY_CHANGED';error.value=cause instanceof Error?cause.message:'提交结果暂未确认，请保留本页并重试。';}finally{sending.value=false;}}
+function surveyKey(id:string){return 'runshang.survey-submission.v1:'+id;}
+async function load(){
+ const current=++sequence,target=endpoint.value;
+ loading.value=true;sending.value=false;error.value='';survey.value=undefined;submitted.value=false;
+ changed.value=false;answers.value={};submissionId=crypto.randomUUID();
+ try{
+  const result=await apiRequest<PublicSurvey>(target);
+  if(current!==sequence||target!==endpoint.value)return;
+  survey.value=result;document.title=result.name;
+  try{
+   const key=surveyKey(result.id);
+   submissionId=sessionStorage.getItem(key)||submissionId;
+   sessionStorage.setItem(key,submissionId);
+   submitted.value=sessionStorage.getItem(key+':done')==='true';
+  }catch{/* 拒绝会话存储时仍可在本页使用同一标识重试。 */}
+ }catch(cause){
+  if(current===sequence&&target===endpoint.value)error.value=cause instanceof Error?cause.message:'问卷暂时无法读取，请稍后重试。';
+ }finally{if(current===sequence&&target===endpoint.value)loading.value=false;}
+}
+async function submit(){
+ const form=survey.value;if(!form||sending.value)return;
+ error.value='';
+ const missing=form.questions.find(question=>{
+  const answer=answers.value[question.code];
+  return question.required&&(answer===undefined||answer===''||Array.isArray(answer)&&!answer.length);
+ });
+ if(missing){error.value='请填写必答题：'+missing.title;return;}
+ const current=sequence,target=endpoint.value;
+ sending.value=true;
+ try{
+  await apiRequest(target,{method:'POST',body:JSON.stringify({submissionId,revision:form.revision,answers:answers.value})});
+  // 迟到的成功回执仍记给原问卷。只有当前请求可以更新可见表单。
+  try{sessionStorage.setItem(surveyKey(form.id)+':done','true');}
+  catch{/* 提交成功以服务端回执为准。 */}
+  if(current!==sequence||target!==endpoint.value)return;
+  submitted.value=true;answers.value={};
+ }catch(cause){
+  if(current!==sequence||target!==endpoint.value)return;
+  changed.value=cause instanceof ApiError&&cause.code==='SURVEY_CHANGED';
+  error.value=cause instanceof Error?cause.message:'提交结果暂未确认，请保留本页并重试。';
+ }finally{if(current===sequence&&target===endpoint.value)sending.value=false;}
+}
 watch(()=>route.params.token,load,{immediate:true});
 </script>
 <template>

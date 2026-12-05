@@ -35,7 +35,7 @@ public class RaceService {
             @NotNull @jakarta.validation.Valid RaceState.ScreenLayout left,
             @NotNull @jakarta.validation.Valid RaceState.ScreenLayout right) {}
     public record PresentationInput(@NotNull @PositiveOrZero Long revision,
-            @NotBlank @Pattern(regexp="LIVE|CLASSIC|STEPS|MOUNTAIN") String presentation,
+            @NotBlank @Pattern(regexp="LIVE|STEPS") String presentation,
             @Pattern(regexp="ROUND2|QUALIFIED|ROUND3|AWARDS|SCORE|RESET") String demoAction,
             @Min(1) @Max(10) Integer teamNo,Integer delta) {}
     private final JdbcTemplate jdbc;
@@ -227,7 +227,13 @@ public class RaceService {
         var row=rows.getFirst(); decode(row); return row;
     }
     private void decode(Map<String,Object> row) {
-        try { row.put("state",mapper.readValue((String)row.get("state"),RaceState.class)); }
+        try {
+            var state=mapper.readValue((String)row.get("state"),RaceState.class);
+            // 已保存的旧彩排继续沿用原进度，以当前台阶版重放。
+            if ("MOUNTAIN".equals(state.screenPresentation) || "CLASSIC".equals(state.screenPresentation))
+                state.screenPresentation="STEPS";
+            row.put("state",state);
+        }
         catch (java.io.IOException e) { throw new IllegalStateException("比赛快照格式异常",e); }
         boolean write=directory.actor().getAuthorities().stream().anyMatch(a->a.getAuthority().equals("race:manage"));
         row.put("canManage",write&&(directory.admin() || row.get("createdBy").equals(directory.actor().employeeId()) || directory.canManage()&&row.get("departmentId").equals(directory.actor().departmentId())));

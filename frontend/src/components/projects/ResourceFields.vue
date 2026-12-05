@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import ArtInputSelect from "../art/ArtInputSelect.vue";
 import { computed } from "vue";
-import type { ResourceProfile, ResourceKind } from "../../api/resources";
+import { partnerTypes, type ResourceProfile, type ResourceKind } from "../../api/resources";
 import RegionPicker from "../RegionPicker.vue";
 /** 主档与流程内新增共享字段、必填约束及历史字段保留规则；不自动将联系人变成账号。 */
 const props=defineProps<{kind:ResourceKind}>();
@@ -13,17 +13,20 @@ const enterpriseCategory = computed({ get: () => form.value.profile.industry || 
 <template>
   <!-- 常用字段直接填写；类型专属必填项不折叠，联系人仍只是资源资料而非系统账号。 -->
   <div class="identity-fields">
-    <label>{{ $t("名称") }}<input name="name" v-model="form.name" required maxlength="160" /></label>
+    <label>{{ $t(kind === "LECTURER" ? "姓名" : "名称") }}<input name="name" v-model="form.name" required maxlength="160" /></label>
     <fieldset v-if="kind === 'LECTURER'">
       <legend>{{ $t("讲师类型 *") }}</legend>
       <div class="resource-type-options"><label v-for="type in ['个人','机构']" :key="type"><input name="profile.resourceType" v-model="form.profile.resourceType" type="radio" :value="type" required />{{ $t(type) }}</label></div>
     </fieldset>
     <label v-else-if="kind === 'ENTERPRISE'">{{ $t("行业 / 资源类型") }}<ArtInputSelect preference-key="industry" name="profile.industry" v-model="enterpriseCategory" :options="['制造业','商贸流通','物流运输','信息技术','专业服务']" maxlength="100" /></label>
-    <label v-else>{{ $t("资源类型") }}<ArtInputSelect preference-key="resourceType" name="profile.resourceType" v-model="form.profile.resourceType" :options="kind==='VENUE'?['培训教室','会议室','报告厅','活动场地']:['协办单位','服务机构','行业协会']" :required="kind === 'VENUE'" maxlength="30" /></label>
+    <label v-else>{{ $t("资源类型") }}<ArtInputSelect preference-key="resourceType" name="profile.resourceType" v-model="form.profile.resourceType" :options="kind==='VENUE'?['培训教室','会议室','报告厅','活动场地']:partnerTypes" :required="kind === 'VENUE'" maxlength="30" /></label>
     <!-- 名称与分类成组，联系方式并排，地区独占一行时不挤占联系人与电话的对应关系。 -->
     <label :class="{'full-width':kind !== 'VENUE'}">{{ $t("地区") }}<RegionPicker name="region" v-model="form.region" /></label>
     <label v-if="kind === 'VENUE'">{{ $t("场地地址") }}<input name="profile.address" v-model="form.profile.address" required maxlength="500" /></label>
-    <!-- 所属机构沿用档案历史值，普通编辑不覆盖该字段。 --><label v-if="kind==='LECTURER'&&form.profile.resourceType==='个人'">讲师本人电话<input name="profile.lecturerPhone" v-model="form.profile.lecturerPhone" maxlength="40" /></label>
+    <!-- 机构名称沿用资源资料字段，切换类型时保留已有历史值。 -->
+    <label v-if="kind==='LECTURER'&&form.profile.resourceType==='机构'">{{ $t("机构名称") }}<input name="profile.organization" v-model="form.profile.organization" maxlength="160" /></label>
+    <label v-if="kind==='LECTURER'&&form.profile.resourceType==='个人'">讲师本人电话<input name="profile.lecturerPhone" v-model="form.profile.lecturerPhone" maxlength="40" /></label>
+    <label v-if="kind==='LECTURER'">{{ $t("职务") }}<input name="profile.position" v-model="form.profile.position" maxlength="100" /></label>
     <label>{{ kind==='LECTURER'?$t("助理 / 机构联系人"):$t("联系人") }}<input name="profile.contact" v-model="form.profile.contact" maxlength="100" /></label>
     <label>{{ kind==='LECTURER'?$t("联系人电话"):$t("联系电话") }}<input name="profile.phone" v-model="form.profile.phone" maxlength="40" /></label>
   </div>

@@ -25,9 +25,15 @@ public class ResourceService {
             @NotNull @Size(max=1000) String businessStatus,@NotNull @Size(max=1000) String expertise,
             @NotNull @Size(max=160) String organization,@NotNull @Size(max=30) String resourceType,
             @Min(0) @Max(100000) int capacity,@NotNull @Size(max=1000) String facilities,
-            @NotNull @Size(max=1000) String logistics,@NotNull @Size(max=2000) String notes,@Size(max=40) String lecturerPhone) {
+            @NotNull @Size(max=1000) String logistics,@NotNull @Size(max=2000) String notes,@Size(max=40) String lecturerPhone,@Size(max=100) String position) {
         // 旧主档的 phone 继续表示原联系人电话，新增本人电话不改变历史字段含义。
-        public Profile { lecturerPhone=lecturerPhone==null?"":lecturerPhone; }
+        public Profile {
+            lecturerPhone=lecturerPhone==null?"":lecturerPhone;
+            position=position==null?"":position;
+        }
+        public Profile(String contact,String phone,String address,String industry,String businessStatus,String expertise,String organization,String resourceType,int capacity,String facilities,String logistics,String notes,String lecturerPhone) {
+            this(contact,phone,address,industry,businessStatus,expertise,organization,resourceType,capacity,facilities,logistics,notes,lecturerPhone,"");
+        }
         public Profile(String contact,String phone,String address,String industry,String businessStatus,String expertise,String organization,String resourceType,int capacity,String facilities,String logistics,String notes) {
             this(contact,phone,address,industry,businessStatus,expertise,organization,resourceType,capacity,facilities,logistics,notes,"");
         }
@@ -55,12 +61,20 @@ public class ResourceService {
     public Map<String,Object> list(Kind kind,String search,int page,String region,String category,String state) {
         if(page<0 || page>100000 || search.length()>160 || region.length()>100 || category.length()>100 || !Set.of("","ACTIVE","DISABLED","REVIEW","MERGED").contains(state)) fail("INVALID_FILTER","查询条件超出范围");
         String classification="CASE WHEN kind='ENTERPRISE' THEN coalesce(nullif(profile->>'industry',''),profile->>'resourceType','') ELSE coalesce(profile->>'resourceType','') END";
-        String where=" WHERE deleted_at IS NULL AND kind=? AND (? OR status='ACTIVE') AND (concat_ws(' ',name,region,profile->>'organization',profile->>'expertise',profile->>'contact',profile->>'phone',profile->>'lecturerPhone') ILIKE ? ESCAPE '!') AND region ILIKE ? ESCAPE '!' AND (?='' OR ("+classification+")=?) AND (?='' OR status=?)";
-        Object[] args={kind.name(),directory.canManageResources(),pattern(search),pattern(region),category,category,state,state};
-        var paged=new ArrayList<Object>(Arrays.asList(args));paged.add(page*25);
+        String where=" WHERE deleted_at IS NULL AND kind=? AND (? OR status='ACTIVE')";
+        var args=new ArrayList<Object>(List.of(kind.name(),directory.canManageResources()));
+        // 空关键词和地区原本匹配所有条目，省略后可避免默认列表逐行拼接主档及 JSON 字段。
+        if(!search.trim().isEmpty()){
+            where+=" AND concat_ws(' ',name,region,profile->>'organization',profile->>'expertise',profile->>'contact',profile->>'phone',profile->>'lecturerPhone') ILIKE ? ESCAPE '!'";
+            args.add(pattern(search));
+        }
+        if(!region.trim().isEmpty()){where+=" AND region ILIKE ? ESCAPE '!'";args.add(pattern(region));}
+        if(!category.isEmpty()){where+=" AND ("+classification+")=?";args.add(category);}
+        if(!state.isEmpty()){where+=" AND status=?";args.add(state);}
+        var paged=new ArrayList<>(args);paged.add(page*25);
         var rows=jdbc.queryForList("SELECT id,kind,name,region,"+COVER+",credit_code AS \"creditCode\",profile::text,status,revision FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",paged.toArray());
         rows.forEach(this::decode);
-        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,args)),"page",page);
+        return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,args.toArray())),"page",page);
     }
     private String pattern(String value){return "%"+value.trim().replace("!","!!").replace("%","!%").replace("_","!_")+"%";}
     /** 主照片维护沿用资源读写权限与主档修订号；文件必须是该资源仍可读取的图片。 */
@@ -83,10 +97,8 @@ public class ResourceService {
         var rows=jdbc.queryForList("SELECT id,kind,name,region,status FROM business_resource"+where+" ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?",kind.name(),pattern,pattern,page*25);
         return Map.of("items",rows,"total",Objects.requireNonNull(jdbc.queryForObject("SELECT count(*) FROM business_resource"+where,Long.class,kind.name(),pattern,pattern)),"page",page);
     }
-    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
-    public UUID save(UUID id,Input input) {
-        directory.lockForWrite(); Map<String,Object> before=id==null?null:require(id);
-        if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind")) || "MERGED".equals(before.get("status"))) fail("RESOURCE_IMMUTABLE","不能更改资源类型或编辑已合并来源"); }
+    /** 表单及批量导入预览共用资源类型与必填项规则。 */
+    static void validateProfile(Input input) {
         if (input.kind()!=Kind.ENTERPRISE && !input.creditCode().isBlank()) fail("RESOURCE_CREDIT_KIND","只有企业资源使用统一社会信用代码");
         if (input.kind()==Kind.LECTURER && !Set.of("个人","机构").contains(input.profile().resourceType())) throw new ApiException("LECTURER_TYPE","讲师类型须为个人或机构",HttpStatus.BAD_REQUEST,Map.of("profile.resourceType","请选择个人或机构"));
         // 场地规则在字段旁反馈；空白字符串同样无效，不能只依赖浏览器 required。
@@ -96,6 +108,12 @@ public class ResourceService {
             if (input.profile().address().isBlank()) fields.put("profile.address","请填写场地地址");
             if (!fields.isEmpty()) throw new ApiException("VENUE_REQUIRED","场地必须填写类型和地址",HttpStatus.BAD_REQUEST,fields);
         }
+    }
+    @PreAuthorize("hasAuthority('resource:read') and hasAuthority('resource:manage')")
+    public UUID save(UUID id,Input input) {
+        directory.lockForWrite(); Map<String,Object> before=id==null?null:require(id);
+        if (before!=null) { revision(before,input.revision()); if (!input.kind().name().equals(before.get("kind")) || "MERGED".equals(before.get("status"))) fail("RESOURCE_IMMUTABLE","不能更改资源类型或编辑已合并来源"); }
+        validateProfile(input);
         String state=input.status();
         // 无信用代码的相似企业进入人工复核队列，不能被新项目选用；明确复核后才启用。
         if (input.kind()==Kind.ENTERPRISE && input.creditCode().isBlank() && !input.duplicateReviewed()) {

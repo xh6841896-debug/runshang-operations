@@ -9,7 +9,8 @@ it("root and prefixed deployments resolve paths consistently", () => {
   vi.stubEnv("BASE_URL", "/hwpx/");
   expect(appPath("/registration/token")).toBe("/hwpx/registration/token");
   expect(appPath("api/v1/public/wechat/start")).toBe("/hwpx/api/v1/public/wechat/start");
-  expect(appPath("race-engine/index.html")).toBe("/hwpx/race-engine/index.html");
+  // 台阶播放器在 H5 子目录同样使用基路径。
+  expect(appPath("race-engine/variants/index.html")).toBe("/hwpx/race-engine/variants/index.html");
 });
 it("writes obtain CSRF and send the request beneath the deployment directory", async () => {
   vi.stubEnv("BASE_URL", "/hwpx/");

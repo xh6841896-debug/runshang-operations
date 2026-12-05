@@ -45,6 +45,36 @@ class ContractTest(unittest.TestCase):
         source["document"]["objects"][0]["width"]=float("nan")
         with self.assertRaises(ValueError):validate(source)
 
+    def test_larger_scenes_keep_each_renderable_object(self):
+        # 渲染器按实际接收的数组验证边界，600 件全部保留，第 601 件拒绝。
+        source = sample()
+        chair = {"type":"CHAIR","x":3,"y":4,"width":.5,"length":.5,"height":.9,"rotation":0,"color":"#abcdef"}
+        source["document"]["objects"] = [chair.copy() for _ in range(600)]
+        self.assertEqual(len(validate(source)["document"]["objects"]), 600)
+        source["document"]["objects"].append(chair)
+        with self.assertRaisesRegex(ValueError, "600 件可渲染物品"):
+            validate(source)
+
+    def test_screen_curve_is_preserved_and_uses_curved_footprint(self):
+        # 两个方向都保留。贴近墙边时直屏可放置，弧形屏的拱高会超出房间边界。
+        source = sample()
+        item = {"type":"SCREEN","x":3,"y":4,"width":4,"length":.15,"height":1,"rotation":0,"color":"#abcdef"}
+        source["document"]["objects"] = [item]
+        for angle in (-120,0,70,120):
+            item["screenCurve"] = angle
+            self.assertEqual(validate(source)["document"]["objects"][0]["screenCurve"], angle)
+        item["screenCurve"] = 121
+        with self.assertRaises(ValueError):
+            validate(source)
+        item.update(type="TABLE",screenCurve=70)
+        with self.assertRaisesRegex(ValueError,"只有屏幕"):
+            validate(source)
+        item.update(type="SCREEN",screenCurve=0,y=.2)
+        validate(source)
+        item["screenCurve"] = 120
+        with self.assertRaisesRegex(ValueError,"超出画布"):
+            validate(source)
+
     def test_camera_must_stay_in_current_footprint(self):
         source=sample();source["camera"]={"x":1,"y":1,"targetX":6,"targetY":8,"eyeHeight":1.6}
         self.assertEqual(validate(source)["camera"]["eyeHeight"],1.6)

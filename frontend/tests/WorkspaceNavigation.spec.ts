@@ -65,7 +65,12 @@ describe("模块导航与页面层级", () => {
     // 图片工具与赛事是同级入口，员工无需独立项目权限即可进入工具页。
     expect(wrapper.findAll(".art-menu-link-row > a").map(a => a.text())).toEqual(["工作台", "赛事大屏", "AI 生图与分层"]);
     expect(routerFor().resolve("/ai-images").meta.public).not.toBe(true);
-    expect(wrapper.findAll(".art-menu-parent").map(a=>a.text())).toEqual(["项目管理","执行协作","共享资源","系统管理"]);
+    // 只读员工从执行协作进入唯一的材料与文件入口，菜单不因旧文件入口露出系统管理分组。
+    expect(wrapper.findAll(".art-menu-parent").map(a=>a.text())).toEqual(["项目管理","执行协作","共享资源"]);
+    await wrapper.get('button[aria-label="执行协作子菜单"]').trigger("click");
+    const menu=wrapper.get(".art-menu");
+    expect(menu.findAll('a[href="/materials"]').map(link=>link.text())).toEqual(["材料与文件"]);
+    expect(menu.findAll('a[href="/files"]')).toHaveLength(0);
     expect(wrapper.find(".art-menu").text()).not.toContain("系统设置");
     expect(wrapper.get("nav[aria-label='页面位置']").text()).toBe("项目管理");
     expect(wrapper.get(".art-header").text()).not.toContain("培训及会展项目管理系统");

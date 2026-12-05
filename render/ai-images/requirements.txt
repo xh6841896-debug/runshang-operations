@@ -2,5 +2,10 @@
 requests==2.34.2
 Pillow==12.2.0
 psd-tools==1.27.0
+# 仅订阅本机 ComfyUI 采样事件，产物仍使用既有 HTTP 流程。
+websocket-client==1.9.0
 # 逐带混合原图像素和模型图层，控制高分辨率导出的内存占用。
 numpy==2.5.5
+# 拆层时在 CPU 上识别候选文字，只在本地修复被字形遮住的像素。
+onnxruntime==1.32.0
+opencv-python-headless==4.14.0.94

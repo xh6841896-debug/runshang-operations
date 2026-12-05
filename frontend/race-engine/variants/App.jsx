@@ -4,7 +4,7 @@ import { FinaleSequence } from './finale-sequence.js';
 import './prototype.css';
 import './opening.css';
 
-const query=new URLSearchParams(location.search),mountain=query.get('variant')==='tiandu';
+const query=new URLSearchParams(location.search);
 const screens=[['both','双屏'],['left','1 号屏'],['right','3 号屏']];
 const scenes=[['round2','第二关榜单'],['qualification','五强晋级'],['transition','晋级转场'],['round3','第三关舞台']];
 const load=file=>new Promise((resolve,reject)=>{
@@ -23,13 +23,12 @@ export function App(){
   useEffect(()=>{
     let disposed=false;
     const images=['fuxiaochuang-actions-v9.png','title-v7.png','title-summit-v12.png','fuxiaochuang-flags-v12.png','trophy-summit-v17.png','fuxiaochuang-expressions-v16.png','system-awards/finale-loop.png','fuxiaochuang.png'];
-    const stage=mountain?import('./mountain-stage.js').then(async ({MountainStage,loadTianduTerrain})=>({MountainStage,terrain:await loadTianduTerrain()})):null;
-    Promise.all([...images.map(load),stage]).then(([host,title,summitTitle,flags,trophy,expressions,awardsPoster,originalHost,model])=>{
+    Promise.all(images.map(load)).then(([host,title,summitTitle,flags,trophy,expressions,awardsPoster,originalHost])=>{
       if(disposed)return;
       const copy=mirror.current.getContext('2d');
       const present=()=>{copy.clearRect(0,0,1280,1152);copy.drawImage(canvas.current,0,0);};
       movie.current=new CinematicOpening(canvas.current,{host,title,present},setView,()=>{});
-      finale.current=new FinaleSequence(movie.current,{summitTitle,flags,trophy,expressions,awardsPoster,originalHost,...model},setScene);
+      finale.current=new FinaleSequence(movie.current,{summitTitle,flags,trophy,expressions,awardsPoster,originalHost},setScene);
       const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
       movie.current.loop=false;setReady(true);
       const start=query.get('scene');
@@ -64,7 +63,7 @@ export function App(){
         <figure className="stage stage-right" aria-label="3 号屏"><canvas ref={mirror} width="1280" height="1152" /></figure>
       </section>
       <aside className="controls" aria-label="演示控制">
-        <div className="panel-heading"><span className="eyebrow">{mountain?'天都峰 3D 版':'台阶动画版'}</span><span className="status-dot">{ready?'已就绪':'准备素材'}</span></div>
+        <div className="panel-heading"><span className="eyebrow">台阶动画版</span><span className="status-dot">{ready?'已就绪':'准备素材'}</span></div>
         <nav className="preview-screens" aria-label="预览屏幕">{screens.map(([id,label])=><button key={id} aria-pressed={id===screen} onClick={()=>setScreen(id)}>{label}</button>)}</nav>
         <nav className="scene-nav" aria-label="赛事场景">{scenes.map(([id,label])=><button key={id} aria-pressed={scene.mode===id} disabled={disabled} onClick={()=>select(id)}>{label}</button>)}</nav>
         {error&&<p role="alert">{error}</p>}
@@ -75,7 +74,6 @@ export function App(){
           {notice&&<p className="event-message" role="status">{notice}</p>}
         </>}
         {round3&&<>
-          {mountain&&<div className="action-grid"><button disabled={disabled} onClick={()=>finale.current.stage.world.rotate(-1)}>向左旋转</button><button disabled={disabled} onClick={()=>finale.current.stage.world.rotate(1)}>向右旋转</button><button className="wide" disabled={disabled} onClick={()=>finale.current.mountainDemo()}>查看五队进度示例</button></div>}
           <ol className="demo-scores" aria-label="五队演示计分">
             {scene.teams.map((team,index)=><li key={team.name}><div><b>{String(index+1).padStart(2,'0')} · {team.name}</b><span>{team.score} 分</span></div><div className="action-grid">{[10,30,-10].map(delta=><button key={delta} disabled={disabled||scene.finishers.includes(index)} onClick={()=>change(index,delta)}>{delta>0?'+':''}{delta}</button>)}</div></li>)}
           </ol>

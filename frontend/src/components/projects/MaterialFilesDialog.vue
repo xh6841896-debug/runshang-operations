@@ -1,92 +1,161 @@
-<!-- 界面固定文案使用语言字典；业务名称、表单值和原始记录保持原文。 -->
+<!-- 项目材料按附件收集，文件名和相对路径来自已授权的文件记录。 -->
 <script setup lang="ts">
+import { computed, defineAsyncComponent, onMounted, ref } from "vue";
 import { dateLocale } from "../../locales";
-// 语言只作用于日期和操作提示，不改变业务状态值、记录正文或提交数据。
-
-// 现有业务表单使用 Art 容器，字段名称、原生校验及提交权限沿用本组件的处理。
-import { defineAsyncComponent } from "vue";
-const ArtVideoPlayer=defineAsyncComponent(()=>import("../art/ArtVideoPlayer.vue"));
-const video=ref<{url:string;name:string}>();
-import { useFormFeedback } from "../../composables/useFormFeedback";
-import { useTransientMessage } from "../../composables/useTransientMessage";
-import { onMounted, ref } from "vue";
+import { ApiError, apiRequest, uploadFile } from "../../api/http";
+import type { MaterialItem } from "../../api/materials";
+import { formatFileSize, type FilePolicy, type UploadAction } from "../../files/upload";
 import UploadQueue from "../files/UploadQueue.vue";
-import type { FilePolicy, UploadAction } from "../../files/upload";
-import { apiRequest, uploadFile } from "../../api/http";
-import { materialApi, type MaterialItem, type MaterialCategory } from "../../api/materials";
-import OperationReason from "../OperationReason.vue";
+import AppIcon from "../AppIcon.vue";
+import ArtIcon from "../art/ArtIcon.vue";
+import { Icon } from "@iconify/vue";
+import imageIcon from "@iconify-icons/ri/image-line";
 
-// 表单字段错误在控件旁显示；权限、连接等系统错误仍保留页面提示。
-const formFeedback = useFormFeedback();
-/** 上传、分类与定稿集中维护；签名地址只在授权下载时使用，历史版本和反馈继续保留。 */
-const props = defineProps<{ projectId: string; item: MaterialItem; canEdit: boolean }>();
-const emit = defineEmits<{ close: [] }>();
-interface Version { id: string; version: number; filename: string; sizeBytes: number; uploadedAt: string; uploadedBy: string; description: string }
-interface Review { id: string; versionId: string; action: string; recipient: string; feedback: string; resolution: string; occurredOn: string; actorName: string }
-interface MaterialRecord { original_path?: string; revision: number; final_version_id: string | null; supplementary: boolean; status: string; category_id: string | null; directory_name: string; name: string; description: string; required: boolean; work_id: string | null; activity_id: string | null; service_id: string | null; owner_id: string | null; due_date: string | null }
-interface Files { uploadEnabled: boolean; canUpload: boolean; material: MaterialRecord; versions: Version[]; reviews: Review[] }
-const policy = ref<FilePolicy>();
-const data = ref<Files>(), busy = ref(false), error = ref(""), notice = useTransientMessage(), reason = ref("");
-const categories = ref<MaterialCategory[]>([]), category = ref<string | null>(null), directoryName = ref("项目材料");
-const versionId = ref(""), action = ref("SUBMITTED"), recipient = ref(""), feedback = ref(""), resolution = ref(""), occurredOn = ref("");
-const reviewLabels: Record<string, string> = { SUBMITTED: "已送审", FEEDBACK: "收到反馈", VOID: "已作废" };
-const root = `/projects/${props.projectId}/materials/${props.item.id}`;
-async function read() {
-  const [files, cats, limits] = await Promise.all([apiRequest<Files>(`${root}/files`), materialApi.categories(), apiRequest<FilePolicy>("/resource-files/policy")]);
-  policy.value = limits;
-  data.value = files; categories.value = cats;
-  category.value = files.material.category_id || cats.find(item => item.status === "ACTIVE" && item.name === "过程记录")?.id || cats.find(item => item.status === "ACTIVE")?.id || null;
-  directoryName.value = files.material.directory_name || "项目材料";
+const ArtVideoPlayer=defineAsyncComponent(()=>import("../art/ArtVideoPlayer.vue"));
+const props=defineProps<{projectId:string;item:MaterialItem}>();
+const emit=defineEmits<{close:[]}>();
+interface Version {id:string;version:number;filename:string;sizeBytes:number;uploadedAt:string;uploadedBy:string;description:string;originalPath?:string;voided?:boolean}
+interface Files {
+  uploadEnabled:boolean;
+  canUpload:boolean;
+  material:{original_path?:string;revision:number};
+  versions:Version[];
 }
-async function load() { busy.value = true; error.value = ""; try { await read(); } catch (cause) { error.value = formFeedback.message(cause, "文件记录读取失败。"); } finally { busy.value = false; } }
-// 分类修改使用服务端刚读取的清单与修订号，避免用弹窗打开前的旧属性覆盖并发更新。
-async function classify() {
-  if (!data.value) return;
-  const item = data.value.material;
-  if (category.value === item.category_id && directoryName.value === item.directory_name) return;
-  await materialApi.save(props.projectId, props.item.id, { name: item.name, description: item.description, required: item.required, categoryId: category.value, workId: item.work_id, activityId: item.activity_id, serviceId: item.service_id, ownerId: item.owner_id, dueDate: item.due_date?.slice(0, 10) || null, directoryName: directoryName.value, revision: item.revision, reason: "" });
-  item.revision++; item.category_id = category.value; item.directory_name = directoryName.value;
+
+const root=`/projects/${props.projectId}/materials/${props.item.id}`;
+const policy=ref<FilePolicy>(),data=ref<Files>(),error=ref(""),loading=ref(false),working=ref(false);
+const video=ref<{url:string;name:string}>();
+// 仅用已授权附件的原始相对路径组织目录；无路径的历史附件仍可在根目录查看。
+const directory=ref<string[]>([]);
+const listing=computed(()=>{
+  const folders=new Set<string>(), files:Version[]=[];
+  for(const file of data.value?.versions || []){
+    const parts=(file.originalPath || file.filename).replaceAll('\\','/').split('/').filter(Boolean);
+    parts.pop();
+    if(!directory.value.every((part,index)=>parts[index]===part))continue;
+    const child=parts[directory.value.length];
+    if(child)folders.add(child);else files.push(file);
+  }
+  return {folders:[...folders].sort((a,b)=>a.localeCompare(b,'zh-CN')),files};
+});
+let uploaded=false;
+async function readFiles(){data.value=await apiRequest<Files>(`${root}/files`);}
+async function load(){
+  if(loading.value||working.value)return;
+  loading.value=true;error.value="";
+  try{
+    await readFiles();
+    if(data.value?.canUpload&&data.value.uploadEnabled&&!policy.value)policy.value=await apiRequest<FilePolicy>("/resource-files/policy");
+  }catch(cause){error.value=cause instanceof Error?cause.message:"文件记录读取失败，请重试。";}
+  finally{loading.value=false;}
 }
-async function saveClassification() { if (busy.value) return; busy.value = true; error.value = ""; try { await classify(); notice.value = "分类已保存。"; } catch (cause) { error.value = formFeedback.message(cause, "分类保存失败。"); } finally { busy.value = false; } }
-async function submit(path: string, body: BodyInit) { if (busy.value) return; busy.value = true; error.value = ""; try { await apiRequest(`${root}${path}`, { method: "POST", body }); notice.value = "操作已保存。"; await read(); reason.value = ""; } catch (cause) { error.value = formFeedback.message(cause, "文件操作失败。"); } finally { busy.value = false; } }
-// 串行队列每次读取最新修订号，不能把多个文件同时写入同一材料版本号。
-const upload: UploadAction = async (row, progress, signal) => {
-  await read(); if (!data.value?.canUpload) throw new Error("当前材料不允许上传。");
-  if (props.canEdit) await classify();
-  const form = new FormData(); form.append("file", row.file); form.append("revision", String(data.value.material.revision));
-  const result = await uploadFile(`${root}/files`, form, progress, signal);
-  try { await read(); } catch { error.value = "文件已保存，列表刷新失败，请重试读取。"; }
+
+// 队列按顺序追加，每份文件单独经过服务端扫描与修订校验，保留失败项以便补传。
+const upload:UploadAction=async(row,progress,signal)=>{
+  const current=data.value;
+  if(!current?.canUpload)throw new Error("当前材料不允许上传。");
+  error.value="";
+  const form=new FormData();
+  form.append("file",row.file);
+  form.append("revision",String(current.material.revision));
+  form.append("originalPath",row.path);
+  // 队列条目在重试时保留标识，服务端已入库时直接返回原文件版本。
+  form.append("uploadRequestId",row.id);
+  let result:string;
+  try{result=await uploadFile<string>(`${root}/files`,form,progress,signal);}
+  catch(cause){
+    // 并发更新后先回读再让用户决定是否补传，避免自动重复提交。
+    if(cause instanceof ApiError&&cause.status===409) {
+      try{await readFiles();}catch{/* 保留首次上传的失败原因。 */}
+    }
+    throw cause;
+  }
+  current.material.revision++;
+  uploaded=true;
   return result;
 };
-async function finalVersion(id: string | null) {
-  if (!data.value || busy.value) return;
-  busy.value = true; error.value = "";
-  try { if (id !== null) await classify(); await apiRequest(`${root}/final-version`, { method: "POST", body: JSON.stringify({ versionId: id, revision: data.value.material.revision, reason: id === null ? reason.value : "" }) }); notice.value = id === null ? "已取消定稿。" : "文件已定稿。"; reason.value = ""; await read(); }
-  catch (cause) { error.value = formFeedback.message(cause, "定稿操作失败。"); }
-  finally { busy.value = false; }
+async function uploadBusy(value:boolean){
+  working.value=value;
+  // 逐份追加只更新修订号；整批结束后再刷新列表，避免按文件重复读取全量记录。
+  if(!value&&uploaded){
+    uploaded=false;loading.value=true;
+    try{await readFiles();}
+    catch{error.value="文件已保存，列表刷新失败，请重试读取。";}
+    finally{loading.value=false;}
+  }
 }
-async function review() { await submit("/reviews", JSON.stringify({ versionId: versionId.value, action: action.value, recipient: recipient.value, feedback: feedback.value, resolution: resolution.value, occurredOn: occurredOn.value, reason: action.value === "VOID" ? reason.value : "" })); }
-async function download(id: string) { if (busy.value) return; busy.value = true; error.value = ""; try { const result = await apiRequest<{ url: string }>(`${root}/files/${id}/download`, { method: "POST" }); const anchor = document.createElement("a"); anchor.href = result.url; anchor.rel = "noreferrer"; anchor.referrerPolicy = "no-referrer"; anchor.click(); } catch (cause) { error.value = formFeedback.message(cause, "下载授权失败。"); } finally { busy.value = false; } }
-// 播放复用既有服务端授权下载地址，不能通过猜文件路径绕过私有文件权限。
-async function playVideo(id:string,name:string){error.value='';try{const result=await apiRequest<{url:string}>(`${root}/files/${id}/download`,{method:'POST'});video.value={url:result.url,name};}catch(cause){error.value=cause instanceof Error?cause.message:'视频读取失败，请重试。';}}
+
+const isVideo=(name:string)=>/\.(mp4|webm|mov)$/i.test(name);
+const isImage=(name:string)=>/\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(name);
+async function openFile(file:Version,play=false){
+  if(working.value||loading.value)return;
+  working.value=true;error.value="";
+  try{
+    // 每次打开先取得短期地址；页面不从原路径推导私有对象的位置。
+    const result=await apiRequest<{url:string}>(`${root}/files/${file.id}/download`,{method:"POST"});
+    if(play){video.value={url:result.url,name:file.filename};return;}
+    const anchor=document.createElement("a");
+    anchor.href=result.url;anchor.rel="noreferrer";anchor.referrerPolicy="no-referrer";anchor.click();
+  }catch(cause){error.value=cause instanceof Error?cause.message:"文件暂时无法打开，请重试。";}
+  finally{working.value=false;}
+}
 onMounted(load);
 </script>
+
 <template>
-  <el-dialog :model-value="true" :title="$t('{0} · 文件',[item.name])" width="min(800px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" @close="emit('close')">
-    <p v-if="busy" role="status">{{ $t("正在处理文件…") }}</p><p v-if="error" role="alert" class="identity-error">{{ $t(error) }}</p>
-    <template v-if="data"><p v-if="data.material.original_path" class="identity-muted">{{ $t("历史原路径：") }}{{ data.material.original_path }}</p>
-      <p v-if="!data.uploadEnabled" class="identity-muted">{{ $t("文件服务暂不可用。") }}</p>
-      <ArtForm v-field-errors="formFeedback" v-if="data.canUpload" class="identity-form" @submit.prevent="saveClassification">
-        <template v-if="canEdit"><div class="identity-fields"><label>{{ $t("类别") }}<ArtSelect name="categoryId" v-model="category"><option :value="null">{{ $t("待分类") }}</option><option v-for="cat in categories.filter(item => item.status === 'ACTIVE' || item.id === category)" :key="cat.id" :value="cat.id">{{ cat.name }}</option></ArtSelect></label><label>{{ $t("归档目录") }}<input name="directoryName" v-model="directoryName" required maxlength="100" /></label></div>
-        <button type="button" class="identity-link" :disabled="busy" @click="saveClassification">{{ $t("保存分类") }}</button></template>
-      </ArtForm>
-      <UploadQueue v-if="data.canUpload" :policy="policy" :upload="upload" :blocked="!data.uploadEnabled" @busy="busy=$event"><template #metadata><small>{{ $t("上传到当前材料，按文件分别追加不可变版本。") }}</small></template></UploadQueue>
-      <p v-if="!data.versions.length">{{ $t("暂无文件。") }}</p>
-      <ul><li v-for="version in data.versions" :key="version.id"><strong>V{{ version.version }} · {{ version.filename }}{{ data.material.final_version_id === version.id ? $t("（当前定稿）") : '' }}</strong><p>{{ version.uploadedBy }} · {{ new Date(version.uploadedAt).toLocaleString(dateLocale()) }} · {{ version.sizeBytes }}{{ $t(" 字节") }}</p><p v-if="version.description">{{ version.description }}</p><div class="identity-actions"><button v-if="/\.(mp4|webm|mov)$/i.test(version.filename)" class="identity-link" :disabled="busy || !data.uploadEnabled" @click="playVideo(version.id,version.filename)">{{ $t("播放视频") }}</button><button class="identity-link" :disabled="busy || !data.uploadEnabled" @click="download(version.id)">{{ $t("下载") }}</button><button v-if="canEdit && !data.material.supplementary && !data.material.final_version_id && data.material.status !== 'EXEMPT'" class="identity-link" :disabled="busy" @click="finalVersion(version.id)">{{ $t("将此版定稿") }}</button></div></li></ul>
-      <section v-if="canEdit && !data.material.supplementary && data.material.final_version_id"><h3>{{ $t("取消定稿") }}</h3><OperationReason v-model="reason" :options="['更新文件', '更正定稿版本', '重新核对']" /><button class="secondary-action" :disabled="busy" @click="finalVersion(null)">{{ $t("取消当前定稿") }}</button></section>
-      <section v-if="canEdit && !data.material.supplementary && !data.material.final_version_id && data.versions.length && data.material.status !== 'EXEMPT'"><h3>{{ $t("线下送审与反馈") }}</h3><ArtForm v-field-errors="formFeedback" class="identity-form" @submit.prevent="review"><label>{{ $t("版本") }}<ArtSelect name="versionId" v-model="versionId" required><option value="" disabled>{{ $t("请选择版本") }}</option><option v-for="version in data.versions" :key="version.id" :value="version.id">V{{ version.version }} · {{ version.filename }}</option></ArtSelect></label><label>{{ $t("操作") }}<ArtSelect name="action" v-model="action"><option value="SUBMITTED">{{ $t("登记送审") }}</option><option value="FEEDBACK">{{ $t("登记反馈") }}</option><option value="VOID">{{ $t("作废版本") }}</option></ArtSelect></label><label>{{ $t("发生日期") }}<ArtDatePicker name="occurredOn" v-model="occurredOn" type="date" required /></label><label>{{ $t("接收单位") }}<input name="recipient" v-model="recipient" :required="action === 'SUBMITTED'" maxlength="200" /></label><label>{{ $t("反馈意见") }}<textarea name="feedback" v-model="feedback" :required="action === 'FEEDBACK'" maxlength="3000" /></label><label>{{ $t("处理结果") }}<textarea name="resolution" v-model="resolution" :required="action === 'FEEDBACK'" maxlength="3000" /></label><OperationReason v-if="action === 'VOID'" v-model="reason" :options="['文件内容有误', '重复文件', '已替换版本']" /><button class="primary-action" :disabled="busy">{{ $t("保存送审记录") }}</button></ArtForm></section>
-      <section v-if="data.reviews.length"><h3>{{ $t("送审历史") }}</h3><ul><li v-for="record in data.reviews" :key="record.id">{{ record.occurredOn }} · {{ $t($t(reviewLabels[record.action]) || record.action) }} · {{ record.recipient }} · {{ record.actorName }}<p>{{ record.feedback }} {{ record.resolution }}</p></li></ul></section>
+  <el-dialog :model-value="true" :title="$t('{0} · 文件',[item.name])" width="min(720px, calc(100vw - 24px))"
+      :close-on-click-modal="false" :close-on-press-escape="!working" :show-close="!working" @close="emit('close')">
+    <p v-if="loading" role="status">{{ $t("正在读取文件…") }}</p>
+    <p v-if="error" role="alert" class="identity-error">{{ $t(error) }} <button type="button" class="identity-link" :disabled="loading||working" @click="load">{{ $t("重试读取") }}</button></p>
+    <template v-if="data">
+      <p v-if="data.material.original_path" class="materials-files-path">{{ $t("历史原路径：") }}{{ data.material.original_path }}</p>
+      <template v-if="data.canUpload&&data.uploadEnabled">
+        <p class="materials-files-hint">{{ $t("可一次上传多个文件或整个文件夹。文件保存后，材料自动标为已收集。") }}</p>
+        <UploadQueue compact folders :policy="policy" :upload="upload" :blocked="loading" @busy="uploadBusy"><template #metadata /></UploadQueue>
+      </template>
+      <p v-else-if="!data.uploadEnabled" class="identity-muted">{{ $t("文件服务暂不可用。") }}</p>
+
+      <section class="materials-files-saved" :aria-label="$t('已收集文件')">
+        <h3>{{ $t("已收集文件") }} <span>{{ data.versions.length }}</span></h3>
+        <p v-if="!data.versions.length" class="identity-muted">{{ $t("暂无文件。") }}</p>
+        <nav v-if="directory.length" aria-label="材料目录"><button class="identity-link" @click="directory=[]">全部文件</button><template v-for="(name,i) in directory" :key="i"> / <button class="identity-link" @click="directory=directory.slice(0,i+1)">{{name}}</button></template></nav>
+        <button v-for="name in listing.folders" :key="name" class="secondary-action" @click="directory.push(name)"><AppIcon name="folder" :size="16"/>{{name}}</button>
+        <ul v-if="listing.files.length">
+          <li v-for="file in listing.files" :key="file.id" class="materials-file">
+            <span class="materials-file-icon"><Icon v-if="isImage(file.filename)" :icon="imageIcon" width="20" height="20" aria-hidden="true" /><ArtIcon v-else :name="isVideo(file.filename)?'play':'file'" :size="20" /></span>
+            <div class="materials-file-info">
+              <div class="materials-file-name"><strong>{{ file.filename }}</strong><span class="materials-file-version" :aria-label="$t('上传编号 {0}',[file.version])">V{{ file.version }}</span><span v-if="file.voided" class="materials-file-version">{{ $t("历史已作废") }}</span></div>
+              <small>{{ formatFileSize(file.sizeBytes,dateLocale()) }} · {{ file.uploadedBy }} · <time :datetime="file.uploadedAt">{{ new Date(file.uploadedAt).toLocaleString(dateLocale()) }}</time></small>
+              <small v-if="file.originalPath&&file.originalPath!==file.filename" class="materials-file-path">{{ file.originalPath }}</small>
+              <small v-if="file.description">{{ file.description }}</small>
+            </div>
+            <div class="materials-file-actions">
+              <button v-if="isVideo(file.filename)" type="button" class="identity-link" :disabled="working||!data.uploadEnabled" @click="openFile(file,true)">{{ $t("播放视频") }}</button>
+              <button type="button" class="secondary-action" :disabled="working||!data.uploadEnabled" @click="openFile(file)"><AppIcon name="download" :size="16" />{{ $t("下载") }}</button>
+            </div>
+          </li>
+        </ul>
+      </section>
     </template>
-    <el-dialog v-if="video" :model-value="true" :title="video.name" width="min(960px,calc(100vw - 32px))" append-to-body @close="video=undefined"><ArtVideoPlayer :key="video.url" :url="video.url" :name="video.name" /></el-dialog>
+    <el-dialog v-if="video" :model-value="true" :title="video.name" width="min(960px,calc(100vw - 32px))" append-to-body @close="video=undefined">
+      <ArtVideoPlayer :key="video.url" :url="video.url" :name="video.name" />
+    </el-dialog>
   </el-dialog>
 </template>
+
+<style scoped>
+/* 文件身份、容量和可执行动作各占一栏，长路径在窄屏折行，上传编号只用作识别。 */
+.materials-files-hint,.materials-files-path{margin:0 0 12px;color:var(--rs-text-secondary);line-height:1.55;overflow-wrap:anywhere}
+.materials-files-saved{margin-top:20px}
+.materials-files-saved h3{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:var(--rs-font-size-body)}
+.materials-files-saved h3 span{color:var(--rs-text-secondary);font-weight:500}
+.materials-files-saved ul{margin:0;padding:0;list-style:none;border-top:1px solid var(--rs-border)}
+.materials-file{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:12px;padding:12px 0;border-bottom:1px solid var(--rs-border)}
+.materials-file-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--rs-surface-subtle);color:var(--rs-primary)}
+.materials-file-name,.materials-file-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.materials-file-name strong,.materials-file-info small{overflow-wrap:anywhere}
+.materials-file-info small{display:block;margin-top:4px;color:var(--rs-text-secondary)}
+.materials-file-version{padding:1px 6px;border:1px solid var(--rs-border);border-radius:5px;color:var(--rs-text-secondary);font-size:12px}
+.materials-file-actions .secondary-action{display:flex;align-items:center;gap:5px}
+@media(max-width:520px){.materials-file{grid-template-columns:auto minmax(0,1fr);gap:8px}.materials-file-actions{grid-column:2}}
+</style>

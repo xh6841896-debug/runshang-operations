@@ -3,10 +3,10 @@ import { apiRequest } from "./http";
 /** 场次独立创建，项目关联选填；两侧屏只读取这一份服务端快照，背景标识分别保存。 */
 export type RacePhase = "ROUND2" | "ROUND2_TIEBREAK" | "QUALIFIED" | "ROUND3" | "ROUND3_TIEBREAK" | "FINAL_REVIEW" | "AWARDS";
 export type RaceScreen = "left" | "right";
-// 仅决定两侧屏输出内容，历史场次未配置时沿用正式画面。
-export type RaceScreenPresentation = "LIVE" | "CLASSIC" | "STEPS" | "MOUNTAIN";
+// 正式场次和台阶彩排使用不同数据源，历史彩排由服务端映射到台阶入口。
+export type RaceScreenPresentation = "LIVE" | "STEPS";
 export const racePresentationNames: Record<RaceScreenPresentation,string> = {
-  LIVE:"正式画面", CLASSIC:"线上原版", STEPS:"台阶动画版", MOUNTAIN:"山体 3D 版",
+  LIVE:"正式画面", STEPS:"台阶动画版",
 };
 // 彩排快照只含示例队伍，切换版本时继续沿用同一份演示进度。
 export type RaceDemoPhase = "ROUND2" | "QUALIFIED" | "ROUND3" | "AWARDS";

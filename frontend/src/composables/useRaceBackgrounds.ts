@@ -2,11 +2,9 @@ import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { raceApi, type RaceSession } from "../api/races";
 import { appPath } from "../app-path";
 
-/** 现场主视觉按屏号提供默认图；场次已上传的自定义图仍通过独立签名覆盖。 */
-export const defaultRaceBackgrounds=()=>({
-  left: appPath("race-engine/visuals/screen-1.png"),
-  right: appPath("race-engine/visuals/screen-3.png"),
-});
+/** 两块侧屏共用同一份 1280×1152 主视觉；场次自定义图仍独立签名、独立覆盖。 */
+const sideVisual=appPath("race-engine/visuals/side-screen-trade.png");
+export const defaultRaceBackgrounds=()=>({left:sideVisual,right:sideVisual});
 
 /** 私有背景签名只留在内存；更新、换场或清除背景时先恢复两块屏自己的默认图。 */
 export function useRaceBackgrounds(session: Ref<RaceSession | undefined>) {

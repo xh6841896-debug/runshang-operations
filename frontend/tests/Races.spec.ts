@@ -28,12 +28,14 @@ function connect() {
 }
 describe("赛事同步与冲突复核",()=>{
   it("同版本快照刷新管理授权，不重置已确认的成绩",async()=>{
-    // 计分结果与随后的详情可能分别携带授权标记；同一成绩版本也要接受最新授权和撤权。
-    vi.mocked(raceApi.detail).mockResolvedValueOnce({...session(),canManage:false,canManageViewers:false});
+    // 详情是权限的来源；同一成绩版本也要接受最新授权和撤权。
+    vi.mocked(raceApi.detail).mockResolvedValueOnce({...session(),canManage:false,canManageViewers:false})
+      .mockResolvedValueOnce({...session(),canManage:true,canManageViewers:true})
+      .mockResolvedValueOnce({...session(),canManage:false,canManageViewers:false});
     const state=connect();await flushPromises();const confirmed=state.session.value!.state;
-    state.accept({...session(),canManage:true,canManageViewers:true});
+    await state.refresh();
     expect(state.session.value?.canManage).toBe(true);expect(state.session.value?.canManageViewers).toBe(true);
-    state.accept({...session(),canManage:false,canManageViewers:false});
+    await state.refresh();
     expect(state.session.value?.canManage).toBe(false);expect(state.session.value?.canManageViewers).toBe(false);
     expect(state.session.value?.state).toBe(confirmed);
   });
@@ -51,6 +53,43 @@ describe("赛事同步与冲突复核",()=>{
     const state=connect(); await flushPromises();
     await expect(state.command({action:"SCORE",teamNo:1,delta:10})).rejects.toMatchObject({code:"REVISION_CONFLICT"});
     expect(raceApi.command).toHaveBeenCalledTimes(1); expect(state.session.value?.revision).toBe(1); expect(state.busy.value).toBe(false);
+  });
+  it("撤权后迟到的计分成功响应不能把已清除的比分带回屏幕",async()=>{
+    // 计分在服务器先保存，但响应留在网络中；此时独立轮询已经收到撤权。
+    let complete!:(value:RaceSession)=>void;
+    vi.mocked(raceApi.detail).mockResolvedValueOnce(session()).mockRejectedValueOnce(new ApiError(403,"FORBIDDEN","权限已撤销"));
+    vi.mocked(raceApi.command).mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve;}));
+    const state=connect();await flushPromises();
+    const saved=state.command({action:"SCORE",teamNo:1,delta:10});
+    await state.refresh();
+    expect(state.session.value).toBeUndefined();
+    const late=session(1);late.state.teams[0]!.round2Score=10;
+    complete(late);
+    await expect(saved).resolves.toBe(false);
+    expect(state.session.value).toBeUndefined();expect(state.connected.value).toBe(false);
+    state.accept(late);
+    expect(state.session.value).toBeUndefined();expect(raceApi.command).toHaveBeenCalledTimes(1);
+    // 后续若真正重新授权，新的详情请求仍能恢复当前场次和刚才保存的比分。
+    vi.mocked(raceApi.detail).mockResolvedValueOnce(late);
+    await state.refresh();
+    expect(state.session.value?.state.teams[0]?.round2Score).toBe(10);
+  });
+  it("降为只读时可看到已保存的成绩，但迟到的写回不能恢复管理和奖项预览",async()=>{
+    let complete!:(value:RaceSession)=>void;
+    vi.mocked(raceApi.detail).mockResolvedValueOnce({...session(),canManageViewers:true})
+      .mockResolvedValueOnce({...session(),canManage:false,canManageViewers:false});
+    vi.mocked(raceApi.command).mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve;}));
+    const state=connect();await flushPromises();
+    const saved=state.command({action:"SCORE",teamNo:1,delta:10});
+    await state.refresh();
+    const late={...session(1),canManageViewers:true,awardPreview:{firstPrize:[1],secondPrize:[],thirdPrize:[]}};
+    late.state.teams[0]!.round2Score=10;complete(late);await saved;
+    expect(state.session.value?.state.teams[0]?.round2Score).toBe(10);
+    expect(state.session.value?.canManage).toBe(false);
+    expect(state.session.value?.canManageViewers).toBe(false);
+    expect(state.session.value?.awardPreview).toBeUndefined();
+    await expect(state.command({action:"SCORE",teamNo:1,delta:10})).resolves.toBe(false);
+    expect(raceApi.command).toHaveBeenCalledTimes(1);
   });
   it("断网保留确认画面，权限失效清除画面且卸载停止轮询",async()=>{
     vi.mocked(raceApi.detail).mockResolvedValueOnce(session()).mockRejectedValueOnce(new TypeError("network")).mockRejectedValueOnce(new ApiError(403,"FORBIDDEN","权限已撤销"));
@@ -100,24 +139,23 @@ describe("现场直接计分与原版展示",()=>{
     // 单元环境不加载 iframe 文档，只替换消息传输对象；真实渲染脚本在浏览器回归中执行。
     Object.defineProperty(element,'contentWindow',{value:window});
     const post=vi.spyOn(window,'postMessage');
-    window.dispatchEvent(new MessageEvent('message',{origin:'https://external.invalid',source:element.contentWindow,data:{type:'race:engine-ready'}}));
+    window.dispatchEvent(new MessageEvent('message',{origin:'https://external.invalid',source:element.contentWindow,data:{type:'race:projection-ready'}}));
     expect(post).not.toHaveBeenCalled();
-    window.dispatchEvent(new MessageEvent('message',{origin:window.location.origin,source:element.contentWindow,data:{type:'race:engine-ready'}}));
+    window.dispatchEvent(new MessageEvent('message',{origin:window.location.origin,source:element.contentWindow,data:{type:'race:projection-ready'}}));
     // 播放状态明确传递编辑与静态模式，背景和版本仍必须完整且只发送一次。
     expect(post).toHaveBeenCalledOnce();
-    expect(post).toHaveBeenCalledWith(expect.objectContaining({type:'race:snapshot',snapshot:{state:value.state,backgrounds:{left:'left.png',right:'right.png'},revision:0,resume:0,editing:false,still:false}}),window.location.origin);
+    expect(post).toHaveBeenCalledWith({type:'race:demo-snapshot',snapshot:{demo:value.state,backgrounds:{left:'left.png',right:'right.png'},layouts:{},revision:0,resume:0,editing:false,still:true}},window.location.origin);
   });
 });
 
-/** 就绪必须同时具备当前渲染器的版本回执和媒体检查，外站消息或未来版本不能伪造成功。 */
+/** 画布仅在素材加载并实际应用快照后回执，外站消息和未来版本均不算成功。 */
 it('播放回执只接受同源当前 iframe，媒体失败不误报就绪',async()=>{
   const value=session(4);wrapper=mount(RaceWall,{props:{state:value.state,name:value.name,backgrounds:{left:'',right:''},revision:4,preflight:true}});
   const frame=wrapper.get('iframe').element as HTMLIFrameElement;Object.defineProperty(frame,'contentWindow',{value:window});
   const send=(type:string,revision?:number,origin=window.location.origin)=>window.dispatchEvent(new MessageEvent('message',{origin,source:window,data:{type,revision}}));
-  send('race:engine-ready');send('race:engine-applied',5);send('race:engine-applied',4,'https://foreign.invalid');expect(wrapper.emitted('applied')).toBeUndefined();
-  send('race:engine-applied',4);expect(wrapper.emitted('applied')).toEqual([[4]]);expect(wrapper.emitted('status')?.at(-1)).toEqual(['STARTING']);
-  send('race:media-error');send('race:media-ready');expect(wrapper.emitted('status')?.at(-1)).toEqual(['ERROR']);
-  (wrapper.vm as unknown as {checkMedia:()=>void}).checkMedia();send('race:media-ready');expect(wrapper.emitted('status')?.at(-1)).toEqual(['READY']);
+  send('race:projection-ready');send('race:projection-applied',5);send('race:projection-applied',4,'https://foreign.invalid');expect(wrapper.emitted('applied')).toBeUndefined();
+  send('race:projection-error');expect(wrapper.emitted('status')?.at(-1)).toEqual(['ERROR']);
+  send('race:projection-applied',4);expect(wrapper.emitted('applied')).toEqual([[4]]);expect(wrapper.emitted('status')?.at(-1)).toEqual(['READY']);
 });
 
 // 真实表单验证授权版本与删除确认；服务端权限和跨账号数据范围另由集成测试覆盖。

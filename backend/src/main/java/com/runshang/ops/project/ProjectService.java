@@ -33,7 +33,7 @@ public class ProjectService {
                 p.status,p.revision,p.confirmer_id AS "confirmerId",c.display_name AS "confirmerName",p.confirmed_by AS "confirmedBy",p.confirmed_at AS "confirmedAt",
                 p.custom_modules::text AS "customModules",p.execution_initialized AS "executionInitialized",p.template_snapshot::text AS snapshot,p.created_at AS "createdAt",p.updated_at AS "updatedAt",
                 coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules')::text AS "enabledModules"
-            FROM project_record p JOIN iam_department d ON d.id=p.department_id JOIN iam_employee e ON e.id=p.manager_id
+            FROM %s p JOIN iam_department d ON d.id=p.department_id JOIN iam_employee e ON e.id=p.manager_id
                 LEFT JOIN iam_employee c ON c.id=p.confirmer_id
                 LEFT JOIN LATERAL (SELECT count(*) AS total,count(*) FILTER (WHERE w.status='COMPLETED') AS completed
                     FROM project_work w WHERE w.project_id=p.id AND w.kind='TASK' AND w.status<>'CANCELLED') task_counts ON true
@@ -59,7 +59,10 @@ public class ProjectService {
         if (typeId!=null) { where+=" AND p.type_id=?"; args.add(typeId); }
         Long total=jdbc.queryForObject("SELECT count(*) FROM project_record p"+where,Long.class,args.toArray());
         args.add(25); args.add(page*25);
-        var rows=jdbc.queryForList(VIEW+where+" ORDER BY p.created_at DESC,p.id LIMIT ? OFFSET ?",args.toArray());
+        // 先按既有授权和搜索条件挑出当前页，任务进度只聚合本页，避免为未展示的项目计算进度。
+        String order=" ORDER BY p.created_at DESC,p.id";
+        String selected="(SELECT p.* FROM project_record p"+where+order+" LIMIT ? OFFSET ?)";
+        var rows=jdbc.queryForList(VIEW.formatted(selected)+order,args.toArray());
         rows.forEach(this::decode);
         return Map.of("items",rows,"total",total==null?0:total,"page",page,"pageSize",25);
     }
@@ -292,7 +295,7 @@ public class ProjectService {
     }
     Map<String,Object> require(UUID id) {
         var args=scopeArgs(); args.add(id);
-        var rows=jdbc.queryForList(VIEW+" WHERE "+SCOPE+" AND p.id=?",args.toArray());
+        var rows=jdbc.queryForList(VIEW.formatted("project_record")+" WHERE "+SCOPE+" AND p.id=?",args.toArray());
         if (rows.isEmpty()) throw new ApiException("PROJECT_NOT_FOUND","项目不存在或无权访问",HttpStatus.NOT_FOUND);
         var row=rows.getFirst(); decode(row); return row;
     }

@@ -12,7 +12,7 @@ export interface MaterialItem {
   customModuleId?: string | null; directoryName: string; status: string; revision: number; exemptionReason: string; exemptedByName: string | null; exemptedAt: string | null;
 }
 export type MaterialInput = Pick<MaterialItem, "name" | "description" | "required" | "categoryId" | "workId" | "ownerId" | "dueDate" | "directoryName" | "revision" | "activityId" | "serviceId"> & { reason: string; customModuleId?:string | null };
-export const materialStates: Record<string, string> = { MISSING: "未收集", UPLOADED: "已上传", PENDING: "待确认", COMPLETED: "已完成", EXEMPT: "已豁免" };
+export const materialStates: Record<string, string> = { MISSING: "未收集", UPLOADED: "已上传", PENDING: "待确认", COMPLETED: "已收集", EXEMPT: "已豁免" };
 export const materialApi = {
   categories: () => apiRequest<MaterialCategory[]>("/material-categories"),
   category: (id: string | undefined, value: Omit<MaterialCategory, "id"> & { reason: string }) => apiRequest<string>(`/material-categories${id ? `/${id}` : ""}`, { method: id ? "PUT" : "POST", body: JSON.stringify(value) }),

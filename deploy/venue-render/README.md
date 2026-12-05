@@ -15,9 +15,10 @@ docker build --platform linux/amd64 -t runshang/venue-render:trial render/venue
 - 监听：`0.0.0.0:9000`。
 - 健康检查：`GET /healthz`，仅返回UP，不创建Blender作业。
 - 渲染：`POST /render`，`Content-Type: application/json`，应用令牌头为`X-Venue-Render-Token: <VENUE_RENDER_TOKEN>`。`Authorization`专供FC原生签名。
-- 输入：`{document: VenueDocument, camera: null | {x,y,targetX,targetY,eyeHeight}}`，不超过2MB、300件物品。尺寸须已校准且具有明确轮廓和墙段。自定义模型只接受有限数值三角网格，不加载材质文件或代码。
+- 输入：`{document: VenueDocument, camera: null | {x,y,targetX,targetY,eyeHeight}}`，每场最多 600 件可渲染物品，应用端提交时排除个人桌签。屏幕可选字段 screenCurve 使用 -120 至 120 度，0 或省略表示直屏，宽度沿用两端的直线距离。渲染 HTTP 请求最多 8 MB，主视觉图片解码后合计最多 4 MB。尺寸须已校准且具有明确轮廓和墙段。自定义模型只接受有限数值三角网格，不加载材质文件或代码。
+- 发布物品上限变更时先更新渲染函数，再更新应用，避免应用接受旧渲染函数无法处理的场景。
 - 镜头为人眼视角；自动机位默认1.6米，也可指定1.2–2米的镜头高度和场地内目标位置。
-- 固定试用输出1280×720、32 samples；单个Blender作业最长180秒，同一实例只处理一个作业，忙碌时409。函数外层超时建议300秒。
+- 默认输出 1920×1080、64 samples；单个Blender作业最长180秒，同一实例只处理一个作业，忙碌时409。函数外层超时建议300秒。
 - 成功直接返回PNG，同时返回`X-Render-Scene-SHA256`、`X-Render-Device`、`X-Render-Seconds`。耗时不是CU。
 - 容器返回PNG后即结束请求，不留后台GPU作业；临时文件随作业删除，不能作为图片持久化位置。
 

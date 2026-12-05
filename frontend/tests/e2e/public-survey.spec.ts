@@ -43,3 +43,41 @@ test('员工设计题目后发布二维码，并在结果页面查看统计和�
  await page.getByRole('button',{name:'查看统计与明细',exact:true}).click();const results=page.getByRole('dialog',{name:'活动满意度调查 · 结果',exact:true});await expect(results).toContainText('100%');await expect(results).toContainText('5');
  const downloaded=page.waitForEvent('download');await results.getByRole('button',{name:'导出 Excel',exact:true}).click();expect((await downloaded).suggestedFilename()).toBe('评价明细.xlsx');
 });
+
+test('切换问卷时旧提交回执只归属原问卷，当前问卷可以继续填写',async({page})=>{
+ const a='a'.repeat(43),b='b'.repeat(43);
+ let releaseOldSubmission!:()=>void;
+ const pendingOldSubmission=new Promise<void>(resolve=>{releaseOldSubmission=resolve;});
+ await page.route('**/api/v1/auth/csrf',route=>route.fulfill({json:envelope({headerName:'X-XSRF-TOKEN',token:'survey-test'})}));
+ await page.route('**/api/v1/public/surveys/*',async route=>{
+  const first=new URL(route.request().url()).pathname.endsWith(a);
+  if(route.request().method()==='POST'){
+   if(first)await pendingOldSubmission;
+   return route.fulfill({json:envelope({submitted:true})});
+  }
+  return route.fulfill({json:envelope({id:first?'survey-a':'survey-b',name:first?'培训问卷甲':'培训问卷乙',activityName:activity.name,revision:1,questions:[{code:'Q1',title:'活动建议',type:'TEXT',required:true,options:[]}]})});
+ });
+ await page.goto('/survey/'+b);
+ await expect(page.getByRole('heading',{name:'培训问卷乙'})).toBeVisible();
+ // 在同一个 RouterView 内打开另一个问卷，然后使用浏览器后退保留在途提交。
+ await page.evaluate(async token=>{
+  const app=document.querySelector('#app') as HTMLElement&{__vue_app__: {config:{globalProperties:{$router:{push:(path:string)=>Promise<void>}}}}};
+  await app.__vue_app__.config.globalProperties.$router.push('/survey/'+token);
+ },a);
+ await page.getByRole('textbox',{name:'活动建议'}).fill('甲活动建议');
+ const oldRequest=page.waitForRequest(request=>request.method()==='POST'&&request.url().endsWith(a));
+ await page.getByRole('button',{name:'提交问卷',exact:true}).click();
+ await oldRequest;
+ await page.goBack();
+ await expect(page.getByRole('heading',{name:'培训问卷乙'})).toBeVisible();
+ const oldResponse=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith(a));
+ releaseOldSubmission();
+ await oldResponse;
+ await expect.poll(()=>page.evaluate(()=>({
+  a:sessionStorage.getItem('runshang.survey-submission.v1:survey-a:done'),
+  b:sessionStorage.getItem('runshang.survey-submission.v1:survey-b:done'),
+ }))).toEqual({a:'true',b:null});
+ await page.getByRole('textbox',{name:'活动建议'}).fill('乙活动建议');
+ await page.getByRole('button',{name:'提交问卷',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'提交成功，感谢您的反馈'})).toBeVisible();
+});

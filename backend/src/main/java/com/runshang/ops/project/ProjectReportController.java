@@ -23,13 +23,16 @@ public class ProjectReportController {
         var args=projects.scopeArgs(); String filter=ProjectService.SCOPE;
         if (projectId!=null) { filter+=" AND p.id=?"; args.add(projectId); }
         String scope="WITH visible AS (SELECT p.*,coalesce(p.enabled_modules,p.template_snapshot->'definition'->'modules') AS modules FROM project_record p WHERE "+filter+") ";
-        var summary=jdbc.queryForMap(scope+"""
+        // 定稿数和总数都从当前可见材料汇总，已回收的补充归档不能继续算作完成。
+        String materialScope=scope+", visible_materials AS (SELECT m.status FROM project_material m JOIN visible p ON p.id=m.project_id WHERE true"
+            +ProjectMaterialService.archiveVisibility("m")+") ";
+        var summary=jdbc.queryForMap(materialScope+"""
             SELECT (SELECT count(*) FROM visible) AS projects,
             (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='TASK' AND w.status<>'CANCELLED') AS tasks,
             (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='TASK' AND w.status='COMPLETED') AS completed_tasks,
             (SELECT count(*) FROM project_work w JOIN visible p ON p.id=w.project_id WHERE w.kind='EXECUTION') AS executions,
-            (SELECT count(*) FROM project_material m JOIN visible p ON p.id=m.project_id) AS materials,
-            (SELECT count(*) FROM project_material m JOIN visible p ON p.id=m.project_id WHERE m.status='COMPLETED') AS completed_materials,
+            (SELECT count(*) FROM visible_materials) AS materials,
+            (SELECT count(*) FROM visible_materials WHERE status='COMPLETED') AS completed_materials,
             (SELECT count(*) FROM project_indicator i JOIN visible p ON p.id=i.project_id) AS indicators,
             (SELECT count(*) FROM project_indicator i JOIN visible p ON p.id=i.project_id WHERE i.actual>=i.target) AS achieved_indicators,
             (SELECT count(DISTINCT u.resource_id) FROM project_resource_usage u JOIN visible p ON p.id=u.project_id WHERE u.snapshot->>'kind'='ENTERPRISE') AS enterprises,

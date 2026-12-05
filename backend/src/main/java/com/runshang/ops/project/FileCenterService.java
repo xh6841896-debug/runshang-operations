@@ -68,41 +68,51 @@ public class FileCenterService {
     }
     public Map<String,Object> list(String search,String source,int page,int pageSize) {
         validate(search,source,page,pageSize);
-        var query=query(search,source,false);
+        var query=query(search,source,false,null);
         return page(query,"*","\"uploadedAt\" DESC,id",page,pageSize);
     }
     private void validate(String search,String source,int page,int pageSize) {
         if (search.length()>100 || page<0 || page>100000 || pageSize<1 || pageSize>100 || !Set.of("","PROJECT","RESOURCE").contains(source))
             throw new ApiException("INVALID_FILE_FILTER","文件筛选条件无效",HttpStatus.BAD_REQUEST);
     }
-    private Query query(String search,String source,boolean recycled) { return query(search,source,recycled,false); }
-    private Query query(String search,String source,boolean recycled,boolean logicalFolders) {
+    private Query query(String search,String source,boolean recycled,FileFolder folder) {
         List<String> branches=new ArrayList<>();List<Object> args=new ArrayList<>();
         String pattern="%"+search.trim().toLowerCase(Locale.ROOT).replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
         var authorities=SecurityContextHolder.getContext().getAuthentication().getAuthorities();
         boolean project=authorities.stream().anyMatch(a->a.getAuthority().equals("project:read"));
         boolean resource=authorities.stream().anyMatch(a->a.getAuthority().equals("resource:read"));
         if(project && !source.equals("RESOURCE")) {
+            UUID projectFolder=folder!=null && folder.source().equals("PROJECT")?folder.owner():null;
+            // 授权策略仍按当前员工及动作计算。每个项目计算一次，再供该项目的文件和目录汇总复用。
+            // 已进入项目目录时在权限查询内限定该项目，避免浏览面包屑也检查其他项目。
             branches.add("""
+                WITH visible_file_projects AS MATERIALIZED (
+                    SELECT p.id,p.name,p.code,%s AS "canManage",%s AS "canDownload",%s AS "canExport",
+                           %s AS "canTrash",%s AS "canRestore",%s AS "canPurge"
+                    FROM project_record p WHERE %s%s
+                )
                 SELECT f.id,'PROJECT'::text AS "source",f.filename,f.content_type AS "contentType",f.size_bytes AS "sizeBytes",
                     f.uploaded_at AS "uploadedAt",e.display_name AS "uploadedBy",p.name AS "ownerName",p.id AS "projectId",
                     f.material_id AS "materialId",NULL::uuid AS "resourceId",NULL::text AS "resourceKind",
                     m.activity_id AS "activityId",coalesce(a.name,'项目级材料') AS "activityName",m.category_id AS "categoryId",coalesce(c.name,'未分类') AS "categoryName",
                     p.code AS "ownerCode",f.recycle_revision AS "recycleRevision",f.deleted_at AS "deletedAt",
-                    %s AS "canManage",%s AS "canDownload",%s AS "canExport",%s AS "canTrash",%s AS "canRestore",%s AS "canPurge",
+                    p."canManage",p."canDownload",p."canExport",p."canTrash",p."canRestore",p."canPurge",
                     (m.supplementary AND m.archive_import_id IS NOT NULL AND m.final_version_id=f.id AND m.status='COMPLETED') AS historical
-                FROM material_file_version f JOIN project_record p ON p.id=f.project_id
+                FROM material_file_version f JOIN visible_file_projects p ON p.id=f.project_id
                 JOIN project_material m ON m.id=f.material_id AND m.project_id=p.id
                 JOIN iam_employee e ON e.id=f.uploaded_by
                 LEFT JOIN project_activity a ON a.id=m.activity_id AND a.project_id=p.id
-                LEFT JOIN material_category c ON c.id=m.category_id WHERE
-                """.formatted(ProjectScopePolicy.sql("MANAGE",true),ProjectScopePolicy.sql("project:file:read",false),ProjectScopePolicy.sql("project:export",false),ProjectScopePolicy.sql("project:file:trash",true),ProjectScopePolicy.sql("project:file:restore",true),ProjectScopePolicy.sql("project:file:purge",true))+ProjectService.SCOPE);
+                LEFT JOIN material_category c ON c.id=m.category_id WHERE f.purged_at IS NULL
+                """.formatted(ProjectScopePolicy.sql("MANAGE",true),ProjectScopePolicy.sql("project:file:read",false),ProjectScopePolicy.sql("project:export",false),
+                    ProjectScopePolicy.sql("project:file:trash",true),ProjectScopePolicy.sql("project:file:restore",true),ProjectScopePolicy.sql("project:file:purge",true),
+                    ProjectService.SCOPE,projectFolder==null?"":" AND p.id=?"));
             for(int index=0;index<6;index++)args.add(directory.actor().employeeId());
             args.addAll(projects.scopeArgs());
+            if(projectFolder!=null)args.add(projectFolder);
             int projectBranch=branches.size()-1;
-            branches.set(projectBranch,branches.get(projectBranch)+" AND f.purged_at IS NULL"+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
+            branches.set(projectBranch,branches.get(projectBranch)+(recycled?" AND f.deleted_at IS NOT NULL":" AND f.deleted_at IS NULL"));
             // 全部来源视图优先显示当前有权读取的共享课件引用；显式筛选项目时仍保留项目原始归档。
-            if(resource && source.isEmpty() && !recycled && !logicalFolders) {
+            if(resource && source.isEmpty() && !recycled && folder==null) {
                 int last=branches.size()-1;
                 String sharedFilter=" AND NOT EXISTS (SELECT 1 FROM resource_file_version shared JOIN business_resource r ON r.id=shared.resource_id WHERE shared.source_material_version_id=f.id AND shared.deleted_at IS NULL AND r.deleted_at IS NULL AND (? OR r.status='ACTIVE')";
                 args.add(directory.canManageResources());
@@ -135,18 +145,23 @@ public class FileCenterService {
         return new Query(query,args);
     }
     private Map<String,Object> page(Query query,String select,String order,int page,int pageSize) {
+        long offset=(long)page*pageSize;
         var args=new ArrayList<>(query.args());
-        Long total=jdbc.queryForObject("SELECT count(*)"+query.sql(),Long.class,args.toArray());
-        args.add(pageSize);args.add((long)page*pageSize);
+        args.add(pageSize);args.add(offset);
         var items=jdbc.queryForList("SELECT "+select+query.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?",args.toArray());
-        return Map.of("items",items,"total",Objects.requireNonNull(total),"page",page,"pageSize",pageSize);
+        // 第一页不足一页或后续页有数据但未满时，当前授权结果已足以得到总数。
+        // 越界的空页无法反推总数，继续执行相同权限条件下的精确计数。
+        long total=items.size()<pageSize&&(page==0||!items.isEmpty())
+                ?offset+items.size()
+                :Objects.requireNonNull(jdbc.queryForObject("SELECT count(*)"+query.sql(),Long.class,query.args().toArray()));
+        return Map.of("items",items,"total",total,"page",page,"pageSize",pageSize);
     }
 
     /** 先在授权后的完整集合聚合再分页，不能把某一页文件误当成完整项目目录。 */
     public Map<String,Object> browse(String path,String search,String source,int page,int pageSize,boolean recycled) {return browse(path,search,source,page,pageSize,recycled,null);}
     public Map<String,Object> browse(String path,String search,String source,int page,int pageSize,boolean recycled,Filters filters) {
         validate(search,source,page,pageSize);var folder=FileFolder.parse(path);
-        var query=filtered(within(query(search,folder.source().isEmpty()?source:folder.source(),recycled,true),folder),filters);
+        var query=filtered(within(query(search,folder.source().isEmpty()?source:folder.source(),recycled,folder),folder),filters);
         if(folder.leaf() || recycled) {
             var result=new LinkedHashMap<>(page(query,"*","\"uploadedAt\" DESC,id",page,pageSize));
             result.put("folders",false);result.put("breadcrumbs",breadcrumbs(folder,recycled));return result;
@@ -163,7 +178,7 @@ public class FileCenterService {
     private Query within(Query query,FileFolder folder) {
         var args=new ArrayList<>(query.args());String sql=query.sql();
         String join=sql.endsWith(") files")?" WHERE ":" AND ";
-        if(folder.owner()!=null){sql+=join+(folder.source().equals("PROJECT")?"\"projectId\"":"\"resourceId\"")+"=?";args.add(folder.owner());join=" AND ";}
+        if(folder.owner()!=null && folder.source().equals("RESOURCE")){sql+=join+"\"resourceId\"=?";args.add(folder.owner());join=" AND ";}
         if(!folder.activity().isEmpty()){sql+=join+(folder.activity().equals("project")?"\"activityId\" IS NULL":"\"activityId\"=?");if(!folder.activity().equals("project"))args.add(UUID.fromString(folder.activity()));join=" AND ";}
         if(!folder.category().isEmpty()){sql+=join+(folder.category().equals("uncategorized")?"\"categoryId\" IS NULL":"\"categoryId\"=?");if(!folder.category().equals("uncategorized"))args.add(UUID.fromString(folder.category()));}
         return new Query(sql,args);
@@ -171,7 +186,7 @@ public class FileCenterService {
     private List<Map<String,String>> breadcrumbs(FileFolder folder,boolean recycled) {
         var trail=new ArrayList<Map<String,String>>();trail.add(Map.of("id","","name",recycled?"文件回收站":"全部文件"));
         if(folder.owner()==null)return trail;
-        var query=within(query("",folder.source(),recycled,true),folder);
+        var query=within(query("",folder.source(),recycled,folder),folder);
         var labels=jdbc.queryForMap("SELECT min(\"ownerName\") AS owner,min(\"activityName\") AS activity,min(\"categoryName\") AS category"+query.sql(),query.args().toArray());
         // 空目录或已撤权目录不返回旧名称，也不阻碍用户返回上级。
         if(labels.get("owner")==null)return trail;
@@ -184,7 +199,7 @@ public class FileCenterService {
     public List<Map<String,Object>> exportEntries(String path,List<UUID> ids,String source,String search,Filters filters) {
         validate(search,source,0,25);
         if(ids.size()>2000 || new HashSet<>(ids).size()!=ids.size())throw new ApiException("FILE_SELECTION_LIMIT","单次最多选择 2000 个不同文件",HttpStatus.BAD_REQUEST);
-        var folder=FileFolder.parse(path);var query=filtered(within(query(search,folder.source().isEmpty()?source:folder.source(),false,true),folder),filters);
+        var folder=FileFolder.parse(path);var query=filtered(within(query(search,folder.source().isEmpty()?source:folder.source(),false,folder),folder),filters);
         String sql=query.sql();var args=new ArrayList<>(query.args());
         if(!ids.isEmpty()){sql+=(sql.endsWith(") files")?" WHERE ":" AND ")+"id IN ("+String.join(",",Collections.nCopies(ids.size(),"?"))+")";args.addAll(ids);}
         var files=jdbc.queryForList("SELECT *"+sql+" ORDER BY id LIMIT 2001",args.toArray());
@@ -196,7 +211,7 @@ public class FileCenterService {
     public List<Map<String,Object>> operationEntries(String path,List<UUID> ids,String source,String search,String action) {
         validate(search,source,0,25);
         if(ids.size()>2000 || new HashSet<>(ids).size()!=ids.size())throw new ApiException("FILE_SELECTION_LIMIT","单次最多操作 2000 个不同文件",HttpStatus.BAD_REQUEST);
-        var folder=FileFolder.parse(path);var query=within(query(search,folder.source().isEmpty()?source:folder.source(),!action.equals("TRASH"),true),folder);
+        var folder=FileFolder.parse(path);var query=within(query(search,folder.source().isEmpty()?source:folder.source(),!action.equals("TRASH"),folder),folder);
         String permission=switch(action){case "TRASH"->"canTrash";case "RESTORE"->"canRestore";case "PURGE"->"canPurge";default->throw new IllegalArgumentException("Unknown file action");};
         String sql=query.sql();var args=new ArrayList<>(query.args());
         sql+=(sql.endsWith(") files")?" WHERE ":" AND ")+"\""+permission+"\"=true";

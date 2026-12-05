@@ -53,7 +53,7 @@ test("历史导入预览路径与归属，服务关闭时不能保存",async({pa
   await dialog.locator(".smart-target-fields").getByRole("combobox").first().click();
   await page.getByRole("option",{name:"验收项目",exact:true}).click();
   await expect(dialog.getByText("文件服务未启用，可先整理预览，暂不能保存。")).toBeVisible();
-  await expect(dialog.getByRole("button",{name:/一键归档/})).toBeDisabled();
+  await expect(dialog.getByRole("button",{name:/^归档 \d+ 份$/})).toBeDisabled();
 });
 test("议程讲师模块关闭时显示启用入口且不显示关联单位",async({page})=>{
   await fixture(page);await page.goto("/projects/p?tab=activities&activity=a&activityTab=agenda");await page.getByRole("button",{name:"添加议程",exact:true}).click();await expect(page.getByText("当前项目未启用讲师模块",{exact:false})).toBeVisible();await expect(page.getByRole("link",{name:"调整项目模块",exact:true})).toBeVisible();await expect(page.getByText("关联单位",{exact:true})).toHaveCount(0);

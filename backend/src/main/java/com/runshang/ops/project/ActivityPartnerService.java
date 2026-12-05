@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @PreAuthorize("hasAuthority('project:read')")
 public class ActivityPartnerService {
     public record Input(@NotNull UUID resourceId,@NotNull @Pattern(regexp="HOST|ORGANIZER|COORGANIZER|SUPPORT") String role,
-            @NotNull @Size(max=1000) String duties,@NotNull @Size(max=100) String source,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
+            @NotNull @Size(max=1000) String duties,@Size(max=100) String source,@NotNull @PositiveOrZero Long revision,@Size(max=1000) String reason) {}
     private final JdbcTemplate jdbc; private final ModuleAccess access; private final ResourceService resources; private final ProjectAudit audit;
     public ActivityPartnerService(JdbcTemplate jdbc,ModuleAccess access,ResourceService resources,ProjectAudit audit) { this.jdbc=jdbc; this.access=access; this.resources=resources; this.audit=audit; }
     @Transactional(readOnly=true)
@@ -22,8 +22,10 @@ public class ActivityPartnerService {
     public UUID save(UUID project,UUID activity,UUID id,Input input) {
         access.write(project,"activities"); access.activeActivity(project,activity); Map<String,Object> before=null;
         if (id!=null) { var rows=jdbc.queryForList("SELECT * FROM activity_partner WHERE project_id=? AND activity_id=? AND id=?",project,activity,id); if (rows.isEmpty()) fail("PARTNER_NOT_FOUND","组织单位关联不存在"); before=rows.getFirst(); revision(before,input.revision()); if (!input.resourceId().equals(before.get("resource_id"))) fail("PARTNER_HISTORY","不能替换历史单位，请新增关联"); }
-        if (id==null) { id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_partner(id,project_id,activity_id,resource_id,role,duties,source) VALUES (?,?,?,?,?,?,?)",id,project,activity,input.resourceId(),input.role(),input.duties().trim(),input.source().trim()); }
-        else jdbc.update("UPDATE activity_partner SET role=?,duties=?,source=?,revision=revision+1 WHERE id=?",input.role(),input.duties().trim(),input.source().trim(),id);
+        // 新表单省略名单来源；保留旧记录及兼容旧客户端的字段。
+        String source=input.source()==null?(before==null?"":(String)before.get("source")):input.source().trim();
+        if (id==null) { id=UUID.randomUUID(); jdbc.update("INSERT INTO activity_partner(id,project_id,activity_id,resource_id,role,duties,source) VALUES (?,?,?,?,?,?,?)",id,project,activity,input.resourceId(),input.role(),input.duties().trim(),source); }
+        else jdbc.update("UPDATE activity_partner SET role=?,duties=?,source=?,revision=revision+1 WHERE id=?",input.role(),input.duties().trim(),source,id);
         resources.use(project,input.resourceId(),ResourceService.Kind.PARTNER,"ACTIVITY_PARTNER",id);
         audit.record("ACTIVITY_PARTNER_SAVE","activity_partner",id,project,input.reason(),before,input); return id;
     }

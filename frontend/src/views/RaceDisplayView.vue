@@ -45,7 +45,8 @@ async function saveElements(){
   layoutBusy.value=true;layoutMessage.value='';
   try{
     const next=await raceApi.layouts(race.id,layoutRevision.value,screen.value==='left'?layoutDraft.value:copyRaceLayout(race.state.leftLayout),screen.value==='right'?layoutDraft.value:copyRaceLayout(race.state.rightLayout));
-    accept(next);elementEditing.value=false;layoutMessage.value='画面元素位置已保存，正式播放将读取对应屏幕配置。';
+    if(!accept(next))return;
+    elementEditing.value=false;layoutMessage.value='画面元素位置已保存，正式播放将读取对应屏幕配置。';
   }catch(cause){layoutMessage.value=cause instanceof Error?cause.message:'保存失败，草稿仍保留，请核对当前场次版本。';}
   finally{layoutBusy.value=false;}
 }
@@ -113,12 +114,17 @@ const syncedTime=computed(()=>lastSyncedAt.value?new Date(lastSyncedAt.value).to
     <p>{{ $t('完整显示可能留边。铺满裁切可能遮住成绩。拉伸铺满保留四边，画面比例会变化。') }}</p>
     <p>{{ $t('网页全屏按 C 切换校准与正常画面。校准时用方向键移动，+ / − 缩放，0 恢复后台设置。') }}</p>
   </section>
+  <p v-if="isFullscreen && session && mode==='calibration' && screen!=='both' && !elementEditing" class="race-calibration-keys">
+    {{ $t(fitNames[playbackLayout.fit]) }} · {{ playbackLayout.zoom }}% · X {{ playbackLayout.offsetX }}% / Y {{ playbackLayout.offsetY }}%<br />
+    {{ $t('方向键移动，+ / − 缩放，0 重置，C 返回正常画面') }}
+  </p>
   <div class="race-display-stage"><template v-if="session"><RaceElementEditor v-if="elementEditing && layoutDraft && screen!=='both'" :state="session.state" :name="session.name" :screen="screen" :background="backgrounds[screen]" v-model:layout="layoutDraft" /><RaceOutput v-else :screen="screen" :layout="playbackLayout" fill-viewport><RaceWall v-if="mode==='live'" ref="wall" :presentation="presentation" :state="session.state" :name="session.name" :backgrounds="backgrounds" :revision="session.revision" :resume="resume" :screen="screen" preflight @status="engineState=$event" @applied="appliedRevision=$event" /><RaceSafeScreen v-else :state="session.state" :name="session.name" :mode="mode" :screen="screen" /></RaceOutput></template><PageState v-else :kind="loading?'loading':'error'" :title="loading?$t('正在连接比赛'):$t('比赛暂不可访问')" :description="$t(error)"><button v-if="!loading" @click="refresh">{{ $t("重试连接") }}</button></PageState></div><p v-if="!connected && session" class="race-display-status" role="status">{{ $t("连接中断，当前为最后确认画面（") }}{{ syncedTime }}{{ $t("），正在重连…") }}</p></main></template>
 <style scoped>
 /* 独立播放使用窗口剩余面积。播放 iframe 不接收点击，确保全屏校准快捷键由外层窗口处理。 */
 .race-display-checks{padding:14px 24px;background:var(--rs-surface);color:var(--rs-text);font-size:12px}.race-display-checks>p{line-height:1.7}.race-display-checks select{max-width:100%;padding:8px;border:1px solid var(--rs-border);border-radius:6px}.race-display-page:fullscreen .race-display-checks{display:none}.race-display-checks .identity-actions{flex-wrap:wrap}
 .race-display-page{min-height:100dvh}.race-display-page:fullscreen{height:100%;min-height:0}
 .race-display-stage{position:relative;min-height:min(50dvh,360px);width:100%}.race-display-fit{padding-top:0}
+.race-calibration-keys{position:absolute;z-index:2;bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:8px 14px;background:#04172feb;color:#fff;text-align:center;font-size:14px;line-height:1.5;pointer-events:none}
 .race-display-stage :deep(.race-output-viewport .race-engine){pointer-events:none}
 .race-display-page:fullscreen :deep(.race-element-tools){display:none}.race-display-page:fullscreen :deep(.race-element-editor>.race-output){max-width:none;width:min(100vw,calc(100vh * var(--output-ratio)))}
 @media(max-width:520px){.race-display-checks{padding:14px}.race-display-checks .identity-actions{align-items:flex-start;flex-direction:column}}

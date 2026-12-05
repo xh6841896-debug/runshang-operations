@@ -5,15 +5,22 @@ import { executionApi, workTab } from "./execution";
 /** 辅助工作台复用已有授权接口，限定最近25个项目，避免在浏览器拉取全公司业务数据。 */
 export interface CalendarEntry { id: string; name: string; date: string; projectId: string; projectName: string; tab: string; kind: string }
 export interface ProjectUpdate extends ProjectLog { projectId: string; projectName: string }
-export interface WorkspaceOverview { projects: Project[]; total: number; events: CalendarEntry[]; updates: ProjectUpdate[]; partial: boolean; calendarPartial: boolean; updatesPartial: boolean }
-export async function workspaceOverview(): Promise<WorkspaceOverview> {
-  const [page, workspace] = await Promise.all([projectApi.list("", "", 0), executionApi.workspace({status:"",priority:"",deadline:"",projectId:"",page:0})]);
-  const projects = [...page.items].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+export interface WorkspaceProjects { projects: Project[]; total: number }
+export interface WorkspaceSection<T> { items: T[]; partial: boolean }
+
+export async function workspaceProjects(): Promise<WorkspaceProjects> {
+  const page = await projectApi.list("", "", 0);
+  return {projects:[...page.items].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),total:page.total};
+}
+
+/** 活动和到期待办分别从原授权接口查询，单一项目被撤权时只影响它自己的日程。 */
+export async function workspaceCalendar(projects: Project[]): Promise<WorkspaceSection<CalendarEntry>> {
+  const [workspace,activityResults] = await Promise.all([
+    executionApi.workspace({status:"",priority:"",deadline:"",projectId:"",page:0}),
+    Promise.allSettled(projects.filter(project=>project.snapshot.definition.modules.includes("activities")).map(async project=>({project,activities:await activityApi.list(project.id)}))),
+  ]);
   const events: CalendarEntry[] = workspace.todos.items.filter(item=>!!item.dueDate).map(item=>({id:item.kind+"-"+item.id,name:item.name,date:item.dueDate!,projectId:item.projectId,projectName:item.projectName,tab:workTab(item.kind),kind:"待办到期"}));
-  // 活动日历和近期动态分别容错；单个项目被撤权时不保留其旧结果，也不阻塞其余可用项目。
-  const activityResults = await Promise.allSettled(projects.filter(project=>project.snapshot.definition.modules.includes("activities")).map(async project=>({project,activities:await activityApi.list(project.id)})));
-  // 日程和动态各自报告局部失败，避免一个接口异常被另一个面板误显示为空。
-  let calendarPartial = false, updatesPartial = false;
+  let calendarPartial = false;
   for(const result of activityResults) {
     if(result.status==="rejected"){calendarPartial=true;continue;}
     for(const activity of result.value.activities.filter(item=>item.status!=="CANCELLED")) {
@@ -22,6 +29,12 @@ export async function workspaceOverview(): Promise<WorkspaceOverview> {
       events.push({id:"activity-"+activity.id,name:activity.name,date:local,projectId:result.value.project.id,projectName:result.value.project.name,tab:"activities",kind:"项目活动"});
     }
   }
+  return {items:events,partial:calendarPartial};
+}
+
+/** 动态查询独立失败和重试，不阻塞项目列表或活动日历。 */
+export async function workspaceUpdates(projects: Project[]): Promise<WorkspaceSection<ProjectUpdate>> {
+  let updatesPartial = false;
   const updateResults = await Promise.allSettled(projects.slice(0,5).map(async project=>({project,logs:await projectApi.logs(project.id,0)})));
   const updates: ProjectUpdate[] = [];
   for(const result of updateResults) {
@@ -29,7 +42,7 @@ export async function workspaceOverview(): Promise<WorkspaceOverview> {
     for(const log of result.value.logs.items) updates.push({...log,projectId:result.value.project.id,projectName:result.value.project.name});
   }
   updates.sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
-  return {projects,total:page.total,events,updates:updates.slice(0,8),partial:calendarPartial || updatesPartial,calendarPartial,updatesPartial};
+  return {items:updates.slice(0,8),partial:updatesPartial};
 }
 /** 使用真实后端审计动作；未知动作保留标识，避免把报名、签到等事件误称为项目更新。 */
 export function updateLabel(action: string): string {

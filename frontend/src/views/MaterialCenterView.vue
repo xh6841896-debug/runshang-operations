@@ -5,8 +5,6 @@ import { apiRequest } from '../api/http';
 import type { WorkflowRecord } from '../api/workflow';
 import type { DirectoryPage } from '../api/file-directory';
 import DirectoryFolders, { type DirectoryFolder } from '../components/files/DirectoryFolders.vue';
-import HistoricalArchiveDialog from '../components/projects/HistoricalArchiveDialog.vue';
-import {useAuthStore} from '../stores/auth';
 import WorkflowTable from '../components/workspace/WorkflowTable.vue';
 import PaginationControl from '../components/PaginationControl.vue';
 import PageState from '../components/PageState.vue';
@@ -17,10 +15,10 @@ import '../styles/workflow-centers.css';
 /** 材料中心先展示项目和活动汇总，末级复用原材料操作，避免改变上传、定稿及权限规则。 */
 const route=useRoute(),router=useRouter(),defaultSize=useDefaultPageSize();
 const result=ref<DirectoryPage<DirectoryFolder|WorkflowRecord>>(),search=ref(''),status=ref(''),period=ref(''),mine=ref(false),error=ref('');
-const loading=ref(false),working=ref(false),archiving=ref(false),mode=ref<'grid'|'list'>('grid');
-// 新材料从具体项目内安排，中心只汇总处理；历史归档仍由服务端核对管理范围。
-const auth=useAuthStore(),canArchive=computed(()=>auth.can('project:manage')||auth.can('project:assigned-manage'));
+const loading=ref(false),working=ref(false),mode=ref<'grid'|'list'>('grid');
+const emit=defineEmits<{working:[value:boolean]}>();
 const folder=computed(()=>typeof route.query.folder==='string'?route.query.folder:'');
+const flat=computed(()=>route.query.layout==='list');
 const page=computed(()=>Math.max(0,Number(route.query.page)||0)),size=computed(()=>[10,20,25,50,100].includes(Number(route.query.pageSize))?Number(route.query.pageSize):defaultSize.value);
 const folders=computed(()=>result.value?.folders?result.value.items as DirectoryFolder[]:[]);
 const rows=computed(()=>result.value?.folders?[]:result.value?.items as WorkflowRecord[]||[]);
@@ -28,26 +26,36 @@ const busy=computed(()=>loading.value||working.value);let request=0;
 // 材料目录右键复用 Art 菜单，直接打开目录或转到同一归档文件位置。
 const contextMenu=ref<InstanceType<typeof ArtContextMenu>>(),contextFolder=ref<DirectoryFolder>();
 function context(event:MouseEvent,item:DirectoryFolder){if(busy.value)return;contextFolder.value=item;void contextMenu.value?.show(event);}
-function contextAction(key:string){const item=contextFolder.value;if(!item)return;if(key==='open')navigate(item.id);else void router.push({path:'/files',query:{folder:item.id}});}
+function contextAction(key:string){const item=contextFolder.value;if(!item)return;if(key==='open')navigate(item.id);else void router.push({path:'/materials',query:{view:'files',folder:item.id}});}
 async function load(){
  if(working.value)return;const current=++request;loading.value=true;error.value='';result.value=undefined;
- try{const query=new URLSearchParams({folder:folder.value,search:search.value,status:status.value,period:period.value,mine:String(mine.value),page:String(page.value),pageSize:String(size.value)});const next=await apiRequest<DirectoryPage<DirectoryFolder|WorkflowRecord>>('/workflow/materials?'+query);if(current===request)result.value=next;}
+ try{
+  const query=new URLSearchParams({search:search.value,status:status.value,period:period.value,mine:String(mine.value),page:String(page.value),pageSize:String(size.value)});
+  // 不传 folder 时，既有服务返回跨项目逐项清单，沿用同一业务范围和状态权限。
+  if(!flat.value)query.set('folder',folder.value);
+  const next=await apiRequest<DirectoryPage<DirectoryFolder|WorkflowRecord>>('/workflow/materials?'+query);if(current===request)result.value=next;
+ }
  catch(cause){if(current===request)error.value=cause instanceof Error?cause.message:'材料目录加载失败，请重试。';}
  finally{if(current===request)loading.value=false;}
 }
-function navigate(path=folder.value,next=0,count=size.value){
- if(working.value)return;const query={...(path?{folder:path}:{}),...(search.value?{search:search.value}:{}),...(status.value?{status:status.value}:{}),...(period.value?{period:period.value}:{}),...(mine.value?{mine:'true'}:{}),...(next?{page:String(next)}:{}),...(count!==defaultSize.value?{pageSize:String(count)}:{})};
+function navigate(path=folder.value,next=0,count=size.value,list=flat.value){
+ if(working.value)return;const query={...(list?{layout:'list'}:path?{folder:path}:{}),...(search.value?{search:search.value}:{}),...(status.value?{status:status.value}:{}),...(period.value?{period:period.value}:{}),...(mine.value?{mine:'true'}:{}),...(next?{page:String(next)}:{}),...(count!==defaultSize.value?{pageSize:String(count)}:{})};
  if(JSON.stringify(query)===JSON.stringify(route.query))void load();else void router.push({path:'/materials',query});
 }
-watch(()=>route.fullPath,()=>{search.value=typeof route.query.search==='string'?route.query.search:'';status.value=typeof route.query.status==='string'?route.query.status:'';period.value=typeof route.query.period==='string'?route.query.period:'';mine.value=route.query.mine==='true';void load();},{immediate:true});
+watch(()=>route.fullPath,()=>{if(route.query.view==='files')return;search.value=typeof route.query.search==='string'?route.query.search:'';status.value=typeof route.query.status==='string'?route.query.status:'';period.value=typeof route.query.period==='string'?route.query.period:'';mine.value=route.query.mine==='true';void load();},{immediate:true});
+watch(working,value=>emit('working',value));
+defineExpose({load});
 onBeforeUnmount(()=>{request++;});
 </script>
 <template>
  <div class="workflow-center material-directory">
-  <header class="page-heading"><div><h1>材料中心</h1><p class="identity-muted">先选项目，再按活动和材料分类查找。历史归档与结项材料统一查看。</p></div><div class="material-actions"><button v-if="canArchive" class="secondary-action" :disabled="busy" @click="archiving=true">历史批量归档</button><RouterLink class="secondary-action" :to="{path:'/files',query:folder?{folder}: {}}">查看归档文件</RouterLink></div></header>
   <section class="content-panel material-directory-panel">
-   <div class="material-toolbar"><nav aria-label="材料位置"><button v-for="(item,index) in result?.breadcrumbs||[{id:'',name:'全部项目'}]" :key="item.id" :disabled="busy||index===(result?.breadcrumbs?.length||1)-1" @click="navigate(item.id)">{{ item.name }}<span v-if="index<(result?.breadcrumbs?.length||1)-1" aria-hidden="true"> / </span></button></nav><div v-if="result?.folders" class="material-actions"><button class="secondary-action" :aria-pressed="mode==='grid'" @click="mode='grid'">目录卡片</button><button class="secondary-action" :aria-pressed="mode==='list'" @click="mode='list'">目录列表</button></div></div>
-   <form class="material-search" @submit.prevent="navigate()"><label class="material-keyword"><span class="material-label">关键词</span><input v-model="search" type="search" maxlength="160" placeholder="搜索材料、项目、活动或分类" :disabled="busy" /></label><label><span class="material-label">状态</span><ArtSelect v-model="status" :disabled="busy" @change="navigate()"><option value="">全部状态</option><option value="OPEN">待处理材料</option><option value="MISSING">待补材料</option><option value="UPLOADED">已上传</option><option value="PENDING">待确认</option><option value="COMPLETED">已完成</option><option value="EXEMPT">已豁免</option></ArtSelect></label><label><span class="material-label">时间</span><ArtSelect v-model="period" :disabled="busy" @change="navigate()"><option value="">全部时间</option><option value="TODAY">今天</option><option value="UPCOMING">七天内到期</option><option value="OVERDUE">已过截止日期</option></ArtSelect></label><label class="material-mine"><input v-model="mine" type="checkbox" :disabled="busy" @change="navigate()" />分配给我</label><button class="primary-action" :disabled="busy">搜索</button><button class="secondary-action" type="button" :disabled="busy" @click="search='';status='';period='';mine=false;navigate()">重置</button></form>
+   <div class="material-toolbar"><nav aria-label="材料位置"><button v-for="(item,index) in result?.breadcrumbs||[{id:'',name:'全部项目'}]" :key="item.id" :disabled="busy||index===(result?.breadcrumbs?.length||1)-1" @click="navigate(item.id)">{{ item.name }}<span v-if="index<(result?.breadcrumbs?.length||1)-1" aria-hidden="true"> / </span></button></nav><div class="material-actions">
+    <button v-if="flat" type="button" class="secondary-action" :disabled="busy" @click="status='';navigate('',0,size,false)">{{ $t('按目录浏览') }}</button>
+    <button v-else type="button" class="secondary-action" :disabled="busy" @click="status='OPEN';navigate('',0,size,true)">{{ $t('集中查看待收集材料') }}</button>
+    <template v-if="result?.folders"><button class="secondary-action" :aria-pressed="mode==='grid'" @click="mode='grid'">目录卡片</button><button class="secondary-action" :aria-pressed="mode==='list'" @click="mode='list'">目录列表</button></template>
+   </div></div>
+   <form class="material-search" @submit.prevent="navigate()"><label class="material-keyword"><span class="material-label">关键词</span><input v-model="search" type="search" maxlength="160" placeholder="搜索材料、项目、活动或分类" :disabled="busy" /></label><label><span class="material-label">状态</span><ArtSelect v-model="status" :disabled="busy" @change="navigate()"><option value="">全部状态</option><option value="OPEN">待处理材料</option><option value="MISSING">待补材料</option><option value="COMPLETED">已收集</option><option value="EXEMPT">已豁免</option></ArtSelect></label><label><span class="material-label">时间</span><ArtSelect v-model="period" :disabled="busy" @change="navigate()"><option value="">全部时间</option><option value="TODAY">今天</option><option value="UPCOMING">七天内到期</option><option value="OVERDUE">已过截止日期</option></ArtSelect></label><label class="material-mine"><input v-model="mine" type="checkbox" :disabled="busy" @change="navigate()" />分配给我</label><button class="primary-action" :disabled="busy">搜索</button><button class="secondary-action" type="button" :disabled="busy" @click="search='';status='';period='';mine=false;navigate()">重置</button></form>
    <p v-if="error" role="alert" class="identity-error">{{ error }} <button class="identity-link" :disabled="busy" @click="load">重试</button></p>
    <PageState v-if="loading" kind="loading" title="正在读取材料目录" />
    <template v-else-if="result"><div class="material-toolbar"><span class="identity-muted">共 {{ result.total }} {{ result.folders?'个目录':'项材料' }}</span><button class="identity-link" :disabled="busy" @click="load">刷新</button></div>
@@ -57,8 +65,7 @@ onBeforeUnmount(()=>{request++;});
     <PaginationControl :page="page" :page-size="size" :total="result.total" :busy="busy" @change="(next,count)=>navigate(folder,next,count)" />
    </template>
   </section>
-  <HistoricalArchiveDialog v-if="archiving" @close="archiving=false;load()" @saved="load" />
-  <ArtContextMenu ref="contextMenu" :items="[{key:'open',label:'打开目录',icon:'folder'},{key:'files',label:'查看归档文件',icon:'file'}]" label="材料目录快捷操作" @select="contextAction" />
+  <ArtContextMenu ref="contextMenu" :items="[{key:'open',label:'打开目录',icon:'folder'},{key:'files',label:'已上传文件',icon:'file'}]" label="材料目录快捷操作" @select="contextAction" />
  </div>
 </template>
 <style scoped>

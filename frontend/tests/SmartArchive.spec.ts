@@ -41,6 +41,13 @@ describe('历史材料自动整理',()=>{
       expect(plan.candidates).toEqual(expect.arrayContaining([expect.objectContaining({kind:'LECTURER',name:'赵甲'}),expect.objectContaining({kind:'VENUE'})]));
     }finally{await plan.dispose();}
   });
+  // 场地名称与紧邻的门牌地址保留为两个字段，供服务端按地址匹配已有档案。
+  it('保留场地厅室名称并提取紧邻的详细地址',async()=>{
+    vi.mocked(extractArchiveText).mockResolvedValue('活动地点：三明培训中心 A厅\n场地地址：三明市三元区培训路18号 A厅');
+    const plan=await analyzeSmartArchive([new File(['example'],'活动方案.docx')],{signal:new AbortController().signal,progress:()=>{}});
+    try{expect(plan.candidates).toEqual([expect.objectContaining({kind:'VENUE',name:'三明培训中心 A厅',address:'三明市三元区培训路18号 A厅'})]);}
+    finally{await plan.dispose();}
+  });
   it('冲突日期不采用文件修改时间，未识别讲师的课件不阻塞保留',async()=>{
     vi.mocked(extractArchiveText).mockImplementation(async file=>file.name==='活动方案.docx'?'活动时间：2025年2月21日':file.name==='活动议程.docx'?'活动时间：2025年2月22日':'政策解读');
     const plan=await analyzeSmartArchive([new File(['one'],'活动方案.docx'),new File(['two'],'活动议程.docx'),new File(['slides'],'讲师课件.pptx',{lastModified:Date.now()})],{signal:new AbortController().signal,progress:()=>{}});

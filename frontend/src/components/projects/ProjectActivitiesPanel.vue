@@ -23,6 +23,7 @@ import { activityLocation, activityEditorLocation, workspaceReturn } from "../..
 import ProjectMaterialsPanel from "./ProjectMaterialsPanel.vue";
 import ActivityEditorDialog from "./ActivityEditorDialog.vue";
 import ActivityAgendaPanel from "./ActivityAgendaPanel.vue";
+import ActivityDocumentPanel from "./ActivityDocumentPanel.vue";
 import ActivityPartnersPanel from "./ActivityPartnersPanel.vue";
 import ActivityRegistrationDialog from "./ActivityRegistrationDialog.vue";
 import ProjectRosterPanel from "./ProjectRosterPanel.vue";
@@ -49,9 +50,11 @@ const visibleRows = computed(() => filtered.value.slice(page.value * pageSize.va
 watch(selected, value => emit("context", value), { immediate: true });
 let createPending = route.query.create === "1";
 const sections = computed(() => [
+  // 活动方案与议程靠前，归档材料始终位于最后。
+  { id: "plan", name: "活动方案", icon: "file" },
   { id: "agenda", name: "议程安排", icon: "list" },
-  { id: "materials", name: "本场材料", icon: "file" },
   ...(["roster", "attendance", "evaluation"] as const).filter(id => props.project.enabledModules.includes(id)).map(id => ({ id, name: { roster: "报名与名单", attendance: "现场签到", evaluation: "活动评价" }[id], icon: { roster: "users", attendance: "check-square", evaluation: "sparkle" }[id] })),
+  { id: "materials", name: "本场材料", icon: "file" },
 ]);
 // 历史直链未携带场次时，先选场再进入原本请求的分区，不能静默选择第一场。
 const section = computed(() => typeof route.query.activityTab === "string" ? route.query.activityTab : "agenda");
@@ -91,7 +94,10 @@ onMounted(load);
         </div>
       </header>
       <nav class="activity-section-nav" :aria-label="$t('当前活动分区')"><RouterLink v-for="item in sections" :key="item.id" :to="activityLocation(route, project.id, selected.id, item.id)" :class="{selected:section === item.id}" :aria-current="section === item.id ? 'page' : undefined"><AppIcon :name="item.icon" :size="16" />{{ $t(item.name) }}</RouterLink></nav>
-      <div class="activity-workspace-content"><PageState v-if="!validSection" kind="forbidden" :title="$t('此项目未启用该活动分区')" /><!-- 议程与本场组织职责同属活动事实，保留既有合作单位维护及快照，不因导航重排丢失入口。 --><div v-else-if="section === 'agenda'" :key="selected.id"><ActivityAgendaPanel :project="project" :activity="selected" /><ActivityPartnersPanel :project-id="project.id" :activity-id="selected.id" :can-edit="canEdit" /></div><ProjectMaterialsPanel v-else-if="section === 'materials'" :key="`materials-${selected.id}`" :project="project" :activity-id="selected.id" /><ProjectRosterPanel v-else-if="section === 'roster' || section === 'attendance'" :key="`${selected.id}-${section}`" :project="project" :attendance-mode="section === 'attendance'" embedded /><ProjectEvaluationPanel v-else-if="section === 'evaluation'" :key="selected.id" :project="project" embedded /></div>
+      <div class="activity-workspace-content"><PageState v-if="!validSection" kind="forbidden" :title="$t('此项目未启用该活动分区')" /><!-- 议程与本场组织职责同属活动事实，保留既有合作单位维护及快照，不因导航重排丢失入口。 --><ActivityDocumentPanel v-else-if="section === 'plan'" :key="selected.id" :project="project" :activity="selected" kind="PLAN" /><div v-else-if="section === 'agenda'" :key="selected.id"><ActivityAgendaPanel :project="project" :activity="selected" /><ActivityPartnersPanel :project-id="project.id" :activity-id="selected.id" :can-edit="canEdit" /></div><ProjectMaterialsPanel v-else-if="section === 'materials'" :key="`materials-${selected.id}`" :project="project" :activity-id="selected.id" /><ProjectRosterPanel v-else-if="section === 'roster' || section === 'attendance'" :key="`${selected.id}-${section}`" :project="project" :attendance-mode="section === 'attendance'" embedded /><div v-else-if="section === 'evaluation'" :key="selected.id">
+        <ProjectEvaluationPanel :project="project" embedded />
+        <ActivityDocumentPanel :project="project" :activity="selected" kind="EVALUATION" />
+      </div></div>
     </template>
     <template v-else>
       <header class="activity-list-heading"><div><h2>{{ $t("活动中心 ") }}<span>{{ rows.length }}</span></h2><p>{{ $t("选定一场活动，集中处理议程、人员和现场执行。") }}</p></div><button v-if="canEdit" class="primary-action" @click="editActivity()"><AppIcon name="plus" :size="16" />{{ $t("新建活动") }}</button></header>

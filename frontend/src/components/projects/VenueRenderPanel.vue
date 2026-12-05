@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { apiRequest } from "../../api/http";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { ApiError, apiRequest } from "../../api/http";
 import type { VenueDocument } from "../../venue/layout";
 import VenueProgressBar from './VenueProgressBar.vue';
 import VenueCameraPicker from "./VenueCameraPicker.vue";
@@ -11,8 +11,11 @@ import { copyDocument, newId } from "../../venue/layout";
 const props=withDefaults(defineProps<{document:VenueDocument;venueId:string|null;project:string;activity:string;editable:boolean;disabled:boolean;active?:boolean}>(),{active:true});
 const emit=defineEmits<{model:[];camera:[value:VenueCamera|null];change:[document:VenueDocument]}>();
 interface Job {id:string;status:"QUEUED"|"RUNNING"|"SUCCEEDED"|"FAILED";message:string;createdAt:string;imageAvailable:boolean;canResume?:boolean;metadata:Record<string,unknown>|null}
-interface Availability {available:boolean;message:string}
+interface Availability {available:boolean;message:string;maxObjects?:number}
 const availability=ref<Availability>({available:false,message:"正在检查云端渲染状态…"}),jobs=ref<Job[]>([]),error=ref(""),busy=ref(false),image=ref("");
+const pendingSubmission=shallowRef<{id:string;body:string}>();
+const submissionScope=computed(()=>JSON.stringify([props.venueId,props.project,props.activity]));
+watch(submissionScope,()=>{pendingSubmission.value=undefined;});
 const downloading=ref(""),imageJob=ref("");
 const resultPane=ref<HTMLElement>();
 const storage=ref<{assets:number;assetBytes:number;images:number;imageBytes:number;unknownImages:number}>(),storageError=ref('');
@@ -52,9 +55,15 @@ function renderProgress(job:Job){return job.status==='SUCCEEDED'?5:job.status===
 const statusNames={QUEUED:"等待渲染",RUNNING:"正在云端渲染",SUCCEEDED:"图片已保存",FAILED:"需核对云端记录"};
 // 入口保持可见，用具体条件解释不可提交的原因；服务端仍独立校验权限、比例和计费额度。
 const modelIncomplete=computed(()=>props.disabled||props.document.room.estimated||!props.document.room.geometry);
+// 使用后端公布的场景上限，兼容还未返回该字段的 300 件版本；桌签不进入实际渲染快照。
+const maxObjects=computed(()=>availability.value.maxObjects??300);
+const renderObjects=computed(()=>props.document.objects.filter(item=>item.type!=='NAMEPLATE').length);
+const limitReason=computed(()=>renderObjects.value>maxObjects.value
+  ? '当前有 '+renderObjects.value+' 件可渲染物品，云端上限为 '+maxObjects.value+' 件。请减少 '+(renderObjects.value-maxObjects.value)+' 件后再提交。'
+  : '');
 const submissionReason=computed(()=>!props.editable?"当前方案只读，不能提交渲染。":jobs.value.some(job=>job.canResume)?"有图片等待扫描保存，请先处理该任务，无需再次渲染。":!availability.value.available?availability.value.message:
   props.disabled?"请先应用或取消建模草稿，再提交渲染。":props.document.room.estimated?"请先在建模阶段校准实际尺寸。":
-  !props.document.room.geometry?"请先在建模阶段完成场地轮廓。":cameraError.value|| (jobs.value.some(job=>job.status==='QUEUED'||job.status==='RUNNING')?"已有任务处理中，完成后可查看结果。":""));
+  !props.document.room.geometry?"请先在建模阶段完成场地轮廓。":limitReason.value||cameraError.value|| (jobs.value.some(job=>job.status==='QUEUED'||job.status==='RUNNING')?"已有任务处理中，完成后可查看结果。":""));
 async function load() {
   clearTimeout(timer);const current=version;
   if(!props.venueId || props.active===false)return;
@@ -63,19 +72,30 @@ async function load() {
     const [status,result]=await Promise.all([apiRequest<Availability>("/venue-render/status"),apiRequest<Job[]>(`/venue-render/jobs?${query}`)]);
     if(disposed || current!==version)return;
     availability.value=status;jobs.value=result;error.value="";
+    if(result.some(job=>job.id===pendingSubmission.value?.id))pendingSubmission.value=undefined;
     if(result.some(job=>job.status==="QUEUED"||job.status==="RUNNING"))timer=setTimeout(load,3000);
   }catch{if(current===version){availability.value={available:false,message:"暂时无法确认渲染状态，请刷新后再提交。"};error.value="暂时无法读取渲染任务，请稍后刷新。";}}
 }
 watch(()=>[props.venueId,props.project,props.activity,props.active!==false],()=>{version++;image.value="";jobs.value=[];error.value="";availability.value={available:false,message:"正在检查云端渲染状态…"};void load();},{immediate:true});
 onBeforeUnmount(()=>{disposed=true;version++;clearTimeout(timer);});
 async function submit() {
-  if(busy.value || submissionReason.value)return;
+  const retry=pendingSubmission.value;
+  if(busy.value || !props.venueId || !props.editable || (!retry && submissionReason.value))return;
   busy.value=true;error.value="";
   const current=version;
+  // 网络断开可能发生在计费任务已经入队之后。同一场地重试原编号和原快照，即使用户改过机位。
+  const id=retry?.id??crypto.randomUUID();
+  const submission=retry??{id,body:JSON.stringify({id,venueId:props.venueId,project:props.project||null,activity:props.activity||null,document:props.document,camera:automatic.value?null:camera.value,cameraName:automatic.value?'自动机位':cameraName.value})};
+  pendingSubmission.value=submission;
   try {
-    await apiRequest("/venue-render/jobs",{method:"POST",body:JSON.stringify({id:crypto.randomUUID(),venueId:props.venueId,project:props.project||null,activity:props.activity||null,document:props.document,camera:automatic.value?null:camera.value,cameraName:automatic.value?'自动机位':cameraName.value})});
+    await apiRequest("/venue-render/jobs",{method:"POST",body:submission.body});
+    if(pendingSubmission.value===submission)pendingSubmission.value=undefined;
     if(current===version)await load();
-  }catch(cause){if(current===version)error.value=cause instanceof Error?cause.message:"任务提交结果未确认，请先刷新任务列表，不要重复点击。";}
+  }catch(cause){
+    const rejected=!retry && cause instanceof ApiError && cause.status>=400 && cause.status<500 && cause.status!==408;
+    if(rejected && pendingSubmission.value===submission)pendingSubmission.value=undefined;
+    if(current===version)error.value=cause instanceof Error?cause.message:"任务提交结果未确认，请刷新渲染任务或重试上一张。";
+  }
   finally{busy.value=false;}
 }
 /** 只重排原任务的本机处理，不发送方案或创建新的云端渲染。 */
@@ -127,7 +147,7 @@ async function saveImage(id:string) {
     <aside class="render-settings" :aria-label="$t('渲染设置')">
       <!-- 参数独立滚动，提交与异常反馈固定在栏底，任何窗口高度都能找到入口。 -->
       <div class="render-settings-scroll">
-      <h2>{{ $t('渲染设置') }}</h2><p class="render-scene-summary">{{ document.name }} · {{ document.room.height }} m · {{ $t('{0}件物品',[document.objects.length]) }}</p>
+      <h2>{{ $t('渲染设置') }}</h2><p class="render-scene-summary">{{ document.name }} · {{ document.room.height }} m · {{ $t('{0} / {1} 件可渲染物品',[renderObjects,maxObjects]) }}</p>
       <fieldset v-if="editable" :disabled="busy"><legend>{{ $t('拍摄机位') }}</legend><label class="editor-check"><input v-model="automatic" type="checkbox" />{{ $t('自动选择机位') }}</label>
         <template v-if="!automatic"><label class="camera-height">{{ $t('已保存机位') }}<select v-model="chosenCamera" @change="useCamera"><option value="">新机位</option><option v-for="view in document.cameras??[]" :key="view.id" :value="view.id">{{ view.name }}</option></select></label><label class="camera-height">{{ $t('机位名称') }}<input v-model="cameraName" maxlength="60" /></label><div class="render-camera-actions"><button class="secondary-action" type="button" :disabled="!!cameraError||!cameraName.trim()||disabled" @click="rememberCamera">{{ chosenCamera?$t('更新机位'):$t('保存机位到方案') }}</button><button v-if="chosenCamera" class="secondary-action" type="button" :disabled="disabled" @click="removeCamera">删除机位</button></div><VenueCameraPicker v-model="camera" :document="document" :disabled="busy" /><label class="camera-height">{{ $t('人眼高度(m)') }}<input v-model.number="camera.eyeHeight" type="number" min="1.2" :max="Math.min(2,document.room.height-.1)" step=".1" /></label><details><summary>{{ $t('精确坐标') }}</summary><div class="render-camera"><label v-for="(title,key) in {x:'镜头X(m)',y:'镜头Y(m)',targetX:'目标X(m)',targetY:'目标Y(m)'}" :key="key">{{ $t(title) }}<input v-model.number="camera[key]" type="number" min="0" step=".1" /></label></div></details><p v-if="cameraError" class="editor-error" role="alert">{{ $t(cameraError) }}</p></template>
       </fieldset>
@@ -135,8 +155,9 @@ async function saveImage(id:string) {
       <small v-if="localRuntime">{{ $t('本机提交的渲染记录与图片保存在本机系统。') }}</small>
       <small>{{ $t('每次生成一张。换一个位置或朝向，可拍摄场景的其他区域；每次提交分别计费。') }}</small><small>{{ $t('当前为结构与布置效果。墙面、地面和灯光使用通用材质，真实装修需补充现场照片与材质。') }}</small>
       </div>
-      <div class="render-submit"><button class="primary-action" type="button" :disabled="busy||!!submissionReason" @click="submit">{{ $t(busy?'正在提交…':'提交云端渲染') }}</button>
-        <p v-if="submissionReason && submissionReason!==cameraError" role="status">{{ $t(submissionReason) }}</p><p v-else-if="!submissionReason">{{ $t('渲染在后台继续，可稍后返回查看。') }}</p>
+      <div class="render-submit"><button class="primary-action" type="button" :disabled="busy||!editable||(!pendingSubmission&&!!submissionReason)" @click="submit">{{ $t(busy?'正在提交…':pendingSubmission?'重试提交上一张':'提交云端渲染') }}</button>
+        <p v-if="pendingSubmission&&!busy" role="status">{{ $t('上一张的提交结果待确认。可刷新任务列表，或按原方案和机位重试。') }}</p>
+        <p v-else-if="submissionReason && submissionReason!==cameraError" role="status">{{ $t(submissionReason) }}</p><p v-else-if="!submissionReason">{{ $t('渲染在后台继续，可稍后返回查看。') }}</p>
         <button v-if="editable && modelIncomplete" class="secondary-action" type="button" @click="emit('model')">{{ $t('返回建模完善场地') }}</button>
       <p v-if="error" class="editor-error" role="alert">{{ $t(error) }}</p></div>
     </aside>

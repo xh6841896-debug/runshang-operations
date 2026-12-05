@@ -74,7 +74,7 @@ for (const width of [1440, 768, 390]) test(`Art Design Pro 全站设计在 ${wid
   await consoleNav.getByRole("link",{name:"赛前配置",exact:true}).click();
   await page.getByRole("button", { name: /场次资料/ }).click(); await expect(page.getByRole("dialog")).toBeVisible(); await capture(page, info, "race-editor-" + width); await page.keyboard.press("Escape");
   for(const [section,name] of [["屏幕管理","race-display-preview"],["赛前配置","race-backgrounds"],["操作记录","race-history"]]){await consoleNav.getByRole("link",{name:section,exact:true}).click();await capture(page,info,name+"-"+width);}
-  for(const [path,title,name] of [["/activities","活动管理","activities-center"],["/tasks","任务中心","tasks-center"],["/materials","材料中心","materials-center"]])await scene(path!,title!,name!);
+  for(const [path,title,name] of [["/activities","活动管理","activities-center"],["/tasks","任务中心","tasks-center"],["/materials","材料与文件","materials-center"]])await scene(path!,title!,name!);
   expect(errors, "浏览器运行错误").toEqual([]); expect(server.unknown, "缺少明确 API 夹具").toEqual([]); expect(server.writes, "视觉验收不应写业务接口").toEqual([]);
 });
 

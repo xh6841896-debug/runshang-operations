@@ -18,7 +18,7 @@ import ArtForm from "./components/art/ArtForm.vue";
 import ArtNativeTable from "./components/art/ArtNativeTable.vue";
 import ArtDatePicker from "./components/art/ArtDatePicker.vue";
 import ArtSelect from "./components/art/ArtSelect.vue";
-import { translateUi } from "./locales";
+import { prepareEnglishUi, translateUi, uiLanguage } from "./locales";
 import router from "./router";
 import { pinia } from "./stores";
 import { useAuthStore } from "./stores/auth";
@@ -73,4 +73,7 @@ app.component("ElDialog", ElDialog);
 app.component("ElDrawer", ElDrawer);
 app.component("ElPopover", ElPopover);
 // 状态容器必须先于路由安装，因为全局路由守卫需要读取登录状态。
-app.use(pinia).use(router).mount("#app");
+const mount=()=>app.use(pinia).use(router).mount("#app");
+// 持久化英语偏好在首帧前加载词库，默认中文界面直接挂载。
+if(uiLanguage.value==="en") void prepareEnglishUi().then(mount,mount);
+else mount();

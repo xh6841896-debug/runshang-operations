@@ -19,7 +19,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class VenueRenderService {
     public record Input(UUID id,UUID venueId,UUID project,UUID activity,JsonNode document,JsonNode camera,String cameraName) {}
-    public record Availability(boolean available,String message) {}
+    /** 物品上限只反映一次任务的场景规模，与可提交张数分开。 */
+    public record Availability(boolean available,String message,int maxObjects) {
+        public Availability(boolean available,String message){this(available,message,VenueRenderClient.MAX_RENDER_OBJECTS);}
+    }
     private final VenueVisualAssetService visuals;
     private final TransactionTemplate transaction;
     private final JdbcTemplate jdbc;private final ObjectMapper mapper;private final VenueLayoutService layouts;private final ProjectDirectory directory;

@@ -1,5 +1,7 @@
 import { chooseOption, expectSelection } from '../fixtures/select-option';
 import { test, expect, type Page } from "../fixtures/isolated-test";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 // 页面测试使用明确的临时数据验证交互；权限和快照隔离另由真实容器集成测试覆盖。
 const definition = { modules: [], stages: [{ code: "PREP", name: "项目准备", description: "核对委托依据" }], milestones: [], tasks: [{ name: "整理需求", stageCode: "PREP", description: "形成需求清单" }], indicators: [{ name: "服务企业数", unit: "家", target: 10, calculation: "按服务记录去重" }], materials: [{ name: "项目方案", required: true, description: "经确认版本" }], executionTypes: [], confirmationRole: "DEPARTMENT_MANAGER" };
@@ -216,8 +218,9 @@ test("created project shows a transient popup without next-step guidance", async
 });
 
 // 员工待办直达材料后可以上传；界面能力来自服务端，上传不夹带清单分类写入。
-test("assigned employee uploads material with compact layout and spaced actions", async ({ page }) => {
-  await prepare(page, true); let uploaded = false, classificationWrites = 0;
+test("assigned employee uploads a folder with individual retry and compact file rows", async ({ page },info) => {
+  await prepare(page, true); let classificationWrites=0,failedSecond=false;
+  const versions: {id:string;version:number;filename:string;sizeBytes:number;uploadedAt:string;uploadedBy:string;originalPath:string}[]=[];
   await page.route("**/api/v1/resource-files/policy",r=>r.fulfill({json:envelope({available:true,maxBytes:52428800,extensions:["pdf"]})}));
   const item = { id: "material-1", name: "项目方案", required: true, description: "", status: "MISSING", revision: 0, ownerId: owner.id, ownerName: owner.displayName, directoryName: "项目材料", categoryId: null, categoryName: null, workId: null, workName: null, activityId: null, serviceId: null, supplementary: false, canUpload: true };
   await page.route("**/api/v1/projects/project-1", r => r.fulfill({json: envelope({...project, status: "ACTIVE", canManage: false, executionInitialized: true})}));
@@ -227,10 +230,21 @@ test("assigned employee uploads material with compact layout and spaced actions"
     if(path.endsWith("/partners"))return r.fulfill({json:envelope([])});
     if (r.request().method() === "PUT") { classificationWrites++; return r.fulfill({json: envelope(null)}); }
     if (path.endsWith("/files")) {
-      if (r.request().method() === "POST") { uploaded = true; expect(r.request().headers()["x-xsrf-token"]).toBe("project-test-csrf"); return r.fulfill({json: envelope("version-1")}); }
-      return r.fulfill({json: envelope({uploadEnabled: true, canUpload: true, material: {name: item.name, revision: uploaded ? 1 : 0, final_version_id: null, supplementary: false, status: uploaded ? "UPLOADED" : "MISSING", category_id: null, directory_name: "项目材料"}, versions: uploaded ? [{id: "version-1", version: 1, filename: "方案.pdf", sizeBytes: 4, uploadedAt: "2026-10-12T03:00:00Z", uploadedBy: owner.displayName}] : [], reviews: []})});
+      if (r.request().method() === "POST") {
+        expect(r.request().headers()["x-xsrf-token"]).toBe("project-test-csrf");
+        const body=r.request().postDataBuffer()!.toString("utf8");
+        expect(body.match(/name="revision"\r\n\r\n(\d+)/)?.[1]).toBe(String(versions.length));
+        const originalPath=body.match(/name="originalPath"\r\n\r\n([^\r\n]+)/)?.[1]||"";
+        const filename=originalPath.split("/").at(-1)!;
+        // 只让其中一份首次扫描失败，已经保存的附件仍进入正式列表，且不会再传一遍。
+        if(filename==="方案二.pdf"&&!failedSecond){failedSecond=true;return r.fulfill({status:422,json:{code:"FILE_REJECTED",message:"这一份未通过扫描"}});}
+        const version=versions.length+1,id="version-"+version;
+        versions.push({id,version,filename,sizeBytes:4783921,uploadedAt:"2026-10-12T03:00:00Z",uploadedBy:owner.displayName,originalPath});
+        return r.fulfill({json:envelope(id)});
+      }
+      return r.fulfill({json:envelope({uploadEnabled:true,canUpload:true,material:{revision:versions.length},versions:[...versions].reverse()})});
     }
-    return r.fulfill({json: envelope({items: [item], total: 1, page: 0})});
+    return r.fulfill({json: envelope({items: [{...item,status:versions.length?"COMPLETED":"MISSING"}], total: 1, page: 0})});
   });
   await page.goto("/projects/project-1?tab=materials");
   await expect(page.getByRole("button", {name: "上传与文件", exact: true})).toBeVisible();
@@ -242,11 +256,28 @@ test("assigned employee uploads material with compact layout and spaced actions"
   await page.getByRole("button", {name: "上传与文件", exact: true}).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", {name: "保存分类"})).toHaveCount(0);
-  await dialog.getByLabel("选择上传文件", {exact: true}).setInputFiles({name: "方案.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF")});
+  const folder=info.outputPath("过程材料"),nested=path.join(folder,"设计");
+  await mkdir(nested,{recursive:true});
+  await writeFile(path.join(nested,"方案.pdf"),"%PDF-fixture-one");
+  await writeFile(path.join(nested,"方案二.pdf"),"%PDF-fixture-two");
+  await dialog.getByLabel("选择上传文件夹",{exact:true}).setInputFiles(folder);
   await dialog.getByRole("button", {name: "开始保存"}).click();
-  await expect(dialog.getByText("V1 · 方案.pdf", {exact: true})).toBeVisible();
-  await expect(dialog.locator(".upload-queue").getByRole("status")).toHaveText("已保存");
-  expect(classificationWrites).toBe(0); expect(uploaded).toBe(true);
+  const saved=dialog.getByRole("region",{name:"已收集文件",exact:true});
+  await saved.getByRole("button",{name:"过程材料",exact:true}).click();
+  await saved.getByRole("button",{name:"设计",exact:true}).click();
+  await expect(saved.getByText("方案.pdf",{exact:true})).toBeVisible();
+  await expect(saved.getByText("V1",{exact:true})).toBeVisible();
+  await expect(saved.getByText(/4\.6 MB/)).toBeVisible();
+  await expect(dialog.getByText(/线下送审|将此版定稿/)).toHaveCount(0);
+  await expect(dialog.getByText("这一份未通过扫描",{exact:true})).toBeVisible();
+  await dialog.getByRole("button",{name:"重试",exact:true}).click();
+  await expect(saved.getByText("V2",{exact:true})).toBeVisible();
+  await expect(saved.getByText("过程材料/设计/方案二.pdf",{exact:true})).toBeVisible();
+  expect(versions.map(file=>file.filename)).toEqual(["方案.pdf","方案二.pdf"]);
+  expect(classificationWrites).toBe(0);
+  if(info.project.name==="chromium")await dialog.screenshot({path:info.outputPath("material-files.png")});
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".identity-table").getByText("已收集",{exact:true})).toBeVisible();
 });
 
 // 同一正式接口覆盖弹窗保存和列表完成，均不要求执行结果或普通确认勾选。

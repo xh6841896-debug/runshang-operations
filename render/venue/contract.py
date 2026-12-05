@@ -5,6 +5,8 @@ import json
 import math
 import struct
 
+# 单次渲染的物品上限与应用端一致，桌签由应用端在提交快照中排除。
+MAX_RENDER_OBJECTS = 600
 TYPES = {"TABLE", "ROUND_TABLE", "CHAIR", "STAGE", "LECTERN", "SCREEN", "BOOTH", "CHECKIN", "NAMEPLATE", "OBSTACLE", "DOOR", "EXIT", "SOFA", "COFFEE_TABLE", "SPEAKER", "CUSTOM", "WINDOW", "BACKDROP", "TRUSS"}
 
 
@@ -102,8 +104,8 @@ def validate(raw):
         if math.hypot(start["x"]-end["x"], start["y"]-end["y"]) < .05:
             raise ValueError("墙段过短")
         walls.append({"start": start, "end": end, "thickness": number(wall["thickness"], .02, 2)})
-    if not isinstance(doc["objects"], list) or len(doc["objects"]) > 300:
-        raise ValueError("首轮写实渲染最多支持300件物品")
+    if not isinstance(doc["objects"], list) or len(doc["objects"]) > MAX_RENDER_OBJECTS:
+        raise ValueError(f"单次云端写实渲染最多支持 {MAX_RENDER_OBJECTS} 件可渲染物品")
     appearance=room.get("appearance")
     if appearance is not None:
         if not isinstance(appearance,dict) or set(appearance)!={"floor","wall","light","exterior"} or appearance["light"] not in {"warm","neutral","daylight"} or appearance["exterior"] not in {"neutral","daylight"}:
@@ -121,9 +123,16 @@ def validate(raw):
         for key, low, high in (("x",0,width),("y",0,length),("width",.02,300),("length",.02,300),("height",.01,height),("rotation",-360,360)):
             item[key] = number(source[key], low, high)
         if "model" not in source and item['type'] in {"DOOR","WINDOW","BACKDROP","TRUSS"} and (item['width']<.4 or item['height']<.3):raise ValueError("框架尺寸过小")
+        depth = item["length"]
+        if "screenCurve" in source:
+            if item["type"] != "SCREEN":
+                raise ValueError("只有屏幕可以设置弧度")
+            curve = item["screenCurve"] = number(source["screenCurve"], -120, 120)
+            # 与编辑器使用同一弦宽和拱高，弯曲后仍校验实际占地。
+            depth += item["width"]/2*math.tan(math.radians(abs(curve))/4)
         angle = math.radians(item["rotation"])
-        half_x = (abs(math.cos(angle))*item["width"]+abs(math.sin(angle))*item["length"])/2
-        half_y = (abs(math.sin(angle))*item["width"]+abs(math.cos(angle))*item["length"])/2
+        half_x = (abs(math.cos(angle))*item["width"]+abs(math.sin(angle))*depth)/2
+        half_y = (abs(math.sin(angle))*item["width"]+abs(math.cos(angle))*depth)/2
         if item["x"]-half_x < -.001 or item["x"]+half_x > width+.001 or item["y"]-half_y < -.001 or item["y"]+half_y > length+.001:
             raise ValueError("物品超出画布范围")
         color = source.get("color", "#b8a48a")
